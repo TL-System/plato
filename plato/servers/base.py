@@ -654,14 +654,16 @@ class Server:
         )
 
     def _next_batch(self, available: int) -> list[int]:
-        pending = [c for c in self.selected_clients if c not in self.trained_clients]
         gpus = Config().gpu_count()
         if gpus <= 1:
-            return pending[:available]
+            trained = set(self.trained_clients)
+            return [c for c in self.selected_clients if c not in trained][:available]
 
+        # Preserve the simulator's multi-GPU iteration order across batches.
+        pending = set(self.selected_clients).difference(self.trained_clients)
         selected = []
         for gpu in range(gpus):
-            for client_id in set(pending):
+            for client_id in pending:
                 if len(selected) >= min(
                     available, (gpu + 1) * Config().trainer.max_concurrency
                 ):
