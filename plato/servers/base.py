@@ -1682,16 +1682,15 @@ class Server:
         target_accuracy = getattr(config.trainer, "target_accuracy", None)
         target_perplexity = getattr(config.trainer, "target_perplexity", None)
 
-        # Older clients and edge servers can supply zero even with testing off.
-        testing = (
-            getattr(config.server, "do_test", not config.is_central_server())
-            or getattr(config.clients, "do_test", False)
-            or (
-                config.is_central_server()
-                and getattr(config.server, "edge_do_test", False)
-            )
+        # A weighted client average with no samples can still be reported as zero.
+        server_test = getattr(config.server, "do_test", not config.is_central_server())
+        client_test = getattr(config.clients, "do_test", False) or (
+            config.is_central_server() and getattr(config.server, "edge_do_test", False)
         )
-        if testing and self.accuracy is not None and math.isfinite(self.accuracy):
+        measured = server_test or (
+            client_test and any(u.report.num_samples > 0 for u in self.updates)
+        )
+        if measured and self.accuracy is not None and math.isfinite(self.accuracy):
             if target_accuracy and self.accuracy >= target_accuracy:
                 logging.info("[%s] Target accuracy reached.", self)
                 await self._close()

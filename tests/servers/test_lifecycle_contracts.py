@@ -208,3 +208,27 @@ def test_unmeasured_value_does_not_meet_a_target(temp_config, target):
     Config().server.do_test = True
     asyncio.run(server.wrap_up())
     server._close.assert_awaited_once()
+
+
+def test_no_sample_weight_cannot_meet_client_metric_target(temp_config):
+    from plato.servers import fedavg
+
+    Config().server.do_test = False
+    Config().clients.do_test = True
+    Config().trainer.rounds = 3
+    Config().trainer.target_perplexity = 5
+    server = fedavg.Server()
+    server.current_round = 1
+    server.save_to_checkpoint = Mock()
+    server._close = AsyncMock()
+    report = SimpleNamespace(num_samples=0, accuracy=float("nan"))
+    server.updates = [SimpleNamespace(report=report)]
+    server.accuracy, _ = server.get_accuracy_mean_std(server.updates)
+    asyncio.run(server.wrap_up())
+    server._close.assert_not_awaited()
+
+    report.num_samples = 1
+    report.accuracy = 3
+    server.accuracy, _ = server.get_accuracy_mean_std(server.updates)
+    asyncio.run(server.wrap_up())
+    server._close.assert_awaited_once()
