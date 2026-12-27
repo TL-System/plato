@@ -167,10 +167,8 @@ def main():
 
 
 if __name__ == "__main__":
-    from tests.mlx_native.socket_probe import main as guarded_main
-
     try:
-        guarded_main()
+        main()
     except BaseException as error:
         emit("caller_error", type=type(error).__name__, message=str(error))
         raise

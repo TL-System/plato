@@ -7,7 +7,7 @@
     "harness_design_sha256": "0b01acff4e03d725f239af1fcc8d6f778fb1817ce69cb313f947391fcd14d502",
     "harness_review_sha256": "e97e3149a52639c9d13c7507d2e946eec50e1b0c775675255579ad25bc8b62f0"
   },
-  "path_map_sha256": "5a34878493c8066626c9603c681cb9a092bc6a7b06849f7f4827e835939e7ddb",
+  "path_map_sha256": "54101879cb01620ad3168b9f1293018a395735f499d968ae5666075b633160ca",
   "config_bindings_sha256": "eb9c21afc4a9b9b8d9047e8c8e4eeac7802bbe0104a8b56faf2377d15ddfae39",
   "source_inventory": [
     {
@@ -1326,7 +1326,7 @@
     },
     {
       "path": "examples/gradient_leakage_attacks/dlg_server.py",
-      "sha256": "4793c79bf80041c83b76742c45c72ea68b3e5dfce79a21a722a9d0075d53f14f",
+      "sha256": "ef41052820b450c4d7c469908d84e8959a9ca300a5daf186f28b3155bf218762",
       "family": "gradient-leakage",
       "owner": "P4-leakage",
       "consumer_owner": "P4-leakage",
@@ -1515,7 +1515,7 @@
     },
     {
       "path": "examples/gradient_leakage_attacks/utils/modules.py",
-      "sha256": "fd8658f74a2790081ac41bb2c7c0a42c176739f76862fb07eb102655587e56c5",
+      "sha256": "aac276ed6cf7fb7568b106036b79f235cf6e0cba95374d367f69005e7935ed90",
       "family": "gradient-leakage",
       "owner": "P4-leakage",
       "consumer_owner": "P4-leakage",

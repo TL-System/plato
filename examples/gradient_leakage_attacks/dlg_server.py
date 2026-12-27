@@ -743,7 +743,7 @@ class Server(fedavg.Server):
             for idx in range(int(math.ceil(dummy_data.shape[0] / batch_size))):
                 dummy_pred = patched_model(
                     dummy_data[idx * batch_size : (idx + 1) * batch_size],
-                    patched_model.parameters,
+                    patched_model.parameter_dict,
                 )
                 labels_ = labels[idx * batch_size : (idx + 1) * batch_size]
 
@@ -751,27 +751,27 @@ class Server(fedavg.Server):
 
                 grad = torch.autograd.grad(
                     loss,
-                    list(patched_model.parameters.values()),
+                    list(patched_model.parameter_dict.values()),
                     retain_graph=True,
                     create_graph=True,
                     only_inputs=True,
                 )
 
-                patched_model.parameters = OrderedDict(
+                patched_model.parameter_dict = OrderedDict(
                     (name, param - Config().parameters.optimizer.lr * grad_part)
                     for ((name, param), grad_part) in zip(
-                        patched_model.parameters.items(), grad
+                        patched_model.parameter_dict.items(), grad
                     )
                 )
         if self.use_updates:
-            patched_model.parameters = OrderedDict(
+            patched_model.parameter_dict = OrderedDict(
                 (name, param - param_origin)
                 for ((name, param), (name_origin, param_origin)) in zip(
-                    patched_model.parameters.items(),
-                    patched_model_origin.parameters.items(),
+                    patched_model.parameter_dict.items(),
+                    patched_model_origin.parameter_dict.items(),
                 )
             )
-        return list(patched_model.parameters.values())
+        return list(patched_model.parameter_dict.values())
 
     def fishing_attack(self, target_grad, target_weights, gt_labels):
         """The fishing attack (https://github.com/JonasGeiping/breaching)."""

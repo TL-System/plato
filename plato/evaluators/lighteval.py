@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from numbers import Real
 from pathlib import Path
-from typing import Any, Iterator, Protocol, cast
+from typing import Any, Generator, Protocol, cast
 
 from plato.config import Config
 from plato.evaluators import registry
@@ -317,7 +317,7 @@ def _resolve_model_reference(
 def _materialize_model_reference(
     request: EvaluationInput,
     progress: _ProgressReporter | None = None,
-) -> Iterator[LightevalModelReference]:
+) -> Generator[LightevalModelReference]:
     """Export current artifacts or independently copy configured local trees.
 
     Whole local directories are copied once per distinct source. This fallback
