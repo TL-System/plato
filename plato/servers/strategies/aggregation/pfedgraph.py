@@ -11,6 +11,7 @@ from typing import Sequence
 
 import torch
 
+from plato.servers.strategies.aggregation.fedavg import FedAvgAggregationStrategy
 from plato.servers.strategies.base import AggregationStrategy, ServerContext
 
 
@@ -141,11 +142,12 @@ class PFedGraphAggregationStrategy(AggregationStrategy):
                 getattr(server, "total_clients", 0) or self.total_clients or 0
             )
             if total_clients <= 0:
-                total_clients = max(update.client_id for update in updates) + 1
+                total_clients = max(update.client_id for update in updates)
             self.graph_matrix = self._init_graph_matrix(total_clients)
             self.total_clients = total_clients
 
-        selected_ids = [update.client_id for update in updates]
+        # Plato client IDs start at one. Only graph indices are zero-based.
+        selected_indices = [update.client_id - 1 for update in updates]
         total_samples = sum(update.report.num_samples for update in updates)
         if total_samples <= 0:
             sample_weights = torch.full(
@@ -165,17 +167,21 @@ class PFedGraphAggregationStrategy(AggregationStrategy):
         ]
 
         diff_matrix = self._compute_difference_matrix(weights_cpu)
-        self._update_graph_rows(selected_ids, diff_matrix, sample_weights)
+        self._update_graph_rows(selected_indices, diff_matrix, sample_weights)
 
-        aggregated_weights = self._aggregate_client_weights(weights_cpu, selected_ids)
+        aggregated_weights = [
+            self._weighted_average(
+                weights_cpu, self.graph_matrix[index, selected_indices], weights_cpu[0]
+            )
+            for index in selected_indices
+        ]
         server.update_client_model(aggregated_weights, updates)
 
         server.total_samples = total_samples
 
-        global_weights = self._aggregate_global_weights(
+        return self._weighted_average(
             aggregated_weights, sample_weights, baseline_weights
         )
-        return global_weights
 
     def _init_graph_matrix(self, total_clients: int) -> torch.Tensor:
         if total_clients <= 1:
@@ -227,7 +233,7 @@ class PFedGraphAggregationStrategy(AggregationStrategy):
 
     def _update_graph_rows(
         self,
-        selected_ids: list[int],
+        selected_indices: list[int],
         diff_matrix: torch.Tensor,
         sample_weights: torch.Tensor,
     ) -> None:
@@ -235,61 +241,31 @@ class PFedGraphAggregationStrategy(AggregationStrategy):
         if graph is None:
             raise RuntimeError("pFedGraph graph matrix has not been initialised.")
 
-        for row_idx, client_id in enumerate(selected_ids):
+        for row_idx, index in enumerate(selected_indices):
             difference_vector = diff_matrix[row_idx]
             candidate = sample_weights - difference_vector / (2.0 * self.alpha)
             projected = _project_to_simplex(candidate)
 
-            graph[client_id, :] = 0.0
-            graph[client_id, selected_ids] = projected
+            graph[index, :] = 0.0
+            graph[index, selected_indices] = projected
 
-    def _aggregate_client_weights(
-        self,
-        weights_cpu: list[dict[str, torch.Tensor]],
-        selected_ids: list[int],
-    ) -> list[dict[str, torch.Tensor]]:
-        graph = self.graph_matrix
-        if graph is None:
-            raise RuntimeError("pFedGraph graph matrix has not been initialised.")
-
-        aggregated_weights: list[dict[str, torch.Tensor]] = []
-        for client_id in selected_ids:
-            row = graph[client_id, selected_ids]
-            aggregated = {
-                name: torch.zeros_like(value) for name, value in weights_cpu[0].items()
-            }
-
-            for neighbor_idx, weight in enumerate(row):
-                neighbor_weights = weights_cpu[neighbor_idx]
-                for name in aggregated:
-                    aggregated[name] += neighbor_weights[name] * weight
-
-            aggregated_weights.append(aggregated)
-
-        return aggregated_weights
-
-    def _aggregate_global_weights(
-        self,
-        aggregated_weights: list[dict[str, torch.Tensor]],
-        sample_weights: torch.Tensor,
-        baseline_weights: dict[str, torch.Tensor],
+    @staticmethod
+    def _weighted_average(
+        models: list[dict[str, torch.Tensor]],
+        coefficients: torch.Tensor,
+        reference: dict[str, torch.Tensor],
     ) -> dict[str, torch.Tensor]:
-        global_weights = {
-            name: torch.zeros_like(tensor) for name, tensor in baseline_weights.items()
-        }
-
-        for idx, client_weights in enumerate(aggregated_weights):
-            weight = float(sample_weights[idx])
-            for name, tensor in client_weights.items():
-                global_weights[name] += (
-                    tensor.to(
-                        dtype=baseline_weights[name].dtype,
-                        device=baseline_weights[name].device,
-                    )
-                    * weight
-                )
-
-        return global_weights
+        """Accumulate fractional contributions before rounding integer buffers."""
+        result = {}
+        for name, tensor in reference.items():
+            average = sum(
+                model[name] * weight
+                for model, weight in zip(models, coefficients, strict=True)
+            )
+            result[name] = FedAvgAggregationStrategy._cast_tensor_like(
+                average.to(tensor.device), tensor
+            )
+        return result
 
 
 __all__ = ["PFedGraphAggregationStrategy"]
