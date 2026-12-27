@@ -2,7 +2,9 @@
 
 import asyncio
 import multiprocessing as mp
+import os
 import time
+from functools import partial
 
 import psutil
 import torch
@@ -11,11 +13,11 @@ from torch.utils.data import TensorDataset
 
 from plato.callbacks.client import ClientCallback
 from plato.callbacks.server import ServerCallback
-from plato.clients import simple
+from plato.clients import edge, simple
 from plato.config import Config
 from plato.datasources import base as datasource_base
 from plato.servers import base as server_base
-from plato.servers import fedavg
+from plato.servers import fedavg, fedavg_cs
 from tests.integration.startup_probe import CASE, SentinelError, emit
 
 
@@ -77,6 +79,8 @@ class ObserveClient(ClientCallback):
             emit("client_stall_entered", client_id=2)
             while True:
                 time.sleep(1)
+        if CASE == "socket_crash" and client.client_id == 2:
+            os._exit(19)
 
 
 class ObserveServer(ServerCallback):
@@ -93,6 +97,8 @@ class ObserveServer(ServerCallback):
             )
 
     def on_weights_aggregated(self, server, updates):
+        if CASE == "socket_handler":
+            raise ValueError("aggregation failed")
         emit("server_aggregate", weights=snapshot(server.algorithm.extract_weights()))
 
     def on_server_will_close(self, server, **kwargs):
@@ -148,6 +154,14 @@ def real_round():
     client = simple.Client(
         model=TinyModel, datasource=TinyDatasource, callbacks=[ObserveClient]
     )
+    if CASE == "socket_silos":
+        server = fedavg_cs.Server(model=TinyModel, callbacks=[ObserveServer])
+        server.run(
+            client=client,
+            edge_server=partial(fedavg_cs.Server, model=TinyModel),
+            edge_client=partial(edge.Client, model=TinyModel),
+        )
+        return
     server_class = (
         FailingServer
         if CASE == "socket_failure"

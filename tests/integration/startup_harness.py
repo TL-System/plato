@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import signal
@@ -10,6 +11,7 @@ import subprocess
 import sys
 import threading
 import time
+from contextlib import ExitStack
 from pathlib import Path
 
 import psutil
@@ -19,11 +21,25 @@ from plato.utils import toml_writer
 REPO = Path(__file__).resolve().parents[2]
 
 
-def available_port() -> int:
-    """Choose a loopback port; callers retry only confirmed bind collisions."""
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
+def available_port(*offsets: int) -> int:
+    """Choose a loopback port with space for any local edge servers."""
+    for _ in range(10):
+        with ExitStack() as stack:
+            sock = stack.enter_context(socket.socket())
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+            if port + max(offsets, default=0) > 65535:
+                continue
+            try:
+                for offset in offsets:
+                    edge = stack.enter_context(socket.socket())
+                    edge.bind(("127.0.0.1", port + offset))
+            except OSError as exc:
+                if exc.errno != errno.EADDRINUSE:
+                    raise
+            else:
+                return port
+    raise OSError("Could not reserve loopback ports for the edge servers.")
 
 
 def run_probe(
@@ -37,7 +53,7 @@ def run_probe(
 ) -> dict:
     """Drain output, retain process identities, and contain only owned processes."""
     directory.mkdir(parents=True)
-    port = available_port()
+    port = available_port(3, 4) if case == "socket_silos" else available_port()
     config = {
         "clients": {
             "type": "simple",
@@ -74,10 +90,12 @@ def run_probe(
     }
     if case.startswith("socket"):
         config["server"]["disable_clients"] = False
-    if case.startswith("edge") or case == "central":
+    if case.startswith("edge") or case in ("central", "socket_silos"):
         config["algorithm"] = {
-            **config["algorithm"], "cross_silo": True,
-            "total_silos": 1, "local_rounds": 1,
+            **config["algorithm"],
+            "cross_silo": True,
+            "total_silos": 2 if case == "socket_silos" else 1,
+            "local_rounds": 1,
         }
     toml_writer.dump(config, directory / "config.toml")
     env = {
