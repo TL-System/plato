@@ -7,7 +7,7 @@
     "harness_design_sha256": "0b01acff4e03d725f239af1fcc8d6f778fb1817ce69cb313f947391fcd14d502",
     "harness_review_sha256": "e97e3149a52639c9d13c7507d2e946eec50e1b0c775675255579ad25bc8b62f0"
   },
-  "path_map_sha256": "96cca020a43bd2cd920c19449800aa059e28f10c4106b614362b8e730aab7672",
+  "path_map_sha256": "95ddb32e47b361a82fd0ecdd9d04b01036232e76535bdacc0bc5e4487db08510",
   "config_bindings_sha256": "eb9c21afc4a9b9b8d9047e8c8e4eeac7802bbe0104a8b56faf2377d15ddfae39",
   "source_inventory": [
     {
@@ -930,7 +930,7 @@
     },
     {
       "path": "examples/customized_client_training/feddyn/feddyn_server.py",
-      "sha256": "fdeaf4167729a38e3f824e9be47d559e163fbcbb89ad52b24f3057811817318f",
+      "sha256": "2db6b6ffed078edb29a555e4b63c1b39f2ae851449c4d063f62e21416566efe8",
       "family": "feddyn",
       "owner": "P4-aggregation",
       "consumer_owner": "P4-aggregation",
@@ -1560,7 +1560,7 @@
     },
     {
       "path": "examples/model_pruning/fedscr/fedscr_server.py",
-      "sha256": "8fb28318cd8801aba09ca02b24af381baf304717a369bd2fb8bd646c62ac2124",
+      "sha256": "951c6213cbae04d7951db5e74dc43328d97eef35a126fe601c3f7ed5d8f312ff",
       "family": "fedscr",
       "owner": "P4-personalization",
       "consumer_owner": "P4-personalization",
@@ -2298,7 +2298,7 @@
     },
     {
       "path": "examples/secure_aggregation/maskcrypt/maskcrypt_server.py",
-      "sha256": "557e9be3ba6ce7d5fa4fbd6d95bdb01555c5b9357df934c964e3dead758e5a1a",
+      "sha256": "b3ffcc651bc1e5f05a80668b08fd90025bcbabac841dba495290823eb8a65601",
       "family": "maskcrypt",
       "owner": "P4-privacy-hierarchy",
       "consumer_owner": "P4-privacy-hierarchy",
@@ -2694,7 +2694,7 @@
     },
     {
       "path": "examples/split_learning/llm_split_learning/split_learning_server_attack.py",
-      "sha256": "e7600e6bc895a3c3ab54ede0eeab8403861f4ed2a01999491f202c8855636349",
+      "sha256": "27f657616f87dc12828d00c498fc47cbe9f315998db6bb4f07cb2556353ba58b",
       "family": "split-llm",
       "owner": "P4-split-hf",
       "consumer_owner": "P4-split-hf",
@@ -3225,7 +3225,7 @@
     },
     {
       "path": "examples/three_layer_fl/fedsaw/fedsaw_server.py",
-      "sha256": "35f49f64d8300d497d808dc4104c8bfe0e5ad70c9e93ddc3cbdde153c2a201f9",
+      "sha256": "ea2cec4969b9b46a23a2c0eac9d244a72e9bad61d99bb83c74663458adbc0fe9",
       "family": "fedsaw",
       "owner": "P4-privacy-hierarchy",
       "consumer_owner": "P4-privacy-hierarchy",
@@ -3378,7 +3378,7 @@
     },
     {
       "path": "examples/unlearning/knot/fedunlearning_server.py",
-      "sha256": "4940f65775c1b4290a2e3dfb2af825774341538c73fd9d0ca4883008d254371a",
+      "sha256": "ca6eb5f84d7cc790ffd8ba54278dc5630a9bd593fae1d7143fd064dd5e5d543c",
       "family": "knot",
       "owner": "P4-unlearning",
       "consumer_owner": "P4-unlearning",
@@ -3459,7 +3459,7 @@
     },
     {
       "path": "examples/unlearning/knot/knot_server.py",
-      "sha256": "08d5497406074a8e4adcf45a7fff42b4bc5d473d14bd22566a7a1c0871b9d46a",
+      "sha256": "101be4a55c8a9c1f5565b577566dd7e67565e61015b767c339014fdc20bf7347",
       "family": "knot",
       "owner": "P4-unlearning",
       "consumer_owner": "P4-unlearning",

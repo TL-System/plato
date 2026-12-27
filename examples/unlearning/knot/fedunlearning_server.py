@@ -68,6 +68,7 @@ class Server(fedavg.Server):
         trainer=None,
         **kwargs,
     ):
+        kwargs.setdefault("aggregation_strategy", KnotRetrainingAggregationStrategy())
         super().__init__(
             model=model,
             datasource=datasource,
@@ -75,8 +76,6 @@ class Server(fedavg.Server):
             trainer=trainer,
             **kwargs,
         )
-        self.aggregation_strategy = KnotRetrainingAggregationStrategy()
-
         self.retraining = False
 
         # A dictionary that maps client IDs to the first round when the server selected it

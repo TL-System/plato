@@ -1,5 +1,6 @@
 """Behavioral checks for maintained example input and scalar boundaries."""
 
+import asyncio
 import importlib.util
 import sys
 from pathlib import Path
@@ -10,6 +11,7 @@ import pytest
 import torch
 from torch.utils.data import Dataset
 
+from plato.config import Config
 from plato.servers.strategies.aggregation.fedavg import FedAvgAggregationStrategy
 
 EXAMPLES = Path(__file__).resolve().parents[2] / "examples"
@@ -25,12 +27,10 @@ def load_module(name, path):
 
 @pytest.fixture
 def knot_module(temp_config, monkeypatch):
-    from plato.servers import fedavg
-
-    # These checks exercise input conversion before any optional solver call.
-    # The optimizer and membership inference dependencies have separate profiles.
-    unlearning = ModuleType("fedunlearning_server")
-    setattr(unlearning, "Server", fedavg.Server)
+    # The optional clustering solver has its own qualification profile.
+    unlearning = load_module(
+        "fedunlearning_server", EXAMPLES / "unlearning/knot/fedunlearning_server.py"
+    )
     cvxopt = ModuleType("cvxopt")
 
     def matrix(values, size=None):
@@ -52,6 +52,35 @@ def knot_server(module):
     server.num_clusters = 2
     server.clients_similarity = {1: 0.25, 2: 0.75}
     return server
+
+
+@pytest.mark.parametrize("optimized", [False, True])
+def test_knot_aggregates_clusters_or_initial_optimization_round(knot_module, optimized):
+    algorithm = load_module(
+        "knot_algorithm", EXAMPLES / "unlearning/knot/knot_algorithm.py"
+    )
+    Config().server.clusters = 2
+    Config().server.do_test = False
+    Config().server.do_optimized_clustering = optimized
+    Config().clients.data_deletion_round = 10
+    server = knot_module.Server(
+        model=lambda: torch.nn.Linear(1, 1, bias=False), algorithm=algorithm.Algorithm
+    )
+    server.clusters = {1: 0, 2: 1}
+    server.configure()
+    server.current_round = 1
+    server.updates = [
+        SimpleNamespace(
+            client_id=client_id,
+            report=SimpleNamespace(num_samples=1),
+            payload={"weight": torch.tensor([[value]])},
+        )
+        for client_id, value in [(1, 3.0), (2, 7.0)]
+    ]
+    asyncio.run(server._aggregate_reports())
+    assert [
+        server.algorithm.extract_weights(client_id=i)["weight"].item() for i in (1, 2)
+    ] == pytest.approx([5, 5] if optimized else [3, 7])
 
 
 def test_knot_solver_assignment_uses_python_scalar_ids(knot_module):

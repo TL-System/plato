@@ -55,7 +55,7 @@ class KnotAggregationStrategy(FedAvgAggregationStrategy):
                 baseline_weights, weights_received, cluster_id=None
             )
             logging.info("[%s] Aggregating model weight deltas.", server)
-            deltas = await server.aggregate_deltas(updates, deltas_received)
+            deltas = await self.aggregate_deltas(updates, deltas_received, context)
             updated_weights = server.algorithm.update_weights(deltas)
             return updated_weights
 
@@ -98,7 +98,9 @@ class KnotAggregationStrategy(FedAvgAggregationStrategy):
                 cluster_weights,
                 cluster_id=cluster_id,
             )
-            deltas = await server.aggregate_deltas(cluster_updates, deltas_received)
+            deltas = await self.aggregate_deltas(
+                cluster_updates, deltas_received, context
+            )
             updated_weights = server.algorithm.update_weights(
                 deltas, cluster_id=cluster_id
             )

@@ -70,6 +70,13 @@ class FedAvgAggregationStrategy(AggregationStrategy):
         context: ServerContext,
     ) -> dict | None:
         """Aggregate weights directly when possible."""
+        # Delta-only subclasses must receive differences from the baseline.
+        cls = type(self)
+        if (
+            cls.aggregate_weights is FedAvgAggregationStrategy.aggregate_weights
+            and cls.aggregate_deltas is not FedAvgAggregationStrategy.aggregate_deltas
+        ):
+            return None
         if not updates and not weights_received:
             return copy.deepcopy(baseline_weights)
         return await self._weighted_average(
@@ -294,3 +301,20 @@ class FedAvgAggregationStrategy(AggregationStrategy):
             return np.rint(array).astype(reference.dtype, copy=False)
 
         return array.astype(reference.dtype, copy=False)
+
+
+class FedAvgDeltaPayloadStrategy(FedAvgAggregationStrategy):
+    """Average client-supplied deltas and add them to the current model."""
+
+    async def aggregate_weights(
+        self,
+        updates: list[SimpleNamespace],
+        baseline_weights: dict,
+        weights_received: list[dict],
+        context: ServerContext,
+    ) -> dict:
+        algorithm = context.algorithm
+        if algorithm is None:
+            raise RuntimeError("Delta payloads require a server algorithm.")
+        deltas = await self.aggregate_deltas(updates, weights_received, context)
+        return algorithm.update_weights(deltas)
