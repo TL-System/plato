@@ -41,7 +41,7 @@ def make_server():
     server = Server()
     server.trainer = trainer
     server.algorithm = fedavg.Algorithm(trainer)
-    server.clients = {100: {"sid": "worker", "client_id": 1}}
+    server.clients = {"worker": 1}
     setattr(server, "sio", SimpleNamespace(emit=AsyncMock()))
     return server
 
@@ -133,9 +133,7 @@ def test_simulated_client_writer_and_server_reader_do_not_alias_names(tmp_path):
             root = Path(Config.params["checkpoint_path"])
             paths.append(root / checkpoint_name(name, "client", 1, suffix=".pkl"))
             server = make_server()
-            server.clients[100]["client_id"] = 1
             server.training_clients[1] = {"id": 1, "starting_round": 1, "start_time": 0}
-            server.training_sids = ["worker"]
             server._assign_client("worker", 1)
             server.process_client_info = AsyncMock()
             report = SimpleNamespace(client_id=1, num_samples=2)

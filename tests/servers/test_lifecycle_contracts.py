@@ -126,8 +126,8 @@ def test_async_partial_round_replaces_only_idle_workers(temp_config, batched):
         server.total_clients = 4
         server.clients_per_round = 3 if batched else 2
         server.clients = {
-            100: {"sid": "slow", "client_id": 1},
-            200: {"sid": "idle", "client_id": 2},
+            "slow": 1,
+            "idle": 2,
         }
         server.current_round = 1
         server.selected_clients = [1, 2]
@@ -139,7 +139,6 @@ def test_async_partial_round_replaces_only_idle_workers(temp_config, batched):
                 "update_requested": False,
             }
         }
-        server.training_sids = ["slow"]
         server._assign_client("slow", 1)
         server.updates = [SimpleNamespace(client_id=2)]
         setattr(server, "sio", SimpleNamespace(emit=AsyncMock()))
@@ -152,7 +151,7 @@ def test_async_partial_round_replaces_only_idle_workers(temp_config, batched):
         assert server.training_clients[1]["starting_round"] == 1
         assert 1 not in server.selected_clients
         assert len(server.selected_clients) == server.clients_per_round - 1
-        assert server.training_sids == ["slow", "idle"]
+        assert list(server._session_assignments) == ["slow", "idle"]
         assert server._send.await_count == 1
         assert server._send.call_args.args[0] == "idle"
 

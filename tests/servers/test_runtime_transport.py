@@ -14,17 +14,15 @@ def assigned_server():
     server = fedavg.Server()
     server.comm_simulation = False
     server.clients = {
-        100: {"sid": "worker", "client_id": 7},
-        200: {"sid": "other", "client_id": 2},
+        "worker": 7,
+        "other": 2,
     }
     server.training_clients = {
         7: {"id": 7, "starting_round": 1, "start_time": 0},
         2: {"id": 2, "starting_round": 1, "start_time": 0},
     }
-    server.training_sids = ["worker", "other"]
-    if hasattr(server, "_assign_client"):
-        server._assign_client("worker", 7)
-        server._assign_client("other", 2)
+    server._assign_client("worker", 7)
+    server._assign_client("other", 2)
     return server
 
 
@@ -69,7 +67,7 @@ def test_unknown_or_stale_session_rejected_at_every_payload_stage(
         await server._client_report_arrived("other", 2, report_bytes(2))
         if sid == "stale":
             await server._client_report_arrived("worker", 7, report_bytes(7))
-            del server.clients[100]
+            del server.clients["worker"]
             session = "worker"
         else:
             session = sid
@@ -254,7 +252,7 @@ def test_socket_completion_round_boundaries_and_cleanup(temp_config, asynchronou
                 server._process_reports.assert_not_awaited()
         assert [u.client_id for u in server.updates] == [7, 2]
         assert server.training_clients == {}
-        assert server.training_sids == []
+        assert not server._session_assignments
         assert server._inbound_transfers == {}
         assert all(chunks == [] for chunks in server.client_chunks.values())
         assert server.reports["worker"].client_id == 7
@@ -272,8 +270,8 @@ def test_reused_worker_accepts_only_new_server_issued_assignment(temp_config):
     async def scenario():
         server = assigned_server()
         server.clients_per_round = 1
-        server.clients = {100: {"sid": "worker", "client_id": 1}}
-        server.training_sids = []
+        server.clients = {"worker": 1}
+        server._session_assignments.clear()
         server.training_clients = {}
         server.algorithm = SimpleNamespace(extract_weights=lambda: {"w": 0})
         server.sio = SimpleNamespace(emit=AsyncMock())
@@ -282,7 +280,7 @@ def test_reused_worker_accepts_only_new_server_issued_assignment(temp_config):
         for client_id in [7, 8]:
             server.choose_clients = lambda pool, count: [client_id]
             await server._select_clients()
-            assert server.clients[100]["client_id"] == client_id
+            assert server._session_assignments["worker"] == client_id
             if client_id == 8:
                 with pytest.raises(ValueError, match="assignment"):
                     await server._client_report_arrived("worker", 7, report_bytes(7))
@@ -303,10 +301,9 @@ def test_actual_urgent_request_and_writer_use_requested_logical_client(temp_conf
 
     async def scenario():
         server = assigned_server()
-        server.clients[100]["client_id"] = 9
-        server._session_assignments.clear()
+        server.clients["worker"] = 9
         server.training_clients = {}
-        server.training_sids = []
+        server._session_assignments.clear()
         server.selected_clients = [7]
         server.current_reported_clients = {7: True}
         server.current_round = 3
@@ -376,7 +373,7 @@ def test_all_buffered_stale_clients_receive_urgent_requests(temp_config):
     async def scenario():
         server = assigned_server()
         server.training_clients = {}
-        server.training_sids = []
+        server._session_assignments.clear()
         server.selected_clients = [7, 2]
         server.current_reported_clients = {7: True, 2: True}
         server.current_round = 3
@@ -412,13 +409,13 @@ def test_all_buffered_stale_clients_receive_urgent_requests(temp_config):
 def test_disconnect_cleans_urgent_assignment_without_touching_other_client(temp_config):
     async def scenario():
         server = assigned_server()
-        server.clients[100]["client_id"] = 9
+        server.clients["worker"] = 9
         server.training_clients[9] = {"id": 9}
-        server._close = AsyncMock()
         await server._client_report_arrived("worker", 7, report_bytes(7))
-        await server._client_disconnected("worker")
+        with pytest.raises(RuntimeError, match="disconnected"):
+            await server._client_disconnected("worker")
         assert set(server.training_clients) == {2, 9}
-        assert server.training_sids == ["other"]
+        assert server._session_assignments == {"other": 2}
         assert server.reports == server.client_chunks == server.client_payload == {}
         with pytest.raises(ValueError, match="assignment"):
             await server._client_report_arrived("worker", 7, report_bytes(7))
@@ -436,22 +433,22 @@ def test_cross_silo_edge_identity_follows_actual_central_selection(
 
     async def scenario():
         server = assigned_server()
-        server.clients = {100: {"sid": "edge", "client_id": 1}}
+        server.clients = {"edge": 3}
         server.clients_per_round = 1
         server.training_clients = {}
-        server.training_sids = []
+        server._session_assignments.clear()
         server.algorithm = SimpleNamespace(extract_weights=lambda: {"w": 0})
         server.sio = SimpleNamespace(emit=AsyncMock())
         server._send = AsyncMock()
         server._process_clients = AsyncMock()
         await server._select_clients()
-        report = pickle.loads(report_bytes(100))
+        report = pickle.loads(report_bytes(3))
         report.edge_server_comm_overhead = 7
-        await server._client_report_arrived("edge", 100, pickle.dumps(report))
+        await server._client_report_arrived("edge", 3, pickle.dumps(report))
         await server._client_chunk_arrived("edge", pickle.dumps({"w": 1}))
-        await server._client_payload_arrived("edge", 100)
-        await server._client_payload_done("edge", 100)
-        assert server._process_clients.call_args.args[0][2]["client_id"] == 100
+        await server._client_payload_arrived("edge", 3)
+        await server._client_payload_done("edge", 3)
+        assert server._process_clients.call_args.args[0][2]["client_id"] == 3
         assert server.comm_overhead >= 7
 
     asyncio.run(scenario())

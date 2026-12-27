@@ -1,0 +1,223 @@
+"""Registration, recovery and stopping criteria for separate devices."""
+
+import asyncio
+import pickle
+import random
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
+
+import pytest
+
+from plato.config import Config
+from tests.servers.test_runtime_review_regressions import _complete, _report, _server
+
+
+def devices():
+    from plato.servers import base
+
+    Config().server.disable_clients = True
+    Config().clients.total_clients = 5
+    server = _server()
+    base.Server.configure(server)
+    server.prng_state = random.Random(3).getstate()
+    server.algorithm = SimpleNamespace(extract_weights=lambda: {"w": 0})
+    server.sio = SimpleNamespace(emit=AsyncMock(), disconnect=AsyncMock())
+    server._send = AsyncMock()
+    server._process_reports = AsyncMock()
+    server.wrap_up = AsyncMock()
+    server._close = AsyncMock()
+    return server, base.ServerEvents("/", server)
+
+
+async def register(events, sid, client_id, pid=None):
+    await events.on_client_alive(sid, {"id": client_id, "pid": pid or client_id})
+
+
+def test_device_admission_and_routing_ignore_worker_limit_and_pid(temp_config):
+    async def scenario():
+        Config().trainer.max_concurrency = 1
+        server, events = devices()
+        await register(events, "second", 2, pid=1)
+        assert server.current_round == 0
+        await register(events, "fifth", 5, pid=1)
+        assert server.current_round == 1
+        assert set(server.clients_pool) == {2, 5}
+        assert server._session_assignments == {"second": 2, "fifth": 5}
+        assert not server.comm_simulation
+        assert {call.args[0] for call in server._send.await_args_list} == {
+            "second",
+            "fifth",
+        }
+        assert server.ping_interval + server.ping_timeout <= 60
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    "async_mode,simulate", [(False, False), (True, False), (True, True)]
+)
+@pytest.mark.parametrize("report_first", [True, False])
+def test_device_loss_completes_remaining_work(
+    temp_config, async_mode, simulate, report_first
+):
+    async def scenario():
+        Config().clients.comm_simulation = False
+        server, events = devices()
+        server.asynchronous_mode = async_mode
+        server.simulate_wall_time = simulate
+        server.minimum_clients = 2
+        await register(events, "a", 2)
+        await register(events, "b", 5)
+        aggregated = []
+
+        async def process():
+            aggregated.append([u.client_id for u in server.updates])
+
+        server._process_reports = process
+        if report_first:
+            await _complete(server, "a", 2)
+        await events.on_disconnect("b")
+        if not report_first:
+            assert not aggregated
+            await _complete(server, "a", 2)
+        assert aggregated == [[2]]
+        assert server.current_round == 2
+        assert server._session_assignments == {"a": 2}
+        await register(events, "back", 5)
+        assert server._session_assignments == {"a": 2}
+        await _complete(server, "a", 2)
+        assert server._session_assignments == {"a": 2, "back": 5}
+
+    asyncio.run(scenario())
+
+
+def test_empty_round_restarts_when_one_device_returns(temp_config):
+    async def scenario():
+        Config().clients.comm_simulation = False
+        server, events = devices()
+        await register(events, "a", 2)
+        await register(events, "b", 5)
+        await events.on_disconnect("a")
+        await events.on_disconnect("b")
+        server._process_reports.assert_not_awaited()
+        await register(events, "back", 5)
+        assert server._session_assignments == {"back": 5}
+        assert server.current_round == 1
+        await _complete(server, "back", 5)
+        server._process_reports.assert_awaited_once()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    "kind", ["identity", "pickle", "limit", "timeout", "timing", "s3_timeout"]
+)
+def test_bad_upload_disconnects_only_its_sender(temp_config, monkeypatch, kind):
+    async def scenario():
+        Config().clients.comm_simulation = False
+        Config().server.payload_timeout = 0.05
+        Config().server.max_payload_bytes = 32
+        server, events = devices()
+        await register(events, "a", 2)
+        await register(events, "b", 5)
+        server.sio.disconnect.side_effect = events.on_disconnect
+        server._stop = Mock()
+        claimed = 5 if kind != "identity" else 2
+        report = _report(5)
+        if kind == "timing":
+            del report.comm_time
+        await events.trigger_event(
+            "client_report", "b", {"id": claimed, "report": pickle.dumps(report)}
+        )
+        if kind == "timing":
+            await events.trigger_event("chunk", "b", {"data": pickle.dumps({"w": 5})})
+            await events.trigger_event("client_payload", "b", {"id": 5})
+            await events.trigger_event("client_payload_done", "b", {"id": 5})
+        if kind == "s3_timeout":
+            server.s3_client = Mock()
+            monkeypatch.setattr(
+                "plato.servers.base.receive_s3_payload",
+                AsyncMock(side_effect=TimeoutError),
+            )
+            await events.trigger_event(
+                "client_payload_done",
+                "b",
+                {"id": 5, "s3_key": "client_payload_5_ABC123"},
+            )
+        if kind in ("pickle", "limit"):
+            raw = b"broken" if kind == "pickle" else b"x" * 33
+            await events.trigger_event("chunk", "b", {"data": raw})
+            if kind == "pickle":
+                await events.trigger_event("client_payload", "b", {"id": 5})
+        if kind == "timeout":
+            await asyncio.sleep(0.1)
+        server._stop.assert_not_called()
+        server.sio.disconnect.assert_awaited_once_with("b")
+        assert server._session_assignments == {"a": 2}
+        assert not server._inbound_transfers
+        await _complete(server, "a", 2)
+        server._process_reports.assert_awaited_once()
+
+    asyncio.run(scenario())
+
+
+def test_async_round_never_assigns_an_occupied_worker(temp_config):
+    async def scenario():
+        server = _server()
+        server.comm_simulation = False
+        server.asynchronous_mode = True
+        server.total_clients = 5
+        server.clients_per_round = 3
+        server.algorithm = SimpleNamespace(extract_weights=lambda: {})
+        server.sio = SimpleNamespace(emit=AsyncMock())
+        server._send = AsyncMock()
+        server.current_round = 1
+        from plato.servers import base
+
+        events = base.ServerEvents("/", server)
+        await register(events, "slow", 2)
+        await register(events, "idle", 3)
+        server.training_clients = {2: {"id": 2, "starting_round": 1}}
+        server._assign_client("slow", 2)
+        await server._select_clients()
+        assert server._send.await_count == 1
+        assert server._send.call_args.args[0] == "idle"
+        assert server._session_assignments["slow"] == 2
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("timeout", [0, -1, True, "bad", float("inf"), float("nan")])
+def test_device_wait_must_be_bounded(temp_config, timeout):
+    Config().server.device_wait_timeout = timeout
+    with pytest.raises(ValueError, match="device_wait_timeout"):
+        devices()
+
+
+def test_empty_round_waits_without_selecting_from_an_empty_pool(temp_config):
+    async def scenario():
+        server, events = devices()
+        await register(events, "a", 2)
+        await register(events, "b", 5)
+        server.choose_clients = Mock()
+        await events.on_disconnect("a")
+        await events.on_disconnect("b")
+        server.choose_clients.assert_not_called()
+        assert server._device_wait is not None
+
+    asyncio.run(scenario())
+
+
+def test_aggregation_type_error_on_last_disconnect_reaches_caller(temp_config):
+    async def scenario():
+        server, events = devices()
+        await register(events, "a", 2)
+        await register(events, "b", 5)
+        await _complete(server, "a", 2)
+        failure = TypeError("aggregation failed")
+        server._process_reports.side_effect = failure
+        server._stop = Mock()
+        await events.trigger_event("disconnect", "b", "transport error")
+        server._stop.assert_called_once_with(failure)
+
+    asyncio.run(scenario())
