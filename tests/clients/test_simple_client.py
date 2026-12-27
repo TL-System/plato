@@ -205,3 +205,15 @@ def test_client_disconnect_type_error_reaches_caller(temp_config, monkeypatch):
     monkeypatch.setattr("socketio.AsyncClient", Mock(return_value=sio))
     with pytest.raises(TypeError, match="cleanup failed"):
         asyncio.run(client.start_client())
+
+
+def test_device_finds_local_silo_by_registered_id(temp_config):
+    Config().server.disable_clients = True
+    Config().clients.total_clients = 5
+    Config().clients.per_round = 2
+    Config().trainer.max_concurrency = 1
+    Config().algorithm.cross_silo = True
+    Config().algorithm.total_silos = 2
+    client = _build_client()
+    client.client_id = 5
+    assert client.get_edge_server_id() == 7
