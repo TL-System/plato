@@ -699,88 +699,88 @@ class Server:
                     "update_requested": False,
                 }
 
-                logging.info(
-                    "[%s] Selecting client #%d for training.",
-                    self,
-                    self.selected_client_id,
-                )
-
-                server_response = {
-                    "id": self.selected_client_id,
-                    "current_round": self.current_round,
-                }
-                server_response = self.customize_server_response(
-                    server_response, client_id=self.selected_client_id
-                )
-
-                algorithm = self.require_algorithm()
-                payload = algorithm.extract_weights()
-                payload = self.customize_server_payload(payload)
-
-                if self.comm_simulation:
-                    logging.info(
-                        "[%s] Sending the current model to client #%d (simulated).",
-                        self,
-                        self.selected_client_id,
-                    )
-
-                    # First apply outbound processors, if any
-                    if self.outbound_processor is not None:
-                        payload = self.outbound_processor.process(payload)
-
-                    model_name = (
-                        Config().trainer.model_name
-                        if hasattr(Config().trainer, "model_name")
-                        else "custom"
-                    )
-                    checkpoint_root = Config().params["checkpoint_path"]
-                    payload_filename = checkpoint_path(
-                        checkpoint_root,
-                        checkpoint_name(
-                            model_name, self.selected_client_id, suffix=".pkl"
-                        ),
-                    )
-
-                    with open(payload_filename, "wb") as payload_file:
-                        pickle.dump(payload, payload_file)
-
-                    server_response["payload_filename"] = payload_filename
-
-                    payload_size = sys.getsizeof(pickle.dumps(payload)) / 1024**2
-
-                    logging.info(
-                        "[%s] Sending %.2f MB of payload data to client #%d (simulated).",
-                        self,
-                        payload_size,
-                        self.selected_client_id,
-                    )
-
-                    self.comm_overhead += payload_size
-
-                    # Compute the communication time to transfer the current global model to client
-                    self.downlink_comm_time[self.selected_client_id] = payload_size / (
-                        (self.downlink_bandwidth / 8) / len(self.selected_clients)
-                    )
-
-                # Send the server response as metadata to the clients (payload to follow)
-                await self._require_sio().emit(
-                    "payload_to_arrive", {"response": server_response}, room=sid
-                )
-
-                if not self.comm_simulation:
-                    # Send the server payload to the client
-                    logging.info(
-                        "[%s] Sending the current model to client #%d.",
-                        self,
-                        selected_client_id,
-                    )
-
-                    await self._send(sid, payload, selected_client_id)
+                await self._send_assignment(sid, selected_client_id)
 
             self.clients_selected(self.selected_clients)
             self.callback_handler.call_event(
                 "on_clients_selected", self, self.selected_clients
             )
+
+    async def _send_assignment(self, sid: str, selected_client_id: int) -> None:
+        logging.info(
+            "[%s] Selecting client #%d for training.",
+            self,
+            selected_client_id,
+        )
+
+        server_response = {
+            "id": selected_client_id,
+            "current_round": self.current_round,
+        }
+        server_response = self.customize_server_response(
+            server_response, client_id=selected_client_id
+        )
+
+        algorithm = self.require_algorithm()
+        payload = algorithm.extract_weights()
+        payload = self.customize_server_payload(payload)
+
+        if self.comm_simulation:
+            logging.info(
+                "[%s] Sending the current model to client #%d (simulated).",
+                self,
+                selected_client_id,
+            )
+
+            # First apply outbound processors, if any
+            if self.outbound_processor is not None:
+                payload = self.outbound_processor.process(payload)
+
+            model_name = (
+                Config().trainer.model_name
+                if hasattr(Config().trainer, "model_name")
+                else "custom"
+            )
+            checkpoint_root = Config().params["checkpoint_path"]
+            payload_filename = checkpoint_path(
+                checkpoint_root,
+                checkpoint_name(model_name, selected_client_id, suffix=".pkl"),
+            )
+
+            with open(payload_filename, "wb") as payload_file:
+                pickle.dump(payload, payload_file)
+
+            server_response["payload_filename"] = payload_filename
+
+            payload_size = sys.getsizeof(pickle.dumps(payload)) / 1024**2
+
+            logging.info(
+                "[%s] Sending %.2f MB of payload data to client #%d (simulated).",
+                self,
+                payload_size,
+                selected_client_id,
+            )
+
+            self.comm_overhead += payload_size
+
+            self.downlink_comm_time[selected_client_id] = payload_size / (
+                (self.downlink_bandwidth / 8) / len(self.selected_clients)
+            )
+
+        # Send the server response as metadata to the clients (payload to follow)
+        await self._require_sio().emit(
+            "payload_to_arrive", {"response": server_response}, room=sid
+        )
+
+        if not self.comm_simulation:
+            # Send the server payload to the client
+            logging.info(
+                "[%s] Sending the current model to client #%d.",
+                self,
+                selected_client_id,
+            )
+
+            await self._send(sid, payload, selected_client_id)
 
     def choose_clients(self, clients_pool, clients_count):
         """Chooses a subset of clients to participate in each round."""
