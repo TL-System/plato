@@ -51,7 +51,7 @@ from plato.servers import fedavg
 from plato.servers.strategies.aggregation.fedavg import FedAvgAggregationStrategy
 from plato.utils import csv_processor
 
-cross_entropy = torch.nn.CrossEntropyLoss(reduce="mean")
+cross_entropy = torch.nn.CrossEntropyLoss(reduction="mean")
 tt = transforms.ToPILImage()
 
 partition_size = Config().data.partition_size

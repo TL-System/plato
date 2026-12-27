@@ -1420,6 +1420,7 @@ dependencies = [
     { name = "lpips" },
     { name = "matplotlib" },
     { name = "plato-learn" },
+    { name = "torchmetrics" },
 ]
 
 [package.metadata]
@@ -1427,6 +1428,7 @@ requires-dist = [
     { name = "lpips", specifier = ">=0.1.4" },
     { name = "matplotlib", specifier = ">=3.11.2" },
     { name = "plato-learn", editable = "." },
+    { name = "torchmetrics", specifier = ">=1.9.0" },
 ]
 
 [[package]]
