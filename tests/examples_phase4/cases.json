@@ -7,7 +7,7 @@
     "harness_design_sha256": "0b01acff4e03d725f239af1fcc8d6f778fb1817ce69cb313f947391fcd14d502",
     "harness_review_sha256": "e97e3149a52639c9d13c7507d2e946eec50e1b0c775675255579ad25bc8b62f0"
   },
-  "path_map_sha256": "54101879cb01620ad3168b9f1293018a395735f499d968ae5666075b633160ca",
+  "path_map_sha256": "d791610a04b862ad1a5a4a760b751c03b57db16aefe46a5cd785456dba002c53",
   "config_bindings_sha256": "eb9c21afc4a9b9b8d9047e8c8e4eeac7802bbe0104a8b56faf2377d15ddfae39",
   "source_inventory": [
     {
@@ -2928,7 +2928,7 @@
     },
     {
       "path": "examples/ssl/configs/mocov2_CIFAR10_resnet18.toml",
-      "sha256": "ec9616844854c7c7856f656f7ac8b63809a7cb6de6e7975b79b0313f2f5e9c12",
+      "sha256": "a078511b6371b75da0b73dcb42a25554b0e0f13df068ae58d2f79416aacf96d8",
       "family": "ssl-config-includes",
       "owner": "P4-ssl",
       "consumer_owner": "P4-ssl",
@@ -3144,7 +3144,7 @@
     },
     {
       "path": "examples/ssl/smog/smog_model.py",
-      "sha256": "62debeb1968460572bb906d05ae7ed97a4e9e7d0d36350546ccc94d982f0d205",
+      "sha256": "b2d4aaad9d6e2fdb744d8860e673cf7a9568fca49781d838a98ee125f066bb80",
       "family": "ssl-smog",
       "owner": "P4-ssl",
       "consumer_owner": "P4-ssl",
@@ -3153,7 +3153,7 @@
     },
     {
       "path": "examples/ssl/smog/smog_trainer.py",
-      "sha256": "907e844c29cda06773122ae69187a6d86a7d437f9e1148bf9665d3470ebd7b6e",
+      "sha256": "b299557116cb749d67a33458ec19d6947c998b9ffa7d3e643d9d5f0eb14c10c8",
       "family": "ssl-smog",
       "owner": "P4-ssl",
       "consumer_owner": "P4-ssl",

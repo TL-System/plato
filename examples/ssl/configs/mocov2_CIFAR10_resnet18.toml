@@ -81,7 +81,7 @@ milestone_steps = "80ep,120ep"
 
 [parameters.loss_criterion]
 temperature = 0.2
-memory_bank_size = 4096
+memory_bank_size = [4096, 256]
 
 [parameters.model]
 num_classes = 10

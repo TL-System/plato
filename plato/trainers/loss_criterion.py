@@ -36,7 +36,6 @@ _SSL_LOSS_CRITERION_NAMES = {
     "PMSNCustomLoss": "PMSNCustomLoss",
     "SwaVLoss": "SwaVLoss",
     "PMSNLoss": "PMSNLoss",
-    "SymNegCosineSimilarityLoss": "SymNegCosineSimilarityLoss",
     "TiCoLoss": "TiCoLoss",
     "VICRegLoss": "VICRegLoss",
     "VICRegLLoss": "VICRegLLoss",

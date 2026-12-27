@@ -97,8 +97,7 @@ class SMoG(nn.Module):
 
     def reset_group_features(self, memory_bank):
         """Reset the group features based on the clusters."""
-        features = memory_bank.bank
-        group_features = self._cluster_features(features.t())
+        group_features = self._cluster_features(memory_bank.bank)
         self.smog.set_group_features(group_features)
 
     def reset_momentum_weights(self):
