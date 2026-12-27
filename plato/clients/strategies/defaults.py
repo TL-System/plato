@@ -18,7 +18,7 @@ import sys
 import time
 import uuid
 from types import SimpleNamespace
-from typing import Any, Dict, Optional, Tuple
+from typing import Any
 
 from plato.algorithms import registry as algorithms_registry
 from plato.clients.strategies.base import (

@@ -15,7 +15,7 @@ import os
 import pickle
 import sys
 from collections.abc import Iterable, Sequence
-from typing import Any, Optional
+from typing import Any
 
 import socketio
 

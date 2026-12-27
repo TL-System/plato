@@ -9,7 +9,6 @@ import shlex
 import subprocess
 import sys
 import tomllib
-from collections import OrderedDict
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -324,7 +323,7 @@ def run_failed_worker_scenario(root, mode):
                 "stale": StaleStateTrainer,
                 "model-save": ModelSaveFailureTrainer,
             }[mode]
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="Training .*client 1"):
             local_round(
                 client,
                 [scalar_controls(1.0), scalar_controls(3.0)],
