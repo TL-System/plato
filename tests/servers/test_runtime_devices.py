@@ -109,10 +109,8 @@ def test_empty_round_restarts_when_one_device_returns(temp_config):
     asyncio.run(scenario())
 
 
-@pytest.mark.parametrize(
-    "kind", ["identity", "pickle", "limit", "timeout", "timing", "s3_timeout"]
-)
-def test_bad_upload_disconnects_only_its_sender(temp_config, monkeypatch, kind):
+@pytest.mark.parametrize("kind", ["identity", "pickle", "limit", "timeout", "timing"])
+def test_bad_upload_disconnects_only_its_sender(temp_config, kind):
     async def scenario():
         Config().clients.comm_simulation = False
         Config().server.payload_timeout = 0.05
@@ -133,17 +131,6 @@ def test_bad_upload_disconnects_only_its_sender(temp_config, monkeypatch, kind):
             await events.trigger_event("chunk", "b", {"data": pickle.dumps({"w": 5})})
             await events.trigger_event("client_payload", "b", {"id": 5})
             await events.trigger_event("client_payload_done", "b", {"id": 5})
-        if kind == "s3_timeout":
-            server.s3_client = Mock()
-            monkeypatch.setattr(
-                "plato.servers.base.receive_s3_payload",
-                AsyncMock(side_effect=TimeoutError),
-            )
-            await events.trigger_event(
-                "client_payload_done",
-                "b",
-                {"id": 5, "s3_key": "client_payload_5_ABC123"},
-            )
         if kind in ("pickle", "limit"):
             raw = b"broken" if kind == "pickle" else b"x" * 33
             await events.trigger_event("chunk", "b", {"data": raw})
@@ -157,6 +144,56 @@ def test_bad_upload_disconnects_only_its_sender(temp_config, monkeypatch, kind):
         assert not server._inbound_transfers
         await _complete(server, "a", 2)
         server._process_reports.assert_awaited_once()
+
+    asyncio.run(scenario())
+
+
+def test_slow_s3_transfer_does_not_block_another_upload(temp_config, monkeypatch):
+    async def scenario():
+        server, events = devices()
+        server.s3_client = Mock()
+        server.sio.disconnect.side_effect = events.on_disconnect
+        server._stop = Mock()
+        started = asyncio.Event()
+        release = asyncio.Event()
+
+        async def slow_read(*args):
+            started.set()
+            await release.wait()
+            raise TimeoutError
+
+        monkeypatch.setattr("plato.servers.base.receive_s3_payload", slow_read)
+        await register(events, "a", 2)
+        await register(events, "b", 5)
+        for sid, client_id in [("a", 2), ("b", 5)]:
+            await events.trigger_event(
+                "client_report",
+                sid,
+                {"id": client_id, "report": pickle.dumps(_report(client_id))},
+            )
+
+        download = asyncio.create_task(
+            events.trigger_event(
+                "client_payload_done",
+                "b",
+                {"id": 5, "s3_key": "client_payload_5_ABC123"},
+            )
+        )
+        try:
+            async with asyncio.timeout(2):
+                await started.wait()
+                await events.trigger_event("chunk", "a", {"data": pickle.dumps(2)})
+                await events.trigger_event("client_payload", "a", {"id": 2})
+                await events.trigger_event("client_payload_done", "a", {"id": 2})
+                assert [u.client_id for u in server.updates] == [2]
+        finally:
+            release.set()
+            await download
+        server._stop.assert_not_called()
+        server.sio.disconnect.assert_awaited_once_with("b")
+        server._process_reports.assert_awaited_once()
+        assert server._session_assignments == {"a": 2}
+        assert not server._inbound_transfers
 
     asyncio.run(scenario())
 

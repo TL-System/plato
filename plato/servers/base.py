@@ -65,15 +65,14 @@ class ServerEvents(socketio.AsyncNamespace):
         if handler is None or server._closing:
             return
         try:
-            async with server._round_lock:
-                if server._closing:
-                    return
-                if event not in ("connect", "disconnect"):
-                    if len(args) != 2 or not isinstance(args[1], dict):
-                        raise TransferError(f"Invalid {event} message.")
-                    if event != "chunk" and type(args[1].get("id")) is not int:
-                        raise TransferError("Expected an integer client id.")
-                return await handler(*args)
+            if event not in ("connect", "disconnect"):
+                if len(args) != 2 or not isinstance(args[1], dict):
+                    raise TransferError(f"Invalid {event} message.")
+                if event != "chunk" and type(args[1].get("id")) is not int:
+                    raise TransferError("Expected an integer client id.")
+            if event in ("client_alive", "disconnect"):
+                return await server._run_round_action(handler, *args)
+            return await handler(*args)
         except TransferError as exc:
             # disconnect() dispatches another event and must run outside the lock.
             await server._reject_client(args[0], str(exc))
@@ -796,14 +795,18 @@ class Server:
     def _debug(self) -> bool:
         return getattr(getattr(Config(), "general", None), "debug", True)
 
+    async def _run_round_action(self, action, *args) -> None:
+        """Serialize round transitions while allowing independent uploads."""
+        async with self._round_lock:
+            if not self._closing:
+                await action(*args)
+
     async def _periodic(self, periodic_interval):
         """Runs _periodic_task() periodically on the server. The time interval between
         its execution is defined in 'server:periodic_interval'.
         """
         while not self._closing:
-            async with self._round_lock:
-                if not self._closing:
-                    await self._periodic_task()
+            await self._run_round_action(self._periodic_task)
             await asyncio.sleep(periodic_interval)
 
     async def _periodic_task(self):
@@ -1051,7 +1054,8 @@ class Server:
                 self.uplink_bandwidth / 8
             )
 
-            await self.process_client_info(client_id, sid)
+            transfer.timer.cancel()
+            await self._run_round_action(self.process_client_info, client_id, sid)
 
     async def _client_chunk_arrived(self, sid, data) -> None:
         """Upon receiving a chunk of data from a client."""
@@ -1123,7 +1127,8 @@ class Server:
 
         self.comm_overhead += payload_size / 1024**2
 
-        await self.process_client_info(client_id, sid)
+        transfer.timer.cancel()
+        await self._run_round_action(self.process_client_info, client_id, sid)
 
     async def process_client_info(self, client_id, sid):
         """Processes the received metadata information from a reporting client."""

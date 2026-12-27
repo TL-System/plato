@@ -143,17 +143,15 @@ def test_batched_shared_worker_completes_every_urgent_response(temp_config):
 
         async def send(sid, payload, client_id):
             normal.append((server.current_round, client_id))
-            if server.current_round <= 3:
-                await _complete(
-                    server,
-                    sid,
-                    client_id,
-                    _report(client_id, {7: 100, 2: 101, 9: 1}[client_id]),
-                )
 
         server._send = send
         await server._select_clients()
-        assert normal == [(1, 7), (1, 2), (1, 9), (2, 9), (3, 9)]
+        expected = [(1, 7), (1, 2), (1, 9), (2, 9), (3, 9)]
+        for number, client_id in expected:
+            assert normal[-1] == (number, client_id)
+            duration = {7: 100, 2: 101, 9: 1}[client_id]
+            await _complete(server, "worker", client_id, _report(client_id, duration))
+        assert normal == expected
 
         def requests():
             return [

@@ -46,17 +46,17 @@ async def _batched_urgent_server():
 
     async def send(sid, payload, client_id):
         normal.append((server.current_round, sid, client_id))
-        if server.current_round <= 4:
-            duration = (
-                {7: 100, 2: 101, 8: 102, 9: 1}[client_id]
-                if server.current_round <= 3
-                else 1
-            )
-            await _complete(server, sid, client_id, _report(client_id, duration))
 
     server._send = send
     await server._select_clients()
-    assert [client_id for _, _, client_id in normal] == [7, 2, 8, 9, 9, 9]
+    # A worker answers after the assignment has been dispatched.
+    expected = [7, 2, 8, 9, 9, 9]
+    for index, client_id in enumerate(expected):
+        _, sid, assigned = normal[index]
+        assert assigned == client_id
+        duration = {7: 100, 2: 101, 8: 102, 9: 1}[client_id]
+        await _complete(server, sid, client_id, _report(client_id, duration))
+    assert len(normal) == len(expected)
     assert server._session_assignments == {"lost": 7, "survivor": 2}
     return server, normal, aggregates
 
@@ -117,6 +117,9 @@ def test_batched_urgent_loss_recovers_with_completed_reports(
                 assert deferred_token in server._queued_payload_bytes
                 assert server._buffered_inbound_bytes() == retained
                 await _complete(server, "survivor", 2, _report(2, 2, True))
+            for client_id in [7, 2, 8, 9]:
+                assert server._session_assignments == {"survivor": client_id}
+                await _complete(server, "survivor", client_id)
             state = {
                 "survivor_first": survivor_first,
                 "round": server.current_round,
