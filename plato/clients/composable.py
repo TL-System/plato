@@ -39,11 +39,33 @@ class ComposableClientEvents(socketio.AsyncClientNamespace):
     def __init__(self, namespace: str, core: ComposableClient) -> None:
         super().__init__(namespace)
         self.core = core
+        self._processing = asyncio.Lock()
+
+    async def trigger_event(self, event: str, *args: Any) -> Any:
+        """Surface handler failures to the caller waiting on the connection."""
+        try:
+            if event in ("connect", "disconnect", "connect_error", "client_error"):
+                return await super().trigger_event(event, *args)
+            # A new assignment can arrive while a previous connection's
+            # training thread is still using the same model.
+            async with self._processing:
+                return await super().trigger_event(event, *args)
+        except Exception as exc:
+            LOGGER.exception("Client failed while handling %s.", event)
+            self.core.context.state.setdefault("socket_error", exc)
+            if event != "disconnect":
+                await self.core.context.sio.disconnect()
+
+    async def on_client_error(self, data: dict) -> None:
+        """The server refused this registration or transfer."""
+        raise ConnectionError(data["message"])
 
     async def on_connect(self) -> None:
         await self.core.reset_disconnect_state()
         owner = self.core.owner
         LOGGER.info("[Client #%d] Connected to the server.", owner.client_id)
+        await self.core.context.sio.emit("client_alive", {"id": owner.client_id})
+        LOGGER.info("[Client #%d] Waiting to be selected.", owner.client_id)
 
     async def on_disconnect(self, reason: Any | None = None) -> None:
         try:
@@ -250,7 +272,8 @@ class ComposableClient:
                 self.owner.edge_server_id,
             )
         else:
-            await asyncio.sleep(5)
+            if not getattr(Config().server, "disable_clients", False):
+                await asyncio.sleep(5)
             LOGGER.info("[%s] Contacting the server.", self.owner)
 
         client_cfg = getattr(Config(), "clients", object())
@@ -279,17 +302,13 @@ class ComposableClient:
                 uri = f"{uri}:{Config().server.port}"
 
         LOGGER.info("[%s] Connecting to the server at %s.", self.owner, uri)
+        self._sync_owner_from_context(("sio", "s3_client"))
         await self.context.sio.connect(uri, wait_timeout=600)
-        await self.context.sio.emit(
-            "client_alive", {"pid": os.getpid(), "id": self.context.client_id}
-        )
-
-        LOGGER.info("[Client #%d] Waiting to be selected.", self.context.client_id)
-
-        self._sync_owner_from_context()
 
         try:
             await self.context.sio.wait()
+            if error := self.context.state.pop("socket_error", None):
+                raise error
         except asyncio.CancelledError:
             LOGGER.info(
                 "[Client #%d] Socket wait task cancelled; shutting down.",
@@ -299,10 +318,17 @@ class ComposableClient:
             if self.context.sio.connected:
                 await self.context.sio.disconnect()
 
+    def _check_device_id(self, client_id: int) -> None:
+        if getattr(Config().server, "disable_clients", False) and (
+            client_id != self.context.client_id
+        ):
+            raise ValueError("Server assignment conflicts with device identity.")
+
     async def on_payload_to_arrive(self, response: dict) -> None:
         """Handle notification that a new payload is about to arrive."""
         self._sync_context_from_owner()
 
+        self._check_device_id(response["id"])
         self.context.current_round = response["current_round"]
         self.context.client_id = response["id"]
         self._sync_owner_from_context(("current_round", "client_id"))
@@ -394,6 +420,7 @@ class ComposableClient:
         """Handle urgent update requests from the server."""
         self._sync_context_from_owner()
         client_id = data["client_id"]
+        self._check_device_id(client_id)
         requested_time = data["time"]
 
         LOGGER.info(

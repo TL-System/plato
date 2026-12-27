@@ -18,6 +18,13 @@ import aiohttp
 from plato.config import Config
 
 
+def use_file_transport() -> bool:
+    """Only locally launched workers can share the server's checkpoint files."""
+    return not getattr(Config().server, "disable_clients", False) and getattr(
+        Config().clients, "comm_simulation", True
+    )
+
+
 @dataclass(frozen=True)
 class TransportLimits:
     """Limits configured in the server section, shared by both socket peers."""

@@ -3,13 +3,16 @@
 import asyncio
 import math
 from dataclasses import dataclass
-from unittest.mock import Mock
+from threading import Event
+from unittest.mock import AsyncMock, Mock
 
+import pytest
 import torch
 from torch.utils.data import Dataset
 
 from plato.algorithms import fedavg
 from plato.clients import simple
+from plato.clients.composable import ComposableClientEvents
 from plato.config import Config
 from plato.trainers.composable import ComposableTrainer
 
@@ -96,3 +99,92 @@ def test_skipped_test_does_not_report_zero(temp_config):
     client.trainer.train = Mock(return_value=1)
     report, _ = asyncio.run(client._train())
     assert math.isnan(report.accuracy)
+
+
+def test_device_never_adopts_another_identity(temp_config):
+    Config().server.disable_clients = True
+    Config().clients.comm_simulation = True
+    client = _build_client()
+    assert not client.comm_simulation
+    with pytest.raises(ValueError, match="identity"):
+        asyncio.run(client._payload_to_arrive({"id": 2, "current_round": 1}))
+    assert client.client_id == 1
+
+
+def test_reconnect_announces_device_again(temp_config):
+    Config().server.disable_clients = True
+    Config().clients.shutdown_delay = 0
+    client = _build_client()
+    client._context.sio = AsyncMock()
+    events = ComposableClientEvents("/", client._require_composable())
+
+    async def scenario():
+        await events.on_connect()
+        await events.on_disconnect()
+        await events.on_connect()
+
+    asyncio.run(scenario())
+    assert [
+        (call.args[0], call.args[1]["id"])
+        for call in client._context.sio.emit.await_args_list
+    ] == [("client_alive", 1), ("client_alive", 1)]
+
+
+def test_training_and_testing_leave_loop_responsive(temp_config):
+    Config().clients.do_test = True
+    client = _build_client()
+    client.configure()
+
+    async def scenario():
+        loop = asyncio.get_running_loop()
+
+        def work(*args):
+            tick = Event()
+            loop.call_soon_threadsafe(tick.set)
+            assert tick.wait(1), "work blocked the socket loop"
+            return 0.25
+
+        client.trainer.train = work
+        client.trainer.test = work
+        report, _ = await client._train()
+        assert report.accuracy == 0.25
+
+    asyncio.run(scenario())
+
+
+def test_failed_training_does_not_build_a_report(temp_config):
+    client = _build_client()
+    client.configure()
+    client.trainer.train = Mock(side_effect=ValueError("training failed"))
+    client.algorithm.extract_weights = Mock()
+    with pytest.raises(ValueError, match="training failed"):
+        asyncio.run(client._train())
+    client.algorithm.extract_weights.assert_not_called()
+
+
+def test_training_result_cannot_cross_connections(temp_config):
+    Config().server.disable_clients = True
+    client = _build_client()
+    client.configure()
+    client.sio = AsyncMock(sid="first")
+    client.inbound_processor = client.outbound_processor = None
+    client.communication_strategy.send_report_and_payload = AsyncMock()
+
+    async def reconnect(context):
+        context.sio.sid = "second"
+        return Mock(), {}
+
+    client.training_strategy.train = reconnect
+    client.training_strategy.load_payload = Mock()
+    asyncio.run(client._handle_payload({}))
+    client.communication_strategy.send_report_and_payload.assert_not_awaited()
+
+
+def test_test_failure_does_not_build_a_report(temp_config):
+    Config().clients.do_test = True
+    client = _build_client()
+    client.configure()
+    client.trainer.train = Mock(return_value=1)
+    client.trainer.test = Mock(return_value=-1)
+    with pytest.raises(ValueError, match="testing"):
+        asyncio.run(client._train())

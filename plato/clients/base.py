@@ -14,6 +14,7 @@ from plato.callbacks.client import LogProgressCallback
 from plato.callbacks.handler import CallbackHandler
 from plato.clients.composable import ComposableClient
 from plato.clients.strategies import ClientContext
+from plato.clients.transport import use_file_transport
 from plato.config import Config
 from plato.utils.checkpoint_paths import snapshot_details
 
@@ -35,11 +36,7 @@ class Client:
 
         self.processing_time = 0
 
-        self.comm_simulation = (
-            Config().clients.comm_simulation
-            if hasattr(Config().clients, "comm_simulation")
-            else True
-        )
+        self.comm_simulation = use_file_transport()
 
         if hasattr(Config().algorithm, "cross_silo") and not Config().is_edge_server():
             self.edge_server_id = None
@@ -162,16 +159,17 @@ class Client:
 
     def get_edge_server_id(self):
         """Returns the edge server id of the client in cross-silo FL."""
-        launched_client_num = (
-            min(
+        if getattr(Config().server, "disable_clients", False):
+            launched_client_num = Config().clients.total_clients
+        elif hasattr(Config().trainer, "max_concurrency"):
+            launched_client_num = min(
                 Config().trainer.max_concurrency
                 * max(1, Config().gpu_count())
                 * Config().algorithm.total_silos,
                 Config().clients.per_round,
             )
-            if hasattr(Config().trainer, "max_concurrency")
-            else Config().clients.per_round
-        )
+        else:
+            launched_client_num = Config().clients.per_round
 
         edges_launched_clients = [
             len(i)

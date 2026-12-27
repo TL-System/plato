@@ -56,3 +56,22 @@ def test_default_client_payload_cleanup_and_retry(temp_config, kind):
         assert context.chunks == []
 
     asyncio.run(scenario())
+
+
+def test_incomplete_server_transfer_breaks_socket_wait(temp_config):
+    from unittest.mock import AsyncMock
+
+    Config().server.payload_timeout = 0.02
+
+    async def scenario():
+        context = ClientContext()
+        context.comm_simulation = False
+        context.sio = AsyncMock()
+        strategy = DefaultPayloadStrategy()
+        strategy.reset_payload(context)
+        await strategy.accumulate_chunk(context, b"x")
+        await asyncio.sleep(0.05)
+        context.sio.disconnect.assert_awaited_once()
+        assert isinstance(context.state.get("socket_error"), TimeoutError)
+
+    asyncio.run(scenario())
