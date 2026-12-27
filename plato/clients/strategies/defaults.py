@@ -10,6 +10,7 @@ clients.
 from __future__ import annotations
 
 import logging
+import math
 import pickle
 import re
 import sys
@@ -369,7 +370,7 @@ class DefaultTrainingStrategy(TrainingStrategy):
             interval is None or context.current_round % interval == 0
         )
 
-        accuracy = 0
+        accuracy = math.nan
         if run_test:
             accuracy = context.trainer.test(context.testset, context.testset_sampler)
 

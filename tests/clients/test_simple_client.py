@@ -1,7 +1,9 @@
 """End-to-end smoke tests for the strategy-based client runtime."""
 
 import asyncio
+import math
 from dataclasses import dataclass
+from unittest.mock import Mock
 
 import torch
 from torch.utils.data import Dataset
@@ -80,5 +82,17 @@ def test_simple_client_trains_with_default_strategies(temp_config):
     assert report.client_id == 1
     # With partition_size=4 each client receives four samples.
     assert report.num_samples == 4
+    assert math.isnan(report.accuracy)
     assert isinstance(payload, dict)
     assert all(isinstance(value, torch.Tensor) for value in payload.values())
+
+
+def test_skipped_test_does_not_report_zero(temp_config):
+    Config().clients.do_test = True
+    Config().clients.test_interval = 2
+    client = _build_client()
+    client.configure()
+    client._context.current_round = 1
+    client.trainer.train = Mock(return_value=1)
+    report, _ = asyncio.run(client._train())
+    assert math.isnan(report.accuracy)

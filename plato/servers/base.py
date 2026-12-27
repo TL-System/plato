@@ -5,6 +5,7 @@ The base class for federated learning servers.
 import asyncio
 import heapq
 import logging
+import math
 import multiprocessing as mp
 import os
 import pickle
@@ -106,7 +107,7 @@ class Server:
         self.resumed_session = False
         self.algorithm = None
         self.trainer = None
-        self.accuracy = 0
+        self.accuracy = math.nan
         self.accuracy_std = 0
         self.reports = {}
         self.updates = []
@@ -1677,24 +1678,30 @@ class Server:
         """Wraps up when each round of training is done."""
         self.save_to_checkpoint()
 
-        # Break the loop when the target accuracy is achieved
-        target_accuracy = None
-        target_perplexity = None
+        config = Config()
+        target_accuracy = getattr(config.trainer, "target_accuracy", None)
+        target_perplexity = getattr(config.trainer, "target_perplexity", None)
 
-        if hasattr(Config().trainer, "target_accuracy"):
-            target_accuracy = Config().trainer.target_accuracy
-        elif hasattr(Config().trainer, "target_perplexity"):
-            target_perplexity = Config().trainer.target_perplexity
+        # Older clients and edge servers can supply zero even with testing off.
+        testing = (
+            getattr(config.server, "do_test", not config.is_central_server())
+            or getattr(config.clients, "do_test", False)
+            or (
+                config.is_central_server()
+                and getattr(config.server, "edge_do_test", False)
+            )
+        )
+        if testing and self.accuracy is not None and math.isfinite(self.accuracy):
+            if target_accuracy and self.accuracy >= target_accuracy:
+                logging.info("[%s] Target accuracy reached.", self)
+                await self._close()
+                return
+            if target_perplexity and self.accuracy <= target_perplexity:
+                logging.info("[%s] Target perplexity reached.", self)
+                await self._close()
+                return
 
-        if target_accuracy and self.accuracy >= target_accuracy:
-            logging.info("[%s] Target accuracy reached.", self)
-            await self._close()
-
-        if target_perplexity and self.accuracy <= target_perplexity:
-            logging.info("[%s] Target perplexity reached.", self)
-            await self._close()
-
-        if self.current_round >= Config().trainer.rounds:
+        if self.current_round >= config.trainer.rounds:
             logging.info("Target number of training rounds reached.")
             await self._close()
 

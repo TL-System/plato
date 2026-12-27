@@ -7,7 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 import torch
@@ -113,8 +113,6 @@ def test_cross_silo_invalid_hook_output_preserves_trainer_identity(temp_config):
 
 @pytest.mark.parametrize("batched", [False, True])
 def test_async_partial_round_replaces_only_idle_workers(temp_config, batched):
-    from unittest.mock import AsyncMock
-
     from plato.servers import fedavg
 
     if batched:
@@ -187,3 +185,26 @@ def test_start_reads_the_port_at_startup(temp_config, monkeypatch):
     assert run_app.call_args.kwargs["port"] == 8123
     server.start(port=0)
     assert run_app.call_args.kwargs["port"] == 0
+
+
+@pytest.mark.parametrize("target", ["target_accuracy", "target_perplexity"])
+def test_unmeasured_value_does_not_meet_a_target(temp_config, target):
+    from plato.servers import base
+
+    server = base.Server()
+    Config().trainer.rounds = 3
+    Config().trainer[target] = 0.5
+    server.current_round = 1
+    server.save_to_checkpoint = Mock()
+    server._close = AsyncMock()
+    asyncio.run(server.wrap_up())
+    server._close.assert_not_awaited()
+
+    # Even a numeric placeholder from a legacy report is not a measurement.
+    Config().server.do_test = False
+    server.accuracy = 1.0 if target == "target_accuracy" else 0.0
+    asyncio.run(server.wrap_up())
+    server._close.assert_not_awaited()
+    Config().server.do_test = True
+    asyncio.run(server.wrap_up())
+    server._close.assert_awaited_once()
