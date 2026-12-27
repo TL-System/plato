@@ -7,12 +7,12 @@ cd "$repo_dir"
 docs_python=${PLATO_DOCS_PYTHON:-python3}
 "$docs_python" -c 'import sys; assert sys.version_info[:2] == (3, 13), sys.version'
 
-if command -v uv >/dev/null 2>&1 && [ "$(uv --version | cut -d ' ' -f 2)" = "0.12.22" ]; then
+if command -v uv >/dev/null 2>&1 && [ "$(uv --version | cut -d ' ' -f 2)" = "0.14.0" ]; then
     docs_uv=$(command -v uv)
 else
     bootstrap_dir=${PLATO_DOCS_BOOTSTRAP_ENVIRONMENT:-$repo_dir/.venv-docs-bootstrap}
     "$docs_python" -m venv "$bootstrap_dir"
-    "$bootstrap_dir/bin/python" -m pip install --disable-pip-version-check 'uv==0.12.22'
+    "$bootstrap_dir/bin/python" -m pip install --disable-pip-version-check 'uv==0.14.0'
     docs_uv=$bootstrap_dir/bin/uv
 fi
 

@@ -1,8 +1,8 @@
 # Installation
 
 Use Python 3.13 and [uv](https://docs.astral.sh/uv/getting-started/installation/)
-to install Plato from its checked-in manifest and lockfile. The repository's
-build and CI tools use uv 0.12.22. To install uv:
+0.14.0 or newer to install Plato from its checked-in manifest and lockfile.
+The build and CI tools use uv 0.14.0. To install uv:
 
 ```bash
 curl -LsSf https://astral.sh/uv/install.sh | sh
@@ -67,8 +67,8 @@ manifest does not gain extra packages just by changing into it.
 
 ### Optional: MLX Backend for Apple Silicon
 
-The native MLX reference is LeNet-5/MNIST with FedAvg on Apple Silicon. Install
-its optional extra with the default Python 3.13 interpreter:
+The native MLX reference uses LeNet-5/MNIST on Apple Silicon with macOS 15 or
+newer. Install its optional extra with the default Python 3.13 interpreter:
 
 ```bash
 uv sync --python 3.13 --extra mlx
@@ -91,11 +91,12 @@ uv run --locked --extra llm_eval python -m nltk.downloader punkt punkt_tab
 Provision `punkt` and `punkt_tab` before offline use; they are data resources,
 not Python packages. The evaluator extra includes `langdetect` and Lighteval.
 Keep `--extra llm_eval` on **every syncing `uv run` command** for evaluation.
-A later plain `uv run` can select the default shared dependencies, including
-an incompatible xxhash major version, even when Lighteval remains installed.
-The extra constrains xxhash to the compatible 3.x line. Use a direct environment
-interpreter or `uv run --no-sync` only after that environment has been provisioned
-with the compatible locked extra; neither command repairs a changed environment.
+A plain `uv run` can switch shared dependencies back to the core versions while
+leaving Lighteval installed. Lighteval 0.13.0 needs Hugging Face Hub 1.x for
+task discovery and xxhash 3.x for logging text. This extra selects Transformers
+5.24.1 with Hub 1.33.0. The core environment uses Transformers 5.27.1 with Hub
+2.8.0. If you switch profiles, repeat the locked sync before using the environment
+interpreter or `uv run --no-sync`.
 
 See:
 
@@ -117,7 +118,7 @@ From the repository root with Python 3.13 available, run:
 PLATO_DOCS_PYTHON="$(uv python find 3.13)" ./docs/build.sh
 ```
 
-The script uses uv 0.12.22, bootstrapping it in `.venv-docs-bootstrap` if needed.
+The script uses uv 0.14.0, bootstrapping it in `.venv-docs-bootstrap` if needed.
 It provisions the locked docs-only group in `.venv-docs`, checks the generated
 `docs/requirements.txt` against the lockfile, and runs a strict MkDocs build.
 The HTML output is in `docs/site`. This environment does not install Plato,
@@ -126,7 +127,7 @@ environment; the application `.venv` is not a valid destination.
 
 ### Building the `plato-learn` PyPI Package
 
-With uv 0.12.22 installed, run the same package check used by the release
+With uv 0.14.0 installed, run the same package check used by the release
 workflow from a committed checkout:
 
 ```bash

@@ -6,7 +6,7 @@ readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
     "plato-learn>=1.4.3",
-    "scikit-learn>=1.9.1",
+    "scikit-learn>=1.10.0",
 ]
 
 [tool.uv.sources]

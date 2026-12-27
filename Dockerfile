@@ -1,8 +1,8 @@
-# Match the locked PyTorch CUDA toolkit. cuDNN comes from its Python wheel.
-FROM nvidia/cuda:13.0.3-devel-ubuntu24.04@sha256:b7ae301dea2c162444795462ce17a05f6a516e5a75944b57af5b88540a1a2266
+# Match the PyTorch CUDA 13.2 series. Its wheels supply the runtime and cuDNN.
+FROM nvidia/cuda:13.2.1-devel-ubuntu24.04@sha256:44a9504c6dfb50b1241464241b02a93871928f373de6f5a644cf5fe9f080aa63
 LABEL maintainer="Baochun Li"
 
-COPY --from=ghcr.io/astral-sh/uv:0.12.22@sha256:f513a91fc62fe7c17567eee97230dd198e43edb8a9fbecca843714a4358fe1bc /uv /uvx /usr/local/bin/
+COPY --from=ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f /uv /uvx /usr/local/bin/
 
 # Keep import bytecode off the writable host checkout. User outputs still persist.
 # Both the managed interpreter and project environment survive a checkout mount.

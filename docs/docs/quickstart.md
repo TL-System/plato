@@ -95,8 +95,9 @@ explicit native qualification command.
 
 ## Running Plato in a Docker Container
 
-The supplied development image uses Ubuntu 24.04, CUDA 13.0.3 and managed Python
-3.13. It installs the locked base runtime dependencies into `/opt/plato/.venv`,
+The development image uses Ubuntu 24.04, CUDA 13.2.1 and managed Python 3.13.
+PyTorch installs its locked CUDA 13.2.2 runtime dependencies and cuDNN from
+Python wheels. The image installs the base runtime into `/opt/plato/.venv`,
 with Python itself under `/opt/plato/python`. Both locations sit outside the
 checkout mount at `/root/plato`, so mounting your source does not hide the
 container's interpreter or environment. Optional extras and development tools

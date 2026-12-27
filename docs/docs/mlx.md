@@ -4,7 +4,8 @@ Plato's native MLX path runs LeNet-5 on MNIST with sample-weighted FedAvg.
 The bounded native validation covers float32 training on Apple CPU and Metal,
 evaluation, parameter transport, and weight restoration. Use Python 3.13, the
 project's default and CI interpreter. Linux CI covers the core suite; native
-MLX qualification requires an Apple Silicon Mac with working Metal.
+MLX qualification requires an Apple Silicon Mac with working Metal and macOS
+15 or newer.
 
 ## Install and run
 
@@ -72,7 +73,7 @@ error before the update. Custom training-step strategies own their clipping
 behavior.
 
 Set the optimizer name in `trainer.optimizer` and its arguments in
-`[parameters.optimizer]`. Names are case-insensitive. The MLX 0.32.3 constructor
+`[parameters.optimizer]`. Names are case-insensitive. The MLX 0.33.0 constructor
 options used by this backend are:
 
 | Optimizer | Options in addition to required `learning_rate` |

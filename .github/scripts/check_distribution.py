@@ -26,7 +26,7 @@ class DistributionManifest(TypedDict):
     metadata: dict[str, object]
     files: dict[str, str]
 
-UV_VERSION = "0.12.22"
+UV_VERSION = "0.14.0"
 SOURCE_FILES = (
     "pyproject.toml",
     "uv.lock",

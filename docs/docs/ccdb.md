@@ -46,7 +46,7 @@ module load <site-python-3.13-module>
 python -c 'import sys; assert sys.version_info[:2] == (3, 13), sys.version'
 ```
 
-Make uv 0.12.22 available using the site's approved installation procedure.
+Make uv 0.14.0 available using the site's approved installation procedure.
 Provision the locked environment on a site-approved preparation host before
 submission, from the checkout root:
 
