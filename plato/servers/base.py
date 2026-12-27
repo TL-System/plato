@@ -96,6 +96,7 @@ class Server:
         self.sio = None
         self.client = None
         self.clients = {}
+        self._workers: list[mp.Process] = []
         self.total_clients = 0
         # The client ids are stored for client selection
         self.clients_pool = []
@@ -353,46 +354,20 @@ class Server:
             if Config().args.resume:
                 self._resume_from_checkpoint()
 
-            client_kwargs = None
-            if getattr(Config().clients, "type", None) == "mpc":
-                client_kwargs = {
-                    "round_store_lock": self._mpc_round_lock,
-                    "debug_artifacts": getattr(
-                        Config().clients, "mpc_debug_artifacts", False
-                    ),
-                }
-
-            if Config().is_central_server():
-                # Start the edge servers as clients of the central server first
-                # Once all edge servers are live, clients will be initialized in the
-                # training_will_start() event call of the central server
-                Server._start_clients(
-                    as_server=True,
-                    client=self.client,
-                    edge_server=edge_server,
-                    edge_client=edge_client,
-                    trainer=trainer,
-                    client_kwargs=client_kwargs,
-                )
-
-                with _startup_task(loop, self._periodic(self.periodic_interval)):
-                    # A resume override owns the restored selection state.
-                    if not Config().args.resume and hasattr(
-                        Config().server, "random_seed"
-                    ):
-                        seed = Config().server.random_seed
-                        logging.info(
-                            "Setting the random seed for selecting clients: %s", seed
-                        )
-                        random.seed(seed)
-                        self.prng_state = random.getstate()
-                    self.start()
-
-            else:
+            try:
                 if self.disable_clients:
-                    logging.info("No clients are launched (server:disable_clients = true)")
+                    logging.info("[%s] Waiting for separately started clients.", self)
+                elif Config().is_central_server():
+                    # The central server starts leaves once the edges are ready.
+                    self._start_clients(
+                        as_server=True,
+                        edge_server=edge_server,
+                        edge_client=edge_client,
+                        trainer=trainer,
+                    )
                 else:
-                    Server._start_clients(client=self.client, client_kwargs=client_kwargs)
+                    self._start_clients()
+
                 with _startup_task(loop, self._periodic(self.periodic_interval)):
                     if not Config().args.resume and hasattr(
                         Config().server, "random_seed"
@@ -404,6 +379,14 @@ class Server:
                         random.seed(seed)
                         self.prng_state = random.getstate()
                     self.start()
+            except BaseException:
+                for worker in self._workers:
+                    if worker.is_alive():
+                        worker.terminate()
+                raise
+            finally:
+                for worker in self._workers:
+                    worker.join()
 
     def start(self, port: int | None = None) -> None:
         """Starts running the socket.io server."""
@@ -477,84 +460,52 @@ class Server:
 
             await self._select_clients()
 
-    @staticmethod
     def _start_clients(
-        client=None,
-        as_server=False,
-        edge_server=None,
-        edge_client=None,
-        trainer=None,
-        client_kwargs=None,
+        self, as_server=False, edge_server=None, edge_client=None, trainer=None
     ):
-        """Starts all the clients as separate processes."""
+        """Start local workers, retaining ownership until the run ends."""
+        client_kwargs = None
+        if getattr(Config().clients, "type", None) == "mpc":
+            client_kwargs = {
+                "round_store_lock": self._mpc_round_lock,
+                "debug_artifacts": getattr(
+                    Config().clients, "mpc_debug_artifacts", False
+                ),
+            }
+
         starting_id = 1
-
-        # We only need to launch the number of clients necessary for concurrent training
-        # If `max_concurrency` in `trainer` is specified, the limit number is
-        # `max_concurrency` multiply the number of available devices
-        # (multiply number of edge servers in cross-silo training)
-        if hasattr(Config().trainer, "max_concurrency"):
-            if Config().is_central_server():
-                client_processes = min(
-                    Config().trainer.max_concurrency
-                    * max(1, Config().gpu_count())
-                    * Config().algorithm.total_silos,
-                    Config().clients.per_round,
-                )
-            else:
-                client_processes = min(
-                    Config().trainer.max_concurrency * max(1, Config().gpu_count()),
-                    Config().clients.per_round,
-                )
-        # Otherwise, the limited number is the same as the number of clients per round
-        else:
-            client_processes = Config().clients.per_round
-
+        total_processes = Config().clients.per_round
         if as_server:
             total_processes = Config().algorithm.total_silos
             starting_id += Config().clients.total_clients
-        else:
-            total_processes = client_processes
+        elif hasattr(Config().trainer, "max_concurrency"):
+            limit = Config().trainer.max_concurrency * max(1, Config().gpu_count())
+            if Config().is_central_server():
+                limit *= Config().algorithm.total_silos
+            total_processes = min(limit, total_processes)
 
         if mp.get_start_method(allow_none=True) != "spawn":
             mp.set_start_method("spawn", force=True)
 
         for client_id in range(starting_id, total_processes + starting_id):
-            if as_server:
-                port = int(Config().server.port) + client_id
-                logging.info(
-                    "Starting client #%d as an edge server on port %s.",
+            port = int(Config().server.port) + client_id if as_server else None
+            logging.info(
+                "Starting %s #%d.", "edge server" if as_server else "client", client_id
+            )
+            worker = mp.Process(
+                target=run,
+                args=(
                     client_id,
                     port,
-                )
-                proc = mp.Process(
-                    target=run,
-                    args=(
-                        client_id,
-                        port,
-                        client,
-                        edge_server,
-                        edge_client,
-                        trainer,
-                        client_kwargs,
-                    ),
-                )
-                proc.start()
-            else:
-                logging.info("Starting client #%d's process.", client_id)
-                proc = mp.Process(
-                    target=run,
-                    args=(
-                        client_id,
-                        None,
-                        client,
-                        None,
-                        None,
-                        None,
-                        client_kwargs,
-                    ),
-                )
-                proc.start()
+                    self.client,
+                    edge_server,
+                    edge_client,
+                    trainer,
+                    client_kwargs,
+                ),
+            )
+            worker.start()
+            self._workers.append(worker)
 
     async def _close_connections(self):
         """Closes all socket.io connections after training completes."""
@@ -862,6 +813,10 @@ class Server:
 
         return selected_clients
 
+    @property
+    def _debug(self) -> bool:
+        return getattr(getattr(Config(), "general", None), "debug", True)
+
     async def _periodic(self, periodic_interval):
         """Runs _periodic_task() periodically on the server. The time interval between
         its execution is defined in 'server:periodic_interval'.
@@ -874,7 +829,13 @@ class Server:
         """A periodic task that is executed from time to time, determined by
         'server:periodic_interval' with a default value of 5 seconds, in the configuration.
         """
-        # Call the async function that defines a customized periodic task, if any
+        if self._debug or not self.current_round or Config().is_central_server():
+            for worker in self._workers:
+                if worker.exitcode is not None:
+                    raise RuntimeError(
+                        f"Worker {worker.pid} disconnected "
+                        f"(exit code {worker.exitcode})."
+                    )
         await self.periodic_task()
 
         # If we are operating in asynchronous mode, aggregate the model updates received so far.
@@ -1748,19 +1709,8 @@ class Server:
         """
         Method called before selecting clients for the first round of training.
         """
-        if Config().is_central_server():
-            if self.disable_clients:
-                logging.info("No clients are launched (server:disable_clients = true)")
-            else:
-                client_kwargs = None
-                if getattr(Config().clients, "type", None) == "mpc":
-                    client_kwargs = {
-                        "round_store_lock": self._mpc_round_lock,
-                        "debug_artifacts": getattr(
-                            Config().clients, "mpc_debug_artifacts", False
-                        ),
-                    }
-                Server._start_clients(client=self.client, client_kwargs=client_kwargs)
+        if Config().is_central_server() and not self.disable_clients:
+            self._start_clients()
 
     def server_will_close(self) -> None:
         """

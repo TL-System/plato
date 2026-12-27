@@ -175,9 +175,9 @@ def test_import_server_needs_no_config(tmp_path):
 
 
 def test_start_reads_the_port_at_startup(temp_config, monkeypatch):
-    from plato.servers import base
+    from plato.servers import base, fedavg
 
-    server = base.Server()
+    server = fedavg.Server()
     Config().server.port = 8123
     run_app = Mock()
     monkeypatch.setattr(base.web, "run_app", run_app)
@@ -189,9 +189,9 @@ def test_start_reads_the_port_at_startup(temp_config, monkeypatch):
 
 @pytest.mark.parametrize("target", ["target_accuracy", "target_perplexity"])
 def test_unmeasured_value_does_not_meet_a_target(temp_config, target):
-    from plato.servers import base
+    from plato.servers import fedavg
 
-    server = base.Server()
+    server = fedavg.Server()
     Config().trainer.rounds = 3
     Config().trainer[target] = 0.5
     server.current_round = 1
@@ -232,3 +232,32 @@ def test_no_sample_weight_cannot_meet_client_metric_target(temp_config):
     server.accuracy, _ = server.get_accuracy_mean_std(server.updates)
     asyncio.run(server.wrap_up())
     server._close.assert_awaited_once()
+
+
+def test_central_server_does_not_launch_edges_in_device_mode(temp_config, monkeypatch):
+    Config().server.disable_clients = True
+    Config().algorithm.cross_silo = True
+    Config().algorithm.total_silos = 2
+    from plato.servers import base, fedavg
+
+    server = fedavg.Server()
+    monkeypatch.setattr(fedavg.Server, "configure", base.Server.configure)
+    server.clients_per_round = 2
+    server.start = Mock()
+    launch = Mock()
+    monkeypatch.setattr(base.Server, "_start_clients", launch)
+    server.run()
+    launch.assert_not_called()
+    server.start.assert_called_once_with()
+
+
+def test_worker_exit_before_registration_fails_the_run(temp_config):
+    from plato.servers import fedavg
+
+    async def scenario():
+        server = fedavg.Server()
+        server._workers = [Mock(pid=17, exitcode=19)]
+        with pytest.raises(RuntimeError, match="19"):
+            await server._periodic_task()
+
+    asyncio.run(scenario())
