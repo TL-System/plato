@@ -10,7 +10,6 @@ import os
 import pickle
 
 import hermes_pruning as pruning
-import torch
 from torch.nn.utils import prune
 
 from plato.callbacks.trainer import TrainerCallback
@@ -100,8 +99,8 @@ class HermesPruningCallback(TrainerCallback):
     def on_train_run_end(self, trainer, config, **kwargs):
         """Make pruning permanent if it was conducted."""
         if self.need_prune or self.pruned_amount > 0:
-            for __, layer in trainer.model.named_parameters():
-                if isinstance(layer, (torch.nn.Conv2d, torch.nn.Linear)):
+            for layer in trainer.model.modules():
+                if hasattr(layer, "weight_mask"):
                     prune.remove(layer, "weight")
 
             self.pruned_amount = pruning.compute_pruned_amount(
