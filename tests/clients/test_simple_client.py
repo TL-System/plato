@@ -111,17 +111,26 @@ def test_device_never_adopts_another_identity(temp_config):
     assert client.client_id == 1
 
 
-def test_reconnect_announces_device_again(temp_config):
+def test_reconnect_announces_device_again(temp_config, monkeypatch):
     Config().server.disable_clients = True
     Config().clients.shutdown_delay = 0
     client = _build_client()
+    client._clear_checkpoint_files = Mock()
     client._context.sio = AsyncMock()
     events = ComposableClientEvents("/", client._require_composable())
+    disconnect = events.on_disconnect
+
+    # The shipped customized client overrides disconnect without a reason.
+    async def legacy_disconnect():
+        await disconnect()
+
+    monkeypatch.setattr(events, "on_disconnect", legacy_disconnect)
 
     async def scenario():
-        await events.on_connect()
-        await events.on_disconnect()
-        await events.on_connect()
+        await events.trigger_event("connect")
+        await events.trigger_event("disconnect", "transport error")
+        client._clear_checkpoint_files.assert_called_once()
+        await events.trigger_event("connect")
 
     asyncio.run(scenario())
     assert [

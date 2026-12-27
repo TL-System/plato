@@ -9,6 +9,7 @@ implementations while enabling gradual migration to the new composition API.
 from __future__ import annotations
 
 import asyncio
+import inspect
 import logging
 import os
 import pickle
@@ -43,11 +44,14 @@ class ComposableClientEvents(socketio.AsyncClientNamespace):
 
     async def trigger_event(self, event: str, *args: Any) -> Any:
         """Surface handler failures to the caller waiting on the connection."""
-        # Dispatch once so Socket.IO cannot retry a TypeError during cleanup.
         handler = getattr(self, f"on_{event}", None)
         if handler is None:
             return
         try:
+            # Older clients omit the disconnect reason. Check arity before
+            # calling so a TypeError from cleanup is never retried.
+            if event == "disconnect" and not inspect.signature(handler).parameters:
+                return await handler()
             if event in ("connect", "disconnect", "connect_error", "client_error"):
                 return await handler(*args)
             # A new assignment can arrive while a previous connection's
