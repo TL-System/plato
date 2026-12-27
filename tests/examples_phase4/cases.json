@@ -7,7 +7,7 @@
     "harness_design_sha256": "0b01acff4e03d725f239af1fcc8d6f778fb1817ce69cb313f947391fcd14d502",
     "harness_review_sha256": "e97e3149a52639c9d13c7507d2e946eec50e1b0c775675255579ad25bc8b62f0"
   },
-  "path_map_sha256": "95ddb32e47b361a82fd0ecdd9d04b01036232e76535bdacc0bc5e4487db08510",
+  "path_map_sha256": "a0f0b31507e9c2b56e400798bb5cfe4b62b64b719b03eb1472b2356811cf9bbf",
   "config_bindings_sha256": "eb9c21afc4a9b9b8d9047e8c8e4eeac7802bbe0104a8b56faf2377d15ddfae39",
   "source_inventory": [
     {
@@ -264,7 +264,7 @@
     },
     {
       "path": "configs/MNIST/fedavg_lenet5_he.toml",
-      "sha256": "a7c95d7643e6b82b087a7ebaa05b4eb6f388409ec67ebfa0c0100b65936de793",
+      "sha256": "8d2417d518a1fc7c1ec68ce36589d4151630423555e736dfed80c28c9e5893b0",
       "family": "configs/MNIST/fedavg_lenet5_he.toml",
       "owner": "P4-privacy-hierarchy",
       "consumer_owner": "P4-privacy-hierarchy",
@@ -2253,7 +2253,7 @@
     },
     {
       "path": "examples/secure_aggregation/maskcrypt/maskcrypt_CIFAR10_resnet18.toml",
-      "sha256": "e96e489983c859cf33d2dabbce239b66541ff1b519ff6d2e61528bc8d8169760",
+      "sha256": "1a51d77ffa6662d109b01af8d3b9948913efcdd628388b910efd1775f7c76892",
       "family": "maskcrypt",
       "owner": "P4-privacy-hierarchy",
       "consumer_owner": "P4-privacy-hierarchy",
@@ -2262,7 +2262,7 @@
     },
     {
       "path": "examples/secure_aggregation/maskcrypt/maskcrypt_MNIST_lenet5.toml",
-      "sha256": "c90b5a6a64afd7fab172a6001e829b3e360b209cea11cc64232f261f58f6e2d1",
+      "sha256": "056b787c79503a746b042e5effaba4d02ba0a1ffbc8a5df16aa63005bc429847",
       "family": "maskcrypt",
       "owner": "P4-privacy-hierarchy",
       "consumer_owner": "P4-privacy-hierarchy",
@@ -2298,7 +2298,7 @@
     },
     {
       "path": "examples/secure_aggregation/maskcrypt/maskcrypt_server.py",
-      "sha256": "b3ffcc651bc1e5f05a80668b08fd90025bcbabac841dba495290823eb8a65601",
+      "sha256": "1614d8e6e019042315d7af0067dcc9e44e7c8fd0329c7a95bf1a66530e5e4790",
       "family": "maskcrypt",
       "owner": "P4-privacy-hierarchy",
       "consumer_owner": "P4-privacy-hierarchy",

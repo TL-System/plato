@@ -1,12 +1,13 @@
 """Server for homomorphic-encrypted FedAvg aggregation."""
 
-import math
 from typing import Protocol, cast
 
 import torch
 
+from plato.config import Config
 from plato.servers import fedavg
 from plato.servers.strategies.aggregation import FedAvgHEAggregationStrategy
+from plato.servers.strategies.aggregation.fedavg import validate_aggregation_inputs
 from plato.utils import homo_enc
 
 
@@ -50,51 +51,44 @@ class Server(fedavg.Server):
         # Keep the composable server context intact; store CKKS context separately.
         self.he_context = homo_enc.get_ckks_context()
         self.encrypted_model = None
-        self.weight_shapes = {}
-        self.para_nums = {}
+        self.model_size = 0
 
     def configure(self) -> None:
-        """Configure the model information like weight shapes and parameter numbers."""
+        """Initialize the public model and require client-side evaluation."""
+        if getattr(Config().server, "do_test", True) or not getattr(
+            Config().clients, "do_test", False
+        ):
+            raise ValueError(
+                "HE requires server.do_test = false and clients.do_test = true."
+            )
         super().configure()
         trainer = cast(ZeroCapableTrainer, self.require_trainer())
         extract_model = trainer.model.cpu().state_dict()
 
-        for key in extract_model.keys():
-            self.weight_shapes[key] = extract_model[key].size()
-            self.para_nums[key] = extract_model[key].numel()
-
+        self.model_size = sum(weight.numel() for weight in extract_model.values())
         self.encrypted_model = homo_enc.encrypt_weights(
             extract_model, True, self.he_context, []
         )
 
     def customize_server_payload(self, payload):
-        """Server can only send the encrypted aggreagtion result to clients."""
+        """Send the serialized aggregate to the next clients."""
         return self.encrypted_model
 
     def _fedavg_hybrid(self, updates, weights_received):
         """Aggregate the model updates in the hybrid form of encrypted and unencrypted weights."""
-        if not weights_received or len(updates) != len(weights_received):
-            raise ValueError("HE report/payload cardinality mismatch.")
-        counts = [update.report.num_samples for update in updates]
-        total_samples = sum(counts)
-        if (
-            any(not math.isfinite(count) or count < 0 for count in counts)
-            or not math.isfinite(total_samples)
-            or total_samples <= 0
-        ):
-            raise ValueError(
-                "HE sample counts must be finite, nonnegative, with a positive total."
-            )
-        vector_size = sum(self.para_nums.values())
+        validate_aggregation_inputs(updates, weights_received)
         for payload in weights_received:
-            homo_enc.validate_encrypted_model(payload, vector_size)
+            homo_enc.validate_encrypted_model(payload, self.model_size)
+        total_samples = sum(update.report.num_samples for update in updates)
+        if total_samples == 0:
+            return self.encrypted_model
         trainer = cast(ZeroCapableTrainer, self.require_trainer())
         deserialized = [
             homo_enc.deserialize_weights(payload, self.he_context)
             for payload in weights_received
         ]
         for payload in deserialized:
-            homo_enc.validate_encrypted_model(payload, vector_size)
+            homo_enc.validate_encrypted_model(payload, self.model_size)
         unencrypted_weights = [
             homo_enc.extract_encrypted_model(x)[0] for x in deserialized
         ]
@@ -139,14 +133,10 @@ class Server(fedavg.Server):
                     encrypted_avg_update = enc_w * 0
                 encrypted_avg_update += enc_w * (num_samples / self.total_samples)
 
-        if len(encrypt_indices) == 0:
-            encrypted_avg_update = None
-
-        # Ensure consistent serialization types
-        unencrypted_vector = unencrypted_avg_update
-        if hasattr(unencrypted_vector, "detach"):
-            unencrypted_vector = unencrypted_vector.detach().cpu().numpy()
-
         return homo_enc.wrap_encrypted_model(
-            unencrypted_vector, encrypted_avg_update, encrypt_indices
+            unencrypted_avg_update.detach().cpu().numpy(),
+            encrypted_avg_update.serialize()
+            if encrypted_avg_update is not None
+            else None,
+            encrypt_indices,
         )

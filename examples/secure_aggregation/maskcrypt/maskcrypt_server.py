@@ -21,7 +21,7 @@ class MaskCryptAggregationStrategy(FedAvgHEAggregationStrategy):
         baseline_weights: dict,
         weights_received: list[Any],
         context: ServerContext,
-    ) -> dict | None:
+    ) -> dict:
         if context.current_round % 2:
             server = context.server
             if server is None:

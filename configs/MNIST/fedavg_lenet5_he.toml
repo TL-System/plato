@@ -9,14 +9,15 @@ total_clients = 10
 # The number of clients selected in each round
 per_round = 2
 
-# Should the clients compute test accuracy locally?
-do_test = false
+# Only clients can decrypt and evaluate models.
+do_test = true
 
-# Processors for inboud data payloads
+# Processors for encrypted model payloads
 inbound_processors = ["model_decrypt"]
 outbound_processors = ["model_encrypt"]
 
 [server]
+do_test = false
 type = "fedavg_he"
 address = "127.0.0.1"
 port = 8000
