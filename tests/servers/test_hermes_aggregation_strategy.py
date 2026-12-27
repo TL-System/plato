@@ -90,18 +90,18 @@ def test_hermes_masks_survive_training_and_return_plain_state_dicts(
         "get",
         lambda client_id: fake_datasource_cls(),
     )
-    Config().clients.pruning_amount = 0.5
+    Config().clients.pruning_amount = 0.25
     Config().clients.pruning_target = 0.5
     callback = hermes_trainer.HermesPruningCallback()
     send = SendMaskProcessor(client_id=1)
-    model = nn.Linear(2, 2, bias=False)
+    model = nn.Linear(2, 4, bias=False)
     with torch.no_grad():
-        model.weight.copy_(torch.tensor([[1.0, 1.0], [3.0, 3.0]]))
+        model.weight.copy_(torch.arange(1.0, 5.0).view(4, 1).expand(4, 2))
     trainer = SimpleNamespace(
         model=model, client_id=1, device="cpu", test_model=lambda *_: 1.0
     )
 
-    for should_prune in [True, False]:
+    for should_prune, removed in [(True, 1), (True, 2), (False, 2)]:
         callback.on_train_run_start(trainer, {})
         assert callback.need_prune is should_prune
         optimizer = torch.optim.SGD(model.parameters(), lr=0.1)
@@ -111,6 +111,8 @@ def test_hermes_masks_survive_training_and_return_plain_state_dicts(
         callback.on_train_run_end(trainer, {})
         weights, masks = send.process(model.state_dict())
         assert set(weights) == {"weight"}
-        torch.testing.assert_close(weights["weight"][0], torch.zeros(2))
-        np.testing.assert_array_equal(masks[0], [[0, 0], [1, 1]])
-        assert callback.pruned_amount == 50
+        torch.testing.assert_close(weights["weight"][:removed], torch.zeros(removed, 2))
+        expected = np.ones((4, 2))
+        expected[:removed] = 0
+        np.testing.assert_array_equal(masks[0], expected)
+        assert callback.pruned_amount == 25 * removed

@@ -78,17 +78,14 @@ class HermesPruningCallback(TrainerCallback):
                 "[Client #%d] Conducting structured pruning.", trainer.client_id
             )
 
-            if self.pruning_target - self.pruned_amount < self.pruning_rate:
-                self.pruning_rate = (self.pruning_target - self.pruned_amount) / 100
+            remaining = self.pruning_target - self.pruned_amount
+            if remaining < self.pruning_rate:
                 self.mask = pruning.structured_pruning(
-                    trainer.model, self.pruning_rate, adjust_rate=self.pruned_amount
+                    trainer.model, remaining / 100, adjust_rate=self.pruned_amount
                 )
             else:
-                self.pruning_rate = (self.pruning_rate) / (100 - self.pruned_amount)
-                self.mask = pruning.structured_pruning(
-                    trainer.model,
-                    self.pruning_rate,
-                )
+                rate = self.pruning_rate / (100 - self.pruned_amount)
+                self.mask = pruning.structured_pruning(trainer.model, rate)
 
             self._save_mask(trainer, self.mask)
             self.need_prune = True

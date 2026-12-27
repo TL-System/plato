@@ -7,7 +7,7 @@
     "harness_design_sha256": "0b01acff4e03d725f239af1fcc8d6f778fb1817ce69cb313f947391fcd14d502",
     "harness_review_sha256": "e97e3149a52639c9d13c7507d2e946eec50e1b0c775675255579ad25bc8b62f0"
   },
-  "path_map_sha256": "a0f0b31507e9c2b56e400798bb5cfe4b62b64b719b03eb1472b2356811cf9bbf",
+  "path_map_sha256": "1bdcdcab160a04ff3732ce436d2e8083d04d8520d26c64a7df9321efe607d02a",
   "config_bindings_sha256": "eb9c21afc4a9b9b8d9047e8c8e4eeac7802bbe0104a8b56faf2377d15ddfae39",
   "source_inventory": [
     {
@@ -2199,7 +2199,7 @@
     },
     {
       "path": "examples/personalized_fl/hermes/hermes_trainer.py",
-      "sha256": "a903353b46e12598dacb6d9f93c3ccb94c97bd092774877469ac97395e647491",
+      "sha256": "b8543a2ed594e0970d2bfa7ce6ccd2042ce1f60310f4d76e85f326549cf31de0",
       "family": "hermes",
       "owner": "P4-personalization",
       "consumer_owner": "P4-personalization",
