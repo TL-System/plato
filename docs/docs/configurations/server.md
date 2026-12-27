@@ -19,7 +19,26 @@
     The port number of the central server, such as `8000`.
 
 !!! example "disable_clients"
-    If this optional setting is `true`, the server will not launched client processes on the same physical machine. This is useful when the server is deployed in the cloud and connected to by remote clients.
+    The default (`false`) launches local workers that can train as different
+    logical clients. Set this to `true` on all peers to start clients separately.
+    The server selects registered IDs, sends each assignment to its owner over
+    the network, and ignores `trainer.max_concurrency` for admission and batching.
+    A central server also skips launching edge servers and their clients.
+
+    Start the server with `python plato.py -c X.toml` and each client with
+    `python -m plato.client -c X.toml -i N -s host:port`. See the
+    [deployment guide](../deployment.md#start-a-server-and-separate-devices).
+
+    !!! warning "Trusted peers only"
+        The wire format uses Python pickle. Only trusted peers may reach this port.
+
+!!! example "device_wait_timeout"
+    Maximum wait in seconds for a device to register after a round loses all
+    participants with no completed reports. An available device can retry the
+    same round. When the wait expires, the server exits with a nonzero status.
+    This setting applies after training has started. It must be finite and positive.
+
+    Default value: `60`
 
 !!! example "s3_endpoint_url"
     The endpoint URL for an S3-compatible storage service, used for transferring payloads between clients and servers.
@@ -39,12 +58,13 @@
 !!! example "ping_interval"
     The time interval in seconds at which the server pings the client.
 
-    Default value: `3600`
+    Default value: `25`
 
 !!! example "ping_timeout"
-    The time in seconds that the client waits for the server to respond before disconnecting.
+    The time in seconds the server waits for a client to answer a ping before
+    marking it disconnected. Local training and testing run off the socket event loop.
 
-    Default value: `3600`
+    Default value: `20`
 
 !!! example "synchronous"
     Whether training session should operate in synchronous (`true`) or asynchronous (`false`) mode.

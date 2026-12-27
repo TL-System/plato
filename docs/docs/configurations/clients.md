@@ -8,10 +8,14 @@
     - `mpc` a client that encrypts outbound model updates using multiparty computation processors.
 
 !!! example "total_clients"
-    The total number of clients in a training session.
+    The total number of logical clients. A separately started device owns its
+    `-i` ID, an integer from 1 to `total_clients`. Duplicate or out-of-range
+    registrations receive a reason and exit with a nonzero status.
 
 !!! example "per_round"
-    The number of clients selected in each round. It should be lower than `total_clients`.
+    The number of clients selected per round, up to `total_clients`. With
+    `server.disable_clients = true`, the first round waits for this many
+    registered devices. Later rounds can use fewer after a disconnect.
 
 !!! example "do_test"
     Whether or not the clients compute test accuracies locally using local testsets. Computing test accuracies locally may be useful in certain cases, such as personalized federated learning.
@@ -21,8 +25,23 @@
     !!! note "Note"
         If this setting is `true` and `results.record_clients_accuracy = true`, test accuracies of every selected client in each round will be logged in a separate `.csv` file.
 
+!!! example "test_interval"
+    With `do_test = true`, test every specified number of rounds. By default
+    clients test every round when testing is enabled. A skipped or disabled test
+    reports `NaN` and cannot satisfy a target accuracy or perplexity.
+
+!!! example "enable_reconnect"
+    Retry after a lost connection. A reconnected device announces its ID again.
+    It can be selected in the following round or retry an empty round. A
+    completed update from the old connection remains valid. Work still in
+    progress on the old connection is discarded.
+
+    Default value: `false`
+
 !!! example "comm_simulation"
-    Whether client-server communication should be simulated with reading and writing files. This is useful when the clients and the server are launched on the same machine and share a filesystem.
+    In local simulation, exchange files through a shared checkpoint directory.
+    With `server.disable_clients = true`, both peers always use the network,
+    regardless of this setting.
 
     Default value: `true`
 
