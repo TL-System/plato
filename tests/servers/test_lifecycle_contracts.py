@@ -2,8 +2,12 @@
 
 import asyncio
 import importlib.util
+import os
+import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 import torch
@@ -155,3 +159,31 @@ def test_async_partial_round_replaces_only_idle_workers(temp_config, batched):
         assert server._send.call_args.args[0] == "idle"
 
     asyncio.run(scenario())
+
+
+def test_import_server_needs_no_config(tmp_path):
+    env = os.environ.copy()
+    env.pop("config_file", None)
+    result = subprocess.run(
+        [sys.executable, "-c", "import plato.servers.base"],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    assert not list(tmp_path.iterdir())
+
+
+def test_start_reads_the_port_at_startup(temp_config, monkeypatch):
+    from plato.servers import base
+
+    server = base.Server()
+    Config().server.port = 8123
+    run_app = Mock()
+    monkeypatch.setattr(base.web, "run_app", run_app)
+    server.start()
+    assert run_app.call_args.kwargs["port"] == 8123
+    server.start(port=0)
+    assert run_app.call_args.kwargs["port"] == 0

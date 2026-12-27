@@ -404,8 +404,10 @@ class Server:
                         self.prng_state = random.getstate()
                     self.start()
 
-    def start(self, port=Config().server.port):
+    def start(self, port: int | None = None) -> None:
         """Starts running the socket.io server."""
+        if port is None:
+            port = Config().server.port
         with _startup_loop(_current_startup_loop()) as (loop, _):
             logging.info(
                 "Starting a server at address %s and port %s.",
