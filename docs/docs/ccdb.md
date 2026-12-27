@@ -2,7 +2,7 @@
 
 ## Prepare a checkout
 
-This is a preparation and Slurm job template for Python 3.13. Adapt the cluster
+This is a preparation and Slurm job template for Python 3.14. Adapt the cluster
 hostname, allocation account, storage paths, module stack, and requested
 resources to your site. Consult the Alliance [available software](https://docs.alliancecan.ca/wiki/Available_software),
 [Python](https://docs.alliancecan.ca/wiki/Python), and
@@ -37,13 +37,13 @@ module avail python
 module spider python
 ```
 
-Select an available Python 3.13 module and any prerequisite modules required by
+Select an available Python 3.14 module and any prerequisite modules required by
 the site. Use the same module stack when preparing the environment and running
 the job; no fixed module name is assumed here.
 
 ```bash
-module load <site-python-3.13-module>
-python -c 'import sys; assert sys.version_info[:2] == (3, 13), sys.version'
+module load <site-python-3.14-module>
+python -c 'import sys; assert sys.version_info[:2] == (3, 14), sys.version'
 ```
 
 Make uv 0.14.0 available using the site's approved installation procedure.
@@ -54,7 +54,7 @@ submission, from the checkout root:
 uv --version
 PLATO_CLUSTER_PYTHON="$(command -v python)"
 UV_PYTHON_DOWNLOADS=never uv sync --locked --python "$PLATO_CLUSTER_PYTHON"
-.venv/bin/python -c 'import sys; assert sys.version_info[:2] == (3, 13), sys.version'
+.venv/bin/python -c 'import sys; assert sys.version_info[:2] == (3, 14), sys.version'
 ```
 
 The final interpreter check catches an existing environment with the wrong
@@ -105,9 +105,9 @@ resource requests; consult the official job documentation.
 #SBATCH --output=plato-%j.out
 
 set -euo pipefail
-module load <site-python-3.13-module>
+module load <site-python-3.14-module>
 cd <absolute-path-to-plato-checkout>
-.venv/bin/python -c 'import sys; assert sys.version_info[:2] == (3, 13), sys.version'
+.venv/bin/python -c 'import sys; assert sys.version_info[:2] == (3, 14), sys.version'
 exec .venv/bin/python plato.py --config configs/MNIST/fedavg_lenet5.toml --cpu
 ```
 

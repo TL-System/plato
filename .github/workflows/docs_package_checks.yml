@@ -44,7 +44,8 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.13"
+          python-version: "3.14"
+          check-latest: true
 
       - name: Set up uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -67,7 +68,7 @@ jobs:
           assert configuration["build"]["base"] == "."
           assert configuration["build"]["publish"] == "docs/site"
           assert configuration["build"]["command"] == "./docs/build.sh"
-          assert configuration["build"]["environment"]["PYTHON_VERSION"] == "3.13"
+          assert configuration["build"]["environment"]["PYTHON_VERSION"] == "3.14"
           PY
 
       - name: Build strict docs and verify locked requirements parity

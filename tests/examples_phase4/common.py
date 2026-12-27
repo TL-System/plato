@@ -406,8 +406,8 @@ def configured_case(spec: Mapping[str, object], directory: Path) -> Generator[Co
     )
     initial = cast(_Snapshot, source_snapshot(REPO, explicit))
     try:
-        if sys.version_info[:2] != (3, 13):
-            raise RuntimeError("Phase4 workers require Python 3.13")
+        if sys.version_info[:2] not in {(3, 13), (3, 14)}:
+            raise RuntimeError("Phase4 workers require Python 3.13 or 3.14")
         for name in _strings(spec.get("required_distributions", [])):
             importlib.metadata.version(name)
         resolved = ObservedLoader(source).load()

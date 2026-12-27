@@ -17,12 +17,12 @@ ENV UV_PYTHON_INSTALL_DIR=/opt/plato/python \
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates libgomp1 \
     && rm -rf /var/lib/apt/lists/* \
-    && uv --no-cache python install 3.13
+    && uv --no-cache python install 3.14
 
 WORKDIR /root/plato
 # The complete retained workspace must exist before the locked editable sync.
 COPY . /root/plato/
-RUN uv sync --locked --python 3.13 --no-default-groups --no-cache \
+RUN uv sync --locked --python 3.14 --no-default-groups --no-cache \
     && sha256sum uv.lock > /opt/plato/lock.sha256
 
 ARG PLATO_SOURCE_COMMIT=unknown

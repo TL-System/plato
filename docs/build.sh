@@ -5,7 +5,7 @@ set -eu
 repo_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$repo_dir"
 docs_python=${PLATO_DOCS_PYTHON:-python3}
-"$docs_python" -c 'import sys; assert sys.version_info[:2] == (3, 13), sys.version'
+"$docs_python" -c 'import sys; assert sys.version_info[:2] == (3, 14), sys.version'
 
 if command -v uv >/dev/null 2>&1 && [ "$(uv --version | cut -d ' ' -f 2)" = "0.14.0" ]; then
     docs_uv=$(command -v uv)
@@ -26,10 +26,10 @@ PY
 
 export_dir=$(mktemp -d)
 trap 'rm -rf "$export_dir"' EXIT HUP INT TERM
-"$docs_uv" export --locked --python 3.13 --only-group docs --no-emit-project \
+"$docs_uv" export --locked --python 3.14 --only-group docs --no-emit-project \
     --no-header --output-file "$export_dir/requirements.txt" >/dev/null
 cmp docs/requirements.txt "$export_dir/requirements.txt"
-"$docs_uv" sync --locked --python 3.13 --only-group docs
+"$docs_uv" sync --locked --python 3.14 --only-group docs
 "$docs_uv" pip check --python "$UV_PROJECT_ENVIRONMENT/bin/python"
 "$UV_PROJECT_ENVIRONMENT/bin/python" - "$repo_dir" <<'PY'
 import importlib.metadata
@@ -39,7 +39,7 @@ import sys
 import tomllib
 from pathlib import Path
 
-assert sys.version_info[:2] == (3, 13), sys.version
+assert sys.version_info[:2] == (3, 14), sys.version
 repository = Path(sys.argv[1])
 locked = tomllib.loads((repository / "uv.lock").read_text())
 versions = {package["name"]: package["version"] for package in locked["package"]}
@@ -67,4 +67,4 @@ if destination := os.environ.get("PLATO_DOCS_ARTIFACT_DIR"):
         json.dumps(receipt, indent=2) + "\n"
     )
 PY
-"$docs_uv" run --no-sync --python 3.13 mkdocs build --strict -f docs/mkdocs.yml
+"$docs_uv" run --no-sync --python 3.14 mkdocs build --strict -f docs/mkdocs.yml

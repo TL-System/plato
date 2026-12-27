@@ -1,6 +1,7 @@
 # Installation
 
-Use Python 3.13 and [uv](https://docs.astral.sh/uv/getting-started/installation/)
+Python 3.14 is the default for development, CI and Docker. Python 3.13 remains
+the supported minimum. Use [uv](https://docs.astral.sh/uv/getting-started/installation/)
 0.14.0 or newer to install Plato from its checked-in manifest and lockfile.
 The build and CI tools use uv 0.14.0. To install uv:
 
@@ -14,8 +15,11 @@ Clone the repository and provision its environment:
 ```bash
 git clone https://github.com/TL-System/plato.git
 cd plato
-uv sync --locked --python 3.13
+uv sync --locked --python 3.14
 ```
+
+For the minimum version, use `--python 3.13` on both `uv sync` and `uv run`
+to override the repository's `.python-version` setting.
 
 Run a reference workload from the repository root:
 
@@ -33,7 +37,7 @@ requirements with `--group` (for example, `--group docs`). Select only the extra
 needed by a workload:
 
 ```bash
-uv sync --locked --python 3.13 --extra mlx
+uv sync --locked --python 3.14 --extra mlx
 ```
 
 The `ssl` and `llm_eval` extras are declared incompatible. `uv sync --all-extras`
@@ -41,7 +45,7 @@ fails for this project; use separate environments for self-supervised workloads
 and Lighteval. For example, provision SSL separately with:
 
 ```bash
-UV_PROJECT_ENVIRONMENT=.venv-ssl uv sync --locked --python 3.13 --extra ssl
+UV_PROJECT_ENVIRONMENT=.venv-ssl uv sync --locked --python 3.14 --extra ssl
 ```
 
 Use the same environment selection and extra when running that workload.
@@ -68,10 +72,10 @@ manifest does not gain extra packages just by changing into it.
 ### Optional: MLX Backend for Apple Silicon
 
 The native MLX reference uses LeNet-5/MNIST on Apple Silicon with macOS 15 or
-newer. Install its optional extra with the default Python 3.13 interpreter:
+newer. Install its optional extra with the default Python 3.14 interpreter:
 
 ```bash
-uv sync --python 3.13 --extra mlx
+uv sync --python 3.14 --extra mlx
 ```
 
 Use `uv run --extra mlx` when launching the workload. See [Native MLX](mlx.md)
@@ -84,7 +88,7 @@ To enable `evaluation.type = "lighteval"`, install the locked evaluator stack
 and provision the two NLTK tokenizer resources used by its task registry:
 
 ```bash
-uv sync --locked --python 3.13 --extra llm_eval
+uv sync --locked --python 3.14 --extra llm_eval
 uv run --locked --extra llm_eval python -m nltk.downloader punkt punkt_tab
 ```
 
@@ -106,16 +110,16 @@ See:
 ### Qwen3 Federated LoRA
 
 The Qwen3 reference uses the standard Hugging Face and PEFT dependencies from
-`uv sync`. Use Python 3.13, the default qualification and CI target. See
+`uv sync`. Use Python 3.14, the default qualification and CI target. See
 [Qwen3 Federated LoRA](examples/case-studies/6. Qwen3 Federated LoRA.md)
 for the pinned model, local data, CPU command, and validation scope.
 
 ### Building the Documentation
 
-From the repository root with Python 3.13 available, run:
+From the repository root with Python 3.14 available, run:
 
 ```bash
-PLATO_DOCS_PYTHON="$(uv python find 3.13)" ./docs/build.sh
+PLATO_DOCS_PYTHON="$(uv python find 3.14)" ./docs/build.sh
 ```
 
 The script uses uv 0.14.0, bootstrapping it in `.venv-docs-bootstrap` if needed.
@@ -131,7 +135,7 @@ With uv 0.14.0 installed, run the same package check used by the release
 workflow from a committed checkout:
 
 ```bash
-uv run --no-project --python 3.13 python .github/scripts/check_distribution.py
+uv run --no-project --python 3.14 python .github/scripts/check_distribution.py
 ```
 
 The check compares archive source bytes with Git HEAD, so commit tracked source
@@ -139,7 +143,7 @@ changes before running it. Generated build outputs are excluded.
 
 This builds the wheel and source distribution with build dependencies constrained
 from `uv.lock`, checks their contents, rebuilds a wheel from the source archive,
-and installs the wheel in an isolated Python 3.13 environment for import and CPU
+and installs the wheel in an isolated Python 3.14 environment for import and CPU
 operation checks. It downloads the required build and runtime dependencies.
 Distributions, logs and validation receipts go to `ci-artifacts/docs-package`.
 That output directory must not already exist; use `--output-dir` to select a new

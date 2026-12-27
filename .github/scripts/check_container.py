@@ -249,7 +249,7 @@ def inside_probe(expected_lock: str, mounted: bool) -> dict[str, object]:
     environment = Path("/opt/plato/.venv")
     require(Path(sys.prefix).resolve() == environment, "Wrong Python environment.")
     require(Path(sys.executable).parent == environment / "bin", "Wrong executable.")
-    require(sys.version_info[:2] == (3, 13), "Python 3.13 is required.")
+    require(sys.version_info[:2] == (3, 14), "Python 3.14 is required.")
     require(
         sys.dont_write_bytecode,
         "Container imports must not write bytecode into the mounted checkout.",

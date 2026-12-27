@@ -47,7 +47,7 @@ from pathlib import Path
 repository, wheel_manifest, expected_version, receipt_path = sys.argv[1:]
 repository = Path(repository).resolve()
 prefix = Path(sys.prefix).resolve()
-assert sys.version_info[:2] == (3, 13), sys.version
+assert sys.version_info[:2] == (3, 14), sys.version
 assert not Path.cwd().resolve().is_relative_to(repository), Path.cwd()
 distribution = importlib.metadata.distribution("plato-learn")
 assert distribution.version == expected_version, distribution.version
@@ -293,8 +293,8 @@ def run(command: list[str], cwd: Path, log: Path) -> str:
 
 def validate_package(repository: Path, output: Path) -> dict[str, object]:
     """Build, rebuild, inspect and install with explicit lock constraints."""
-    if sys.version_info[:2] != (3, 13):
-        raise ValueError(f"Python 3.13 is required: {sys.version}")
+    if sys.version_info[:2] != (3, 14):
+        raise ValueError(f"Python 3.14 is required: {sys.version}")
     uv_version = subprocess.check_output(["uv", "--version"], text=True).strip()
     if uv_version.split()[1] != UV_VERSION:
         raise ValueError(f"uv {UV_VERSION} is required: {uv_version}")
@@ -348,7 +348,7 @@ def build_package(repository: Path, output: Path, uv_version: str) -> dict[str, 
         "export",
         "--locked",
         "--python",
-        "3.13",
+        "3.14",
         "--no-emit-project",
         "--no-header",
         "--no-hashes",
@@ -371,7 +371,7 @@ def build_package(repository: Path, output: Path, uv_version: str) -> dict[str, 
         "--build-constraints",
         str(build_constraints),
         "--python",
-        "3.13",
+        "3.14",
     ]
     run(build + ["--out-dir", str(distributions)], repository, output / "build.log")
     wheels = list(distributions.glob("*.whl"))
@@ -416,7 +416,7 @@ def build_package(repository: Path, output: Path, uv_version: str) -> dict[str, 
             raise ValueError("Rebuilt wheel metadata or payload differs from original.")
         environment = temporary / "environment"
         run(
-            ["uv", "venv", "--python", "3.13", str(environment)],
+            ["uv", "venv", "--python", "3.14", str(environment)],
             temporary,
             output / "wheel-environment.log",
         )
