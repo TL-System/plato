@@ -108,6 +108,7 @@ def test_knot_rejects_empty_population_and_zero_clusters(knot_module):
         server._convert_to_solver({1: 1.0, 2: 2.0})
 
 
+@pytest.mark.filterwarnings("error::PendingDeprecationWarning")
 def test_knot_numeric_conversion_preserves_distance_matrix(knot_module):
     server = knot_server(knot_module)
     actual = server._convert_to_solver({1: np.float64(1), 2: np.float64(3)})
