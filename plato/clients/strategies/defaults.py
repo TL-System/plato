@@ -102,6 +102,16 @@ class DefaultLifecycleStrategy(LifecycleStrategy):
                     model=context.model, callbacks=context.trainer_callbacks
                 )
 
+            if getattr(Config().trainer, "type", None) == "mlx" or getattr(
+                Config().trainer, "framework", ""
+            ).lower() == "mlx":
+                import mlx.core as mx
+
+                # Model loading and training run on different threads.
+                context.trainer.context.stream = mx.new_thread_local_stream(
+                    context.trainer.device
+                )
+
         if context.trainer is not None:
             context.trainer.set_client_id(context.client_id)
 
@@ -155,6 +165,7 @@ class DefaultPayloadStrategy(PayloadStrategy):
         self._clear_transfer(context)
         super().reset_payload(context)
         if not context.comm_simulation:
+
             def expire() -> None:
                 self._clear_transfer(context)
                 error = TimeoutError("Server payload transfer timed out.")
