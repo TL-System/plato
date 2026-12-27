@@ -188,3 +188,20 @@ def test_test_failure_does_not_build_a_report(temp_config):
     client.trainer.test = Mock(return_value=-1)
     with pytest.raises(ValueError, match="testing"):
         asyncio.run(client._train())
+
+
+def test_client_disconnect_type_error_reaches_caller(temp_config, monkeypatch):
+    Config().server.disable_clients = True
+    Config().clients.shutdown_delay = 0
+    client = _build_client()
+    client._clear_checkpoint_files = Mock(side_effect=TypeError("cleanup failed"))
+    sio = Mock(connected=False, connect=AsyncMock())
+
+    async def disconnect():
+        namespace = sio.register_namespace.call_args.args[0]
+        await namespace.trigger_event("disconnect", "transport error")
+
+    sio.wait = disconnect
+    monkeypatch.setattr("socketio.AsyncClient", Mock(return_value=sio))
+    with pytest.raises(TypeError, match="cleanup failed"):
+        asyncio.run(client.start_client())

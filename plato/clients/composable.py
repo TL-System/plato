@@ -43,13 +43,17 @@ class ComposableClientEvents(socketio.AsyncClientNamespace):
 
     async def trigger_event(self, event: str, *args: Any) -> Any:
         """Surface handler failures to the caller waiting on the connection."""
+        # Dispatch once so Socket.IO cannot retry a TypeError during cleanup.
+        handler = getattr(self, f"on_{event}", None)
+        if handler is None:
+            return
         try:
             if event in ("connect", "disconnect", "connect_error", "client_error"):
-                return await super().trigger_event(event, *args)
+                return await handler(*args)
             # A new assignment can arrive while a previous connection's
             # training thread is still using the same model.
             async with self._processing:
-                return await super().trigger_event(event, *args)
+                return await handler(*args)
         except Exception as exc:
             LOGGER.exception("Client failed while handling %s.", event)
             self.core.context.state.setdefault("socket_error", exc)
