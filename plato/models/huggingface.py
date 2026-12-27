@@ -75,6 +75,7 @@ class Model:
         model = AutoModelForCausalLM.from_pretrained(
             resolved_model_name,
             config=config,
+            use_kernels=False,
             **model_kwargs,
         )
 

@@ -207,7 +207,9 @@ below describe the PyTorch path unless stated otherwise. See
 !!! example "model_revision"
     The Hugging Face model revision passed to model configuration and weight
     loaders. Use an immutable commit SHA for reproducible runs. When omitted,
-    existing configurations retain the default `main` revision.
+    existing configurations retain the default `main` revision. Plato disables
+    automatic Hub kernel loading when it loads causal language models so a
+    pinned run does not fetch additional kernel code.
 
 !!! example "tokenizer_revision"
     The Hugging Face tokenizer revision. If omitted and the tokenizer repository
