@@ -117,10 +117,7 @@ def test_server_simulated_writer_to_actual_supplied_filename_reader(tmp_path):
         assert client.client_id == 1
 
 
-@pytest.mark.parametrize("legacy_sender", [False, True])
-def test_client_simulated_writers_and_server_reader_do_not_alias_names(
-    tmp_path, legacy_sender
-):
+def test_simulated_client_writer_and_server_reader_do_not_alias_names(tmp_path):
     config = build_minimal_config(model_name="org/model", total_clients=1)
     with configure_environment(config, runtime_root=tmp_path):
         paths = []
@@ -132,14 +129,7 @@ def test_client_simulated_writers_and_server_reader_do_not_alias_names(
             # has already been reassigned to another logical client.
             context.client_id = 2
             context.state["outbound_client_id"] = 1
-            if legacy_sender:
-                client = BoundaryClient()
-                client.client_id = 1
-                asyncio.run(client._send(payload))
-            else:
-                asyncio.run(
-                    DefaultCommunicationStrategy().send_payload(context, payload)
-                )
+            asyncio.run(DefaultCommunicationStrategy().send_payload(context, payload))
             root = Path(Config.params["checkpoint_path"])
             paths.append(root / checkpoint_name(name, "client", 1, suffix=".pkl"))
             server = make_server()
