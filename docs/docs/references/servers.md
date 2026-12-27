@@ -50,6 +50,11 @@ to its default implementation.
 | Client selection | `SplitLearningSequentialSelectionStrategy` | Sequentially serves one client at a time for split learning. |
 | Client selection | `PersonalizedRatioSelectionStrategy` | Limits participation by ratio before a personalization phase. |
 
+FedAvg weights each model update by its reported `num_samples`. Counts must be
+finite and nonnegative. An individual client can report zero, but FedAvg raises
+`ValueError` if the total across model updates is zero. Feature reports do not
+contribute to that total.
+
 ### Implementing Custom Strategies
 
 ```py

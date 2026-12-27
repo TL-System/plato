@@ -335,13 +335,35 @@ def test_server_preserves_fractional_and_zero_sample_dispatch(
         server.updates[1].report.num_samples = 0
     if reverse:
         server.updates.reverse()
+    if zero == "all":
+        with pytest.raises(ValueError, match="positive.*sample|sample.*positive"):
+            asyncio.run(server._process_reports())
+        assert server.algorithm.current["weight"].item() == 10.0
+        return
     asyncio.run(server._process_reports())
-    expected = {"none": 3.25, "one": 4.0, "all": 10.0}[zero]
+    expected = {"none": 3.25, "one": 4.0}[zero]
     assert server.algorithm.current["weight"].item() == pytest.approx(expected)
     if kind == "legacy":
         assert server.legacy_calls == 1
     if kind == "delta":
         assert server.aggregation_strategy.delta_calls == 1
+
+
+@pytest.mark.parametrize("direct", [False, True])
+def test_zero_samples_cannot_be_hidden_by_feature_reports(temp_config, direct):
+    strategy = FedAvgAggregationStrategy()
+    updates = [
+        SimpleNamespace(report=SimpleNamespace(num_samples=7, type="features")),
+        SimpleNamespace(report=SimpleNamespace(num_samples=0)),
+    ]
+    payloads = [{}, {"weight": torch.ones(1)}]
+    context = ServerContext()
+    with pytest.raises(ValueError, match="positive.*sample|sample.*positive"):
+        asyncio.run(
+            strategy.aggregate_weights(updates, {}, payloads, context)
+            if direct
+            else strategy.aggregate_deltas(updates, payloads, context)
+        )
 
 
 @pytest.mark.parametrize("reverse", [False, True])
