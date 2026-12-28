@@ -25,7 +25,7 @@ These programs show how to replace a part of Plato with your own.
 | [Basic](/extend) | A model, a data source and a trainer of your own.<br />MNIST, small network.<br />`uv run examples/basic/basic.py -c examples/basic/config.toml` |
 | [Callbacks](/extend) | Functions that Plato calls at certain points on the server, the client and the trainer.<br />MNIST, LeNet-5.<br />`uv run examples/callbacks/callbacks.py -c configs/MNIST/fedavg_lenet5.toml` |
 | [Processor](/extend/clients) | A processor of your own, added with a callback.<br />MNIST, LeNet-5.<br />`uv run examples/customized_processor/customize_processor.py -c configs/MNIST/fedavg_lenet5.toml` |
-| [Composable trainer](/extend/trainers) | Trainers built from different parts, without a server.<br />MNIST, LeNet-5.<br />`uv run examples/composable_trainer/composable_trainer.py -c configs/MNIST/fedavg_lenet5.toml` |
+| [Composable trainer](/extend/trainers) | Trainers built from different parts, without a server.<br />Random numbers, small network.<br />`uv run examples/composable_trainer/composable_trainer.py -c configs/MNIST/fedavg_lenet5.toml` |
 
 `examples/customized` has a server and a client that you start separately, each with its own model
 and trainer. [Run on separate machines](/guides/separate-machines) shows how to use them.
