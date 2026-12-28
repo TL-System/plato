@@ -19,6 +19,7 @@ class DummyTokenizer:
 class DummyChatTokenizer:
     model_max_length = 256
     pad_token_id = 0
+    eos_token_id = 0
 
     role_ids = {"system": 71, "user": 72, "assistant": 73}
 
@@ -47,6 +48,14 @@ class DummyChatTokenizer:
         if add_generation_prompt:
             tokens.append(99)
         return tokens
+
+
+class ClosingChatTokenizer(DummyChatTokenizer):
+    eos_token_id = 99
+
+    def apply_chat_template(self, messages, **kwargs):
+        tokens = super().apply_chat_template(messages, **kwargs)
+        return tokens + [self.eos_token_id] if kwargs.get("tokenize") else tokens
 
 
 class DummyChatTokenizerWithBatchEncoding(DummyChatTokenizer):
@@ -390,6 +399,27 @@ def test_chat_sft_tokenizes_only_requested_conversations(
     assert batch["labels"][1] == example["labels"]
 
 
+def test_chat_sft_skips_a_standalone_system_message():
+    from plato.datasources.huggingface import DataSource
+
+    class NeedsUserTokenizer(DummyChatTokenizer):
+        def apply_chat_template(self, messages, **kwargs):
+            if len(messages) == 1 and messages[0]["role"] == "system":
+                raise ValueError("No user query found in messages.")
+            return super().apply_chat_template(messages, **kwargs)
+
+    data = DataSource.__new__(DataSource)
+    data.tokenizer = NeedsUserTokenizer()
+    data.label_strategy = "assistant_only"
+    messages = [
+        {"role": "system", "content": "s"},
+        {"role": "user", "content": "u"},
+        {"role": "assistant", "content": "a"},
+    ]
+    ids = data.tokenizer.apply_chat_template(messages, tokenize=True)
+    assert data._build_chat_labels(messages, ids) == [-100] * 6 + ids[6:]
+
+
 def test_chat_sft_rejects_rewritten_history_and_names_template():
     from plato.datasources.huggingface import DataSource
 
@@ -400,7 +430,7 @@ def test_chat_sft_rejects_rewritten_history_and_names_template():
             ids = super().apply_chat_template(messages, **kwargs)
             if len(messages) == 2:
                 # The template adds a suffix only to the latest assistant turn.
-                ids.extend([1, 2])
+                ids.extend([1, 2, self.eos_token_id])
             return ids
 
     data = DataSource.__new__(DataSource)
@@ -417,7 +447,10 @@ def test_chat_sft_rejects_rewritten_history_and_names_template():
         data._build_chat_labels(messages, ids)
 
 
-def test_chat_sft_masks_non_assistant_tokens_with_minus_100(temp_config, monkeypatch):
+@pytest.mark.parametrize("tokenizer_cls", [DummyChatTokenizer, ClosingChatTokenizer])
+def test_chat_sft_masks_non_assistant_tokens_with_minus_100(
+    temp_config, monkeypatch, tokenizer_cls
+):
     from plato.datasources import huggingface as huggingface_datasource
 
     cfg = Config()
@@ -472,7 +505,7 @@ def test_chat_sft_masks_non_assistant_tokens_with_minus_100(temp_config, monkeyp
     monkeypatch.setattr(
         huggingface_datasource.AutoTokenizer,
         "from_pretrained",
-        lambda *args, **kwargs: DummyChatTokenizer(),
+        lambda *args, **kwargs: tokenizer_cls(),
     )
 
     datasource = huggingface_datasource.DataSource()

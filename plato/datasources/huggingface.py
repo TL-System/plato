@@ -394,30 +394,35 @@ class DataSource(base.DataSource):
             raise ValueError(f"Unsupported chat label strategy: {self.label_strategy}")
 
         labels = [-100] * len(input_ids)
-        previous_length = 0
+        eos = getattr(self.tokenizer, "eos_token_id", None)
+        start = 0
         for index, message in enumerate(messages, start=1):
-            current_length = len(input_ids)
+            is_assistant = message.get("role") == "assistant"
+            end = len(input_ids)
             if index < len(messages):
+                if not is_assistant and messages[index].get("role") != "assistant":
+                    continue
                 rendered = self.tokenizer.apply_chat_template(
                     messages[:index], tokenize=True, add_generation_prompt=False
                 )
                 prefix, _ = _normalize_chat_template_output(rendered)
-                current_length = len(prefix)
+                # Phi closes every rendering with EOS, even a partial conversation.
                 if (
-                    current_length < previous_length
-                    or prefix != input_ids[:current_length]
+                    prefix[-1:] == input_ids[-1:] == [eos]
+                    and prefix != input_ids[: len(prefix)]
                 ):
+                    prefix.pop()
+                end = len(prefix)
+                if end < start or prefix != input_ids[:end]:
                     name = getattr(self.tokenizer, "name_or_path", None)
                     raise ValueError(
                         f"Chat template for {name or type(self.tokenizer).__name__} "
                         "rewrites conversation history. Cannot safely determine "
                         "assistant_only labels."
                     )
-            if message.get("role") == "assistant":
-                labels[previous_length:current_length] = input_ids[
-                    previous_length:current_length
-                ]
-            previous_length = current_length
+            if is_assistant:
+                labels[start:end] = input_ids[start:end]
+            start = end
         return labels
 
     def preprocess_chat_sft(self, dataset_split):

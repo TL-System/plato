@@ -24,10 +24,11 @@
     recent tokens and their matching labels.
 
     The default `label_strategy = "assistant_only"` masks user and system
-    turns with `-100`. Each partial conversation must produce the same token
-    IDs at the start of the full conversation. If a template rewrites earlier
-    turns, Plato names the tokenizer in an error and stops processing that
-    batch. Choose a template that preserves earlier turns.
+    turns with `-100`. To locate each assistant turn, Plato checks that the
+    tokens before and through that turn match the start of the full conversation.
+    A template may add one closing end-of-sequence token to each rendering.
+    If it rewrites earlier turns, Plato names the tokenizer in an error and
+    stops processing that batch.
 
 !!! tip "Torchvision configuration"
     When using the `Torchvision` datasource, specify `dataset_name` to choose the
