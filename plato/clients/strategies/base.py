@@ -73,8 +73,6 @@ class ClientContext:
         self.metadata: dict[str, Any] = {}
         self.timers: dict[str, float] = {}
         self.processor_kwargs: dict[str, Any] = {}
-        self.round_store: Any = None
-        self.debug_artifacts: bool = False
 
     def __repr__(self) -> str:
         """Return a readable identifier for logging/debugging."""

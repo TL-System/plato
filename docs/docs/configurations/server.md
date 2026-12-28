@@ -6,8 +6,6 @@
     - `fedavg_gan` a Federated Averaging server that handles Generative Adversarial Networks (GANs).
     - `fedavg_he` aggregates encrypted model updates with the public CKKS context. Set `server.do_test = false`, `clients.do_test = true` and enable the client processors `model_decrypt` (inbound) and `model_encrypt` (outbound). Follow the [key setup instructions](../examples/algorithms/2. Secure Aggregation with Homomorphic Encryption.md) before starting.
     - `fedavg_personalized` a Federated Averaging server that supports all-purpose personalized federated learning by controlling when and which group of clients are to perform local personalization.
-    - `fedavg_mpc_additive` a Federated Averaging server that reconstructs additive MPC shares before aggregation. Requires clients of type `mpc` with the `mpc_model_encrypt_additive` processor.
-    - `fedavg_mpc_shamir` a Federated Averaging server that reconstructs Shamir MPC shares before aggregation. Requires clients of type `mpc` with the `mpc_model_encrypt_shamir` processor.
     - `split_learning` trains the server layers on one client's features at a time. Set `clients.per_round = 1`. Each client sends its activations and labels to the server. When the client sends weights, the server uses `update_weights_before_cut` to merge all parameters and buffers through the cut layer, tests the assembled model and advances to the next client.
     - `fedavg_personalized` a personalized federated learning server that starts from a number of regular rounds of federated learning. In these regular rounds, only a subset of the total clients can be selected to perform the local update (the ratio of which is a configuration setting). After all regular rounds are completed, it starts a final round of personalization, where a selected subset of clients perform local training using their local dataset.
     - `pfedgraph` a personalized federated learning server that aggregates models using an inferred collaboration graph and sends per-client aggregated weights.
@@ -45,12 +43,6 @@
 
 !!! example "s3_bucket"
     The bucket name for an S3-compatible storage service, used for transferring payloads between clients and servers.
-
-!!! example "zk_address"
-    The address of the ZooKeeper service used to coordinate MPC clients when S3 storage is enabled.
-
-!!! example "zk_port"
-    The port of the ZooKeeper service used to coordinate MPC clients when S3 storage is enabled.
 
 !!! example "random_seed"
     The random seed used for selecting clients (and sampling the test dataset on the server, if needed) so that experiments are reproducible.
@@ -145,9 +137,6 @@
     Older clients ignore the field and newer clients use `None` when an older
     server omits it.
 
-!!! example "mpc_data_path"
-    Directory where MPC coordination artefacts (e.g., `round_info`) and optional debug payloads are stored when running locally. Defaults to `<base_path>/mpc_data`.
-
 !!! example "outbound_processors"
     A list of processors to apply on the payload before sending it out to the clients. Multiple processors are permitted.
 
@@ -161,9 +150,6 @@
     - `model_decompress` Decompress model parameters. Must be placed as the first processor if `model_compress` is applied on the client side.
     - `model_dequantize` Dequantize model parameters back to the 32-bit floating number format.
     - `model_dequantize_qsgd` Dequantize model parameters quantized with QSGD.
-
-!!! example "mpc_shamir_threshold"
-    Overrides the number of shares required to reconstruct Shamir-secret-shared tensors. Defaults to `number_of_selected_clients - 2`.
 
 !!! example "downlink_bandwidth"
     The server's estimated downlink capacity (server to clients or central server to edge servers in cross-silo training) in Mbps, used for computing the transmission time (see `compute_comm_time` in the `clients` section).

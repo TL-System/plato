@@ -35,11 +35,6 @@ from plato.servers.strategies.base import (
 
 # Client selection strategies
 from plato.servers.strategies.client_selection import RandomSelectionStrategy
-from plato.servers.strategies.mpc import (
-    MPCAdditiveAggregationStrategy,
-    MPCRoundSelectionStrategy,
-    MPCShamirAggregationStrategy,
-)
 
 __all__ = [
     # Base classes
@@ -53,9 +48,6 @@ __all__ = [
     "FedAsyncAggregationStrategy",
     "FedBuffAggregationStrategy",
     "PortAggregationStrategy",
-    "MPCAdditiveAggregationStrategy",
-    "MPCShamirAggregationStrategy",
     # Client selection strategies
     "RandomSelectionStrategy",
-    "MPCRoundSelectionStrategy",
 ]

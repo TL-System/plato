@@ -51,12 +51,11 @@ def build_minimal_config(
     total_clients: int = 2,
     model_name: str = "lenet5",
     trainer_type: str = "basic",
-    client_type: str = "simple",
 ) -> dict:
     """Create a minimal config dictionary suitable for smoke tests."""
     return {
         "clients": {
-            "type": client_type,
+            "type": "simple",
             "total_clients": total_clients,
             "per_round": clients_per_round,
             "do_test": False,
@@ -107,9 +106,7 @@ def configure_environment(
         # Absolute paths in input configs must not escape the test runtime root.
         config_data.setdefault("data", {})["data_path"] = "data"
         server = config_data.setdefault("server", {})
-        server.update(
-            model_path="models", checkpoint_path="checkpoints", mpc_data_path="mpc"
-        )
+        server.update(model_path="models", checkpoint_path="checkpoints")
         config_data.setdefault("results", {})["result_path"] = "results"
         toml_writer.dump(config_data, config_path)
         previous_env = os.environ.get("config_file")

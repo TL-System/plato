@@ -18,7 +18,6 @@ from typing import Any, Dict, Optional, Type
 from plato.clients import (
     edge,
     fedavg_personalized,
-    mpc,
     pfedgraph,
     self_supervised_learning,
     simple,
@@ -26,6 +25,7 @@ from plato.clients import (
 )
 from plato.clients.base import Client
 from plato.config import Config
+from plato.utils.retired_backends import raise_if_retired
 
 ClientFactory = Callable[..., Client]
 
@@ -113,7 +113,6 @@ def _generic_factory(cls: type[Client]) -> ClientFactory:
 registered_clients: dict[str, ClientFactory] = {
     "simple": _simple_like_factory(simple.Client),
     "fedavg_personalized": _simple_like_factory(fedavg_personalized.Client),
-    "mpc": _simple_like_factory(mpc.Client),
     "pfedgraph": _simple_like_factory(pfedgraph.Client),
     "self_supervised_learning": _simple_like_factory(self_supervised_learning.Client),
     "split_learning": _simple_like_factory(split_learning.Client),
@@ -154,6 +153,7 @@ def get(
     factory = registered_clients.get(client_type)
 
     if factory is None:
+        raise_if_retired(client_type, category="client")
         client_cls = _resolve_external_class(client_type)
         supports_trainer_callbacks = (
             "trainer_callbacks" in inspect.signature(client_cls.__init__).parameters

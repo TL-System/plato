@@ -164,13 +164,6 @@ class Server:
         self.disable_clients = getattr(Config().server, "disable_clients", False)
         self.comm_simulation = use_file_transport()
 
-        self._mpc_round_lock = None
-        if getattr(Config().clients, "type", None) == "mpc" and not hasattr(
-            Config().server, "s3_endpoint_url"
-        ):
-            spawn_context = mp.get_context("spawn")
-            self._mpc_round_lock = spawn_context.Lock()
-
         # Starting from the default server callback class, add all supplied server callbacks
         self.callbacks = [LogProgressCallback]
         if callbacks is not None:
@@ -541,15 +534,6 @@ class Server:
         self, as_server=False, edge_server=None, edge_client=None, trainer=None
     ):
         """Start local workers, retaining ownership until the run ends."""
-        client_kwargs = None
-        if getattr(Config().clients, "type", None) == "mpc":
-            client_kwargs = {
-                "round_store_lock": self._mpc_round_lock,
-                "debug_artifacts": getattr(
-                    Config().clients, "mpc_debug_artifacts", False
-                ),
-            }
-
         starting_id = 1
         total_processes = Config().clients.per_round
         if as_server:
@@ -578,7 +562,6 @@ class Server:
                     edge_server,
                     edge_client,
                     trainer,
-                    client_kwargs,
                 ),
             )
             worker.start()

@@ -46,6 +46,7 @@ datasets.
 | <a id="unary-encoding"></a>[Unary encoding][unary-encoding] | This helper converted weights to bits and randomized them independently. Only the retired model processor used it. | None. | [`96a63446`][last-privacy-processors] |
 | <a id="feature-additive-noise"></a>[Feature noise][feature-additive-noise] | `feature_additive_noise` added noise without limiting how much one example could change the features. It passed labels through unchanged and reported privacy protection even with zero noise. | No replacement for local privacy of feature messages. | [`96a63446`][last-privacy-processors] |
 | <a id="feature-processor"></a>[Feature processor base][feature-processor] | This class applied a function to feature and label pairs. Only the retired noise processor used it. | For custom processing, see [client payload strategies](../references/clients.md#strategy-extension-points). | [`96a63446`][last-privacy-processors] |
+| <a id="mpc"></a>[Multi-party computation][mpc] (`mpc` extra, [additive][mpc-additive] and [Shamir][mpc-shamir] configs) | This client and server split updates into secret shares, but did not provide secure aggregation. Clients exchanged shares through one `round_info` file or S3 object that the server and every selected client could open. One share was enough to recover an update closely: additive sharing hid each tensor behind a single random offset, and the shipped Shamir recipe needed only one share. | None. Plato has no secure aggregation. [Homomorphic encryption](<algorithms/2. Secure Aggregation with Homomorphic Encryption.md>) protects updates in a different way: the server combines ciphertexts without the secret key, which all participating clients share. | [`67adfca2`][last-mpc] ([`ebbfaf60`][mpc-snapshot]) |
 
 The [model-search guide](<algorithms/10. Algorithms based on Neural Architecture Search and Model Search.md>)
 covers the maintained ResNet variants. Generic Torchvision and Hugging Face
@@ -116,6 +117,9 @@ license terms, attribution and revision information.
 [unary-encoding]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/plato/utils/unary_encoding.py
 [feature-additive-noise]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/plato/processors/feature_additive_noise.py
 [feature-processor]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/plato/processors/feature.py
+[mpc]: https://github.com/TL-System/plato/tree/retired-sources-2026-12/plato/mpc
+[mpc-additive]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/configs/MNIST/fedavg_lenet5_mpc_additive.toml
+[mpc-shamir]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/configs/MNIST/fedavg_lenet5_mpc_shamir.toml
 [dvit-tar]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/archives/retired/legacy-vit/dvit-upstream-1ccb152cea43fcbc3cd517a45c12c65734f8ace3.tar.gz
 [t2tvit-tar]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/archives/retired/legacy-vit/t2tvit-upstream-0f63dc9558f4d192de926504dbddfa1b3f5db6ca.tar.gz
 [nanochat-tar]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/archives/retired/nanochat/upstream-c75fe54aa7c1fa881701c246f9427bcbe4eee5a4.tar.gz
@@ -158,3 +162,5 @@ license terms, attribution and revision information.
 [last-gym]: https://github.com/TL-System/plato/commit/939d93cc289c0fb12a1c4084a1bc3dd72df293a7
 [utilities]: https://github.com/TL-System/plato/commit/fda60becedfa6236c11d415b87a868b52789a41e
 [last-privacy-processors]: https://github.com/TL-System/plato/commit/96a634460b21cd4f14fe2abe9beaa66d193c16e9
+[last-mpc]: https://github.com/TL-System/plato/commit/67adfca2fa90e575167311c42e73f8851616eda9
+[mpc-snapshot]: https://github.com/TL-System/plato/commit/ebbfaf6043ac1e165d6358a3cd4c79cd0884b190

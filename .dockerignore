@@ -31,7 +31,6 @@ pretrained
 checkpoints
 logs
 results
-mpc_data
 .ckks_context
 build
 dist

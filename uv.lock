@@ -1963,15 +1963,6 @@ wheels = [
 ]
 
 [[package]]
-name = "kazoo"
-version = "2.11.0"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/ac/07/2cdc0daaa2199fecaee28ee9051afedeccb46c818b2c47fc32b7383905d5/kazoo-2.11.0.tar.gz", hash = "sha256:57e7e6f69295c8f922511488eeb79680729e14bb8eb382d5cad83aa11345c36c", size = 186460, upload-time = "2026-03-21T19:08:53.702Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/91/b9/5328ff14f7d637ac90f7144d4aad27b17bdd063325c9fb4b88c4e1f109fe/kazoo-2.11.0-py2.py3-none-any.whl", hash = "sha256:aa6be17159540dae4087661b8d4e24c7b58d4dc26170a2d5b8468b06712d84a9", size = 150943, upload-time = "2026-03-21T19:08:52.575Z" },
-]
-
-[[package]]
 name = "kernels"
 version = "0.19.3"
 source = { registry = "https://pypi.org/simple" }
@@ -3706,9 +3697,6 @@ llm-eval = [
 mlx = [
     { name = "mlx" },
 ]
-mpc = [
-    { name = "kazoo" },
-]
 ssl = [
     { name = "hydra-core" },
     { name = "lightly" },
@@ -3723,7 +3711,7 @@ build = [
     { name = "hatchling" },
 ]
 dev = [
-    { name = "plato-learn", extra = ["dp", "mpc"] },
+    { name = "plato-learn", extra = ["dp"] },
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "ruff" },
@@ -3734,7 +3722,7 @@ docs = [
     { name = "mkdocs-material" },
 ]
 test = [
-    { name = "plato-learn", extra = ["dp", "mpc"] },
+    { name = "plato-learn", extra = ["dp"] },
     { name = "pytest" },
     { name = "pytest-cov" },
 ]
@@ -3743,7 +3731,7 @@ test-base = [
     { name = "pytest-cov" },
 ]
 test-model-search = [
-    { name = "plato-learn", extra = ["dp", "mpc"] },
+    { name = "plato-learn", extra = ["dp"] },
     { name = "ptflops" },
     { name = "pytest" },
     { name = "pytest-cov" },
@@ -3759,7 +3747,6 @@ requires-dist = [
     { name = "gdown", specifier = ">=7.0.1" },
     { name = "huggingface-hub", marker = "extra == 'llm-eval'", specifier = ">=1.33.0,<2" },
     { name = "hydra-core", marker = "extra == 'ssl'", specifier = ">=1.3.8" },
-    { name = "kazoo", marker = "extra == 'mpc'", specifier = ">=2.11.0" },
     { name = "langdetect", marker = "extra == 'llm-eval'", specifier = ">=1.0.9" },
     { name = "lighteval", marker = "extra == 'llm-eval'", specifier = ">=0.13.0" },
     { name = "lightly", marker = "extra == 'ssl'", specifier = ">=1.6.1" },
@@ -3781,13 +3768,13 @@ requires-dist = [
     { name = "xxhash", marker = "extra == 'llm-eval'", specifier = ">=3.8.2,<4" },
     { name = "zstd", specifier = ">=1.5.7.2" },
 ]
-provides-extras = ["mpc", "dp", "mlx", "ssl", "llm-eval"]
+provides-extras = ["dp", "mlx", "ssl", "llm-eval"]
 
 [package.metadata.requires-dev]
 audit = [{ name = "pip-audit", specifier = ">=2.10.1" }]
 build = [{ name = "hatchling", specifier = ">=1.33.0" }]
 dev = [
-    { name = "plato-learn", extras = ["dp", "mpc"], editable = "." },
+    { name = "plato-learn", extras = ["dp"], editable = "." },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "pytest-cov", specifier = ">=7.1.0" },
     { name = "ruff", specifier = ">=0.17.8" },
@@ -3798,7 +3785,7 @@ docs = [
     { name = "mkdocs-material", specifier = ">=9.8.3" },
 ]
 test = [
-    { name = "plato-learn", extras = ["dp", "mpc"], editable = "." },
+    { name = "plato-learn", extras = ["dp"], editable = "." },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "pytest-cov", specifier = ">=7.1.0" },
 ]
@@ -3807,7 +3794,7 @@ test-base = [
     { name = "pytest-cov", specifier = ">=7.1.0" },
 ]
 test-model-search = [
-    { name = "plato-learn", extras = ["dp", "mpc"], editable = "." },
+    { name = "plato-learn", extras = ["dp"], editable = "." },
     { name = "ptflops", specifier = ">=0.7.5" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "pytest-cov", specifier = ">=7.1.0" },
