@@ -47,10 +47,73 @@ def test_run_budget_and_spent_epsilon_per_round(temp_config, caplog, cross_silo)
     assert spent[-1] == pytest.approx(config.dp_epsilon, abs=0.01)
     for round_id, epsilon in zip(round_ids, spent, strict=True):
         assert (
-            f"[Client #7] Round {round_id} epsilon={epsilon:.6f} at "
-            f"delta={config.dp_delta} for rounds trained in this process only. "
-            "The client's total may be higher."
+            f"[Client #7] Round {round_id} cumulative epsilon={epsilon:.6f} at "
+            f"delta={config.dp_delta} for all rounds this client has trained."
         ) in caplog.messages
+
+
+def test_logged_epsilon_follows_the_client_across_processes(
+    temp_config, caplog, monkeypatch
+):
+    """Moving a client, or resuming a run, must not hide what it has spent."""
+    from plato.config import Config
+    from plato.trainers.diff_privacy import Trainer
+
+    config = temp_config.trainer
+    config.update(rounds=4, batch_size=4, dp_epsilon=5.0, dp_delta=1e-5)
+    data = TensorDataset(torch.randn(16, 2), torch.arange(16) % 2)
+    monkeypatch.setitem(Config.params, "session_id", "first-run")
+
+    def train(trainer, client_id, round_id):
+        """Return the epsilon in the log after one round."""
+        caplog.clear()
+        trainer.set_client_id(client_id)
+        trainer.current_round = round_id
+        trainer.train(data, list(range(len(data))))
+        reports = [message for message in caplog.messages if "epsilon=" in message]
+        assert len(reports) == 1
+        return float(reports[0].partition("epsilon=")[2].split()[0])
+
+    with caplog.at_level(logging.INFO):
+        # Each trainer stands for one client process.
+        first, second = (Trainer(model=torch.nn.Linear(2, 2)) for _ in range(2))
+        spent = [train(first, 2, 1), train(second, 2, 2), train(first, 2, 3)]
+        assert train(first, 1, 3) == spent[0]
+        # Resuming starts new processes in the same session.
+        spent.append(train(Trainer(model=torch.nn.Linear(2, 2)), 2, 4))
+        assert 0 < spent[0] and all(a < b for a, b in zip(spent, spent[1:]))
+        assert spent[-1] == pytest.approx(config.dp_epsilon, abs=0.01)
+
+        monkeypatch.setitem(Config.params, "session_id", "second-run")
+        assert train(Trainer(model=torch.nn.Linear(2, 2)), 2, 1) == spent[0]
+
+
+def test_private_client_reports_its_distinct_records(temp_config):
+    """The count is the client's weight, so padding must not raise it."""
+    import asyncio
+    from types import SimpleNamespace
+
+    from plato.algorithms.fedavg import Algorithm
+    from plato.clients.strategies.base import ClientContext
+    from plato.clients.strategies.defaults import DefaultTrainingStrategy
+    from plato.samplers.iid import Sampler
+    from plato.trainers.diff_privacy import Trainer
+
+    # Two clients with 12 samples each need 24, but only 16 records exist.
+    temp_config.data.partition_size = 12
+    data = TensorDataset(torch.randn(16, 2), torch.arange(16) % 2)
+    context = ClientContext()
+    context.client_id = context.current_round = 1
+    context.trainset = data
+    context.sampler = Sampler(SimpleNamespace(get_train_set=lambda: data), 1, False)
+    assert context.sampler.num_samples() == 12
+    context.trainer = Trainer(model=torch.nn.Linear(2, 2))
+    context.trainer.set_client_id(1)
+    context.algorithm = Algorithm(context.trainer)
+
+    report, _ = asyncio.run(DefaultTrainingStrategy().train(context))
+
+    assert report.num_samples == len(set(context.sampler.subset_indices)) == 8
 
 
 def test_dp_actual_time_snapshot_writer_to_plain_urgent_reader(tmp_path):
@@ -93,7 +156,11 @@ def test_dp_actual_time_snapshot_writer_to_plain_urgent_reader(tmp_path):
 
 
 @pytest.mark.slow
-def test_actual_spawned_dp_rounds_return_accounting_and_isolate_clients(tmp_path):
+def test_actual_spawned_dp_rounds_save_accounting_and_isolate_clients(tmp_path):
+    import json
+    from pathlib import Path
+
+    from plato.config import Config
     from plato.trainers.diff_privacy import Trainer
     from tests.integration.utils import build_minimal_config, configure_environment
 
@@ -108,14 +175,16 @@ def test_actual_spawned_dp_rounds_return_accounting_and_isolate_clients(tmp_path
         assert isinstance(trainer.optimizer_strategy, DPOptimizerStrategy)
         trainer.device = "cpu"
         trainer.context.device = torch.device("cpu")
+        Config.params["session_id"] = "run"
         trainer.set_client_id(1)
         dataset = TensorDataset(torch.randn(16, 2), torch.arange(16) % 2)
 
-        def steps():
-            assert isinstance(trainer.optimizer_strategy, DPOptimizerStrategy)
-            engine = trainer.optimizer_strategy.privacy_engine
-            assert engine is not None
-            return sum(entry[2] for entry in engine.accountant.history)
+        def steps(client_id=1):
+            path = Path(
+                Config.params["model_path"],
+                f"private/run/diff_privacy/lenet5_{client_id}_accountant.json",
+            )
+            return sum(entry[2] for entry in json.loads(path.read_text())["history"])
 
         for expected_steps in (4, 8):
             before = {
@@ -133,11 +202,8 @@ def test_actual_spawned_dp_rounds_return_accounting_and_isolate_clients(tmp_path
             trainer.load_model()
             assert set(trainer.model.state_dict()) == {"weight", "bias"}
         trainer.set_client_id(2)
-        assert trainer.optimizer_strategy.privacy_engine is None
         trainer.train(dataset, list(range(16)))
-        assert steps() == 4
-        trainer.set_client_id(1)
-        assert steps() == 8
+        assert (steps(1), steps(2)) == (8, 4)
 
 
 class _FakePlatoSampler:

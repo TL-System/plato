@@ -40,16 +40,21 @@ below describe the PyTorch path unless stated otherwise. See
         sampling rate.
         A client that participates less often usually spends less.
 
-        The logged epsilon counts only the rounds this client trained in the
-        current process. It can be lower than the client's true total if the
-        server assigns the client to a different process or a process restarts.
-        Keep the original total round limit when resuming. Extra rounds or
-        repeated runs require additional accounting.
+        The logged epsilon is cumulative: it covers every round this client has
+        trained in the run. Each client keeps its accounting in
+        `<model_path>/private/<session ID>/diff_privacy/`, so the value stays
+        right when the server assigns the client to another process or when you
+        start the server with `--resume`. The epsilon is never sent. If you
+        delete this folder, the log no longer includes the earlier rounds.
+        Keep the original total round limit when resuming. Extra or repeated
+        rounds can spend more than the target, and the log then shows it.
 
-        Before calibrating noise, the private loader keeps each dataset index
-        once per client and logs how many repeated indices it drops. Use stable,
-        disjoint partitions. If clients share a record, its use across clients
-        needs separate accounting. The MNIST private example assigns 6,000
+        Before calibrating noise, the private trainer keeps each dataset index
+        once per client and logs how many repeated indices it drops. The client
+        reports the number of records that are left as its sample count, which
+        is its weight in the average. Use stable, disjoint partitions. If
+        clients share a record, its use across clients needs separate
+        accounting. The MNIST private example assigns 6,000
         distinct records to each of ten clients. Use Plato 1.4.3 to reproduce
         earlier results that calibrated noise for a single round.
 
