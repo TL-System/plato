@@ -520,9 +520,14 @@ def oblivion_min_sum_attack(
     return weights_poisoned
 
 
-def compute_lambda(benign_deltas, num_attackers):
-    """Return the largest strength that can work, from Theorem 1 of Fang's paper."""
-    num_benign, dimension = benign_deltas.shape
+def compute_lambda(benign_deltas, is_parameter, num_attackers):
+    """
+    Return the largest strength that can work, from Theorem 1 of Fang's paper.
+
+    The first term is a score of Krum, which counts everything that a client sends.
+    The other parts are about the poisoned values, which are only the parameters.
+    """
+    num_benign = len(benign_deltas)
     distances = torch.stack(
         [torch.norm(benign_deltas - delta, dim=1) ** 2 for delta in benign_deltas]
     )
@@ -531,8 +536,8 @@ def compute_lambda(benign_deltas, num_attackers):
     term_1 = torch.sqrt(
         torch.min(torch.sum(closest, dim=1)) / (num_benign - num_attackers - 1)
     )
-    term_2 = torch.max(torch.norm(benign_deltas, dim=1))
-    return float(term_1 + term_2) / dimension**0.5
+    term_2 = torch.max(torch.norm(benign_deltas[:, is_parameter], dim=1))
+    return float(term_1 + term_2) / int(is_parameter.sum()) ** 0.5
 
 
 def multi_krum(attacker_weights, num_attackers, multi_k=False):
@@ -584,8 +589,10 @@ def fang_attack(
     Attack: Fang's attack on Krum, with full knowledge
 
     Unlike the other attacks, it also sees the updates of the benign clients. It
-    poisons only parameters. The model's buffers, such as the counters and variances
-    of batch normalization, keep each attacker's honest values.
+    poisons only parameters, because a poisoned variance of batch normalization could
+    be negative. Statistics and counters still have to look honest, or Krum rejects
+    the update: counters are the attacker's own, and statistics are those of the
+    client that Krum would select.
 
     Reference:
 
@@ -605,22 +612,25 @@ def fang_attack(
         )
         return weights_received
 
-    is_parameter = torch.cat(
-        [
-            torch.full_like(delta, name not in buffers, dtype=torch.bool).flatten()
-            for name, delta in deltas_received[0].items()
-        ]
-    )
-    # The direction in which Krum would change the global model without the attack
-    direction = torch.sign(multi_krum(deltas, num_attackers)[0]) * is_parameter
-    lambda_value = compute_lambda(deltas[num_attackers:, is_parameter], num_attackers)
+    entries = deltas_received[0]
+    sizes = torch.tensor([delta.numel() for delta in entries.values()])
+    is_parameter = torch.tensor([name not in buffers for name in entries])
+    is_parameter = is_parameter.repeat_interleave(sizes).to(deltas.device)
+    is_counter = torch.tensor([not d.is_floating_point() for d in entries.values()])
+    is_counter = is_counter.repeat_interleave(sizes).to(deltas.device)
+
+    # The change that Krum would select without the attack, and its direction
+    honest, _ = multi_krum(deltas, num_attackers)
+    direction = torch.sign(honest) * is_parameter
+    lambda_value = compute_lambda(deltas[num_attackers:], is_parameter, num_attackers)
 
     # The other attackers support the first one from a distance of 0.01.
     support = torch.randn_like(deltas[:num_attackers]) * is_parameter
     support = 0.01 * F.normalize(support, dim=1)
     support[0] = 0
-    # What does not depend on the strength: honest buffers, and the support
-    fixed = deltas[:num_attackers] * ~is_parameter + support
+    # What does not depend on the strength
+    statistics = honest * ~(is_parameter | is_counter)
+    fixed = deltas[:num_attackers] * is_counter + statistics + support
 
     while lambda_value > 1e-5:
         deltas[:num_attackers] = fixed - lambda_value * direction

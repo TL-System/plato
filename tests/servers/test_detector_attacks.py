@@ -167,8 +167,11 @@ def test_fang_makes_krum_select_a_poisoned_update(attack, caplog, attackers):
         assert 0 < torch.dist(poisoned[0], supporter) <= 0.0101
 
 
-def test_fang_leaves_batch_normalization_buffers_honest(server_attack, caplog):
-    torch.manual_seed(1)
+@pytest.mark.parametrize("seed", [1, 6])
+def test_fang_poisons_only_the_parameters_of_batch_normalization(
+    server_attack, caplog, seed
+):
+    torch.manual_seed(seed)
     normalization = torch.nn.BatchNorm1d(8)
     model = torch.nn.Sequential(torch.nn.Linear(6, 8), normalization)
     parameters = dict(model.named_parameters())
@@ -181,28 +184,47 @@ def test_fang_leaves_batch_normalization_buffers_honest(server_attack, caplog):
         for name, value in baseline.items():
             if name in parameters:
                 update[name] = value + 0.01 + 0.1 * torch.randn_like(value)
+            elif name.endswith("running_mean"):
+                # It differs more between clients than all parameters together.
+                update[name] = value + 4.0 * torch.randn_like(value)
             elif value.is_floating_point():
-                update[name] = value * (1 + 0.1 * torch.rand_like(value))
+                update[name] = value * (1 + torch.rand_like(value))
             else:
                 # Clients count their batches, here with different amounts of data.
                 update[name] = value + 300 + client % 2
         updates.append(update)
 
+    krum = importlib.import_module("aggregations").krum
+    honest = krum(None, None, updates)
+
     with caplog.at_level("INFO"):
         attacked = server_attack("Fang", [3, 7], baseline, updates, model)
 
     assert "Fang attack found the strength" in caplog.text
-    for client, (before, after) in enumerate(zip(updates, attacked), start=1):
-        for name in baseline:
-            assert after[name].dtype == before[name].dtype
-            honest = client not in (3, 7) or name not in parameters
-            assert torch.allclose(before[name], after[name], rtol=1e-3) == honest
-    krum = importlib.import_module("aggregations").krum
-    selected = krum(None, None, attacked)
-    assert any(
-        all(torch.equal(selected[name], attacked[index][name]) for name in parameters)
-        for index in (2, 6)
-    )
+    poisoned = [attacked[2], attacked[6]]
+    for before, after in zip(updates, attacked):
+        for name, value in after.items():
+            assert value.dtype == before[name].dtype
+            if (
+                not any(after is item for item in poisoned)
+                or not value.is_floating_point()
+            ):
+                assert torch.equal(value, before[name])
+            elif name not in parameters:
+                assert torch.allclose(value, honest[name])
+            else:
+                assert not torch.allclose(value, baseline[name])
+
+    def krum_selects_a_poisoned_update():
+        selected = krum(None, None, attacked)["0.weight"]
+        return any(torch.equal(selected, update["0.weight"]) for update in poisoned)
+
+    assert krum_selects_a_poisoned_update()
+    # The search starts high enough: twice the strength is too much for Krum.
+    for update in poisoned:
+        for name in parameters:
+            update[name] += update[name] - baseline[name]
+    assert not krum_selects_a_poisoned_update()
 
 
 def test_fang_starts_from_the_received_global_model(attack):
