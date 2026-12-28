@@ -367,6 +367,14 @@ class Server:
 
             if Config().args.resume:
                 self._resume_from_checkpoint()
+                if self.current_round >= self._last_round():
+                    logging.warning(
+                        "[%s] This run has already finished after round %d. "
+                        "Raise trainer.rounds to continue it.",
+                        self,
+                        self.current_round,
+                    )
+                    return
 
             try:
                 if self.disable_clients:
@@ -1630,6 +1638,10 @@ class Server:
         np.random.set_state(numpy_prng_state)
         random.setstate(self.prng_state)
 
+    def _last_round(self) -> int:
+        """Return the round that ends the run."""
+        return Config().trainer.rounds
+
     async def wrap_up(self) -> None:
         """Wraps up when each round of training is done."""
         self.save_to_checkpoint()
@@ -1656,7 +1668,7 @@ class Server:
                 await self._close()
                 return
 
-        if self.current_round >= config.trainer.rounds:
+        if self.current_round >= self._last_round():
             logging.info("Target number of training rounds reached.")
             await self._close()
 

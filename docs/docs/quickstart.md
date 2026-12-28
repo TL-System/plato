@@ -17,6 +17,8 @@ The following command-line parameters are supported:
 - `-b`: the base path, to be used to contain all models, datasets, checkpoints, and results (defaults to `./runtime`).
 
 - `-r` (`--resume`) resumes an interrupted synchronous training session.
+  If the run has already finished, the server says so and exits with status zero
+  without training. Raise `trainer.rounds` to continue it.
   Restart FedUnlearning and Knot without this flag because their checkpoints
   omit client selection and rollback history.
 
