@@ -21,7 +21,7 @@ under the stated conditions. They are not the results that 1.4.3 gives.
 | Setting | What was wrong | What happens now | Who is affected |
 | --- | --- | --- | --- |
 | EMNIST test set | The "test" images were the training images. | Tests use the held-out test images. ([#417]) | Every EMNIST accuracy |
-| FEMNIST test set | Clients tested on data from the client side. | The server tests on the held-out data. A config with `clients.do_test = true` stops at startup. ([#429], [#445]) | Every FEMNIST accuracy |
+| FEMNIST test set | Clients tested on the images they had trained on. The server's test images were cropped and rotated at random. | The server tests on the held-out images, without random changes. A config with `clients.do_test = true` stops at startup. ([#429], [#445]) | Every FEMNIST accuracy |
 | Tiny ImageNet test set | After its own download, Plato did not find the files and stopped. With the official files unpacked by hand, it read the `test` folder, which has no labels, so all images counted as one class. Test images were also cropped at random. | The labeled validation images are used, with a fixed crop. ([#417]) | Every Tiny ImageNet accuracy. If you prepared your own `test` folder with one folder per class, only the crop changes. |
 | `noniid`, `mixed`, `orthogonal` and `distribution_noniid` samplers | Clients could get the same samples. With `orthogonal` and equal class shares, all clients of a silo got exactly the same samples. With `random_seed = 0`, all `noniid` clients did. | Each client gets its own draw, which depends only on the seed and the client's number. Two clients can still share some samples by chance. ([#429]) | Every run with these samplers |
 | `data.random_seed` not set | The seed was the process number, so data changed between runs and could change between rounds. | The seed is 1. ([#429]) | Configs without `data.random_seed` |
@@ -31,13 +31,13 @@ under the stated conditions. They are not the results that 1.4.3 gives.
 
 | Setting | What was wrong | What happens now | Who is affected |
 | --- | --- | --- | --- |
-| Learning-rate schedules | PyTorch schedules started again in every round, so the rate often never reached its later steps. Only the timm schedule read `global_lr_scheduler`. | With `global_lr_scheduler = true`, the schedule continues across rounds. The ResNet, Tiny ImageNet and FEMNIST configs that need it now set it. Without the setting, schedules still start again. ([#429]) | Runs with a PyTorch schedule and more than one round |
+| Learning-rate schedules | PyTorch schedules started again in every round, even with `global_lr_scheduler = true`. `CosineAnnealingLR` and `LambdaLR` also counted their length in batches but moved once per epoch, so the rate hardly changed. timm schedules skipped a step after the first epoch and always ended after one round. In `fedavg_lenet5_timm_globalLR.toml`, the rate was 0.000001 from round 2 on, so training almost stopped. | With `global_lr_scheduler = true`, the schedule covers the whole run. The ResNet, Tiny ImageNet and FEMNIST configs that need it now set it. Without the setting, a schedule covers one round and then starts again. ([#429]) | Runs with a timm schedule, `CosineAnnealingLR` or `LambdaLR`, even with one round. With other PyTorch schedules, runs with `global_lr_scheduler = true` and the Tiny ImageNet ShuffleNet config, which now sets it. |
 | Differential privacy | The noise was set for one round, so a run of many rounds spent more than `dp_epsilon`. | The noise covers every round a client can take part in. A repeated record is used once per client. The ResNet models, which stopped with an error before, can train too. ([#429], [#430]) | Every run with private training over more than one round. More noise can lower accuracy. |
 | Private EMNIST example | The config asked for `dp_epsilon = 10`, but the noise covered only one of its 100 rounds. | The noise covers the whole run. At 10, the example then does not learn, so the config uses `dp_epsilon = 60`. **This is a weak guarantee.** Accuracy after 100 rounds, mean of three seeds in a CPU simulation: 5.0% at 10, 39.1% at 60. ([#452]) | `configs/EMNIST/fedavg_lenet5_dp.toml` |
-| FedProx | The penalty was the distance, not its square. It was measured from the client's first model instead of the model it had just received. The shipped MNIST config named an optimizer that does not exist. | The squared distance to the received model is used. The config selects `trainer.type = "fedprox"`. ([#417], [#429]) | Every FedProx run |
+| FedProx | The penalty was the distance, not its square. It was measured from the random weights that the client started with, not from the model it had just received. The shipped MNIST config named an optimizer that does not exist. | The squared distance to the received model is used. The config selects `trainer.type = "fedprox"`. ([#417], [#429]) | Every FedProx run |
 | FedMoS | Two gradients cancelled each other, so `algorithm.a` had no effect. | Both gradients use the current batch. The MNIST example uses `a = 0.9`, because training with `a = 0.1` diverged. ([#429]) | Every FedMoS run |
-| SCAFFOLD | The correction was applied with the wrong sign. | The sign and the update of the client's correction follow the paper. ([#417]) | Every SCAFFOLD run |
-| FedDyn | The global term was counted twice in the client's loss, and the server used plain averaging. | The client's loss is corrected, and the server keeps the history that FedDyn needs. It requires plain SGD and a synchronous server. ([#417]) | Every FedDyn run |
+| SCAFFOLD | With `max_concurrency`, as in the shipped config, the corrections were lost and SCAFFOLD ran as plain FedAvg. Without it, the correction had the wrong sign and could come from another client. | The corrections reach the server and follow the paper. Each client keeps its own. ([#417]) | Every SCAFFOLD run |
+| FedDyn | The client's penalty was measured from the random weights that the client started with, and part of it was counted twice. The history of earlier rounds was saved, in one file for all clients, but never used. The server used plain averaging. | The penalty is measured from the model that the client received, and the server keeps the history that FedDyn needs. It requires plain SGD and a synchronous server. ([#417]) | Every FedDyn run |
 | MOON | A client could be compared with another client's earlier model. | Each client uses only its own earlier models. ([#432]) | Runs where one worker trains several clients, the usual case in a simulation |
 | Split learning | Clients trained on no samples, so their layers never changed. The server's trained layers were overwritten at the end of a client's turn, and the model was not tested. | Both parts train, and the complete model is tested. In three short CIFAR-10 runs with two clients and two turns each, accuracy went from 9.8–12.5% to 19.6–22.3%. ([#426], [#453]) | Every split learning run |
 | LoRA fine-tuning | Every text was filled up to `max_length` on the left, so the first real token was learned and scored from padding. Models with "llama" in their name always got the original Llama tokenizer. | Texts are filled only to the longest one in the batch, on the right. Each model gets its own tokenizer. Rows with fewer than two tokens are dropped. ([#431]) | Every LoRA run and its perplexity |
@@ -48,12 +48,13 @@ under the stated conditions. They are not the results that 1.4.3 gives.
 
 | Method | What was wrong | What happens now | Who is affected |
 | --- | --- | --- | --- |
-| FedAsync, Port, FedSCR | Their own server code was never called. FedAsync and FedSCR ran as plain FedAvg. Port stopped with an error. | Each method runs its own aggregation. ([14ce22af], [#426]) | Every run of these methods |
-| Polaris, Calibre | Their own way to combine updates was skipped in favor of plain FedAvg. | It is used. ([#408]) | Every run of these methods |
+| FedSCR | The server used the average of the clients' weight changes as if it were the complete model. | The changes are added to the server's model. ([#426]) | Every FedSCR run. These results are not a FedAvg baseline. |
+| FedAsync, Port | Their own aggregation was never called. FedAsync ran as plain FedAvg. Port stopped with an error. | Each method runs its own aggregation. ([14ce22af], [#426]) | FedAsync started with `fedasync.py`, and every Port run |
+| Polaris, Calibre | Their own way to combine updates was skipped in favor of plain FedAvg. In Polaris, client selection therefore never saw how large the updates were. | It is used. ([#408]) | Every run of these methods |
 | FedBuff | A late update was measured against the current model, which cancelled the progress made since the client started. | It is measured against the model that the client received. In one asynchronous MNIST run with one seed and four rounds, accuracy went from 18.6% to 26.4%. ([#444]) | Runs with late updates |
 | Asynchronous examples | The AsyncFilter configs for CIFAR-10 and CINIC-10 and the EMNIST config ran synchronously. The CIFAR-10 config also had no filter. | They run asynchronously, and the filter is on. ([#439]) | These configs |
 | AFL | The server chose clients by their mean loss. With `max_concurrency`, the loss before training was lost and a training loss took its place. | It uses the sum of the losses over the client's samples, measured before training. ([#433]) | Every AFL run |
-| Average client accuracy | A client that did not test counted as 0%. | It is left out. If no client tested, accuracy is `nan`. ([#444]) | Runs with `clients.do_test = true` where some clients skip tests |
+| Average client accuracy | A client that did not test counted as 0%. | It is left out. If no client tested, accuracy is `nan`. ([#444]) | Runs with `clients.do_test = true` where some clients skip tests. For runs without any test, see [Accuracy without tests](#what-you-may-have-to-change). |
 
 ### Unlearning
 
@@ -74,7 +75,7 @@ under the stated conditions. They are not the results that 1.4.3 gives.
 | APFL | The reported accuracy was that of the shared model. | It is that of the client's own mixture. ([#460]) | Every reported APFL accuracy |
 | Per-FedAvg | The temporary first step changed the optimizer's momentum. | It no longer does. ([#460]) | Runs with momentum |
 | FedPer, FedRep, LG-FedAvg | The server averaged the layers that should be private, and new clients started from that average. | New clients start from the server's initial values for these layers. ([#456]) | FedPer; sometimes FedRep and LG-FedAvg. FedBABU gave the same results. |
-| Hermes | The check of how much of a model was already pruned looked in the wrong folder and always returned zero. | It finds the saved mask. ([#426]) | Hermes runs |
+| Hermes | Clients never received their personalized models, and the pruning masks were ignored when models were averaged. The check of how much was already pruned always returned zero. | Each client receives its own model, and the masks decide which weights are shared. The check finds the saved mask. ([#426]) | Hermes runs in which clients were pruned |
 
 ### Self-supervised examples
 
@@ -99,6 +100,10 @@ you ran 1.4.3 with real clients.
   that combined a pruning processor with a method above. ([#457])
 - **Homomorphic encryption:** the server had the secret key and could decrypt the
   model. It now has only the public key. ([#426])
+- **Multi-party computation** did not hide updates. Clients exchanged their shares through
+  one file or S3 object that the server and every selected client could open, and one
+  share was enough to recover an update closely. It is
+  [removed](examples/archived.md#mpc). ([#459])
 
 With private training, the real privacy loss in 1.4.3 could be higher than
 `dp_epsilon`. See the row on differential privacy [above](#training).
@@ -122,6 +127,9 @@ With private training, the real privacy loss in 1.4.3 could be higher than
   finished run also saves a normal PEFT folder. ([#437])
 - **FedUnlearning.** The config is now `fedunlearning_MNIST_lenet5.toml` and uses Adam.
   FedUnlearning refuses `synchronous = false`. ([#454])
+- **Learning-rate milestones.** `milestone_steps` and `warmup_steps` accept only whole
+  epochs, such as `"80ep,120ep"`. Values with batches, such as `"2000it"` or
+  `"120ep50it"`, stop with an error. ([#429])
 - **torchvision models.** Use `model_type = "torchvision"` instead of `"torch_hub"`,
   and set `num_classes` in `[parameters.model]`.
 - **Accuracy without tests.** With testing off, accuracy is `NaN` instead of 0. Check
@@ -154,7 +162,7 @@ number you give them with `-i`. They can drop out and come back. ([#427]) See th
 ## Removed
 
 The [archive](examples/archived.md) lists every removed part with its last source and
-alternatives. An old config name stops with a message that points there.
+alternatives. Most old config names stop with a message that points there.
 
 | Removed | Why | Use instead |
 | --- | --- | --- |
@@ -175,9 +183,10 @@ alternatives. An old config name stops with a message that points there.
 
 - **Resuming a finished run** trains one more round and can lower accuracy. Use
   `--resume` only for a run that did not finish, or raise `trainer.rounds` first.
-- **`server.request_update = true`** stops the run with "Cannot find an epoch that
-  matches the wall-clock time" if the server asks a slow client before its first epoch
-  has ended. The FedBuff and Port examples for CIFAR-10 use this setting.
+- **`server.request_update = true`:** when the server urgently asks a late client for its
+  model, it can get that client's model from an earlier round. In short runs with
+  `staleness_bound` 0 or 1, this happened for 10 of 38 requests. The FedBuff and Port
+  examples for CIFAR-10 use this setting.
 - **The final personalization round** covers only `clients.per_round` clients, not all
   of them. The other clients get no personal model in that round.
 - **Calibre:** in the final round its encoder still changes, although it should stay
