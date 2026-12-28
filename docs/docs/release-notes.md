@@ -121,9 +121,8 @@ With private training, the real privacy loss in 1.4.3 could be higher than
 - **Extras.** Self-supervised examples need `--extra ssl`. The `mpc` and `rl` extras
   are gone.
 - **Same version everywhere.** Run the server and all clients from the same version of
-  Plato. The messages between them have changed. An older server accepts a GPT-2 update
-  from a new client without an error, but the embedding that GPT-2 shares with its output
-  layer then never learns. ([#465])
+  Plato. The messages between them have changed. A 1.4.3 server does not register a client
+  from `main`, and the client waits without an error message. ([#427])
 - **Your own server class.** A FedAvg server that defines `aggregate_weights` or
   `aggregate_deltas` now stops at startup. Before, Plato could ignore that code. Move
   it to an [aggregation strategy](references/servers.md#migrating-from-hook-overrides).
