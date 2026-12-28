@@ -90,7 +90,6 @@ members = [
     "examples/unlearning/knot",
     "examples/client_selection/pisces",
     "examples/client_selection/polaris",
-    "examples/split_learning/llm_split_learning",
     "examples/ssl/calibre",
     "examples/model_search/anycostfl",
     "examples/model_search/fedrolex",
@@ -139,12 +138,6 @@ docs = [
 audit = [
     "pip-audit>=2.10.1",
 ]
-
-# ty (type checker) configuration
-[tool.ty]
-
-[tool.ty.src]
-exclude = ["examples/outdated"]
 
 [tool.ty.rules]
 "import-not-found" = "ignore"

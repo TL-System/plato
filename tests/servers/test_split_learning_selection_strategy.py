@@ -2,7 +2,6 @@
 
 import asyncio
 import random
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -92,21 +91,10 @@ def test_split_learning_rejects_multiple_clients():
         strategy.select_clients([1, 2], 2, context)
 
 
-@pytest.mark.parametrize("curious", [False, True])
 def test_split_server_keeps_trained_layers_tests_and_advances(
-    temp_config, fake_datasource_cls, monkeypatch, curious
+    temp_config, fake_datasource_cls, monkeypatch
 ):
-    if curious:
-        directory = (
-            Path(__file__).resolve().parents[2]
-            / "examples/split_learning/llm_split_learning"
-        )
-        monkeypatch.syspath_prepend(str(directory))
-        from split_learning_server_attack import CuriousServer as Server
-
-        Config().parameters.attack = SimpleNamespace(interval=1)
-    else:
-        from plato.servers.split_learning import Server
+    from plato.servers.split_learning import Server
 
     Config().clients.per_round = 1
     Config().server.do_test = False
@@ -126,8 +114,6 @@ def test_split_server_keeps_trained_layers_tests_and_advances(
     algorithm = server.require_algorithm()
     test = Mock(return_value=0.75)
     monkeypatch.setattr(server.require_trainer(), "test", test)
-    if curious:
-        monkeypatch.setattr(server, "attack", Mock())
 
     def train(features, sampler):
         assert sampler.num_samples() == 2
@@ -167,5 +153,3 @@ def test_split_server_keeps_trained_layers_tests_and_advances(
     assert server.accuracy == 0.75
     assert server.customize_server_payload(None) == (None, "prompt")
     assert server.choose_clients([1, 2], 1) != first
-    if curious:
-        server.attack.assert_called_once_with(features)

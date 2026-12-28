@@ -123,26 +123,18 @@ overriding legacy hooks. The following patterns provide practical templates:
   persisted control variates, while `FedNovaLifecycleStrategy`
   (`examples/server_aggregation/fednova/fednova_client.py`) performs per-client
   RNG seeding during `configure`.
-- **Training specialisation.** Strategies such as `DLGTrainingStrategy`
-  (`examples/gradient_leakage_attacks/dlg_client.py`), `SubFedAvgTrainingStrategy`
-  (`examples/model_pruning/sub_fedavg/subfedavg_client.py`), and
-  `FedSawTrainingStrategy` / `FedSawEdgeTrainingStrategy`
-  (`examples/three_layer_fl/fedsaw/`) show how to augment payloads, add logging,
-  or prune updates before transmission.
-- **Metadata propagation.** `FedSCRReportingStrategy`
-  (`examples/model_pruning/fedscr/fedscr_client.py`) attaches pruning state to
-  reports through `build_report`.
-- **Edge coordination.** Cross-silo scenarios extend
-  `EdgeTrainingStrategy`: see `FedSawEdgeTrainingStrategy`
-  (`examples/three_layer_fl/fedsaw/fedsaw_edge.py`) for post-aggregation pruning.
+- **Training specialisation.** `DLGTrainingStrategy` in
+  `examples/gradient_leakage_attacks/dlg_client.py` adds ground-truth
+  data to the outgoing payload for an attack validation experiment.
+- **Metadata propagation.** `FedSCRReportingStrategy` in
+  `examples/model_pruning/fedscr/fedscr_client.py` attaches the local loss,
+  model divergence and average update to each report for adaptive pruning.
+- **Edge coordination.** `TempoEdgeLifecycleStrategy` in
+  `examples/three_layer_fl/tempo/tempo_edge.py` reads the local epoch count
+  assigned to its silo by the central server.
 
 Copy one of these strategies, tailor the hook you need, then wire it into
 `_configure_composable(...)` on your client subclass.
-
-`FedRLNASReportingStrategy`, `PerFedRLNASReportingStrategy`,
-`FlMamlTrainingStrategy`, and `CsMamlEdgeTrainingStrategy` belong to
-[historical examples](../examples/archived.md). Their preserved code illustrates
-older NAS and personalization flows, but is not a current copy-and-run template.
 
 ## Migration Notes
 
