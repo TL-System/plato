@@ -79,6 +79,15 @@ def perform_model_poisoning(weights_received, poison_value):
     return weights_received
 
 
+def replace_weights(weights_received, poisoned_weights):
+    """Let every attacker send the same poisoned weights instead of its own."""
+    zeros = [
+        {name: torch.zeros_like(weight) for name, weight in weights.items()}
+        for weights in weights_received
+    ]
+    return perform_model_poisoning(zeros, poisoned_weights)
+
+
 def _flatten_single_weight(weight: WeightMapping) -> torch.Tensor:
     """Flatten a single weight mapping into a 1-D tensor."""
     flattened_parts = [param.reshape(-1) for param in weight.values()]
@@ -239,7 +248,7 @@ def oblivion_lie_attack(
     poison_value = smoothing("poisoned", poison_value)
 
     # Perform model poisoning
-    weights_poisoned = perform_model_poisoning(weights_received, poison_value)
+    weights_poisoned = replace_weights(weights_received, poison_value)
     logging.info(f"Finished LIE Oblivion model poisoning attack.")
     # poisoning_performance_evaluation(attacker_weights, poison_value, weights_poisoned)
 
@@ -350,7 +359,7 @@ def oblivion_min_max_attack(
 
     # Search for lambda such that its maximum distance from any other gradient is bounded
     lambda_value = torch.Tensor([50.0]).float()
-    threshold = 1  # e-3 #1e-5
+    threshold = 1e-5
     lambda_step = lambda_value
     lambda_succ = 0
 
@@ -373,7 +382,7 @@ def oblivion_min_max_attack(
     poison_value = smoothing("poisoned", poison_value)
 
     # Perform model poisoning
-    weights_poisoned = perform_model_poisoning(weights_received, poison_value)
+    weights_poisoned = replace_weights(weights_received, poison_value)
     logging.info(f"Finished Min-Max model poisoning attack (with Oblivion).")
     return weights_poisoned
 
@@ -485,7 +494,7 @@ def oblivion_min_sum_attack(
     perturbation_vector = perturbation_vector * sali_indicators_vector
 
     # Calculate the minimal sum of squared distances of benign update from the other benign updates
-    min_sum_distance = torch.tensor([0])
+    min_sum_distance = torch.tensor([float("inf")])
     for attacker_weight in attacker_weights:
         distance = torch.norm((attacker_weights - attacker_weight), dim=1) ** 2
         min_sum_distance = torch.min(min_sum_distance, torch.sum(distance))
@@ -515,7 +524,7 @@ def oblivion_min_sum_attack(
     poison_value = smoothing("poisoned", poison_value)
 
     # perform model poisoning
-    weights_poisoned = perform_model_poisoning(weights_received, poison_value)
+    weights_poisoned = replace_weights(weights_received, poison_value)
     logging.info(f"Finished Min-Sum model poisoning attack (with Oblivion).")
     return weights_poisoned
 
