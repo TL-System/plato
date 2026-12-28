@@ -53,7 +53,8 @@ class TransportLimits:
     payload_timeout: float = 120.0
 
     @classmethod
-    def from_config(cls) -> TransportLimits:
+    def from_config(cls, updates: int | None = None) -> TransportLimits:
+        """Read the limits for a server that holds `updates` at once."""
         defaults = cls()
         values = {}
         for name in cls.__dataclass_fields__:
@@ -61,7 +62,7 @@ class TransportLimits:
             if name == "max_buffered_bytes":
                 # The two limits it depends on are declared, and checked, before it.
                 largest = values["max_payload_bytes"] + values["max_report_bytes"]
-                default = max(default, _updates_held() * largest)
+                default = max(default, (updates or _updates_held()) * largest)
             value = getattr(Config().server, name, default)
             if name == "payload_timeout":
                 if not isinstance(value, (int, float)) or not math.isfinite(value):

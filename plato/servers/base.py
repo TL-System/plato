@@ -676,13 +676,12 @@ class Server:
             return [c for c in self.selected_clients if c not in trained][:available]
 
         # Preserve the simulator's multi-GPU iteration order across batches.
+        per_gpu = getattr(Config().trainer, "max_concurrency", available)
         pending = set(self.selected_clients).difference(self.trained_clients)
         selected = []
         for gpu in range(gpus):
             for client_id in pending:
-                if len(selected) >= min(
-                    available, (gpu + 1) * Config().trainer.max_concurrency
-                ):
+                if len(selected) >= min(available, (gpu + 1) * per_gpu):
                     break
                 if client_id % gpus == gpu:
                     selected.append(client_id)
