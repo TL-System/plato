@@ -40,9 +40,9 @@ class Sampler:
 
     def _seed_for_client(self, client_id: int | str) -> None:
         """Use a distinct seed for both label weights and the weighted draw."""
-        # Addition keeps client IDs distinct even for seed zero. RandomState
-        # requires a 32-bit seed.
-        self.random_seed = (self.random_seed + int(client_id)) % (2**32)
+        # Adding the ID would reuse other clients' draws under adjacent seeds.
+        sequence = np.random.SeedSequence([self.random_seed, int(client_id)])
+        self.random_seed = int(sequence.generate_state(1)[0])
         self.rng.seed(self.random_seed)
 
     @abstractmethod

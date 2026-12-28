@@ -101,8 +101,10 @@
     same samples when it moves to a different worker. Set a different seed to
     repeat an experiment with a different partition.
 
-    `noniid`, `distribution_noniid`, `mixed`, and `orthogonal` use the client ID
-    and seed for both label weights and sample draws, even with seed `0`.
+    `noniid`, `distribution_noniid`, `mixed`, and `orthogonal` pass the seed and
+    client ID as separate inputs to NumPy's `SeedSequence`. This keeps both
+    label weights and sample draws reproducible without shifting the same
+    partitions to other clients when the seed increases by one.
     Independent draws can still overlap. To reproduce the previous sampling
     behavior, use Plato 1.4.3.
 

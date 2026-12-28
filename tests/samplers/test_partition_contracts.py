@@ -152,16 +152,19 @@ def test_private_mnist_uses_each_training_record_once():
         assert len(seen) == len(source.trainset)
 
 
-def test_default_iid_partition_follows_client_across_processes(temp_config):
+def test_default_partition_follows_client_across_processes(temp_config):
     del Config.data.random_seed
-    indices = list(iid.Sampler(Datasource(), 1, False).get())
+    indices = [
+        list(registry.get(Datasource(), 1, sampler_type=name).get())
+        for name in ("iid", "noniid")
+    ]
     script = """
 from plato.config import Config
-from plato.samplers.iid import Sampler
-class Source:
-    def get_train_set(self): return range(80)
+from plato.samplers import registry
+from tests.samplers.test_partition_contracts import Datasource
 del Config().data.random_seed
-print(list(Sampler(Source(), 1, False).get()))
+print([list(registry.get(Datasource(), 1, sampler_type=name).get())
+       for name in ("iid", "noniid")])
 """
     result = subprocess.run(
         [sys.executable, "-c", script],
@@ -171,6 +174,22 @@ print(list(Sampler(Source(), 1, False).get()))
         timeout=30,
     )
     assert result.stdout.strip() == str(indices)
+
+
+@pytest.mark.parametrize("name", ["noniid", "mixed"])
+def test_neighbouring_seeds_do_not_reuse_client_partitions(temp_config, name):
+    Config.clients.total_clients = 10
+    Config.data.update(partition_size=50, non_iid_clients=4)
+    source = Datasource(list(range(4)) * 500)
+
+    def partitions(seed):
+        Config.data.random_seed = seed
+        return {
+            frozenset(registry.get(source, client_id, sampler_type=name).get())
+            for client_id in range(1, 11)
+        }
+
+    assert partitions(1).isdisjoint(partitions(2))
 
 
 @pytest.mark.parametrize("seed", [0, 31])
