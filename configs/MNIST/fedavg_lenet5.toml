@@ -13,7 +13,7 @@ per_round = 2
 do_test = false
 
 # Processors for outbound data payloads
-outbound_processors = ["unstructured_pruning", "model_compress"]
+outbound_processors = ["model_compress"]
 
 [server]
 address = "127.0.0.1"
@@ -39,7 +39,7 @@ rounds = 5
 max_concurrency = 1
 
 # The target accuracy
-target_accuracy = 0.97
+target_accuracy = 0.99
 
 # The machine learning model
 model_name = "lenet5"
