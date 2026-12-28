@@ -125,7 +125,7 @@ below describe the PyTorch path unless stated otherwise. See
 
     This is commonly used by the `HuggingFace` trainer to keep memory usage manageable when fine-tuning larger language models.
 
-    The `HuggingFace` trainer averages over all target tokens in the accumulated mini-batches. A step therefore has the same gradient as one large batch with the same rows, up to rounding and random layers such as dropout.
+    The `HuggingFace` trainer averages over all target tokens in the accumulated mini-batches. A step therefore has the same gradient as one large batch with the same rows, up to rounding and random layers such as dropout. If none of these mini-batches has a target token, the step changes no weights and its logged loss is `nan`.
 
 !!! example "gradient_checkpointing"
     Whether activation checkpointing should be enabled when supported by the trainer/model stack.

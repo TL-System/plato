@@ -1,5 +1,6 @@
 """Numerical regression coverage for full and partial HF accumulation windows."""
 
+import math
 from types import SimpleNamespace
 
 import pytest
@@ -116,7 +117,8 @@ def _updates(model, collate, batches, steps, finalize=False):
 
     class Capture:
         def _hf_on_pre_optimizer_step(self):
-            updates.append([p.grad.clone() for p in model.parameters()])
+            grads = [p.grad for p in model.parameters()]
+            updates.append([grad.clone() for grad in grads if grad is not None])
 
         def _hf_on_optimizer_step(self):
             pass
@@ -163,6 +165,18 @@ def test_accumulated_step_matches_one_large_batch(tmp_path, rows, finalize):
     for (gradients, loss), (expected, expected_loss) in zip(accumulated, large):
         torch.testing.assert_close(gradients, expected)
         assert loss == pytest.approx(expected_loss)
+
+
+@pytest.mark.parametrize("finalize", [False, True])
+def test_window_without_target_tokens_has_no_loss(tmp_path, finalize):
+    model, collate = _tiny_causal_lm(tmp_path)
+    batches = [[_row(9)], [_row(5)], [_row(9, 9)]]
+
+    learned, empty = _updates(model, collate, batches, 2, finalize)
+
+    assert learned[0] and learned[1] > 0
+    # Zero would look like a perfect loss.
+    assert empty[0] == [] and math.isnan(empty[1])
 
 
 def test_single_step_keeps_the_models_own_gradient_and_loss(tmp_path):
