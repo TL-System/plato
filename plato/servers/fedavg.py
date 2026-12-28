@@ -6,8 +6,6 @@ import asyncio
 import logging
 import os
 
-import torch
-
 from plato.algorithms import registry as algorithms_registry
 from plato.config import Config
 from plato.datasources import registry as datasources_registry
@@ -159,15 +157,6 @@ class Server(base.Server):
         elif self.trainer is None and self.custom_trainer is not None:
             self.trainer = self.custom_trainer(model=self.model)
 
-        if getattr(Config().trainer, "type", None) == "mlx" or getattr(
-            Config().trainer, "framework", ""
-        ).lower() == "mlx":
-            import mlx.core as mx
-
-            # Aggregation and evaluation run on different threads.
-            context = self.require_trainer().context
-            context.stream = mx.new_thread_local_stream(context.device)
-
         if self.algorithm is None and self.custom_algorithm is None:
             self.algorithm = algorithms_registry.get(trainer=self.trainer)
         elif self.algorithm is None and self.custom_algorithm is not None:
@@ -304,17 +293,9 @@ class Server(base.Server):
     async def _test_global_model(self) -> None:
         """Test the updated model on the server's test set."""
         logging.info("[%s] Started model testing.", self)
-        trainer = self.require_trainer()
-
-        # PyTorch's inference and gradient modes are thread-local.
-        inference = torch.is_inference_mode_enabled()
-        grad_enabled = torch.is_grad_enabled()
-
-        def evaluate() -> float:
-            with torch.inference_mode(inference), torch.set_grad_enabled(grad_enabled):
-                return trainer.test(self.testset, self.testset_sampler)
-
-        self.accuracy = await asyncio.to_thread(evaluate)
+        self.accuracy = await asyncio.to_thread(
+            self.require_trainer().test, self.testset, self.testset_sampler
+        )
 
         if hasattr(Config().trainer, "target_perplexity"):
             logging.info(

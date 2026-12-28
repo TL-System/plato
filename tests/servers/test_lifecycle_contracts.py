@@ -113,7 +113,7 @@ def test_cross_silo_invalid_hook_output_preserves_trainer_identity(temp_config):
 
 
 @pytest.mark.parametrize("edge", [False, True], ids=["central", "edge"])
-def test_cross_silo_evaluation_preserves_torch_context_in_worker(temp_config, edge):
+def test_cross_silo_evaluation_runs_in_worker_before_round_hook(temp_config, edge):
     from plato.servers import fedavg_cs
 
     Config().algorithm.cross_silo = True
@@ -130,8 +130,6 @@ def test_cross_silo_evaluation_preserves_torch_context_in_worker(temp_config, ed
 
     def evaluate(testset, sampler):
         assert threading.get_ident() != caller
-        assert torch.is_inference_mode_enabled() == edge
-        assert not torch.is_grad_enabled()
         return torch.rand(()).item()
 
     processed = []
@@ -145,8 +143,7 @@ def test_cross_silo_evaluation_preserves_torch_context_in_worker(temp_config, ed
         torch.manual_seed(7)
         expected = torch.rand(2).tolist()
         torch.manual_seed(7)
-        with torch.inference_mode() if edge else torch.no_grad():
-            asyncio.run(server._process_reports())
+        asyncio.run(server._process_reports())
         assert [server.accuracy, torch.rand(()).item()] == expected
     assert processed == [(caller, expected[0])]
 

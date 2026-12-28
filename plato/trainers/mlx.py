@@ -854,11 +854,11 @@ class ComposableMLXTrainer(base.Trainer):
 
         super().__init__()
 
-        self.context = MLXTrainingContext()
-        self.context.device = _resolve_device()
-        self.device = self.context.device
-        self.context.stream = mx.default_stream(self.context.device)
-        self.context.client_id = self.client_id
+        self.device = _resolve_device()
+        # mx.stream(device) selects that device's stream on the calling thread.
+        self.context = MLXTrainingContext(
+            device=self.device, stream=self.device, client_id=self.client_id
+        )
 
         with (
             mx.stream(self.context.stream),
