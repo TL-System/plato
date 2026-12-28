@@ -8,9 +8,13 @@ Defines a default callback to print training progress.
 import logging
 import os
 from abc import ABC
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Any
 
 from plato.config import Config
 from plato.utils import csv_processor, fonts
+from plato.utils.checkpoint_paths import checkpoint_name
 
 
 class ServerCallback(ABC):
@@ -50,6 +54,22 @@ class ServerCallback(ABC):
         """
         Event called at the start of closing the server.
         """
+
+
+class ClientModelHistory(ServerCallback):
+    """Give simulated clients a shared snapshot directory for one run."""
+
+    def __init__(self) -> None:
+        self._directory = TemporaryDirectory(dir=Config().params["model_path"])
+
+    def path_for(self, client_id: int) -> Path:
+        """Return the same path for this client on every worker."""
+        name = checkpoint_name(client_id, suffix=".safetensors")
+        return Path(self._directory.name) / name
+
+    def on_server_will_close(self, server: Any, **kwargs: Any) -> None:
+        # The server exits without running Python finalizers.
+        self._directory.cleanup()
 
 
 class LogProgressCallback(ServerCallback):
