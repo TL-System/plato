@@ -1,3 +1,5 @@
+import { Card, Cards } from 'fumadocs-ui/components/card';
+import { useTreePath } from 'fumadocs-ui/contexts/tree';
 import defaultMdxComponents from 'fumadocs-ui/mdx';
 import type { ReactNode } from 'react';
 import { SiteLink } from '@/components/link';
@@ -51,6 +53,29 @@ function Value({ text }: { text: string }) {
   return text.split('`').map((part, index) => (index % 2 ? <code key={index}>{part}</code> : part));
 }
 
+/** The other pages in the folder of this page, in the order of the menu. */
+function PageList() {
+  const folder = useTreePath()
+    .filter((node) => node.type === 'folder')
+    .at(-1);
+  return (
+    <Cards>
+      {folder?.children.map((node) => {
+        if (node.type === 'separator')
+          return (
+            <h2 key={node.$id} className="col-span-full mb-0 first:mt-0">
+              {node.name}
+            </h2>
+          );
+        if (node.type !== 'page') return null;
+        return (
+          <Card key={node.url} title={node.name} description={node.description} href={node.url} />
+        );
+      })}
+    </Cards>
+  );
+}
+
 /** Text that is folded away at first. It opens without JavaScript. */
 function Fold({ title, children }: { title: string; children?: ReactNode }) {
   return (
@@ -82,6 +107,7 @@ export const mdxComponents = {
   Method: Entry,
   MethodInfo,
   SettingsTable,
+  PageList,
   Fold,
   Diagram,
 };
