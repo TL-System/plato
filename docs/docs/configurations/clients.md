@@ -72,9 +72,7 @@
 !!! example "outbound_processors"
     A list of processors for the client to apply on the payload before sending it out to the server. Multiple processors are permitted.
 
-    - `outbound_feature_ndarrays` Convert PyTorch tensor features into NumPy arrays before sending to the server, for the benefit of saving a substantial amount of communication overhead if the feature dataset is large. Must be placed after `feature_unbatch`.
     - `model_deepcopy` Return a deepcopy of the state_dict to prevent changing internal parameters of the model within clients.
-    - `model_randomized_response` Activate randomized response on model parameters, must also set `algorithm.epsilon` to activate.
     - `model_quantize` Quantize model parameters.
     - `model_quantize_qsgd` Quantize model parameters with QSGD.
     - `unstructured_pruning` Process unstructured pruning on model weights. The `model_compress` processor needs to be applied after it in the configuration file or the communication overhead will not be reduced.

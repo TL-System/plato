@@ -27,6 +27,10 @@ dependencies, external checkpoints and datasets.
 | <a id="older-split-llm-recipes"></a>[Llama 2 and OPT split learning][older-split-llm-recipes] | The WikiText-2 split recipes for Llama 2 7B and OPT 350M were consolidated around GPT-2. | `split_learning_wikitext2_gpt2.toml`. | [`c1359992`][recipes] |
 | <a id="legacy-datalib"></a>[Multimodal dataset utilities][legacy-datalib] | No active datasource called the audio, video or annotation helpers. The REFER filters also returned incorrect IDs. | None. | [`6bb27818`][last-data] ([`fda60bec`][utilities]) |
 | <a id="legacy-rl-env"></a>[Legacy Gym adapter][legacy-rl-env] | The unused environment returned the old four-value step result and could wait forever at the episode limit. | No direct Gymnasium replacement. | [`939d93cc`][last-gym] ([`fda60bec`][utilities]) |
+| <a id="model-randomized-response"></a>[Model randomized response][model-randomized-response] | `model_randomized_response` replaced each weight with a randomized 0 or 1. The privacy cost grew with the number of weights, so the configured epsilon did not cover the whole update. | No local privacy replacement. The [DP-SGD trainer](../configurations/trainer.md) protects individual training examples. | [`96a63446`][last-privacy-processors] |
+| <a id="unary-encoding"></a>[Unary encoding][unary-encoding] | This helper converted weights to bits and randomized them independently. Only the retired model processor used it. | None. | [`96a63446`][last-privacy-processors] |
+| <a id="feature-additive-noise"></a>[Feature noise][feature-additive-noise] | `feature_additive_noise` added noise without limiting how much one example could change the features. It passed labels through unchanged and reported privacy protection even with zero noise. | No replacement for local privacy of feature messages. | [`96a63446`][last-privacy-processors] |
+| <a id="feature-processor"></a>[Feature processor base][feature-processor] | This class applied a function to feature and label pairs. Only the retired noise processor used it. | For custom processing, see [client payload strategies](../references/clients.md#strategy-extension-points). | [`96a63446`][last-privacy-processors] |
 
 The [model-search guide](<algorithms/10. Algorithms based on Neural Architecture Search and Model Search.md>)
 covers the maintained ResNet variants. Generic Torchvision and Hugging Face
@@ -64,6 +68,10 @@ For new extensions, start with the [client guide](../references/clients.md).
 [older-split-llm-recipes]: https://github.com/TL-System/plato/tree/retired-sources-2026-12/archives/retired/older-split-llm-recipes/original/examples/split_learning/llm_split_learning
 [legacy-datalib]: https://github.com/TL-System/plato/tree/retired-sources-2026-12/archives/legacy_datalib
 [legacy-rl-env]: https://github.com/TL-System/plato/tree/retired-sources-2026-12/archives/legacy_rl_env
+[model-randomized-response]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/plato/processors/model_randomized_response.py
+[unary-encoding]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/plato/utils/unary_encoding.py
+[feature-additive-noise]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/plato/processors/feature_additive_noise.py
+[feature-processor]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/plato/processors/feature.py
 [dvit-tar]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/archives/retired/legacy-vit/dvit-upstream-1ccb152cea43fcbc3cd517a45c12c65734f8ace3.tar.gz
 [t2tvit-tar]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/archives/retired/legacy-vit/t2tvit-upstream-0f63dc9558f4d192de926504dbddfa1b3f5db6ca.tar.gz
 [nanochat-tar]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/archives/retired/nanochat/upstream-c75fe54aa7c1fa881701c246f9427bcbe4eee5a4.tar.gz
@@ -81,3 +89,4 @@ For new extensions, start with the [client guide](../references/clients.md).
 [last-data]: https://github.com/TL-System/plato/commit/6bb27818f8d7fface0277947ae47aca1dfd67196
 [last-gym]: https://github.com/TL-System/plato/commit/939d93cc289c0fb12a1c4084a1bc3dd72df293a7
 [utilities]: https://github.com/TL-System/plato/commit/fda60becedfa6236c11d415b87a868b52789a41e
+[last-privacy-processors]: https://github.com/TL-System/plato/commit/96a634460b21cd4f14fe2abe9beaa66d193c16e9

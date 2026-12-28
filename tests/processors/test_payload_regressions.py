@@ -8,18 +8,17 @@ import numpy as np
 import pytest
 import torch
 
-from plato.config import Config
+from plato.clients import simple
 from plato.processors import (
     compress,
     decompress,
-    feature_additive_noise,
     model_dequantize,
     model_dequantize_qsgd,
     model_quantize,
     model_quantize_qsgd,
-    model_randomized_response,
     unstructured_pruning,
 )
+from tests.integration.utils import build_minimal_config, configure_environment
 
 
 def test_bfloat_quantization_preserves_integer_and_boolean_buffers():
@@ -121,13 +120,16 @@ def test_heterogeneous_feature_batches_are_rejected_before_compression():
         compress.Processor().process(data)
 
 
-def test_randomized_response_does_not_modify_source_model(temp_config, monkeypatch):
-    monkeypatch.setattr(Config, "algorithm", SimpleNamespace(epsilon=0))
-    tensor = torch.tensor([-2.0, 0.2, 4.0])
-    before = tensor.clone()
-    result = model_randomized_response.Processor(client_id=1).process({"w": tensor})
-    assert torch.equal(tensor, before)
-    assert set(result["w"].tolist()) <= {0, 1}
+@pytest.mark.parametrize(
+    "name", ["model_randomized_response", "feature_additive_noise"]
+)
+def test_client_rejects_retired_privacy_processor_at_configuration(name):
+    config = build_minimal_config()
+    config["clients"]["outbound_processors"] = [name]
+    with configure_environment(config):
+        client = simple.Client()
+        with pytest.raises(KeyError, match=name):
+            client.configure()
 
 
 def test_pruning_uses_replaced_trainer_model():
@@ -140,16 +142,3 @@ def test_pruning_uses_replaced_trainer_model():
     result = processor.process(trainer.model.state_dict())
     expected = torch.tensor([[0.0, 0, 0, 0], [5.0, 6, 7, 8]])
     assert torch.equal(result["weight"], expected)
-
-
-def test_zero_noise_feature_processor_keeps_cpu_precision_and_targets():
-    logits = torch.tensor([[1.0001, -0.33333]], dtype=torch.float32)
-    targets = torch.tensor([2])
-    trainer = SimpleNamespace(device=torch.device("cpu"))
-    processor = feature_additive_noise.Processor(
-        method="gaussian", scale=0, trainer=trainer, client_id=1
-    )
-    restored = processor.process([(logits, targets)])
-    assert torch.equal(restored[0][0], logits)
-    assert restored[0][0].dtype == torch.float32
-    assert restored[0][1] is targets

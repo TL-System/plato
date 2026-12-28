@@ -1,14 +1,13 @@
-"""Offline utility behavior, numeric stability, and filesystem persistence."""
+"""Offline utility behavior and filesystem persistence."""
 
 import csv
 import importlib
 import tomllib
 
-import numpy as np
 import pytest
 import torch
 
-from plato.utils import csv_processor, data_loaders, fonts, toml_writer, unary_encoding
+from plato.utils import csv_processor, data_loaders, fonts, toml_writer
 
 
 @pytest.mark.parametrize(
@@ -27,21 +26,6 @@ def test_parameter_count_utility_import_never_downloads_models(monkeypatch):
     monkeypatch.setattr(torch.hub, "load", network_access)
     module = importlib.import_module("plato.utils.count_parameters")
     assert callable(module.count_parameters)
-
-
-@pytest.mark.parametrize(
-    "method",
-    [unary_encoding.symmetric_unary_encoding, unary_encoding.optimized_unary_encoding],
-)
-def test_unary_encoding_large_epsilon_remains_finite(method):
-    values = np.array([0, 1] * 1000)
-    result = method(values, 2000)
-    assert set(result.tolist()) <= {0, 1}
-    assert np.all(result[values == 0] == 0)
-    if method == unary_encoding.symmetric_unary_encoding:
-        assert np.all(result[values == 1] == 1)
-    else:
-        assert abs(result[values == 1].mean() - 0.5) < 0.05
 
 
 def test_csv_extension_preserves_rows_and_quotes(tmp_path):
