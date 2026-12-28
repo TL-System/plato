@@ -2,6 +2,9 @@
 
 Welcome to *Plato*, a software framework to facilitate scalable, reproducible, and extensible federated learning research. Please refer to the documentation website, available at the [Plato documentation website](https://platodocs.netlify.app/), for more details on installing, running, configuring, extending, and deploying Plato.
 
+[Changes since 1.4.3](docs/docs/release-notes.md) lists what is different on `main`,
+starting with changes that affect results.
+
 The [archive index](docs/docs/examples/archived.md) lists retired integrations,
 their replacements and links to the original source at the
 [`retired-sources-2026-12` tag](https://github.com/TL-System/plato/tree/retired-sources-2026-12).

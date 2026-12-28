@@ -92,4 +92,5 @@ nav:
   - Developer's Guide: development.md
   - Deployment Guide: deployment.md
   - Digital Research Alliance of Canada: ccdb.md
+  - Changes since 1.4.3: release-notes.md
   - Miscellaneous Notes: misc.md

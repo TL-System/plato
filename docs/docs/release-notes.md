@@ -1,0 +1,243 @@
+# Changes since 1.4.3
+
+This page lists what changed on the `main` branch since the 1.4.3 release (tag
+[`v1.4.3`](https://github.com/TL-System/plato/tree/v1.4.3)). Changes that affect
+results come first.
+
+!!! warning "Many results are different"
+    We fixed these faults without a switch that brings back the old behavior.
+    **To reproduce older numbers, use Plato 1.4.3.** That release has no lock
+    file, so also install the package versions you used at the time. Do not mix
+    accuracy from 1.4.3 and from `main` in one comparison.
+
+## Results that change
+
+The second column describes 1.4.3. Methods added after 1.4.3 are not listed.
+Numbers compare the code just before and just after that one fix, in short runs
+under the stated conditions. They are not the results that 1.4.3 gives.
+
+### Data and testing
+
+| Setting | What was wrong | What happens now | Who is affected |
+| --- | --- | --- | --- |
+| EMNIST test set | The "test" images were the training images. | Tests use the held-out test images. ([#417]) | Every EMNIST accuracy |
+| FEMNIST test set | Clients tested on data from the client side. | The server tests on the held-out data. A config with `clients.do_test = true` stops at startup. ([#429], [#445]) | Every FEMNIST accuracy |
+| Tiny ImageNet test set | After its own download, Plato did not find the files and stopped. With the official files unpacked by hand, it read the `test` folder, which has no labels, so all images counted as one class. Test images were also cropped at random. | The labeled validation images are used, with a fixed crop. ([#417]) | Every Tiny ImageNet accuracy. If you prepared your own `test` folder with one folder per class, only the crop changes. |
+| `noniid`, `mixed`, `orthogonal` and `distribution_noniid` samplers | Clients could get the same samples. With `orthogonal` and equal class shares, all clients of a silo got exactly the same samples. With `random_seed = 0`, all `noniid` clients did. | Each client gets its own draw, which depends only on the seed and the client's number. Two clients can still share some samples by chance. ([#429]) | Every run with these samplers |
+| `data.random_seed` not set | The seed was the process number, so data changed between runs and could change between rounds. | The seed is 1. ([#429]) | Configs without `data.random_seed` |
+| Number of classes | Some configs built a model with too many outputs: 1,000 for Tiny ImageNet ShuffleNet and for CIFAR-10 in `fedavg_resnet18_torchhub.toml` (now `fedavg_resnet18_torchvision.toml`), 47 for FedAsync and FedProx on MNIST. CIFAR-100 ResNet-18 had 10 and stopped. | The outputs match the classes. ([#439], [#443]) | These configs |
+
+### Training
+
+| Setting | What was wrong | What happens now | Who is affected |
+| --- | --- | --- | --- |
+| Learning-rate schedules | PyTorch schedules started again in every round, so the rate often never reached its later steps. Only the timm schedule read `global_lr_scheduler`. | With `global_lr_scheduler = true`, the schedule continues across rounds. The ResNet, Tiny ImageNet and FEMNIST configs that need it now set it. Without the setting, schedules still start again. ([#429]) | Runs with a PyTorch schedule and more than one round |
+| Differential privacy | The noise was set for one round, so a run of many rounds spent more than `dp_epsilon`. | The noise covers every round a client can take part in. A repeated record is used once per client. The ResNet models, which stopped with an error before, can train too. ([#429], [#430]) | Every run with private training over more than one round. More noise can lower accuracy. |
+| Private EMNIST example | The config asked for `dp_epsilon = 10`, but the noise covered only one of its 100 rounds. | The noise covers the whole run. At 10, the example then does not learn, so the config uses `dp_epsilon = 60`. **This is a weak guarantee.** Accuracy after 100 rounds, mean of three seeds in a CPU simulation: 5.0% at 10, 39.1% at 60. ([#452]) | `configs/EMNIST/fedavg_lenet5_dp.toml` |
+| FedProx | The penalty was the distance, not its square. It was measured from the client's first model instead of the model it had just received. The shipped MNIST config named an optimizer that does not exist. | The squared distance to the received model is used. The config selects `trainer.type = "fedprox"`. ([#417], [#429]) | Every FedProx run |
+| FedMoS | Two gradients cancelled each other, so `algorithm.a` had no effect. | Both gradients use the current batch. The MNIST example uses `a = 0.9`, because training with `a = 0.1` diverged. ([#429]) | Every FedMoS run |
+| SCAFFOLD | The correction was applied with the wrong sign. | The sign and the update of the client's correction follow the paper. ([#417]) | Every SCAFFOLD run |
+| FedDyn | The global term was counted twice in the client's loss, and the server used plain averaging. | The client's loss is corrected, and the server keeps the history that FedDyn needs. It requires plain SGD and a synchronous server. ([#417]) | Every FedDyn run |
+| MOON | A client could be compared with another client's earlier model. | Each client uses only its own earlier models. ([#432]) | Runs where one worker trains several clients, the usual case in a simulation |
+| Split learning | Clients trained on no samples, so their layers never changed. The server's trained layers were overwritten at the end of a client's turn, and the model was not tested. | Both parts train, and the complete model is tested. In three short CIFAR-10 runs with two clients and two turns each, accuracy went from 9.8–12.5% to 19.6–22.3%. ([#426], [#453]) | Every split learning run |
+| LoRA fine-tuning | Every text was filled up to `max_length` on the left, so the first real token was learned and scored from padding. Models with "llama" in their name always got the original Llama tokenizer. | Texts are filled only to the longest one in the batch, on the right. Each model gets its own tokenizer. Rows with fewer than two tokens are dropped. ([#431]) | Every LoRA run and its perplexity |
+| Perplexity | The first token of each text was counted, although nothing predicts it. | Only predicted tokens are counted. ([#431]) | Every perplexity from the Hugging Face trainer |
+| Full Hugging Face fine-tuning | With Transformers 5, a model trained in the precision of its checkpoint. In bfloat16, most small updates were rounded away. | Trained weights are always float32. This needs more memory and doubles an upload compared with bfloat16. ([#435]) | Full fine-tuning with Transformers 5 from a low-precision checkpoint |
+
+### Aggregation and client selection
+
+| Method | What was wrong | What happens now | Who is affected |
+| --- | --- | --- | --- |
+| FedAsync, Port, FedSCR | Their own server code was never called. FedAsync and FedSCR ran as plain FedAvg. Port stopped with an error. | Each method runs its own aggregation. ([14ce22af], [#426]) | Every run of these methods |
+| Polaris, Calibre | Their own way to combine updates was skipped in favor of plain FedAvg. | It is used. ([#408]) | Every run of these methods |
+| FedBuff | A late update was measured against the current model, which cancelled the progress made since the client started. | It is measured against the model that the client received. In one asynchronous MNIST run with one seed and four rounds, accuracy went from 18.6% to 26.4%. ([#444]) | Runs with late updates |
+| Asynchronous examples | The AsyncFilter configs for CIFAR-10 and CINIC-10 and the EMNIST config ran synchronously. The CIFAR-10 config also had no filter. | They run asynchronously, and the filter is on. ([#439]) | These configs |
+| AFL | The server chose clients by their mean loss. With `max_concurrency`, the loss before training was lost and a training loss took its place. | It uses the sum of the losses over the client's samples, measured before training. ([#433]) | Every AFL run |
+| Average client accuracy | A client that did not test counted as 0%. | It is left out. If no client tested, accuracy is `nan`. ([#444]) | Runs with `clients.do_test = true` where some clients skip tests |
+
+### Unlearning
+
+| Method | What was wrong | What happens now | Who is affected |
+| --- | --- | --- | --- |
+| Knot | Every client received the best cluster's model, so a cluster could start again from a model trained on deleted data. | A client receives its own cluster's model. **Accuracy early in training is lower.** In one seeded pair of seven-round MNIST runs it went from 34.2% to 22.0% with optimized clusters, and from 42.4% to 29.2% with random clusters. ([#426]) | Every Knot run |
+| Knot after a deletion | Clients trained on a new random part of the dataset, not on their own samples. | A client keeps its own samples, minus the deleted ones. ([#446]) | Knot runs, from the deletion round on |
+| FedUnlearning after a deletion | Repeated samples were removed one copy at a time, so most "deleted" samples stayed. | Every copy is removed. In the MNIST example, 1,800 of a client's 6,000 distinct samples go, where 123 went before. ([#446]) | FedUnlearning runs, from the deletion round on |
+| Both | A client that first trained after the deletion round still used the data it had asked to delete. | It leaves that data out. FedUnlearning records `nan` as the accuracy of the deletion round, because the restored model has not been tested yet. ([#446], [#454]) | Runs with a deletion |
+
+### Personalized methods
+
+| Method | What was wrong | What happens now | Who is affected |
+| --- | --- | --- | --- |
+| Ditto, APFL | All clients shared one saved personal model. | Each client has its own. ([#417]) | Every Ditto and APFL run |
+| Methods with private state, and SCAFFOLD | A new run in the folder of an earlier run loaded that run's private state. | A new run starts without it. ([#462]) | Repeated runs in the same folder |
+| Ditto | The personal model trained with plain SGD at a rate of 0.01 and cross entropy. `[parameters.optimizer]` was ignored. | It uses the configured optimizer and loss. ([#460]) | Every config with other values, including the shipped one |
+| APFL | The reported accuracy was that of the shared model. | It is that of the client's own mixture. ([#460]) | Every reported APFL accuracy |
+| Per-FedAvg | The temporary first step changed the optimizer's momentum. | It no longer does. ([#460]) | Runs with momentum |
+| FedPer, FedRep, LG-FedAvg | The server averaged the layers that should be private, and new clients started from that average. | New clients start from the server's initial values for these layers. ([#456]) | FedPer; sometimes FedRep and LG-FedAvg. FedBABU gave the same results. |
+| Hermes | The check of how much of a model was already pruned looked in the wrong folder and always returned zero. | It finds the saved mask. ([#426]) | Hermes runs |
+
+### Self-supervised examples
+
+| Setting | What was wrong | What happens now | Who is affected |
+| --- | --- | --- | --- |
+| Accuracy after personalization | With `max_concurrency`, the value was a nearest-neighbor score, not the accuracy of the client's classifier. | It is the accuracy of the trained classifier. ([#455]) | SimCLR, BYOL, FedEMA |
+| Accuracy in regular rounds | Each test image was compared with only as many training images as the client had test images (1,024 in the shipped configs, of 50,000). They were unrelated to the client's data, and cropped and flipped at random. | It is compared with all training images, without random changes, so one model always gets the same score. For one client of one saved Calibre model, using all training images raised the score from 20.5% to 33.7%. ([#417], [#461], [#463]) | SimCLR, BYOL, FedEMA, Calibre |
+| FedEMA | A client could mix in another client's model. | It mixes in only its own. ([#432]) | Runs where one worker trains several clients |
+
+## Privacy fixes
+
+In these cases, the server could read more than the method allows. This matters if
+you ran 1.4.3 with real clients.
+
+- **FedPer, FedRep, FedBABU and LG-FedAvg** sent their private layers with every
+  upload. They now stay on the client. A layer name in
+  `algorithm.local_layer_names` that matches nothing stops the run. These methods
+  cannot be combined with homomorphic encryption. ([#456])
+- **Ditto** sent each client's personal model to the server in the final round. It
+  now stays on the client. ([#460])
+- **Pruning** put private layers back into the upload. This affected only configs
+  that combined a pruning processor with a method above. ([#457])
+- **Homomorphic encryption:** the server had the secret key and could decrypt the
+  model. It now has only the public key. ([#426])
+
+With private training, the real privacy loss in 1.4.3 could be higher than
+`dp_epsilon`. See the row on differential privacy [above](#training).
+
+## What you may have to change
+
+- **Python and uv.** Python 3.14 is the default, and 3.13 still works. The lock file
+  needs uv 0.14.0 or newer. ([#425]) See [Installation](install.md).
+- **Extras.** Self-supervised examples need `--extra ssl`. The `mpc` and `rl` extras
+  are gone.
+- **Same version everywhere.** Run the server and all clients from the same version of
+  Plato. The messages between them have changed.
+- **Your own server class.** A FedAvg server that defines `aggregate_weights` or
+  `aggregate_deltas` now stops at startup. Before, Plato could ignore that code. Move
+  it to an [aggregation strategy](references/servers.md#migrating-from-hook-overrides).
+  ([#426])
+- **Homomorphic encryption.** Create the keys once before you start:
+  `uv run --locked python -m plato.utils.homo_enc`. Set `server.do_test = false` and
+  `clients.do_test = true`. ([#426])
+- **LoRA.** `fedavg_lora` without a `[parameters.lora]` section stops with an error. A
+  finished run also saves a normal PEFT folder. ([#437])
+- **FedUnlearning.** The config is now `fedunlearning_MNIST_lenet5.toml` and uses Adam.
+  FedUnlearning refuses `synchronous = false`. ([#454])
+- **torchvision models.** Use `model_type = "torchvision"` instead of `"torch_hub"`,
+  and set `num_classes` in `[parameters.model]`.
+- **Accuracy without tests.** With testing off, accuracy is `NaN` instead of 0. Check
+  scripts that read the results. ([#427])
+- **Failed runs** now exit with a nonzero status. ([#427])
+
+**New limits.** One upload can have up to 512 MiB (`server.max_payload_bytes`). The
+server also limits the updates it holds in memory (`server.max_buffered_bytes`). By
+default, that limit grows with the number of clients per round and is at least 1 GiB.
+Set it lower to protect a small machine. A device that you started yourself is dropped
+if it does not answer the server for 150 seconds (`server.ping_timeout`). See
+[Server settings](configurations/server.md). ([#427], [#458])
+
+**Private client state.** Clients keep personal models, private layers and SCAFFOLD's
+corrections in `<model_path>/private/<session ID>/<method>/`. Each new run gets its own
+session ID, so it starts without the private state of earlier runs. Files saved by 1.4.3
+are ignored. **Finish a run with the version that started it.** You can delete the folder
+of a finished run. ([#462]) See
+[What the client keeps](<examples/algorithms/8. Personalized Federated Learning Algorithms.md#what-the-client-keeps>).
+
+**Resuming.** Knot and FedUnlearning refuse `--resume`, because their checkpoints do
+not record which clients trained before the deletion. ([#426]) For other methods, keep the
+server's checkpoints and each client's model folder. The server saves the session ID as
+`session_id.txt` next to its checkpoints and uses it again when you resume. ([#451])
+
+**Devices that you start yourself** (`server.disable_clients = true`) now keep the
+number you give them with `-i`. They can drop out and come back. ([#427]) See the
+[Deployment Guide](deployment.md).
+
+## Removed
+
+The [archive](examples/archived.md) lists every removed part with its last source and
+alternatives. An old config name stops with a message that points there.
+
+| Removed | Why | Use instead |
+| --- | --- | --- |
+| [Multi-party computation](examples/archived.md#mpc) ([#459]) | One share was enough to recover an update closely. | Nothing. Plato has no secure aggregation. |
+| [`model_randomized_response`](examples/archived.md#model-randomized-response) and [`feature_additive_noise`](examples/archived.md#feature-additive-noise) ([#442]) | They did not give the privacy they claimed. | [Private training](configurations/trainer.md), which protects single training examples |
+| [MoCoV2](examples/archived.md#moco), [SimSiam](examples/archived.md#simsiam), [SwAV](examples/archived.md#swav), [SMoG](examples/archived.md#smog) ([#448]) | They overlapped with the examples we kept. | SimCLR, BYOL or Calibre |
+| [GPT-2 split learning](examples/archived.md#split-learning-gpt2) ([#449]) | The dataset no longer loads, and tokens of different rows were mixed. | The CIFAR-10 example, for the protocol only |
+| [BERT on Shakespeare](examples/archived.md#bert-shakespeare) | BERT could see the words it had to predict. | [Qwen3 fine-tuning](<examples/case-studies/6. Qwen3 Federated LoRA.md>) |
+| [Sub-FedAvg](examples/archived.md#sub-fedavg), [SubCS](examples/archived.md#subcs), [FedSaw](examples/archived.md#fedsaw) ([#449]) | The first two reset their mask each round. FedSaw overlapped with Tempo. | FedSCR for pruning, Tempo for three layers |
+| [Attack-adaptive aggregation](examples/archived.md#attack-adaptive) ([#449]) | It used random weights without a separately trained model. | AsyncFilter |
+| [Older examples](examples/archived.md#cs-maml): CS-MAML, FL-MAML, FjORD, norm bounding ([#449]) | They no longer ran, or combined updates incorrectly. | See the archive |
+| [FedTP](examples/archived.md#fedtp), [FedRLNAS](examples/archived.md#fedrlnas), [pFedRLNAS](examples/archived.md#pfedrlnas) and the [ViT models](examples/archived.md#legacy-vit) | They relied on old or copied outside code. | torchvision models, where they fit |
+| [Reinforcement learning on the server](examples/archived.md#rl-utils) ([#440]) and [FEI](examples/archived.md#fei) | They used an old interface, and FEI did not match its paper. | An aggregation strategy for your own weights |
+| [Nine FedAvg configs](examples/archived.md#cifar10-test-enhance) ([#441]) and [Wide ResNet](examples/archived.md#cifar10-wideresnet) ([#429]) | They were copies or could not run. | The configs named in the archive |
+| [PyTorch Hub models](examples/archived.md#torch-hub), the [AdaHessian optimizer](examples/archived.md#adahessian) and the [modality samplers](examples/archived.md#modality-samplers) | They downloaded unpinned code, served one config, or did not work. | torchvision, Adam, another sampler |
+
+## Known problems
+
+- **Resuming a finished run** trains one more round and can lower accuracy. Use
+  `--resume` only for a run that did not finish, or raise `trainer.rounds` first.
+- **`server.request_update = true`** stops the run with "Cannot find an epoch that
+  matches the wall-clock time" if the server asks a slow client before its first epoch
+  has ended. The FedBuff and Port examples for CIFAR-10 use this setting.
+- **The final personalization round** covers only `clients.per_round` clients, not all
+  of them. The other clients get no personal model in that round.
+- **Calibre:** in the final round its encoder still changes, although it should stay
+  fixed.
+- **Private state from an earlier run:** the self-supervised examples save each client's
+  classifier directly in the model folder, and a new run in the same folder loads it. Give
+  each run its own folder with `-b`. With Ditto, APFL, FedALA or SCAFFOLD, a device that
+  you started yourself with `enable_reconnect = true` can also carry its old state into a
+  new run if the server was killed. Restart such devices before a new run.
+- **Split learning:** with `CosineAnnealingLR`, the client's layers stop training after
+  the first batch of each turn. `StepLR` and `MultiStepLR` also decay with every batch.
+  Momentum has no effect on the server's layers. A client that you started yourself can
+  crash if it reconnects after the last batch of its turn.
+- **Private training:** the epsilon in the log counts only the rounds that a client
+  trained in the current process. It can be lower than the real total. If clients share
+  records, you must account for that yourself.
+- **Homomorphic encryption:** the model that the server saves still has its initial
+  weights, because the trained model stays encrypted. These runs cannot be resumed.
+- **Many separate devices:** the server keeps the last update of an idle device until
+  that device is selected again. With many devices or large models, this can reach
+  `max_buffered_bytes`.
+- **Stopping the server during a test** can leave that round without a checkpoint.
+  `--resume` then repeats the round.
+- **Trusted networks only:** Plato still uses pickle for its messages. Anyone who can
+  reach the server port can run code on the server. See the
+  [Deployment Guide](deployment.md).
+
+[#408]: https://github.com/TL-System/plato/pull/408
+[#417]: https://github.com/TL-System/plato/pull/417
+[#425]: https://github.com/TL-System/plato/pull/425
+[#426]: https://github.com/TL-System/plato/pull/426
+[#427]: https://github.com/TL-System/plato/pull/427
+[#429]: https://github.com/TL-System/plato/pull/429
+[#430]: https://github.com/TL-System/plato/pull/430
+[#431]: https://github.com/TL-System/plato/pull/431
+[#432]: https://github.com/TL-System/plato/pull/432
+[#433]: https://github.com/TL-System/plato/pull/433
+[#435]: https://github.com/TL-System/plato/pull/435
+[#437]: https://github.com/TL-System/plato/pull/437
+[#439]: https://github.com/TL-System/plato/pull/439
+[#440]: https://github.com/TL-System/plato/pull/440
+[#441]: https://github.com/TL-System/plato/pull/441
+[#442]: https://github.com/TL-System/plato/pull/442
+[#443]: https://github.com/TL-System/plato/pull/443
+[#444]: https://github.com/TL-System/plato/pull/444
+[#445]: https://github.com/TL-System/plato/pull/445
+[#446]: https://github.com/TL-System/plato/pull/446
+[#448]: https://github.com/TL-System/plato/pull/448
+[#449]: https://github.com/TL-System/plato/pull/449
+[#451]: https://github.com/TL-System/plato/pull/451
+[#452]: https://github.com/TL-System/plato/pull/452
+[#453]: https://github.com/TL-System/plato/pull/453
+[#454]: https://github.com/TL-System/plato/pull/454
+[#455]: https://github.com/TL-System/plato/pull/455
+[#456]: https://github.com/TL-System/plato/pull/456
+[#457]: https://github.com/TL-System/plato/pull/457
+[#458]: https://github.com/TL-System/plato/pull/458
+[#459]: https://github.com/TL-System/plato/pull/459
+[#460]: https://github.com/TL-System/plato/pull/460
+[#461]: https://github.com/TL-System/plato/pull/461
+[#462]: https://github.com/TL-System/plato/pull/462
+[#463]: https://github.com/TL-System/plato/pull/463
+[14ce22af]: https://github.com/TL-System/plato/commit/14ce22af
