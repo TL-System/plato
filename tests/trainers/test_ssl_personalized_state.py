@@ -109,6 +109,30 @@ def test_ssl_public_spawn_returns_private_head_and_isolates_identity(tmp_path):
             torch.testing.assert_close(value, trained[name])
 
 
+def test_personalized_accuracy_uses_the_head_trained_in_a_worker(tmp_path):
+    config = personal_config(spawn=True)
+    config["algorithm"]["personalization"]["epochs"] = 5
+    config["parameters"]["personalization"]["optimizer"]["lr"] = 1.0
+    # The head trains on the first four samples. The nearest neighbour of every
+    # test image is the last one, which has the other label.
+    reference = TensorDataset(
+        torch.tensor([[1.0, 1.0]] * 4 + [[1.1, 1.1]]), torch.tensor([0, 0, 0, 0, 1])
+    )
+    testset = TensorDataset(torch.full((2, 2), 1.1), torch.tensor([0, 0]))
+    with configure_environment(config, runtime_root=tmp_path):
+        torch.manual_seed(15)
+        trainer = Trainer(model=EncoderModel())
+        trainer.set_client_id(7)
+        trainer.device = "cpu"
+        trainer.context.device = torch.device("cpu")
+        trainer.set_personalized_datasets(reference, testset)
+        trainer.current_round = 1
+        assert trainer.test_model(config["trainer"], testset) == 0.0
+        trainer.current_round = 2
+        trainer.train(reference, [0, 1, 2, 3])
+        assert trainer.test(testset) == 1.0
+
+
 @pytest.mark.parametrize("interrupted", [False, True])
 def test_ssl_personalization_freezes_encoder_buffers_gradients_and_preserves_modes(
     tmp_path, interrupted
