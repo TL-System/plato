@@ -431,6 +431,16 @@ def test_environment_config_and_client_cli_overrides(temp_config, monkeypatch):
     assert config.server.address == "127.0.0.2"
 
 
+def test_missing_configuration_file_is_named(tmp_path, monkeypatch):
+    target = tmp_path / "missing.toml"
+    monkeypatch.delenv("config_file", raising=False)
+    monkeypatch.setattr(sys, "argv", ["plato", "--config", str(target)])
+    with pytest.raises(SystemExit) as error:
+        Config()
+    assert f"No such configuration file: {target}." in str(error.value)
+    assert "usage:" in str(error.value)
+
+
 def test_settings_that_nothing_reads_still_load(tmp_path, monkeypatch):
     from tests.integration.utils import build_minimal_config
 

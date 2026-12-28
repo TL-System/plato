@@ -297,7 +297,8 @@ class Config:
             else:
                 usage = parser.format_usage().strip()
                 raise SystemExit(
-                    "Please provide a configuration file using the '-c' option.\n"
+                    f"No such configuration file: {filename}. "
+                    "Please provide one using the '-c' option.\n"
                     f"{usage}"
                 )
 
