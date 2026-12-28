@@ -143,7 +143,7 @@ With private training, the real privacy loss in 1.4.3 could be higher than
 - **QSGD compression** is much faster, accepts large embeddings and has a setting for the
   number of levels, [`quantization_level`](configurations/clients.md). It no longer
   rounds tensors with fewer than two dimensions. Its messages have a new format, and
-  the old one is not supported.
+  the old one is not supported. ([#486])
 - **LoRA.** `fedavg_lora` without a `[parameters.lora]` section stops with an error. A
   finished run also saves a normal PEFT folder. ([#437])
 - **FedUnlearning.** The config is now `fedunlearning_MNIST_lenet5.toml` and uses Adam.
@@ -292,4 +292,5 @@ alternatives. Most old config names stop with a message that points there.
 [#482]: https://github.com/TL-System/plato/pull/482
 [#484]: https://github.com/TL-System/plato/pull/484
 [#485]: https://github.com/TL-System/plato/pull/485
+[#486]: https://github.com/TL-System/plato/pull/486
 [14ce22af]: https://github.com/TL-System/plato/commit/14ce22af
