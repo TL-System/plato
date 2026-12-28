@@ -305,6 +305,16 @@ def test_async_partial_round_replaces_only_idle_workers(temp_config, batched):
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize("per_round", [0, 3])
+def test_server_refuses_more_clients_per_round_than_there_are(temp_config, per_round):
+    from plato.servers import registry
+
+    Config().clients.update(total_clients=2, per_round=per_round)
+    message = rf"clients\.per_round \({per_round}\).*clients\.total_clients \(2\)"
+    with pytest.raises(ValueError, match=message):
+        registry.get()
+
+
 def test_import_server_needs_no_config(tmp_path):
     env = os.environ.copy()
     env.pop("config_file", None)
