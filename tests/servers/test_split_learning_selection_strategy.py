@@ -175,7 +175,7 @@ def test_lost_client_restarts_its_turn(
     config.trainer.type = config.algorithm.type = "split_learning"
     server = Server(model=TwoLayers, datasource=fake_datasource_cls)
     server.configure()
-    server.clients = {f"device-{i}": i for i in [1, *others, 3]}
+    server.clients = {f"device-{i}": i for i in [1, 3, *others]}
     assigned = []
 
     async def assign(sid, client_id):
