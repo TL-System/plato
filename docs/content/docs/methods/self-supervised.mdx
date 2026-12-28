@@ -1,6 +1,276 @@
 ---
 title: "Self-supervised learning"
-description: "Methods that learn a representation without labels and then personalize it."
+description: "Learn a shared image encoder without labels, then a classifier for each client."
 ---
 
-{/* to be written */}
+The labels of a few clients can pull a shared model in different directions. The methods on this
+page therefore train the shared part of the model, the encoder, without labels. Each client then
+trains a small classifier for its own classes. After this page, you can run the four methods and
+read their two kinds of accuracy.
+
+| Method | Idea | When to use it |
+| --- | --- | --- |
+| [SimCLR](#simclr) | Two views of one image are close, other images are far | You want the baseline, and your batches are large |
+| [BYOL](#byol) | One network predicts the output of a slowly moving copy | Your batches are small |
+| [FedEMA](#fedema) | BYOL, and clients keep a share of their own model | The data of the clients is very different |
+| [Calibre](#calibre) | SimCLR with prototypes, and weights for the clients | All clients should profit equally |
+
+## How a run works
+
+1. **Regular rounds.** Each client makes two randomly changed views of every image and trains the
+   encoder to give both the same features. The server averages the models. No labels are used in
+   the training.
+2. **The final round.** The server selects every client once, as in the
+   [final round](/methods/personalized#the-final-round) of the personalized methods. Each client
+   freezes the encoder of the last regular round and trains a linear classifier with its own
+   labels.
+
+The accuracy in the results means different things in the two parts:
+
+| Round | Reported accuracy |
+| --- | --- |
+| Regular | Each test image gets the label of the training image with the closest features. The test uses all images of the training set, with the transform for test images. |
+| Final | The average accuracy of the clients' classifiers |
+
+The final round does not change the global model. The saved model has the encoder of the last
+regular round and no classifier.
+
+All examples train a ResNet-18 encoder on CIFAR-10 with two of ten clients in each round. Calibre
+runs for ten rounds, the others for two. These methods need far more rounds for good features, so
+raise `trainer.rounds` for an experiment.
+
+## Settings for all four methods [#shared-settings]
+
+Four things are set in every config file of `examples/ssl/configs`. Copy one of these files when
+you start your own.
+
+- **The views**: [`algorithm.data_transforms.train_transform`](/configuration/algorithm#data_transforms.train_transform).
+- **The classifier of the final round**:
+  [`algorithm.personalization`](/configuration/algorithm#personalization) and
+  [`parameters.personalization`](/configuration/parameters#personalization). The examples share
+  these in `ssl_personalization.toml` and `resnet18_pers_params.toml`.
+- **The trainer**: `trainer.type = "self_supervised_learning"`.
+- **The encoder and its heads**, with the settings below.
+
+<Setting name="trainer.encoder_name" type="text" required>
+
+The encoder, such as `resnet_18` or `resnet_50`. The table `[parameters.encoder]` can give it
+arguments.
+
+</Setting>
+
+<Setting name="trainer.projection_hidden_dim" type="integer" required>
+
+The width of the hidden layer in the projection head, which follows the encoder during the regular
+rounds. SimCLR and Calibre use 2048 here, BYOL and FedEMA 1024.
+
+</Setting>
+
+<Setting name="trainer.projection_out_dim" type="integer" required>
+
+The width of the output of the projection head. The examples use 256.
+
+</Setting>
+
+<Setting name="trainer.prediction_hidden_dim" type="integer" default="none">
+
+The width of the hidden layer in the prediction head. Required for BYOL and FedEMA.
+
+</Setting>
+
+<Setting name="trainer.prediction_out_dim" type="integer" default="none">
+
+The width of the output of the prediction head. Required for BYOL and FedEMA. It must be the same
+as `projection_out_dim`.
+
+</Setting>
+
+The option `--extra ssl` in the commands below installs the library Lightly. It cannot be combined
+with `--extra llm_eval`.
+
+## SimCLR
+
+SimCLR pulls the two views of an image together and pushes them away from all other images in the
+batch. Use it as the baseline. It needs large batches, because the other images come from the batch.
+
+<MethodInfo
+  code="examples/ssl/simclr"
+  paper="T. Chen et al. A Simple Framework for Contrastive Learning of Visual Representations. ICML 2020"
+  link="https://arxiv.org/abs/2002.05709"
+  settings="trainer.batch_size, trainer.loss_criterion, parameters.loss_criterion"
+>
+
+```bash
+uv run --extra ssl examples/ssl/simclr/simclr.py -c examples/ssl/configs/simclr_CIFAR10_resnet18.toml
+```
+
+</MethodInfo>
+
+SimCLR has no settings of its own. The temperature of the loss is
+`parameters.loss_criterion.temperature`.
+
+**Differences from the paper.** The paper trains on one machine. Here, each client compares only
+its own images, and the server averages the models.
+
+## BYOL
+
+BYOL trains one network to predict the features that a second network gives to the other view. The
+second network, the target, is a moving average of the first. BYOL compares no different images, so
+it also works with small batches.
+
+<MethodInfo
+  code="examples/ssl/byol"
+  paper="J.-B. Grill et al. Bootstrap Your Own Latent: A New Approach to Self-Supervised Learning. NeurIPS 2020"
+  link="https://arxiv.org/abs/2006.07733"
+  settings="trainer.batch_size, trainer.epochs"
+>
+
+```bash
+uv run --extra ssl examples/ssl/byol/byol.py -c examples/ssl/configs/byol_CIFAR10_resnet18.toml
+```
+
+</MethodInfo>
+
+BYOL has no settings of its own. The momentum of the target grows from 0.996 to 1 along a cosine
+curve.
+
+**Differences from the paper.** The paper trains on one machine. Here, the clients send both
+networks, and the server averages both.
+
+## FedEMA
+
+FedEMA is BYOL for clients with very different data. A client that returns does not simply take the
+global model: it keeps a share of its own last model. The more the two encoders differ, the larger
+this share is.
+
+<MethodInfo
+  code="examples/ssl/fedema"
+  paper="W. Zhuang, Y. Wen, S. Zhang. Divergence-Aware Federated Self-Supervised Learning. ICLR 2022"
+  link="https://arxiv.org/abs/2204.04385"
+  settings="trainer.batch_size, trainer.epochs"
+>
+
+```bash
+uv run --extra ssl examples/ssl/fedema/fedema.py -c examples/ssl/configs/fedema_CIFAR10_resnet18.toml
+```
+
+</MethodInfo>
+
+The share is the distance between the two encoders times a scale, and at most 1. A client that takes
+part for the first time starts from the global model.
+
+<Setting name="algorithm.encoder_layer_names" type="list of names" required>
+
+The layers in which the distance is measured. Each entry must be a complete part of a parameter name
+between two dots.
+
+</Setting>
+
+<Setting name="algorithm.adaptive_divergence_scale" type="true or false" default="false">
+
+With `true`, the server sets the scale of each client once, after the first round in which it trains,
+as in the paper. The example uses `true`. With `false`, every client uses
+`default_divergence_scale`.
+
+</Setting>
+
+<Setting name="algorithm.divergence_scale_tau" type="number" default="0.7">
+
+Used with `adaptive_divergence_scale = true`: the share of its own model that a client keeps if the
+distance is the same as in its first round. A larger distance raises the share.
+
+</Setting>
+
+<Setting name="algorithm.default_divergence_scale" type="number" default="none">
+
+The scale for all clients. Required with `adaptive_divergence_scale = false`. With 0, clients always
+start from the global model.
+
+</Setting>
+
+**Differences from the paper.** In the paper, a client that did not take part in the previous round
+starts from the global model. In Plato, it mixes with its own last model, however old that is.
+
+**Limits.** Each run keeps one copy of the model for every client that has taken part, in a temporary
+folder below the model folder.
+
+## Calibre
+
+Calibre adds two terms to the loss of SimCLR. They group the features of a client into clusters and
+pull each feature to the center of its cluster, its prototype. The server also gives more weight to
+clients whose clusters are tight. Use it when the difference between the best and the worst client
+matters.
+
+<MethodInfo
+  code="examples/ssl/calibre"
+  paper="S. Chen, N. Su, B. Li. Calibre: Towards Fair and Accurate Personalized Federated Learning with Self-Supervised Learning. ICDCS 2024"
+  link="https://iqua.ece.toronto.edu/papers/schen-icdcs24.pdf"
+  settings="trainer.loss_criterion, parameters.loss_criterion, results.types"
+>
+
+```bash
+uv run --package calibre examples/ssl/calibre/calibre.py -c examples/ssl/configs/calibre_CIFAR10_resnet18.toml
+```
+
+</MethodInfo>
+
+The option `--package calibre` installs Lightly and scikit-learn. To see how much the clients differ,
+read the column `accuracy_std` in the results file: it is the standard deviation of their accuracies.
+
+The weight of a client in the average is its number of samples divided by its divergence, the mean
+distance of its features to their prototypes. The client sends this number with its update.
+
+<Setting name="algorithm.auxiliary_loss_criterions" type="list of names" default="none">
+
+`["prototype_regularizers"]` turns the two extra terms on. Without it, a client trains with the loss
+of SimCLR only.
+
+</Setting>
+
+<Setting name="algorithm.losses_weight" type="table">
+
+The weights of the terms in the loss.
+
+<Setting name="NTXentLoss" type="number" default="1.0">
+
+The weight of the SimCLR loss.
+
+</Setting>
+
+<Setting name="prototype_regularizers" type="list of two numbers" default="none">
+
+The weights of the contrastive term and of the meta term. The example uses `[0.3, 0.3]`. If you leave
+this out, both terms are off, and there is no message.
+
+</Setting>
+
+</Setting>
+
+<Setting name="algorithm.auxiliary_loss_criterions_param.prototype_regularizers" type="table">
+
+How the clusters are made. Both settings are required when the terms are on.
+
+<Setting name="n_clusters" type="integer" default="none">
+
+The number of clusters for the extra terms. The example uses 10.
+
+</Setting>
+
+<Setting name="distance_type" type="text" default="none" values="euclidean, cosine">
+
+How the distance to a prototype is measured.
+
+</Setting>
+
+</Setting>
+
+**Limits.** The divergence for the server always uses 10 clusters, whatever `n_clusters` says.
+
+## Check the Lightly installation
+
+This command runs one training step of SimCLR, the clusters of Calibre, and the losses from Lightly.
+Use it when a new version of Lightly gives errors.
+
+```bash
+uv run --package calibre --group test python -m pytest tests/trainers/ssl_runtime.py -ra
+```

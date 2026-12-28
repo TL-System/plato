@@ -1,6 +1,192 @@
 ---
 title: "Federated unlearning"
-description: "Methods that remove the influence of a client’s data from the global model."
+description: "Remove data from a trained model when a client asks for it."
 ---
 
-{/* to be written */}
+A client can ask that some of its data is deleted, but the global model has already learned from
+it. The methods on this page go back to a model from before the first use of the data and train
+again without it. After this page, you can run a deletion and test what the model still reveals.
+
+| Method | Idea | When to use it |
+| --- | --- | --- |
+| [FedUnlearning](#fedunlearning) | All clients train again from an earlier checkpoint | You want a simple and complete baseline |
+| [Knot](#knot) | Divide the clients into clusters, and train only the affected clusters again | There are many clients, and training again is expensive |
+
+## Choose what is deleted
+
+Both methods read these settings. The example config files set all three.
+
+<Setting name="clients.data_deletion_round" type="integer" required>
+
+The round in which the data is deleted.
+
+</Setting>
+
+<Setting name="clients.clients_requesting_deletion" type="list of integers" required>
+
+The numbers of the clients that delete data, such as `[2, 3]`.
+
+</Setting>
+
+<Setting name="clients.deleted_data_ratio" type="number from 0 to 1" required>
+
+The share of its samples that each of these clients deletes.
+
+</Setting>
+
+From the deletion round on, the clients in the list train without the deleted samples. This is
+also true for a client that takes part for the first time in this round or later. If no client in
+the list has trained before the deletion round, no model has to be restored, and training
+continues.
+
+A run is a simulation of a deletion: the samples are left out of the training, but their files
+stay on the disk.
+
+**Limits of both methods.** Start again without `--resume` after an interruption: both methods
+refuse to continue a run, because the checkpoints do not say which clients trained when.
+
+## FedUnlearning
+
+At the end of the deletion round, the server restores the checkpoint from before the round in
+which one of the clients in the list was first selected. All clients then train again from there,
+without the deleted samples. Use it as the baseline to compare faster methods with.
+
+<MethodInfo
+  code="examples/unlearning/fedunlearning"
+  paper="Y. Liu et al. The Right to be Forgotten in Federated Learning: An Efficient Realization with Rapid Retraining. INFOCOM 2022"
+  link="https://arxiv.org/abs/2203.07320"
+  settings="server.synchronous, data.random_seed, trainer.rounds"
+>
+
+```bash
+uv run --package fedunlearning examples/unlearning/fedunlearning/fedunlearning.py -c examples/unlearning/fedunlearning/fedunlearning_MNIST_lenet5.toml
+```
+
+</MethodInfo>
+
+The server prints `Data deleted. Retraining from the states after round #0.` and counts the
+rounds from there again. In the results file, the accuracy of the deletion round is `nan`, because
+the restored model has not been tested.
+
+<Setting name="clients.exact_retrain" type="true or false" default="false">
+
+Restores the random state of the checkpoint too, so that the server selects the same clients again.
+The example turns it on.
+
+</Setting>
+
+<Setting name="server.mia_eval" type="true or false" default="false">
+
+Runs a membership inference attack: it tries to tell from the model whether a sample was in the
+training data. The example turns it on. The attack also needs `data.random_seed`.
+
+</Setting>
+
+<Setting name="data.num_classes" type="integer" default="none">
+
+The number of classes in the data set, such as 10 for MNIST. Required with `server.mia_eval = true`.
+
+</Setting>
+
+<Setting name="server.mia_eval_round" type="integer" default="none">
+
+The round in which the attack runs. Required with `server.mia_eval = true`. The attack runs only
+after the server has gone back, so choose a round that is trained after that.
+
+</Setting>
+
+The attack compares the deleted samples with test images and prints three lines, such as
+`MIA Attacker accuracy = 0.5042`. The other two are the precision and the recall. An accuracy near
+0.5 means that the attack does no better than a guess. This does not prove that the data is forgotten.
+The attack learns from the global model itself, not from separate shadow models.
+
+**Differences from the paper.** The paper speeds up the new training with an approximation of the
+second derivatives. The example trains again with Adam.
+
+**Limits.** FedUnlearning refuses to start with `server.synchronous = false`. Late updates that
+were trained on deleted samples could otherwise enter the model after the rollback.
+
+## Knot
+
+Knot divides the clients into clusters and trains one model for each cluster. Clusters never
+exchange weights. A deletion therefore affects only the clusters of the clients in the list: each
+goes back to its last checkpoint from before one of these clients trained, and the others continue.
+Use it when training all clients again takes too long.
+
+<MethodInfo
+  code="examples/unlearning/knot"
+  paper="N. Su and B. Li. Asynchronous Federated Unlearning. INFOCOM 2023"
+  link="https://iqua.ece.toronto.edu/papers/ningxinsu-infocom23.pdf"
+  settings="server.synchronous, server.do_test, trainer.target_accuracy, results.types"
+>
+
+```bash
+uv run --package knot examples/unlearning/knot/knot.py -c examples/unlearning/knot/knot_purchase.toml
+```
+
+</MethodInfo>
+
+The folder has three config files. All of them write to `data/`, `models/`, `checkpoints/` and
+`results/` in the repository root, not to `runtime/`.
+
+| Config file | Data and model | Clients | Clusters |
+| --- | --- | --- | --- |
+| `knot_purchase.toml` | Purchase, a small network | 3 of 10 | 5, at random |
+| `knot_cifar10_resnet18.toml` | CIFAR-10, ResNet-18 | 30 of 100 | 2, at random |
+| `knot_mnist_lenet5.toml` | MNIST, LeNet-5 | 5 of 15 | 5, optimized; needs a Mosek license |
+
+`knot_huggingface.py` in the same folder does the same for language models. It needs a config file
+of your own.
+
+The option `--package knot` installs the packages cvxopt and Mosek. On macOS 14 or older, uv has to
+build cvxopt; [Polaris](/methods/client-selection#polaris) says how.
+
+After the deletion round, the server prints a line such as `Data deleted. Retraining cluster #1
+from the states after round #0.` The column `clusters_accuracy` in the results file has the accuracy
+of each cluster. A cluster that has just gone back shows 0.
+
+<Setting name="server.clusters" type="integer" required>
+
+The number of clusters. With more clusters, a deletion affects fewer clients, but each model learns
+from less data.
+
+</Setting>
+
+<Setting name="server.do_optimized_clustering" type="true or false" default="false">
+
+With `false`, the clusters are random, but the same in every run. With `true`, all clients train one
+model for two rounds. The server then puts clients with similar training times and similar updates into one cluster. Every cluster starts from the initial
+weights in round 3, so choose a `data_deletion_round` of 4 or later. This needs the solver Mosek
+with a license; [academic licenses](https://www.mosek.com/products/academic-licenses/) are free.
+
+</Setting>
+
+<Setting name="server.do_clustered_test" type="true or false" default="false">
+
+Tests the model of every cluster and reports the best one. The examples turn it on. Without it, the
+server always reports the first cluster and never stops early.
+
+</Setting>
+
+<Setting name="server.window_size" type="integer" default="5">
+
+The number of rounds in which the accuracy must be stable before training stops early.
+
+</Setting>
+
+<Setting name="trainer.target_accuracy_std" type="number" default="none">
+
+Required with `trainer.target_accuracy`. Training stops early when the accuracy of the best cluster
+is above the target, and its standard deviation over the last `server.window_size` rounds is below
+this value. For language models, use `trainer.target_perplexity` and
+`trainer.target_perplexity_std` instead.
+
+</Setting>
+
+**How late updates are handled.** Knot works with asynchronous training. When a client reports late,
+the server adds its change to the model that its cluster has at that moment. While a cluster trains
+again, the server drops updates from clients that started in the deletion round or before.
+
+**Limits.** Always set `server.do_clustered_test = true` and `trainer.target_accuracy`: the server
+needs both to compare the clusters. The model that is reported and saved belongs to one cluster, and
+learned only from the clients in it.

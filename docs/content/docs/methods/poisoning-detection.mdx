@@ -1,6 +1,257 @@
 ---
 title: "Poisoning detection"
-description: "Attacks that send harmful updates, and defenses that find them."
+description: "Find harmful updates and keep them out of the global model."
 ---
 
-{/* to be written */}
+A client that is controlled by an attacker can send an update that damages the global model. The
+example on this page lets you test defenses against such attacks. After this page, you can choose an
+attack, choose a defense, and compare the accuracy of the global model with and without them.
+
+A run has two independent parts: the attack, and what the server does against it. The attacks are
+simulated. All clients train normally, and the server replaces the updates of the clients that you
+name as attackers before the defense sees them. No client process sends a harmful update.
+
+| Defense | Idea | When to use it |
+| --- | --- | --- |
+| [AsyncFilter](#asyncfilter) | Compare the updates that are equally late, and drop the outliers | Asynchronous training |
+| [FLDetector](#fldetector) | Predict the next updates from the last round, and drop those that differ | Synchronous training, the same clients in every round |
+| [Robust averaging](#robust-averaging) | Combine the updates with a rule that outliers cannot move far | You need a baseline, or a second defense after a filter |
+
+## AsyncFilter
+
+In asynchronous training, late updates look different from fresh ones even without an attack.
+AsyncFilter therefore compares only updates that are equally late. In each of these groups, it
+measures how far every update is from the average, divides the updates into three clusters by this
+distance, and drops the cluster that is farthest away.
+
+<MethodInfo
+  code="examples/detector"
+  paper="Y. Kang and B. Li. AsyncFilter: Detecting Poisoning Attacks in Asynchronous Federated Learning. Middleware 2024"
+  link="https://iqua.ece.toronto.edu/papers/yufei-middleware24.pdf"
+  settings="server.synchronous, server.staleness_bound, server.minimum_clients_aggregated, clients.per_round"
+>
+
+```bash
+uv run --package detector examples/detector/detector.py -c examples/detector/asyncfilter_fashion_6.toml
+```
+
+</MethodInfo>
+
+The option `--package detector` installs scikit-learn. The folder has three config files for
+experiments of the paper. In all of them, 20 of 100 clients are attackers with the attack `LIE`, and
+all 100 clients train at the same time, so a run is long on one machine. To try the example, copy a file and
+lower `clients.total_clients`, `clients.per_round`, `server.minimum_clients_aggregated`,
+`trainer.rounds`, and the list of attackers.
+
+| Config file | Data | Staleness bound | Experiment in the paper |
+| --- | --- | --- | --- |
+| `asyncfilter_cifar_2.toml` | CIFAR-10 | 10 | Section 5.2 |
+| `asyncfilter_cinic_2.toml` | CINIC-10 | 20 | Section 5.2 |
+| `asyncfilter_fashion_6.toml` | FashionMNIST | 10 | Section 5.6 |
+
+<Setting name="server.detector_type" type="text" default="none" values="AsyncFilter, FLDetector">
+
+The filter that the server uses before it combines the updates. Without this setting, there is no
+filter. AsyncFilter also needs [`server.staleness_bound`](/configuration/server#staleness_bound).
+
+</Setting>
+
+For each group, the server prints `malicious in this group:` with the positions of the dropped
+updates among all updates that it received. These are positions, not client numbers. The log does not
+say how many of the attackers were found. To judge a defense, compare the accuracy of runs with the
+attack and the filter, with the attack only, and without both.
+
+**Limits.**
+
+- AsyncFilter always drops at least one update from every group of three or more, also when there is
+  no attack.
+- It does not filter groups with fewer than three updates.
+
+## FLDetector
+
+FLDetector makes one prediction for all clients, from the average update of the last round and the
+changes of the global model. It measures how far each update is from this prediction. The server
+averages this distance for each client over all rounds, divides the clients into two clusters, and
+drops the cluster with the larger distance. Use it for synchronous training in which every client
+takes part in every round.
+
+There is no config file for FLDetector. Copy one of the files above and change its section `[server]`.
+
+```bash
+cp examples/detector/asyncfilter_fashion_6.toml examples/detector/fldetector.toml
+```
+
+```toml title="Changes in examples/detector/fldetector.toml"
+[server]
+synchronous = true
+detector_type = "FLDetector"
+# delete the lines minimum_clients_aggregated and staleness_bound
+```
+
+<MethodInfo
+  code="examples/detector"
+  paper="Z. Zhang et al. FLDetector: Defending Federated Learning Against Model Poisoning Attacks via Detecting Malicious Clients. KDD 2022"
+  link="https://arxiv.org/abs/2207.09209"
+  settings="server.synchronous, clients.per_round"
+>
+
+```bash
+uv run --package detector examples/detector/detector.py -c examples/detector/fldetector.toml
+```
+
+</MethodInfo>
+
+The server prints `malicious_ids:` with the positions of the dropped updates, counted from 0. In the
+first round the list is empty, because FLDetector has no history yet.
+
+**Differences from the paper.** The paper first tests whether there is an attack at all (with Gap
+statistics) and removes clients only then. Plato does not test this: from the second round on, it
+drops one of the two clusters in every round, also without an attack. The paper predicts each client
+from its own last update and looks at the last ten rounds. Plato compares all clients with one
+prediction and uses all rounds. Honest clients with unusual data can therefore be dropped.
+
+**Limits.** After `--resume`, FLDetector starts again without its history.
+
+## Robust averaging
+
+These rules replace the average of FedAvg. You can use one alone or after a filter.
+
+<Setting name="server.secure_aggregation_type" type="text" default="none, the average of FedAvg">
+
+How the server combines the updates that are left after the filter. Capital letters do not matter.
+
+| Value | What the server does |
+| --- | --- |
+| `median` | Takes the median of each weight. |
+| `trimmed-mean` | For each weight, leaves out the values farthest from the median, two for each attacker in the list, and averages the rest. |
+| `krum` | Takes the one update that is closest to its neighbors. |
+| `multi-krum` | Averages several updates that are close to their neighbors. |
+| `bulyan` | Chooses updates as in Multi-Krum, then uses the trimmed mean. |
+| `afa` | Drops updates whose direction differs much from the others, and trusts clients more that were not dropped before. |
+| `fl-trust` | Weights each model by its similarity to the average of all models. |
+
+</Setting>
+
+<Callout type="warn" title="fl-trust is not the FLTrust method">
+
+It compares the model of each client with the average of all models, which attackers can move. In
+the [FLTrust paper](https://arxiv.org/abs/2012.13995), the server trains on a small, clean data set
+of its own and compares each update with its own update. Do not report results with `fl-trust` as
+results of FLTrust.
+
+</Callout>
+
+**Limits.** `krum` and `multi-krum` always assume two attackers. `trimmed-mean` and `bulyan` use the
+number of clients in `clients.attacker_ids`, a number that a real server does not know. None of the
+rules looks at the number of samples of a client.
+
+## Choose an attack [#attacks]
+
+<Setting name="clients.attacker_ids" type="text or list of integers" default="none">
+
+The numbers of the attackers, such as `"1,2,3"` or `[1, 2, 3]`.
+
+</Setting>
+
+<Setting name="clients.attack_type" type="text" default="none">
+
+The attack, written exactly as in this table. Without it, there is no attack.
+
+| Value | What the attackers send |
+| --- | --- |
+| `LIE` | Their updates, moved by a part of the standard deviation of their updates. Needs two attackers or more in a round. |
+| `Min-Max` | Their updates, moved against the direction of training. The average of the moved updates is not farther from the others than these are from each other; a single one can be. |
+| `Min-Sum` | As `Min-Max`, with a limit on the sum of the distances. See the limits below. |
+| `Gassian_attack` | Their updates plus random noise with a standard deviation of 1. The name is spelled this way. |
+| `Lambda_attack` | Their updates minus their average update times `clients.lambada_value`. |
+| `Fang` | Updates against the direction of training that Krum still accepts. |
+| `Oblivion-lie`, `Oblivion-minmax`, `Oblivion-minsum` | The first three attacks, aimed at the weights that matter most for what the model has learned. |
+
+</Setting>
+
+<Setting name="clients.lambada_value" type="number" default="none">
+
+The strength of `Lambda_attack`, which requires it. With a value above 1, the attackers move against the
+direction of training. The name is spelled this way.
+
+</Setting>
+
+All attacks except `Fang` use only the updates of the attackers themselves. `Min-Max` and `Min-Sum` are
+from [Shejwalkar and Houmansadr](https://www.ndss-symposium.org/ndss-paper/manipulating-the-byzantine-optimizing-model-poisoning-attacks-and-defenses-for-federated-learning/)
+(NDSS 2021).
+
+**Differences from the papers.** In the [LIE paper](https://arxiv.org/abs/1902.06156), the size of the
+change comes from the inverse of the normal distribution. Plato uses the distribution itself, so the
+size is always between 0.69 and 0.84 standard deviations for up to half of the clients as attackers.
+With 24 attackers among 50 clients, the arXiv version of the paper uses 1.75 (the NeurIPS version
+1.43) and Plato 0.83. In the papers of LIE, Min-Max and Min-Sum, all attackers send the same update.
+In Plato, each attacker moves its own.
+
+**Limits.** The search of `Min-Sum` starts from whole weights instead of updates. If it finds no
+strength, the attackers send their normal updates. If it finds one, they send values about as large as
+whole weights. The log does not say which of the two happened. Do not use `Min-Sum` to judge a defense.
+
+### Fang
+
+This is the attack on Krum by [Fang et al.](https://arxiv.org/abs/1911.11815) (Section 3.2) with full
+knowledge: the attackers know the update of every client in the round. It starts with the largest
+possible change and halves it until Krum chooses a harmful update. It works best against
+`server.secure_aggregation_type = "krum"`. Krum here assumes two attackers, so choose two attackers
+in each round.
+
+A round with $c$ attackers needs more than $2c + 2$ updates, for example seven updates for two
+attackers. With fewer updates, or if Krum accepts no strength, the attackers send their normal
+updates and the server prints a warning. Otherwise it prints `Fang attack found the strength`.
+
+The attack changes only parameters. For batch normalization, the attackers send the statistics of the
+client that Krum would choose.
+
+### Oblivion
+
+These attacks from the [Oblivion paper](https://iqua.ece.toronto.edu/papers/czhang-infocom23.pdf) need
+an importance map, which Plato does not have and does not make. Save it with `torch.save` as a tensor
+with one dimension. It has one value for each number in the state dict of the model, in the same order.
+
+<Setting name="algorithm.map_path" type="path" default="none">
+
+The file with the importance map. Oblivion requires this setting and the next four.
+
+</Setting>
+
+<Setting name="algorithm.sparsity" type="number, above 0 and up to 1" default="none">
+
+The share of the values that count as less important.
+
+</Setting>
+
+<Setting name="algorithm.shrink_level" type="number" default="none">
+
+The factor for the less important values.
+
+</Setting>
+
+<Setting name="algorithm.inflation_level" type="number" default="none">
+
+The factor for the other values.
+
+</Setting>
+
+<Setting name="algorithm.low_momentum" type="number" default="none">
+
+The weight of the previous round in the running averages of the attackers.
+
+</Setting>
+
+All attackers of a round send the same harmful weights. With a single attacker in a round,
+`Oblivion-lie` leaves its update as it is, and the other two send its running average.
+
+**Differences from the paper.** The paper describes the attacks on updates, and Plato uses whole
+weights. `Oblivion-lie` adds the standard deviation, and the paper subtracts it. The limit in
+`Oblivion-minsum` is the smallest sum of distances, as in the code of the authors of Min-Sum. The paper
+uses the largest.
+
+## Continue a run
+
+The server saves what the filter and the attackers remember in the checkpoint folder, in files named
+`detector_<session ID>_<name>.pkl`. A new run starts without them. `--resume` continues with them,
+except for FLDetector.
