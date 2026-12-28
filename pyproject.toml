@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "plato-learn"
-version = "2.0.0.dev0"
+version = "2.0.0"
 description = "Plato: a research framework for federated learning"
 readme = "README.md"
 requires-python = ">=3.13"

@@ -73,7 +73,7 @@
 
 !!! example "detector_type"
     Only `examples/detector` reads this setting. Set `detector_type = "AsyncFilter"`
-    to filter updates before aggregation.
+    or `"FLDetector"` to filter updates before aggregation.
 
 !!! example "max_buffered_bytes"
     Limits the total size of buffered incoming reports and payloads. The default is

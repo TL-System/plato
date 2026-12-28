@@ -84,7 +84,7 @@ See [Evaluation](configurations/evaluation.md) for the available evaluator optio
 The bounded Qwen3 example fine-tunes LoRA adapters on a small local text fixture:
 
 ```bash
-uv run python plato.py --config configs/HuggingFace/fedavg_qwen3_06b_lora.toml --cpu
+uv run --locked python plato.py --config configs/HuggingFace/fedavg_qwen3_06b_lora.toml --cpu
 ```
 
 Run from the repository root. The model and tokenizer download from a fixed
@@ -98,8 +98,8 @@ and pretrained-model qualification.
 Run the native LeNet-5/MNIST FedAvg reference on Apple Silicon with Python 3.14:
 
 ```bash
-uv sync --python 3.14 --extra mlx
-uv run --extra mlx python plato.py --config configs/MNIST/fedavg_lenet5_mlx.toml
+uv sync --locked --python 3.14 --extra mlx
+uv run --locked --extra mlx python plato.py --config configs/MNIST/fedavg_lenet5_mlx.toml
 ```
 
 Add `--cpu` for Apple CPU execution; without a device flag the trainer preserves

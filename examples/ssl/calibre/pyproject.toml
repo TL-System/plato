@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Add your description here"
 requires-python = ">=3.13"
 dependencies = [
-    "plato-learn[ssl]>=1.4.3",
+    "plato-learn[ssl]>=2.0.0",
     "scikit-learn>=1.10.0",
 ]
 

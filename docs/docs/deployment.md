@@ -307,7 +307,7 @@ $ sudo systemctl restart nginx
 Clone the Plato repository to the desired directory on your server
 
 ```bash
-$ git clone https://github.com/TL-System/plato.git
+$ git clone --branch v2.0.0 https://github.com/TL-System/plato.git
 $ cd plato
 ```
 

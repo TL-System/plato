@@ -12,8 +12,8 @@ MLX qualification requires an Apple Silicon Mac with working Metal and macOS
 Run from the repository root:
 
 ```bash
-uv sync --python 3.14 --extra mlx
-uv run --extra mlx python plato.py --config configs/MNIST/fedavg_lenet5_mlx.toml
+uv sync --locked --python 3.14 --extra mlx
+uv run --locked --extra mlx python plato.py --config configs/MNIST/fedavg_lenet5_mlx.toml
 ```
 
 The first run downloads MNIST. Add `--cpu` for Apple CPU execution. With no

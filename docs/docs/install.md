@@ -10,16 +10,20 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 source "$HOME/.local/bin/env"
 ```
 
-Clone the repository and provision its environment:
+Clone the repository and provision its environment. To work on Plato itself, leave out
+`--branch v2.0.0`.
 
 ```bash
-git clone https://github.com/TL-System/plato.git
+git clone --branch v2.0.0 https://github.com/TL-System/plato.git
 cd plato
 uv sync --locked --python 3.14
 ```
 
 For the minimum version, use `--python 3.13` on both `uv sync` and `uv run`
 to override the repository's `.python-version` setting.
+
+`pip install plato-learn` installs only the library. For the configs and examples,
+clone the repository.
 
 Run a reference workload from the repository root:
 
@@ -75,10 +79,10 @@ The native MLX reference uses LeNet-5/MNIST on Apple Silicon with macOS 15 or
 newer. Install its optional extra with the default Python 3.14 interpreter:
 
 ```bash
-uv sync --python 3.14 --extra mlx
+uv sync --locked --python 3.14 --extra mlx
 ```
 
-Use `uv run --extra mlx` when launching the workload. See [Native MLX](mlx.md)
+Use `uv run --locked --extra mlx` when launching the workload. See [Native MLX](mlx.md)
 for runnable commands, supported controls, and native CPU/Metal qualification.
 The normal Linux core CI suite does not qualify this backend.
 
