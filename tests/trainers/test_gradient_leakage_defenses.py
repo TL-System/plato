@@ -54,11 +54,14 @@ def algorithm(tmp_path, monkeypatch):
         "optimizer": {"lr": LEARNING_RATE},
     }
     monkeypatch.syspath_prepend(str(EXAMPLE))
+    # Other examples also have a top-level "utils", which can still be loaded.
+    for name in list(sys.modules):
+        if name.split(".")[0] in ("defense", "nn", "utils"):
+            monkeypatch.delitem(sys.modules, name)
     before = set(sys.modules)
     with configure_environment(config, runtime_root=tmp_path) as run:
         monkeypatch.setattr("defense.GradDefense.dataloader.DEFAULT_NUM_WORKERS", 0)
         yield run.algorithm
-    # The example's top-level names, such as "utils", are not unique.
     for name in set(sys.modules) - before:
         if str(EXAMPLE) in str(getattr(sys.modules[name], "__file__", "")):
             del sys.modules[name]
