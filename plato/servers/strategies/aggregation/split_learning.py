@@ -29,12 +29,18 @@ class SplitLearningAggregationStrategy(FedAvgAggregationStrategy):
         payload = weights_received[0]
         if updates[0].report.type == "features":
             logging.info("[%s] Features received, computing gradients.", server)
+            if server.phase == "prompt":
+                server.require_trainer().start_turn(
+                    server.current_round, updates[0].report.num_samples
+                )
             dataset = feature.DataSource([payload])
             algorithm.train(dataset, all_inclusive.Sampler(dataset))
             server.phase = "gradient"
         else:
             # Only the server has trained the layers after the cut.
             algorithm.update_weights_before_cut(payload)
+            # A process that tests the model cannot receive its state from a GPU.
+            server.require_trainer().optimizer = None
             server.phase = "prompt"
 
         return algorithm.extract_weights()

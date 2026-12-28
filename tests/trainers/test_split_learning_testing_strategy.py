@@ -2,6 +2,7 @@
 
 import asyncio
 import copy
+import pickle
 from types import SimpleNamespace
 
 import torch
@@ -161,6 +162,19 @@ def test_split_gradients_return_in_the_sent_sample_order(tmp_path):
         batch = feature.DataSource([(activations.detach(), labels)])
         Algorithm(trainer).train(batch, all_inclusive.Sampler(batch))
         torch.testing.assert_close(trainer.get_gradients()[0], expected)
+
+
+def test_split_server_can_test_in_another_process_after_training(tmp_path):
+    """With `max_concurrency`, the server's trainer moves to a test process."""
+    config = build_minimal_config()
+    config["trainer"]["lr_scheduler"] = "LambdaLR"
+    config["parameters"]["learning_rate"] = {"warmup_steps": "2ep"}
+    with configure_environment(config, runtime_root=tmp_path):
+        trainer = Trainer(model=SplitModel())
+        batch = feature.DataSource([(torch.eye(2), torch.tensor([1, 0]))])
+        trainer.start_turn(1, 2)
+        Algorithm(trainer).train(batch, all_inclusive.Sampler(batch))
+        assert pickle.loads(pickle.dumps(trainer)).lr_scheduler is None
 
 
 def test_split_assembly_includes_nested_cut_parameters_and_buffers(tmp_path):

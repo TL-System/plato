@@ -132,7 +132,9 @@ class SplitLearningTrainingStrategy(TrainingStrategy):
         self, context: ClientContext, state: dict[str, Any]
     ) -> tuple[Any, Any]:
         """Respond to a prompt by performing feature extraction."""
-        context.trainer.optimizer = None
+        sampler = context.sampler
+        num_samples = sampler.num_samples() if sampler is not None else 0
+        context.trainer.start_turn(context.current_round, num_samples)
         self._load_context(context, state)
         report, features = self._extract_features(context, state)
         return report, features
