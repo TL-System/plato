@@ -1,6 +1,461 @@
 ---
 title: "Gradient leakage"
-description: "Attacks that rebuild training images from updates, and defenses against them."
+description: "Test how much of a client's data the server can rebuild from its update."
 ---
 
-{/* to be written */}
+An update can give away the data that it was trained on. The example on this page plays a curious
+server: it receives the update of one client and tries to rebuild the client's images. After this
+page, you can run an attack on a model and see how well a defense protects it.
+
+Use these attacks to test your own defenses and training settings. The server in the example follows
+the protocol and only looks at what it gets. The one exception is [fishing](#fishing), where it also
+changes the model that it sends. To measure the result, the client also sends its true images and
+labels, which no real client would do. They are the ground truth for the figures and the scores.
+
+The attacks differ in how they handle the labels and how they search.
+
+| Attack | Idea | Paper |
+| --- | --- | --- |
+| `DLG` | Search for images and labels whose gradients match those of the client | [L. Zhu et al. Deep Leakage from Gradients. NeurIPS 2019](https://papers.nips.cc/paper/2019/hash/60a6c4002cc7b29142def8871531281a-Abstract.html) |
+| `iDLG` | First compute the label from the gradients, then search for the image | [B. Zhao et al. iDLG: Improved Deep Leakage from Gradients. arXiv 2020](https://arxiv.org/abs/2001.02610) |
+| `csDLG` | Compare the directions of the gradients, not their sizes | [J. Geiping et al. Inverting Gradients. NeurIPS 2020](https://proceedings.neurips.cc/paper/2020/hash/c4ede56bbd98819ae6112b20ac6bf145-Abstract.html) |
+
+`iDLG` works for a single image. `csDLG` gets the true labels from the client, as in its paper, where
+the labels are known. Its results are therefore better than those of a server that must find the
+labels too.
+
+## Run an attack
+
+This command attacks one client that trained a new ResNet-18 on eight images of CIFAR-100.
+
+<MethodInfo
+  code="examples/gradient_leakage_attacks"
+  paper="F. Wang, E. Hugh, B. Li. More than Enough is Too Much: Adaptive Defenses against Gradient Leakage in Production Federated Learning. INFOCOM 2023"
+  link="https://iqua.ece.toronto.edu/papers/feiwang-infocom23.pdf"
+  settings="data.partition_size, trainer.epochs, trainer.batch_size, trainer.model_name, results.result_path"
+>
+
+```bash
+uv run --package gradient-leakage-attacks examples/gradient_leakage_attacks/dlg.py -c examples/gradient_leakage_attacks/untrained_eval_delta.toml
+```
+
+</MethodInfo>
+
+The attack uses the updates of the first round, and the run ends after it. The server writes the
+results to `runtime/<result_path>/<process ID>/`:
+
+| File | Content |
+| --- | --- |
+| `ground_truth.pdf` | The true images of the client |
+| `t1/evals.csv` | The scores during the search |
+| `t1/reconstruction_iterations.png` | The rebuilt images during the search |
+| `t1/final_attack_result.pdf` | The rebuilt images at the end |
+| `t1/tensors.pt` | The rebuilt images as tensors |
+| `best(t1)/` | A copy of the best trial, the one whose images are closest to the true ones |
+
+`evals.csv` compares the rebuilt and the true images. For MSE and LPIPS, lower is closer. For PSNR
+(in dB) and SSIM, higher is closer. The first run downloads the VGG16 network for LPIPS.
+
+The folder has eight config files with names such as `untrained_eval_delta.toml`:
+
+| Part of the name | Meaning |
+| --- | --- |
+| `untrained` or `pretrained` | For a new model, or for a [trained model](#attack-a-trained-model) |
+| `eval` or `train` | The mode of the model while the client trains. In `eval` mode, batch normalization does not use the statistics of the batch, which helps the attack. |
+| `delta` | The server compares weight updates after several steps on eight images. Without `delta`, it compares the gradients of one step on one image. |
+
+### Attack a trained model
+
+First train a model with one of these commands.
+
+```bash title="ResNet-18 on CIFAR-100"
+uv run --package gradient-leakage-attacks examples/gradient_leakage_attacks/fedavg_pretraining.py -c examples/gradient_leakage_attacks/fedavg_resnet18_cifar100.toml
+```
+
+```bash title="ResNet-152 on CIFAR-100"
+uv run --package gradient-leakage-attacks examples/gradient_leakage_attacks/fedavg_pretraining.py -c examples/gradient_leakage_attacks/fedavg_resnet152_cifar100.toml
+```
+
+Then attack it.
+
+1. Copy the checkpoint folder of the training. For ResNet-18, it is
+   `runtime/checkpoints/resnet18_cifar100_0.8`. The attack saves a checkpoint too, so use a new copy
+   for each attack.
+2. Copy an attack config file, such as `pretrained_eval.toml`. Set `server.checkpoint_path` to the
+   copy of the folder, without `runtime/`. Set `trainer.model_name` to the trained model, and
+   `trainer.rounds` to more than the number of trained rounds.
+3. Start the attack with `--resume`.
+
+```bash
+uv run --package gradient-leakage-attacks examples/gradient_leakage_attacks/dlg.py -c my_attack.toml --resume
+```
+
+Without `--resume`, the attack uses new random weights, also with a `pretrained` config file.
+
+## Settings of the attack
+
+The example config files have all of these settings. All are under `[algorithm]`.
+
+### What the server compares
+
+<Setting name="algorithm.attack_method" type="text" required values="DLG, iDLG, csDLG">
+
+The attack.
+
+</Setting>
+
+<Setting name="algorithm.share_gradients" type="true or false" default="true">
+
+With `true`, the server attacks the gradients of the client's training. With `false`, it attacks the
+update of the weights.
+
+</Setting>
+
+<Setting name="algorithm.match_weights" type="true or false" default="false">
+
+Used with `share_gradients = false`. With `true`, the server repeats the local training with its
+images and compares the resulting weights. With `false`, it turns the update into an average gradient
+and compares that.
+
+</Setting>
+
+<Setting name="algorithm.use_updates" type="true or false" default="true">
+
+Used with `match_weights = true`. With `true`, the server compares the changes of the weights. With
+`false`, it compares the weights themselves.
+
+</Setting>
+
+<Setting name="algorithm.victim_client" type="integer" required>
+
+The position of the attacked client among the received updates. The first is 0.
+
+</Setting>
+
+<Setting name="algorithm.target_eval" type="true or false" default="false">
+
+Whether the client trains with the model in `eval` mode.
+
+</Setting>
+
+<Setting name="algorithm.dummy_eval" type="true or false" default="false">
+
+Whether the server searches with the model in `eval` mode.
+
+</Setting>
+
+<Setting name="algorithm.init_params" type="true or false" default="false">
+
+Whether the model starts with random weights between -0.5 and 0.5. With `false`, it starts with the
+usual weights of its layers.
+
+</Setting>
+
+### How the server searches
+
+<Setting name="algorithm.num_iters" type="integer" required>
+
+The number of steps of the search. The example files use 2,000 to 8,000.
+
+</Setting>
+
+<Setting name="algorithm.log_interval" type="integer" required>
+
+The number of steps between two lines in the log and in `evals.csv`.
+
+</Setting>
+
+<Setting name="algorithm.trials" type="integer" required>
+
+How often the attack runs, each time with new random images to start from.
+
+</Setting>
+
+<Setting name="algorithm.random_seed" type="integer" required>
+
+The seed for the first images and labels of the search.
+
+</Setting>
+
+<Setting name="algorithm.init_data" type="text" required values="randn, rand, zeros, half">
+
+The first images: normal noise, uniform noise, all 0, or all 0.5.
+
+</Setting>
+
+<Setting name="algorithm.cost_fn" type="text" required values="l2, l1, max, sim, simlocal">
+
+How two gradients are compared. `sim` compares the direction over all layers, and `simlocal` layer by
+layer. The other three compare the numbers.
+
+</Setting>
+
+<Setting name="algorithm.cost_weights" type="text" required values="equal, linear, exp">
+
+The weights of the layers in the comparison. `linear` and `exp` give the first layers more weight.
+
+</Setting>
+
+<Setting name="algorithm.total_variation" type="number" default="0">
+
+The weight of a penalty for noisy images.
+
+</Setting>
+
+<Setting name="algorithm.rec_optim" type="text" required values="Adam, SGD, LBFGS">
+
+The optimizer of the search. DLG uses `LBFGS`, and csDLG uses `Adam`.
+
+</Setting>
+
+<Setting name="algorithm.rec_lr" type="number" required>
+
+The learning rate of the search. `SGD` ignores it and uses 0.01.
+
+</Setting>
+
+<Setting name="algorithm.lr_decay" type="true or false" required>
+
+Whether the learning rate falls three times during the search.
+
+</Setting>
+
+<Setting name="algorithm.boxed" type="true or false" required>
+
+Whether the images are kept in the range of valid pixels.
+
+</Setting>
+
+<Setting name="algorithm.signed" type="text" default="none" values="soft">
+
+For `csDLG`. The search normally uses only the sign of each gradient of the images. With `soft`, it
+uses a smooth version of the sign.
+
+</Setting>
+
+To arrange the images of a figure, set the number of columns or rows with `results.cols` or
+`results.rows`.
+
+<Setting name="results.cols" type="integer" default="none">
+
+The number of columns in the figures.
+
+</Setting>
+
+<Setting name="results.rows" type="integer" default="none">
+
+The number of rows in the figures.
+
+</Setting>
+
+## Defenses
+
+A defense changes the gradients before the client uses them. The client trains with the changed
+gradients, and the server sees only those. A defense can therefore also lower the accuracy of the
+model, so test both.
+
+<Setting name="algorithm.defense" type="text" default="no">
+
+The defense, from this table.
+
+| Value | Idea | Source |
+| --- | --- | --- |
+| `no` | No defense | |
+| `Outpost` | Prune and add noise, less often as training goes on | [F. Wang et al. INFOCOM 2023](https://iqua.ece.toronto.edu/papers/feiwang-infocom23.pdf) |
+| `Soteria` | Remove the inputs of the last layer that show most of the data | [J. Sun et al. CVPR 2021](https://openaccess.thecvf.com/content/CVPR2021/papers/Sun_Soteria_Provable_Defense_Against_Privacy_Leakage_in_Federated_Learning_From_CVPR_2021_paper.pdf) |
+| `GradDefense` | Add noise to some slices of the gradients, and remove part of it from the average | [J. Wang et al. INFOCOM 2022](https://github.com/wangjunxiao/GradDefense) |
+| `GC` | Set the smallest gradients to zero (gradient compression) | From the code of Soteria |
+| `DP` | Add Laplace noise to all gradients | From the code of Soteria |
+
+</Setting>
+
+### Outpost
+
+Outpost protects a step of the local training with probability $1/(1 + \beta i)$, where $i$ is 1 in
+the first step and grows with every epoch and batch. The first steps show the most about the data, so
+they are protected most often.
+
+<Setting name="algorithm.beta" type="number" default="none">
+
+How fast the protection becomes rare. With 0.125, about one in nine attacks on a single step meets no
+defense. With 0, every step is protected.
+
+</Setting>
+
+<Setting name="algorithm.phi" type="number, percent" default="none">
+
+The share of the gradients that can get noise. The examples use 40.
+
+</Setting>
+
+<Setting name="algorithm.prune_base" type="number, percent" default="none">
+
+The share of the gradients that are set to zero, smallest first. The examples use 80.
+
+</Setting>
+
+<Setting name="algorithm.noise_base" type="number" default="none">
+
+The size of the Gaussian noise. The examples use 0.8.
+
+</Setting>
+
+<Setting name="algorithm.noise_random_seed" type="integer" default="none">
+
+Makes the noise the same in every step. Use it only to repeat an experiment: an attacker who sees the
+same noise twice can remove it.
+
+</Setting>
+
+### Soteria
+
+Soteria works only with `trainer.model_name = "lenet"`. This model needs the name of the data set in
+`data.datasource`, such as `"CIFAR100"` instead of `"Torchvision"`.
+
+<Setting name="algorithm.threshold" type="number, percent" default="none">
+
+The share of the inputs of the last layer whose gradients are set to zero. The examples use 50.
+
+</Setting>
+
+### GradDefense
+
+<Setting name="algorithm.clip" type="true or false" default="false">
+
+Whether to limit the size of the gradients of each sample. The examples use `true`.
+
+</Setting>
+
+<Setting name="algorithm.slices_num" type="integer" default="none">
+
+The number of slices. The examples use 10.
+
+</Setting>
+
+<Setting name="algorithm.perturb_slices_num" type="integer" default="none">
+
+The number of slices that get noise. The examples use 5.
+
+</Setting>
+
+<Setting name="algorithm.scale" type="number" default="none">
+
+The size of the noise. The examples use 0.01.
+
+</Setting>
+
+<Setting name="algorithm.Q" type="integer" default="none">
+
+The shape of the matrix with which the server removes noise from the average. The examples use 6.
+
+</Setting>
+
+### GC and DP
+
+<Setting name="algorithm.prune_pct" type="number, percent" default="none">
+
+For `GC`: the share of the gradients that are set to zero. The examples use 80.
+
+</Setting>
+
+<Setting name="algorithm.epsilon" type="number" default="none">
+
+For `DP`: the size of the Laplace noise. A larger value adds more noise and protects better. This is
+not a privacy budget, although it has the usual name of one. For training with a privacy budget, use
+[`trainer.type = "diff_privacy"`](/configuration/trainer#type).
+
+</Setting>
+
+## Fishing
+
+With many images in a batch, their gradients hide each other. In a fishing attack, the server changes
+the last layer of the model so that the gradient of one image stands out. It then rebuilds this image.
+This takes several rounds, and a client could notice the changed model.
+
+<MethodInfo
+  code="examples/gradient_leakage_attacks/fishing.toml"
+  paper="Y. Wen et al. Fishing for User Data in Large-Batch Federated Learning via Gradient Magnification. ICML 2022"
+  link="https://proceedings.mlr.press/v162/wen22a.html"
+  settings="trainer.rounds, data.partition_size"
+>
+
+```bash
+uv run --package gradient-leakage-attacks examples/gradient_leakage_attacks/dlg.py -c examples/gradient_leakage_attacks/fishing.toml
+```
+
+</MethodInfo>
+
+This config file turns the defense `DP` on. To see the attack without a defense, set
+`algorithm.defense = "no"`.
+
+<Setting name="algorithm.fishing" type="true or false" default="false">
+
+Turns fishing on.
+
+</Setting>
+
+<Setting name="algorithm.target_cls" type="integer" default="none">
+
+The class of the image to look for.
+
+</Setting>
+
+<Setting name="algorithm.target_cls_idx" type="integer" default="none">
+
+If the client has no image of the class `target_cls`, the server takes this one of the client's own
+classes. The first is 0.
+
+</Setting>
+
+<Setting name="algorithm.grad_idx" type="integer" default="none">
+
+Keep 0, as in the example. The server finds only one image, and any other number stops the run.
+
+</Setting>
+
+<Setting name="algorithm.feat_threshold" type="number" default="none">
+
+The server searches for a value of one feature that separates the images of the class. It ends the
+search when the new value is closer than this to an earlier one. The example uses 0.000001.
+
+</Setting>
+
+<Setting name="algorithm.class_multiplier" type="number" default="none">
+
+The weight that the server gives to all inputs of the class in the last layer. The other classes get 0.
+The example uses 0.5.
+
+</Setting>
+
+<Setting name="algorithm.bias_multiplier" type="number" default="none">
+
+The bias that the server gives to all other classes, so that their images hardly change the gradient. The
+example uses 1000.
+
+</Setting>
+
+<Setting name="algorithm.feat_multiplier" type="number" default="none">
+
+The weight that the server gives to the feature that separates the images. The example uses 300.
+
+</Setting>
+
+<Setting name="algorithm.reset_param_weights" type="true or false" default="none">
+
+With `true`, the server uses the weight 1 instead of `feat_multiplier` when it rebuilds the image. The
+example uses `true`.
+
+</Setting>
+
+All of these settings are required with `fishing = true`.
+
+## Check the image scores
+
+This command checks SSIM and LPIPS with the installed packages. It downloads VGG16 on the first use.
+
+```bash
+uv run --package gradient-leakage-attacks --group test python -m pytest tests/servers/image_metrics_runtime.py -ra
+```
+
+An older version of this example could also attack a vision transformer. It is in the
+[archived examples](/project/archived-examples#legacy-vit).
