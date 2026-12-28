@@ -55,7 +55,8 @@ For a test that needs special hardware, use `pytest.mark.skipif` with a clear re
 
 ### Run all tests
 
-The complete core tests need one more package, for the model search:
+The complete core tests need one more package, for the model search. Some of them start a program through the shell
+`zsh`. macOS has it; on Linux, install it with your package manager first, or these tests fail:
 
 ```bash
 uv run --group test-model-search pytest tests -ra
