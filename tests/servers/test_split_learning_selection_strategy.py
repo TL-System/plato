@@ -106,7 +106,7 @@ def test_split_server_keeps_trained_layers_tests_and_advances(
             self.front = nn.Linear(1, 1, bias=False)
             self.back = nn.Linear(1, 1, bias=False)
             self.layers = ["front", "back"]
-            self.cut_layer = "back"
+            self.cut_layer = "front"
 
     server = Server(model=SplitModel, datasource=fake_datasource_cls)
     server.configure()
