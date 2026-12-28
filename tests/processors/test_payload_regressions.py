@@ -16,6 +16,7 @@ from plato.processors import (
     model_dequantize_qsgd,
     model_quantize,
     model_quantize_qsgd,
+    structured_pruning,
     unstructured_pruning,
 )
 from tests.integration.utils import build_minimal_config, configure_environment
@@ -130,6 +131,23 @@ def test_client_rejects_retired_privacy_processor_at_configuration(name):
         client = simple.Client()
         with pytest.raises(KeyError, match=name):
             client.configure()
+
+
+@pytest.mark.parametrize("processor", [structured_pruning, unstructured_pruning])
+def test_pruning_respects_the_payload_boundary(processor):
+    body, head = torch.nn.Linear(2, 2), torch.nn.Linear(2, 2)
+    model = torch.nn.Sequential(body, head)
+    private = head.weight.detach().clone()
+    prune = processor.Processor(
+        trainer=SimpleNamespace(model=model), client_id=1, amount=1.0
+    )
+    payload = {"0.weight": body.weight.detach().clone(), "adapter": torch.ones(2)}
+    result = prune.process(payload)
+    assert result.keys() == payload.keys()
+    assert torch.count_nonzero(result["0.weight"]) == 0
+    torch.testing.assert_close(result["adapter"], payload["adapter"])
+    torch.testing.assert_close(head.weight, private)
+    assert prune.process({"adapter": payload["adapter"]}).keys() == {"adapter"}
 
 
 def test_pruning_uses_replaced_trainer_model():
