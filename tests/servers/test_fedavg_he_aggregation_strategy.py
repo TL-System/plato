@@ -2,6 +2,8 @@
 
 import asyncio
 import importlib
+import logging
+import runpy
 import tomllib
 from pathlib import Path
 from types import SimpleNamespace
@@ -41,6 +43,16 @@ def test_missing_public_context_does_not_create_keys():
     with pytest.raises(FileNotFoundError, match="public"):
         Server()
     assert not Path(".ckks_context").exists()
+
+
+def test_key_setup_explains_how_to_replace_a_legacy_context():
+    legacy = Path(".ckks_context/context")
+    legacy.parent.mkdir()
+    legacy.write_bytes(b"legacy")
+    with pytest.raises(SystemExit, match=r"Remove .*\.ckks_context"):
+        runpy.run_path(homo_enc.__file__, run_name="__main__")
+    assert legacy.read_bytes() == b"legacy"
+    assert list(legacy.parent.iterdir()) == [legacy]
 
 
 def test_missing_client_key_does_not_create_a_different_key():
@@ -99,7 +111,7 @@ def test_he_rejects_invalid_test_location(server_test, client_test):
 
 @pytest.mark.parametrize("selective", [False, True])
 def test_he_reports_client_mean_and_sends_aggregate_to_next_round(
-    monkeypatch, selective
+    monkeypatch, selective, caplog
 ):
     from plato.processors import model_decrypt
     from plato.servers import fedavg_he
@@ -113,6 +125,14 @@ def test_he_reports_client_mean_and_sends_aggregate_to_next_round(
         module = importlib.import_module("maskcrypt_server")
     server = module.Server(model=lambda: torch.nn.Linear(2, 1, bias=False))
     server.configure()
+    warnings = [
+        record.message
+        for record in caplog.records
+        if record.levelno == logging.WARNING and "cannot be resumed" in record.message
+    ]
+    assert len(warnings) == 1
+    assert "checkpoints" in warnings[0] and "final model" in warnings[0]
+    assert "initial weights" in warnings[0]
     assert not server.he_context.has_secret_key()
     monkeypatch.setattr(server.trainer, "test", lambda *_: pytest.fail("server test"))
     client = model_decrypt.Processor(client_id=1, trainer=server.trainer)

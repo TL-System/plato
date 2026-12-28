@@ -1,5 +1,6 @@
 """Server for homomorphic-encrypted FedAvg aggregation."""
 
+import logging
 from typing import Protocol, cast
 
 import torch
@@ -62,6 +63,10 @@ class Server(fedavg.Server):
                 "HE requires server.do_test = false and clients.do_test = true."
             )
         super().configure()
+        logging.warning(
+            "HE server checkpoints and the final model retain the initial weights. "
+            "Encrypted runs cannot be resumed."
+        )
         trainer = cast(ZeroCapableTrainer, self.require_trainer())
         extract_model = trainer.model.cpu().state_dict()
 

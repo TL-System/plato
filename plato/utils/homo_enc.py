@@ -237,4 +237,10 @@ def bitmap_to_indices(bitmap):
 
 
 if __name__ == "__main__":
-    create_ckks_contexts()
+    try:
+        create_ckks_contexts()
+    except FileExistsError:
+        raise SystemExit(
+            f"Remove the existing {_CONTEXT_DIR} directory before generating "
+            "a new key pair."
+        ) from None
