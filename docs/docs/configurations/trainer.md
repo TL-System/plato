@@ -132,7 +132,7 @@ below describe the PyTorch path unless stated otherwise. See
 !!! example "gradient_accumulation_steps"
     The number of mini-batches to accumulate before applying an optimizer step.
 
-    Only the `HuggingFace` trainer and the FedDyn example use this setting. Other trainers ignore it.
+    It saves memory when training large models. Only the `HuggingFace` trainer and the FedDyn example use this setting. Other trainers ignore it.
 
     The `HuggingFace` trainer averages over all target tokens in the accumulated mini-batches. A step therefore has the same gradient as one large batch with the same rows, up to rounding and random layers such as dropout. If none of these mini-batches has a target token, the step changes no weights and its logged loss is `nan`.
 
@@ -177,7 +177,9 @@ below describe the PyTorch path unless stated otherwise. See
 
     To combine schedulers, list them after `ChainedScheduler`, which applies all
     of them in every epoch, or after `SequentialLR`, which applies one after the
-    other.
+    other. All of them read the same `[parameters.learning_rate]`. Only
+    `CosineAnnealingLR` and `LambdaLR` ignore options that they do not know. The
+    others stop with an error.
 
     For two epochs of linear warmup before cosine decay, set
     `lr_scheduler = "SequentialLR,LinearLR,CosineAnnealingLR"` and

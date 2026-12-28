@@ -39,7 +39,7 @@
     Default value: `60`
 
 !!! example "s3_endpoint_url"
-    The endpoint URL for an S3-compatible storage service, used for transferring payloads between clients and servers. Setting it turns the storage service on.
+    The endpoint URL for an S3-compatible storage service, used for transferring payloads between clients and servers. It is used when payloads go over the network: with `clients.comm_simulation = false` or `server.disable_clients = true`.
 
 !!! example "s3_bucket"
     The bucket for these payloads, such as `my-bucket` or `s3://my-bucket/folder`. It is required with `s3_endpoint_url`, and Plato creates it if it does not exist.
@@ -170,7 +170,7 @@
 
     - `model_quantize_qsgd` Quantize model parameters with QSGD. The clients need the inbound processor `model_dequantize_qsgd`.
     - `unstructured_pruning` Set the 20% smallest weights in the payload to zero, over all its layers together. The share cannot be set in the configuration file. Omitted layers stay out of the payload. If the payload has no weights of `Conv2d` or `Linear` layers, nothing is pruned and a warning is logged. Follow with `model_compress` to reduce communication overhead.
-    - `structured_pruning` Set the 20% smallest columns of each weight in the payload to zero. The share cannot be set in the configuration file. Omitted layers stay out of the payload. If the payload has no weights of `Conv2d` or `Linear` layers, nothing is pruned and a warning is logged. Follow with `model_compress` to reduce communication overhead.
+    - `structured_pruning` Set the 20% smallest columns of each `Conv2d` and `Linear` weight in the payload to zero. The share cannot be set in the configuration file. Omitted layers stay out of the payload. If the payload has no weights of `Conv2d` or `Linear` layers, nothing is pruned and a warning is logged. Follow with `model_compress` to reduce communication overhead.
     - `model_compress` Compress model parameters with `Zstandard` compression algorithm. Must be placed as the last processor if applied.
 
 !!! example "inbound_processors"
@@ -191,7 +191,7 @@
     Default value: `100`
 
 !!! example "uplink_bandwidth"
-    The server's estimated uplink capacity (clients to server, or edge servers to central server in cross-silo training) in Mbps, shared by the clients of a round. In asynchronous mode, `minimum_clients_aggregated` clients share it. It is used for computing the transmission time (see `compute_comm_time` in the `clients` section).
+    The server's estimated uplink capacity (clients to server, or edge servers to central server in cross-silo training) in Mbps, shared by the clients of a round. In asynchronous mode, `minimum_clients_aggregated` clients (or `minimum_edges_aggregated` edge servers) share it. It is used for computing the transmission time (see `compute_comm_time` in the `clients` section).
 
     Default value: `100`
 
@@ -206,7 +206,7 @@
     Default value: same as `uplink_bandwidth`
 
 !!! example "request_update"
-    In asynchronous mode with `simulate_wall_time = true`, ask clients that are further behind than `staleness_bound` for their current model instead of waiting for them to finish. Otherwise, this setting has no effect.
+    In asynchronous mode with `simulate_wall_time = true`, ask clients that are further behind than `staleness_bound` for their current model instead of waiting for them to finish. In other runs, the server sends no such requests, but clients still save their model after every epoch, so leave this setting out.
 
     Default value: `false`
 

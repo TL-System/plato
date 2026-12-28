@@ -82,7 +82,8 @@
       `dataset_kwargs = { split = "<variant>" }` to select a different subset.
     - For CelebA, attributes and identities are enabled by default. To choose
       one of them, set `attr = true` or `identity = true` under
-      `[data.celeba_targets]`. `celeba_img_size` is the image size (default `64`).
+      `[data.celeba_targets]`. For other labels, such as
+      `landmarks`, set `dataset_kwargs.target_type`. `celeba_img_size` is the image size (default `64`).
 
     !!! example "Sample Torchvision block"
         ```toml
@@ -136,14 +137,14 @@
 
     - `all_inclusive` Each client uses all samples of its data source, as for `FEMNIST`.
 
-    - `label_quantity_noniid` Each client gets samples of `per_client_classes_size` classes, which is required. Clients with the same class share its samples equally. See `configs/EMNIST/fedavg_lenet5_label_noniid.toml`.
+    - `label_quantity_noniid` Each client gets samples of `per_client_classes_size` classes, which is required, and `partition_size` is not used. Clients with the same class share its samples equally. See `configs/EMNIST/fedavg_lenet5_label_noniid.toml`.
 
     - `mixed_label_quantity_noniid` Like `label_quantity_noniid`, but some clients get the same classes. See `configs/EMNIST/fedavg_lenet5_mixed_label_noniid.toml`.
 
         !!! example "Required settings"
             - `per_client_classes_size`: the number of classes of each client.
             - `anchor_classes`: the list of classes that some clients have in common. It must have `per_client_classes_size` entries.
-            - `keep_anchor_classes_size`: how many of these classes the other clients can get too.
+            - `keep_anchor_classes_size`: how many of these classes each of the other clients can get too.
             - `consistent_clients_size`: the number of clients with the anchor classes, chosen at random. To choose them yourself, set `consistent_clients` to a list instead. It counts from 0, so `[0, 1]` means clients 1 and 2.
 
     - `sample_quantity_noniid` The number of samples differs between clients, and `partition_size` is not used.
