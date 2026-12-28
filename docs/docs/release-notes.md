@@ -51,7 +51,7 @@ under the stated conditions. They are not the results that 1.4.3 gives.
 | --- | --- | --- | --- |
 | FedSCR | The server used the average of the clients' weight changes as if it were the complete model. | The changes are added to the server's model. ([#426]) | Every FedSCR run. These results are not a FedAvg baseline. |
 | FedAsync, Port | Their own aggregation was never called. FedAsync ran as plain FedAvg. Port stopped with an error. | Each method runs its own aggregation. ([14ce22af], [#426]) | FedAsync started with `fedasync.py`, and every Port run |
-| Polaris, Calibre | Their own server code for updates was skipped. Calibre ran as plain FedAvg. Polaris averages like FedAvg, but its client selection never saw how large the updates were. | It is used. ([#408]) | Every run of these methods |
+| Polaris, Calibre | Their own server code for updates was skipped. Calibre's server averaged updates as in plain FedAvg. Polaris averages like FedAvg, but its client selection never saw how large the updates were. | It is used. ([#408]) | Every run of these methods |
 | FedBuff | A late update was measured against the current model, which cancelled the progress made since the client started. | It is measured against the model that the client received. In one asynchronous MNIST run with one seed and four rounds, accuracy went from 18.6% to 26.4%. ([#444]) | Runs with late updates |
 | `server.request_update = true` | When the server asked a late client for its model, the client could not load it, and the run did not continue. | The client sends the model it had at the requested time, or the one after its first epoch. ([#466], [#472]) | Runs in which the server asks a late client. Such a run had no results past that point. |
 | Models with one tensor for the input embedding and the output layer, such as GPT-2 | The tensor was sent twice, and methods that compare whole updates counted it twice. | It is sent and counted once. A GPT-2 update shrinks from 622 to 475 MiB. FedAvg gives the same results. ([#465]) | Knot, FedAdp, Tempo and the detector example with such models |
@@ -73,7 +73,7 @@ under the stated conditions. They are not the results that 1.4.3 gives.
 | Method | What was wrong | What happens now | Who is affected |
 | --- | --- | --- | --- |
 | Ditto, APFL | All clients shared one saved personal model. | Each client has its own. ([#417]) | Every Ditto and APFL run |
-| Methods with private state, and SCAFFOLD | A new run in the folder of an earlier run loaded that run's private state. | A new run starts without it, also on a device that kept running after the earlier run. ([#462], [#470]) | Repeated runs in the same folder |
+| Methods with private state, SCAFFOLD, FedSCR, MaskCrypt | A new run in the folder of an earlier run loaded that run's private state, such as personal models and Hermes masks. FedSCR did so only if the earlier server was killed. MaskCrypt did so for clients first selected in round 3 or later. | A new run starts without it, also on a device that kept running after the earlier run. ([#462], [#470], [#475]) | Repeated runs in the same folder |
 | Ditto | The personal model trained with plain SGD at a rate of 0.01 and cross entropy. `[parameters.optimizer]` was ignored. | It uses the configured optimizer and loss. ([#460]) | Every config with other values, including the shipped one |
 | APFL | The reported accuracy was that of the shared model. | It is that of the client's own mixture. ([#460]) | Every reported APFL accuracy |
 | Per-FedAvg | The temporary first step changed the optimizer's momentum. | It no longer does. ([#460]) | Runs with momentum |
@@ -158,10 +158,11 @@ Set it lower to protect a small machine. A device that you started yourself is d
 if it does not answer the server for 150 seconds (`server.ping_timeout`). See
 [Server settings](configurations/server.md). ([#427], [#458])
 
-**Private client state.** Clients keep personal models, private layers and SCAFFOLD's
-corrections in `<model_path>/private/<session ID>/<method>/`. Each new run gets its own
-session ID. Files saved by 1.4.3 are ignored. **Finish a run with the version that started it.** You can delete the folder
-of a finished run. ([#462]) See
+**Private client state.** Clients keep personal models, private layers and classifiers,
+SCAFFOLD's corrections, Hermes masks, FedSCR's omitted changes and MaskCrypt's weight
+estimates in `<model_path>/private/<session ID>/<method>/`. Each new run gets its own
+session ID. Files saved by 1.4.3 are ignored. **Finish a run with the version that
+started it.** You can delete the folder of a finished run. ([#462], [#475]) See
 [What the client keeps](<examples/algorithms/8. Personalized Federated Learning Algorithms.md#what-the-client-keeps>).
 
 **Resuming.** Knot and FedUnlearning refuse `--resume`, because their checkpoints do
@@ -214,9 +215,6 @@ alternatives. Most old config names stop with a message that points there.
   checkpoint does not record why the run stopped.
 - **The final personalization round** covers only `clients.per_round` clients, not all
   of them. The other clients get no personal model in that round.
-- **Private state from an earlier run:** Hermes masks and the classifiers of the
-  self-supervised examples are saved directly in the model folder, and a new run in the
-  same folder loads them. Give each run its own folder with `-b`.
 - **Split learning:** with `CosineAnnealingLR`, the client's layers stop training after
   the first batch of each turn. `StepLR` and `MultiStepLR` also decay with every batch.
   Momentum has no effect on the server's layers. A client that you started yourself can
@@ -277,4 +275,5 @@ alternatives. Most old config names stop with a message that points there.
 [#472]: https://github.com/TL-System/plato/pull/472
 [#473]: https://github.com/TL-System/plato/pull/473
 [#474]: https://github.com/TL-System/plato/pull/474
+[#475]: https://github.com/TL-System/plato/pull/475
 [14ce22af]: https://github.com/TL-System/plato/commit/14ce22af
