@@ -2,6 +2,7 @@
 
 import asyncio
 import importlib.util
+import math
 import sys
 import tomllib
 from collections import OrderedDict
@@ -138,6 +139,54 @@ def test_unlearning_rejects_resume_at_startup(unlearning_modules):
     assert not any(Path(Config.params["checkpoint_path"]).iterdir())
 
 
+def test_only_knot_accepts_asynchronous_mode(unlearning_modules, knot_module):
+    module, _ = unlearning_modules
+    Config().server.clusters = 2
+    Config().server.synchronous = False
+    if module is knot_module:
+        module.Server()
+    else:
+        with pytest.raises(SystemExit, match="late updates.*deleted data"):
+            module.Server()
+
+
+@pytest.mark.parametrize("unlearning_modules", ["fedunlearning"], indirect=True)
+@pytest.mark.parametrize("metric, score", [("accuracy", 0.9), ("perplexity", 2)])
+@pytest.mark.parametrize("rollback", [True, False])
+def test_fedunlearning_retrains_before_stopping_at_target(
+    unlearning_modules, metric, score, rollback
+):
+    module, _ = unlearning_modules
+    Config().clients.data_deletion_round = 2
+    Config().clients.clients_requesting_deletion = [1]
+    Config().server.do_test = False
+    Config().trainer.rounds = 5
+    setattr(Config().trainer, f"target_{metric}", score)
+    server = module.Server(model=lambda: torch.nn.Linear(1, 1))
+    server.configure()
+    # Stop on a server score without fetching a test dataset.
+    Config().server.do_test = True
+    server.training_will_start()
+    server._close = AsyncMock()
+    server.current_round = 1
+    server.clients_selected([1 if rollback else 2])
+
+    server.current_round = 2
+    server.accuracy = score
+    server.clients_processed()
+    asyncio.run(server.wrap_up())
+    assert server.current_round == (0 if rollback else 2)
+    assert server._close.await_count == (0 if rollback else 1)
+
+    if rollback:
+        # The retrained model can still end the run.
+        server.current_round = 1
+        server.accuracy = score
+        server.clients_processed()
+        asyncio.run(server.wrap_up())
+        server._close.assert_awaited_once()
+
+
 @pytest.mark.parametrize("first_round", [1, 2, 3])
 def test_unlearning_filters_the_assigned_partition(
     unlearning_modules, knot_module, first_round
@@ -238,10 +287,13 @@ def test_knot_rollback_invalidates_cluster_scores(
     server.current_round = 2
     server.weights_aggregated([])
     assert server.algorithm.extract_weights()["weight"].item() == 9.0
+    server.accuracy = scores[0]
     server.clients_processed()
+    # The reported score belongs to the model selected after the rollback.
+    expected = math.nan if delete_all else scores[1]
+    assert server.accuracy == pytest.approx(expected, nan_ok=True)
     # Stop at the round limit or because the unaffected cluster is stable.
     Config().trainer.rounds = 2 if delete_all else 5
-    server.accuracy = scores[0]
     server._close = AsyncMock(side_effect=server.trainer.save_model)
     asyncio.run(server.wrap_up())
     server._close.assert_awaited()
