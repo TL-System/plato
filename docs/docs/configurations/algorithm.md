@@ -63,12 +63,15 @@
     It selects how the training images are changed at random to form the views that the
     encoder compares.
 
-    - `name` selects a transform from the Lightly library: `SimCLR`, `DINO`, `MAE`,
-      `MoCoV1`, `MSN`, `PIRL`, `VICReg`, `VICRegL` or `FastSiam`. The shipped
-      configurations use `SimCLR`.
+    - `name` selects a transform from the Lightly library. Use `SimCLR`, `MoCoV1` or
+      `VICReg`: they make the two views that the examples need. The shipped
+      configurations use `SimCLR`. Plato also accepts `DINO`, `MAE`, `MSN`, `PIRL`,
+      `VICRegL` and `FastSiam` for your own models. They make another number or kind of
+      views, and SimCLR, BYOL and FedEMA stop with an error.
     - `[algorithm.data_transforms.train_transform.parameters]` holds the arguments of
-      that transform, such as `input_size = 32` for CIFAR-10. Plato sets the
-      normalization for the dataset itself.
+      that transform. For the three transforms above, set `input_size` to the image
+      size, such as 32 for CIFAR-10. The default is 224. Plato sets the normalization
+      for the dataset itself.
 
 !!! example "pfedgraph"
     Configuration for pFedGraph.

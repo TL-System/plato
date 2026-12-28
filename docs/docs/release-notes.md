@@ -68,7 +68,7 @@ under the stated conditions. They are not the results that 1.4.3 gives.
 | History of the detector example | A second run in the same directory continued from the first run's history. This always happened with AFA, and with AsyncFilter and FLDetector when the server got the same process ID again, which is common in containers. After `--resume`, AFA could count one round twice. AsyncFilter stopped with an error when an update was 20 or more rounds late. | Each run starts with an empty history, and AFA counts each round once. AsyncFilter accepts updates of any age. ([#479], [#494]) | Repeated runs in the same directory, above all with AFA, resumed AFA runs, and AsyncFilter with a large `staleness_bound` |
 | `Fang` attack in the detector example | It stopped with an error. | It follows its paper: the attacker knows the updates of all clients. With *c* attackers, it needs more than 2*c* + 2 updates in a round. In one MNIST run with Krum and 2 attackers among 10 clients, accuracy after 8 rounds was 8.5%, against 69.1% without the attack. ([#501]) | Every run with `Fang` |
 | Oblivion attacks in the detector example | All three stopped with an error. | They run, but need an importance map that Plato does not provide. [Chapter 12](<examples/algorithms/12. Poisoning Detection Algorithms.md>) lists how they differ from the paper. ([#482], [#502]) | Every run with these attacks |
-| Defenses in the gradient leakage example | **`Outpost` had no effect.** It computed the protected gradients, but the attack and the training used the original ones. Without `algorithm.noise_random_seed`, the run stopped with an error. `GradDefense` without `clip = true` stopped on every GPU. | `Outpost` protects the gradients again and does not need the seed. Both defenses run on a GPU. In one attack on an MNIST image with LeNet, the quality of the attacker's reconstruction (PSNR; lower means better protection) was 25.3 dB without a defense, 23.9 dB with the old `Outpost` and 16.5 dB now. ([#508]) | **Every result with `Outpost` from code since 18 September 2024. It shows no defense, so repeat the experiment.** |
+| Defenses in the gradient leakage example | **`Outpost` had no effect.** It computed the protected gradients, but the attack and the training used the original ones. Without `algorithm.noise_random_seed`, the run stopped with an error. `GradDefense` stopped with an error: in every run with `clip = true`, which the configs set, and on a GPU without it. | `Outpost` protects the gradients again and does not need the seed. `GradDefense` runs with both settings, also on a GPU. In one attack on an MNIST image with LeNet, the quality of the attacker's reconstruction (PSNR; lower means better protection) was 25.3 dB without a defense, 23.9 dB with the old `Outpost` and 16.5 dB now. ([#508]) | **Every result with `Outpost` from code since 18 September 2024. It shows no defense, so repeat the experiment.** |
 
 ### Unlearning
 
@@ -89,7 +89,7 @@ under the stated conditions. They are not the results that 1.4.3 gives.
 | APFL | The reported accuracy was that of the shared model. | It is that of the client's own mixture. ([#460]) | Every reported APFL accuracy |
 | Per-FedAvg | The temporary first step changed the optimizer's momentum. | It no longer does. ([#460]) | Runs with momentum |
 | FedPer, FedRep, LG-FedAvg | The server averaged the layers that should be private, and new clients started from that average. | New clients start from the server's initial values for these layers. ([#456]) | FedPer; sometimes FedRep and LG-FedAvg. FedBABU gave the same results. |
-| Clients in the final personalization round | Only `per_round` clients were personalized, 2 of 10 in the shipped configs. The saved final model was an average of their personalized models. | Every client is personalized, and the reported accuracy is the average over all of them, also with `server.do_test = true`. It is `nan` if `clients.do_test = false`. The final model is the global model of the last regular round. An asynchronous run first waits for clients that are still busy, and drops late updates from regular rounds. Regular rounds are the same as before. The round takes longer and needs more server memory. ([#484], [#488]) | Every method with a personalization round, including SimCLR, BYOL, FedEMA and Calibre |
+| Clients in the final personalization round | Only `per_round` clients were personalized, 2 of 10 in the shipped configs. With most methods, the saved final model was an average of their personalized models. | Every client is personalized, and the reported accuracy is the average over all of them, also with `server.do_test = true`. It is `nan` if `clients.do_test = false`. The final model is the global model of the last regular round. An asynchronous run first waits for clients that are still busy, and drops late updates from regular rounds. Regular rounds are the same as before. The round takes longer and needs more server memory. ([#484], [#488], [#509]) | Every method with a personalization round, including SimCLR, BYOL, FedEMA and Calibre |
 | Hermes | Clients never received their personalized models, and the pruning masks were ignored when models were averaged. The check of how much was already pruned always returned zero. | Each client receives its own model, and the masks decide which weights are shared. The check finds the saved mask. ([#426]) | Every Hermes run |
 
 ### Self-supervised examples
@@ -161,10 +161,13 @@ With private training, the real privacy loss in 1.4.3 could be higher than
   The server saves a checkpoint at the end of each client's turn and in the last round,
   not after every batch. Over its full length, the CIFAR-10 example writes about 21 GB
   instead of 2 TB. `--resume` repeats a turn that was interrupted. ([#507])
+  If your config sets a target accuracy, set `server.do_test = true`, as the CIFAR-10
+  example now does. With `false`, the server still tests after each turn, but no longer
+  stops at the target. ([#510])
 - **FedEMA.** The setting `compute_scale_before_round` is gone. A config that still sets
   it runs, but the setting has no effect. ([#497])
 - **Settings with the value `false`.** `server.use_https = false` and
-  `algorithm.cross_silo = false` now mean off. In 1.4.3, clients took them as on.
+  `algorithm.cross_silo = false` now mean off. In 1.4.3, Plato took them as on.
   Settings that nothing read, such as `results.plot`, are gone from the shipped configs.
   Your own files can keep them. ([#506])
 - **LoRA.** `fedavg_lora` without a `[parameters.lora]` section stops with an error. A
@@ -182,7 +185,8 @@ With private training, the real privacy loss in 1.4.3 could be higher than
 - **Client models in the model folder.** Without `trainer.max_concurrency`, and always with
   MLX, 1.4.3 left each client's last model there as
   `<model>_<client>_<process ID>.safetensors`. Plato no longer does. The epochs that
-  clients save with `server.request_update = true` are deleted when the run ends.
+  clients save with `server.request_update = true` are deleted when the run ends. Give
+  each run with this setting its own base folder.
   ([#483], [#495])
 
 **New limits.** One upload can have up to 512 MiB (`server.max_payload_bytes`). The
@@ -204,7 +208,7 @@ not record which clients trained before the deletion. ([#426]) For other methods
 server's checkpoints and each client's model folder. The server saves the session ID as
 `session_id.txt` next to its checkpoints and uses it again when you resume. ([#451]) To
 continue a finished run, raise `trainer.rounds`, by at least two for a personalized run.
-([#468]) To continue a run that reached its target, change the target. ([#493])
+([#468]) To continue a run that reached its target, change or remove the target. ([#493])
 
 **Devices that you start yourself** (`server.disable_clients = true`) now keep the
 number you give them with `-i`. They can drop out and come back. ([#427]) In split
@@ -255,8 +259,9 @@ alternatives. Most old config names stop with a message that points there.
 - **Private training:** if clients share records, you must account for that yourself. The
   logged epsilon leaves out the steps of a training process that was killed, for example
   because memory ran out.
-- **Language models:** the server weights each client by its number of text samples, not
-  by its number of tokens. This matters if some clients have much longer texts.
+- **Language models trained on chat or LoRA data:** the server weights each client by its
+  number of rows, not by its number of tokens. This matters if some clients have much
+  longer texts.
 - **FedEMA with `--resume`:** the blending scales are not saved. Each client starts once
   more from the plain global model, and its scale is then measured again.
 - **Homomorphic encryption:** the model that the server saves still has its initial
@@ -340,4 +345,6 @@ alternatives. Most old config names stop with a message that points there.
 [#506]: https://github.com/TL-System/plato/pull/506
 [#507]: https://github.com/TL-System/plato/pull/507
 [#508]: https://github.com/TL-System/plato/pull/508
+[#509]: https://github.com/TL-System/plato/pull/509
+[#510]: https://github.com/TL-System/plato/pull/510
 [14ce22af]: https://github.com/TL-System/plato/commit/14ce22af
