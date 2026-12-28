@@ -7,9 +7,7 @@ Other optimizers receive an additive post-update control correction; this
 extension does not claim the paper's gradient-average identity.
 
 Reference: https://arxiv.org/pdf/1910.06378v4 (Algorithm 1, equations 3-5).
-Historical control dictionaries remain structurally loadable, but corrected
-continuation differs numerically. Start a new run with consistent server and
-client controls to obtain a fresh reference run.
+Per-client control variates are local to a single training run.
 """
 
 import logging
@@ -24,9 +22,8 @@ from typing import Any
 import torch
 from torch import nn
 
-from plato.config import Config
+from plato.algorithms.private_state import private_state_path
 from plato.trainers.strategies.base import ModelUpdateStrategy, TrainingContext
-from plato.utils.checkpoint_paths import checkpoint_name, checkpoint_path
 
 
 def validate_control_variates(
@@ -103,42 +100,19 @@ class SCAFFOLDUpdateStrategy(ModelUpdateStrategy):
         return context.model
 
     def setup(self, context: TrainingContext) -> None:
-        root = (
-            self.save_path
-            if self.save_path is not None
-            else Config().params["model_path"]
+        path = private_state_path(
+            "scaffold",
+            context.client_id,
+            "controls",
+            suffix=".pkl",
+            root=self.save_path,
         )
-        os.makedirs(root, exist_ok=True)
-        self.client_control_variate_path = checkpoint_path(
-            root, checkpoint_name("scaffold_cv", context.client_id, suffix=".pkl")
-        )
-        # Construction-time client 0 must never become another client's state.
-        if context.client_id != 0:
-            self._load_client_controls(context, root)
-
-    def _load_client_controls(self, context: TrainingContext, root: str) -> None:
-        canonical = self.client_control_variate_path
-        if canonical is None:
-            raise RuntimeError("SCAFFOLD client state path is not initialized.")
-        candidates = [canonical]
-        # Exact historical example filename, contained under the configured root.
-        legacy_name = (
-            f"{Config().trainer.model_name}_{context.client_id}_control_variate.pth"
-        )
-        try:
-            candidates.append(checkpoint_path(root, legacy_name))
-        except ValueError:
-            pass
-        # Bounded read-only migration of the old prefix path for this nonzero ID.
-        candidates.append(f"{root}scaffold_cv_{context.client_id}.pkl")
-        for path in candidates:
-            if os.path.isfile(path):
-                with open(path, "rb") as state_file:
-                    controls = pickle.load(state_file)
+        self.client_control_variate_path = path
+        if context.client_id and os.path.isfile(path):
+            with open(path, "rb") as state_file:
                 self.client_control_variate = validate_control_variates(
-                    self._model(context), controls
+                    self._model(context), pickle.load(state_file)
                 )
-                return
 
     def on_client_id_changed(self, context: TrainingContext) -> None:
         self.on_train_cleanup(context, successful=False)

@@ -396,7 +396,7 @@ def test_generic_optimizer_composition_matches_independent_raw_updates(
 
 
 @pytest.mark.parametrize("legacy", ["example", "prefix", "canonical"])
-def test_exact_legacy_load_canonical_precedence_and_client_zero_isolation(
+def test_scaffold_ignores_unscoped_controls_and_keeps_client_zero_isolated(
     tmp_path, legacy
 ):
     config = build_minimal_config(model_name="org/model")
@@ -421,22 +421,18 @@ def test_exact_legacy_load_canonical_precedence_and_client_zero_isolation(
         trainer = ComposableTrainer(model=ScalarModel(), model_update_strategy=strategy)
         assert strategy.client_control_variate is None
         trainer.set_client_id(1)
-        assert strategy.client_control_variate is not None
-        assert strategy.client_control_variate["theta"].item() == 3.0
+        assert strategy.client_control_variate is None
         original = paths[legacy].read_bytes()
+        assert strategy.client_control_variate_path is not None
+        scoped_path = Path(strategy.client_control_variate_path)
+        assert scoped_path.is_relative_to(root / "private")
+        dump(scoped_path, 4.0)
         trainer.set_client_id(2)
         assert strategy.client_control_variate is None
         trainer.set_client_id(1)
         assert strategy.client_control_variate is not None
-        assert strategy.client_control_variate["theta"].item() == 3.0
-        assert paths[legacy].read_bytes() == original
-        dump(root / "scaffold_cv_1.pkl", 4.0)
-        trainer.set_client_id(2)
-        trainer.set_client_id(1)
-        assert strategy.client_control_variate is not None
         assert strategy.client_control_variate["theta"].item() == 4.0
-        assert strategy.client_control_variate_path is not None
-        assert Path(strategy.client_control_variate_path).parent == root
+        assert paths[legacy].read_bytes() == original
 
 
 def test_persistence_and_worker_state_failures_cannot_emit_old_delta(tmp_path):
@@ -457,8 +453,9 @@ def test_persistence_and_worker_state_failures_cannot_emit_old_delta(tmp_path):
             strategy.get_update_payload(context)
         with pytest.raises(ValueError, match="missing"):
             strategy.load_worker_state(None, context)
-        (tmp_path / "models/scaffold_cv_2.pkl").write_bytes(b"corrupt")
         context.client_id = 2
+        strategy.on_client_id_changed(context)
+        Path(strategy.client_control_variate_path).write_bytes(b"corrupt")
         with pytest.raises(pickle.UnpicklingError):
             strategy.on_client_id_changed(context)
 

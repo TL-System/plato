@@ -323,6 +323,43 @@ def test_unmatched_private_parameter_is_an_error(tmp_path, unknown):
             algorithm.extract_weights()
 
 
+def test_private_layers_are_scoped_to_the_run_and_method(tmp_path, monkeypatch):
+    examples = Path(__file__).resolve().parents[2] / "examples/personalized_fl"
+    monkeypatch.syspath_prepend(str(examples / "fedper"))
+    monkeypatch.syspath_prepend(str(examples / "fedrep"))
+    import fedper_trainer
+    import fedrep_trainer
+
+    config = build_minimal_config()
+    config["algorithm"].update(
+        global_layer_names=["weight"], local_layer_names=["bias"]
+    )
+
+    def client(trainer_type):
+        trainer = trainer_type(model=torch.nn.Linear(2, 2))
+        trainer.set_client_id(1)
+        algorithm = fedavg_personalized.Algorithm(trainer)
+        algorithm.set_client_id(1)
+        algorithm.load_weights({"weight": torch.eye(2), "bias": torch.zeros(2)})
+        return algorithm
+
+    with configure_environment(config, runtime_root=tmp_path) as run:
+        run.params["session_id"] = "first"
+        fedper = client(fedper_trainer.Trainer)
+        with torch.no_grad():
+            fedper.require_model().bias.fill_(3)
+        _personalized_upload(fedper)
+        fedrep = client(fedrep_trainer.Trainer)
+        assert torch.all(fedrep.require_model().bias == 0)
+
+    with configure_environment(config, runtime_root=tmp_path) as run:
+        run.params["session_id"] = "first"
+        assert torch.all(client(fedper_trainer.Trainer).require_model().bias == 3)
+    with configure_environment(config, runtime_root=tmp_path) as run:
+        run.params["session_id"] = "second"
+        assert torch.all(client(fedper_trainer.Trainer).require_model().bias == 0)
+
+
 @pytest.mark.parametrize("trailing_separator", [False, True])
 def test_actual_personalized_outbound_hook_to_local_layer_reader(
     tmp_path, trailing_separator
@@ -340,10 +377,8 @@ def test_actual_personalized_outbound_hook_to_local_layer_reader(
         trainer.model.bias.data.fill_(4)
         _personalized_upload(algorithm)
         root = Path(Config.params["model_path"])
-        assert (
-            root
-            / checkpoint_name("org/model", 7, "local_layers", suffix=".safetensors")
-        ).is_file()
+        name = checkpoint_name("org/model", 7, "local_layers", suffix=".safetensors")
+        assert len(list((root / "private").rglob(name))) == 1
         incoming = {
             name: torch.zeros_like(value)
             for name, value in trainer.model.state_dict().items()

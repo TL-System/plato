@@ -32,6 +32,78 @@ def model():
     return result
 
 
+@pytest.mark.parametrize("family", ["apfl", "ditto", "fedala", "scaffold"])
+def test_private_state_belongs_to_one_session(tmp_path, family):
+    config = build_minimal_config(model_name="org/model")
+
+    def client():
+        if family == "ditto":
+            update = DittoUpdateStrategy(model_fn=model, personalization_epochs=1)
+        elif family == "apfl":
+            update = APFLUpdateStrategy(model_fn=model)
+        elif family == "fedala":
+            update = FedALAUpdateStrategy()
+        else:
+            update = SCAFFOLDUpdateStrategy()
+        trainer = ComposableTrainer(
+            model=model,
+            model_update_strategy=update,
+            training_step_strategy=APFLStepStrategy() if family == "apfl" else None,
+        )
+        trainer.set_client_id(1)
+        return trainer
+
+    def private_state(trainer):
+        strategy = trainer.model_update_strategy
+        if isinstance(strategy, SCAFFOLDUpdateStrategy):
+            return strategy.client_control_variate
+        if isinstance(strategy, FedALAUpdateStrategy):
+            return strategy.local_model_state
+        return strategy.personalized_model.state_dict()
+
+    with configure_environment(config, runtime_root=tmp_path) as run:
+        run.params["session_id"] = "first"
+        trainer = client()
+        if family == "apfl":
+            trainer.model_update_strategy.alpha = 0.23
+        dataset = TensorDataset(torch.eye(2), torch.tensor([0, 1]))
+        trainer.train_model(config["trainer"], dataset, [0, 1])
+        if family == "fedala":
+            with torch.no_grad():
+                trainer.require_model().weight.add_(0.2)
+            trainer.train_model(config["trainer"], dataset, [0, 1])
+            assert trainer.model_update_strategy.weights is not None
+        original = trainer.model_update_strategy
+        trained = private_state(trainer)
+        assert trained is not None
+
+    with configure_environment(config, runtime_root=tmp_path) as run:
+        run.params["session_id"] = "first"
+        trainer = client()
+        trainer.model_update_strategy.on_train_start(trainer.context)
+        torch.testing.assert_close(private_state(trainer), trained)
+        if family == "apfl":
+            assert trainer.model_update_strategy.alpha == original.alpha
+        if family == "fedala":
+            torch.testing.assert_close(
+                trainer.model_update_strategy.weights, original.weights
+            )
+
+    with configure_environment(config, runtime_root=tmp_path) as run:
+        run.params["session_id"] = "second"
+        trainer = client()
+        trainer.model_update_strategy.on_train_start(trainer.context)
+        if family == "apfl":
+            assert trainer.model_update_strategy.alpha == 0.5
+        if family == "fedala":
+            assert private_state(trainer) is None
+            assert trainer.model_update_strategy.weights is None
+        elif family == "scaffold":
+            assert all(t.count_nonzero() == 0 for t in private_state(trainer).values())
+        else:
+            torch.testing.assert_close(private_state(trainer), model().state_dict())
+
+
 @pytest.mark.parametrize("family", ["ditto", "apfl", "feddyn", "scaffold", "fedala"])
 @pytest.mark.parametrize("name", ["toy", "org/model"])
 def test_identity_reassignment_isolates_and_reloads_actual_personal_state(
@@ -103,7 +175,7 @@ def test_identity_reassignment_isolates_and_reloads_actual_personal_state(
         first_path = Path(getattr(strategy, path_attr))
         assert first_path.is_file()
         root = tmp_path / "models" if family == "fedala" else custom
-        assert first_path.parent == root
+        assert first_path.is_relative_to(root / "private")
         first_bytes = first_path.read_bytes()
         if isinstance(strategy, (DittoUpdateStrategy, APFLUpdateStrategy)):
             assert isinstance(strategy.personalized_model, torch.nn.Linear)
