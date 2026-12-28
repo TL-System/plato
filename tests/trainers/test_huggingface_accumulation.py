@@ -5,7 +5,10 @@ from types import SimpleNamespace
 import pytest
 import torch
 
-from plato.trainers.huggingface import HuggingFaceTrainingStepStrategy
+from plato.trainers.huggingface import (
+    HuggingFaceCollateWrapper,
+    HuggingFaceTrainingStepStrategy,
+)
 from plato.trainers.strategies.base import TrainingContext
 
 
@@ -46,8 +49,9 @@ def test_accumulation_matches_mean_loss_windows(batches, tail_at_last_batch):
     oracle_losses = []
     actual_updates = 0
     for index in range(batches):
-        inputs = torch.tensor([index + 1.0], dtype=torch.float64)
-        labels = torch.tensor([0.5 - index], dtype=torch.float64)
+        # One target token each: the first label of a row is never predicted.
+        inputs = torch.tensor([[index + 1.0] * 2], dtype=torch.float64)
+        labels = torch.tensor([[0.5 - index] * 2], dtype=torch.float64)
         context.state["is_last_batch"] = tail_at_last_batch and index == batches - 1
         loss = strategy.training_step(
             model, optimizer, {"input_ids": inputs}, labels, None, context
@@ -85,6 +89,95 @@ def test_accumulation_matches_mean_loss_windows(batches, tail_at_last_batch):
     assert strategy.finalize(model, optimizer, context) is None
     assert context.state["optimizer_step_completed"] is False
     assert strategy.optimizer_steps_per_epoch(batches) == (batches + 1) // 2
+
+
+def _tiny_causal_lm(directory):
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+
+    from tests.test_utils.qwen3 import create_tiny_qwen3
+
+    create_tiny_qwen3(directory)
+    model = AutoModelForCausalLM.from_pretrained(directory, dtype=torch.float64)
+    return model, HuggingFaceCollateWrapper(AutoTokenizer.from_pretrained(directory))
+
+
+def _row(length, masked=0):
+    tokens = [3 + (5 * length + index) % 20 for index in range(length)]
+    return {
+        "input_ids": tokens,
+        "attention_mask": [1] * length,
+        "labels": [-100] * masked + tokens[masked:],
+    }
+
+
+def _updates(model, collate, batches, steps, finalize=False):
+    """Return the gradients and the logged loss of every optimizer step."""
+    updates = []
+
+    class Capture:
+        def _hf_on_pre_optimizer_step(self):
+            updates.append([p.grad.clone() for p in model.parameters()])
+
+        def _hf_on_optimizer_step(self):
+            pass
+
+    context = TrainingContext()
+    context.device = torch.device("cpu")
+    context.state["hf_trainer"] = Capture()
+    strategy = HuggingFaceTrainingStepStrategy(steps)
+    strategy.setup(context)
+    # A zero rate keeps the weights fixed, so every window is comparable.
+    optimizer = torch.optim.SGD(model.parameters(), lr=0.0)
+    losses = []
+    for index, rows in enumerate(batches):
+        context.state["is_last_batch"] = not finalize and index == len(batches) - 1
+        examples, labels = collate(rows)
+        strategy.training_step(model, optimizer, examples, labels, None, context)
+        if context.state["optimizer_step_completed"]:
+            losses.append(context.state["hf_loss_for_step"])
+    if finalize and strategy.finalize(model, optimizer, context) is not None:
+        losses.append(context.state["hf_loss_for_step"])
+    return list(zip(updates, losses, strict=True))
+
+
+@pytest.mark.parametrize("finalize", [False, True])
+@pytest.mark.parametrize(
+    "rows",
+    [
+        pytest.param([_row(8), _row(8), _row(8), _row(8)], id="equal-lengths"),
+        pytest.param([_row(19), _row(3), _row(9), _row(5)], id="unequal-lengths"),
+        pytest.param([_row(12, 10), _row(12), _row(12, 4), _row(12)], id="masked"),
+        pytest.param([_row(9), _row(9, 9), _row(5), _row(7)], id="no-target-tokens"),
+        pytest.param([_row(19), _row(3)], id="partial-window"),
+        pytest.param([_row(4 + 3 * i, i) for i in range(6)], id="full-and-partial"),
+    ],
+)
+def test_accumulated_step_matches_one_large_batch(tmp_path, rows, finalize):
+    model, collate = _tiny_causal_lm(tmp_path)
+    windows = [rows[start : start + 4] for start in range(0, len(rows), 4)]
+
+    accumulated = _updates(model, collate, [[row] for row in rows], 4, finalize)
+    large = [_updates(model, collate, [window], 1)[0] for window in windows]
+
+    assert len(accumulated) == len(large)
+    for (gradients, loss), (expected, expected_loss) in zip(accumulated, large):
+        torch.testing.assert_close(gradients, expected)
+        assert loss == pytest.approx(expected_loss)
+
+
+def test_single_step_keeps_the_models_own_gradient_and_loss(tmp_path):
+    model, collate = _tiny_causal_lm(tmp_path)
+    rows = [_row(19), _row(3), _row(12, 10)]
+
+    ((gradients, loss),) = _updates(model, collate, [rows], 1)
+
+    model.zero_grad()
+    examples, labels = collate(rows)
+    expected = model(**examples, labels=labels).loss
+    expected.backward()
+    assert loss == expected.item()
+    for gradient, parameter in zip(gradients, model.parameters(), strict=True):
+        assert torch.equal(gradient, parameter.grad)
 
 
 @pytest.mark.parametrize("stop_after_tail", [False, True])
