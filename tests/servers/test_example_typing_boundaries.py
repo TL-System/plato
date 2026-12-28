@@ -417,13 +417,19 @@ def test_knot_late_update_uses_sent_model_unless_rolled_back(knot_module, rollba
     assert result == pytest.approx(first + (2 if rollback else 8))
 
 
-def test_knot_stops_at_round_limit_without_retraining(knot_module, monkeypatch):
+@pytest.mark.parametrize("target", [{}, {"accuracy": 0.9}, {"perplexity": 2}])
+def test_knot_closes_once_at_the_round_limit(knot_module, monkeypatch, target):
     Config().server.clusters = 2
+    for metric, value in target.items():
+        setattr(Config().trainer, f"target_{metric}", value)
+        setattr(Config().trainer, f"target_{metric}_std", 0.01)
     server = knot_module.Server()
     monkeypatch.setattr(server, "save_to_checkpoint", lambda: None)
     close = AsyncMock()
     monkeypatch.setattr(server, "_close", close)
     server.current_round = Config().trainer.rounds
+    # The score meets the target in the last round, if there is a target.
+    server.accuracy = next(iter(target.values()), 0.5)
     asyncio.run(server.wrap_up())
     close.assert_awaited_once()
 
