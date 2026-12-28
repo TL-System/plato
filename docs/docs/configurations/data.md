@@ -9,6 +9,13 @@
     - `Purchase`
     - `Texas`
 
+!!! note "FEMNIST evaluation"
+    The packaged dataset has a training partition per client and one held-out
+    test set at `test/0`. Set `clients.do_test = false` and `server.do_test = true`
+    as in `configs/FEMNIST/FedAvg_LeNet.toml`. Only training images get random
+    crops and rotations. The server reshapes and normalizes the held-out images.
+    Use Plato 1.4.3 to reproduce older scores on augmented training data.
+
 !!! tip "Torchvision configuration"
     When using the `Torchvision` datasource, specify `dataset_name` to choose the
     dataset class exposed by `torchvision.datasets`. Optional fields include:

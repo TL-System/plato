@@ -7,7 +7,7 @@
     "harness_design_sha256": "0b01acff4e03d725f239af1fcc8d6f778fb1817ce69cb313f947391fcd14d502",
     "harness_review_sha256": "e97e3149a52639c9d13c7507d2e946eec50e1b0c775675255579ad25bc8b62f0"
   },
-  "path_map_sha256": "e8edeab1fe1cdc4e9f43779fd6803e765c0307ae0ead911b47be864b61f8d794",
+  "path_map_sha256": "6cf3700df4eee74bf124d49fb6d806df3adfd1527877ec1ef5cd6b853a0e4356",
   "config_bindings_sha256": "f971652a65e18bcf06ed5fcebf4de798f5352028b124b999bc13102b9671f02c",
   "source_inventory": [
     {
@@ -156,7 +156,7 @@
     },
     {
       "path": "configs/FEMNIST/FedAvg_LeNet.toml",
-      "sha256": "5eb52fac59c9c83be14e2061791a15c68d81e6de6de6285222e0f6f3d73ca2f9",
+      "sha256": "1d9c84921f4621f1a9cd0ac54b43a54228638b33e73269f7c163867e9b146b22",
       "family": "configs/FEMNIST/FedAvg_LeNet.toml",
       "owner": "P4-core",
       "consumer_owner": "P4-core",
