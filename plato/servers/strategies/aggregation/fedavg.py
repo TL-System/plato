@@ -57,42 +57,10 @@ class FedAvgAggregationStrategy(AggregationStrategy):
         context: ServerContext,
     ) -> dict:
         """Aggregate using weighted average by sample count."""
-        validate_aggregation_inputs(updates, deltas_received)
-        eligible = [
-            (update, deltas_received[idx])
-            for idx, update in enumerate(updates)
-            if getattr(update.report, "type", "weights") != "features"
-        ]
-        if not eligible:
-            zero_delta = self._zero_delta(context)
-            if zero_delta is not None:
-                return zero_delta
-            return {}
-
-        total_samples = sum(update.report.num_samples for update, _ in eligible)
-        if total_samples == 0:
-            zero_delta = self._zero_delta(context, eligible[0][1])
-            if zero_delta is not None:
-                return zero_delta
-            return {}
-
-        reference_update = eligible[0][1]
-        avg_update: Any = None
-        for update, delta in eligible:
-            num_samples = update.report.num_samples
-            weight = num_samples / total_samples if total_samples > 0 else 0.0
-
-            avg_update = self._accumulate_weighted(avg_update, delta, weight, context)
-
-            await asyncio.sleep(0)
-
-        if avg_update is None:
-            zero_delta = self._zero_delta(context, reference_update)
-            if zero_delta is not None:
-                return zero_delta
-            return {}
-
-        return self._match_reference_structure(avg_update, reference_update)
+        average = await self._weighted_average(updates, deltas_received, context)
+        if average is None:
+            return self._zero_delta(context) or {}
+        return average
 
     async def aggregate_weights(
         self,
@@ -102,35 +70,50 @@ class FedAvgAggregationStrategy(AggregationStrategy):
         context: ServerContext,
     ) -> dict | None:
         """Aggregate weights directly when possible."""
-        validate_aggregation_inputs(updates, weights_received)
-        if not weights_received:
+        # Delta-only subclasses must receive differences from the baseline.
+        cls = type(self)
+        if (
+            cls.aggregate_weights is FedAvgAggregationStrategy.aggregate_weights
+            and cls.aggregate_deltas is not FedAvgAggregationStrategy.aggregate_deltas
+        ):
+            return None
+        if not updates and not weights_received:
             return copy.deepcopy(baseline_weights)
+        return await self._weighted_average(
+            updates, weights_received, context, baseline_weights
+        )
 
+    async def _weighted_average(
+        self,
+        updates: list[SimpleNamespace],
+        payloads: list[dict],
+        context: ServerContext,
+        reference: dict | None = None,
+    ) -> dict | None:
+        """Apply the same sample weighting to absolute weights and deltas."""
+        validate_aggregation_inputs(updates, payloads)
         eligible = [
-            (update, weights_received[idx])
-            for idx, update in enumerate(updates)
+            (update.report.num_samples, payload)
+            for update, payload in zip(updates, payloads, strict=True)
             if getattr(update.report, "type", "weights") != "features"
         ]
         if not eligible:
             return None
 
-        total_samples = sum(update.report.num_samples for update, _ in eligible)
+        total_samples = sum(count for count, _ in eligible)
         if total_samples == 0:
-            return None
+            raise ValueError("FedAvg requires a positive total sample count.")
 
-        avg_weights: Any = None
-        for update, weights in eligible:
-            num_samples = update.report.num_samples
-            weight = num_samples / total_samples if total_samples > 0 else 0.0
-            avg_weights = self._accumulate_weighted(
-                avg_weights, weights, weight, context
+        average = None
+        for count, payload in eligible:
+            average = self._accumulate_weighted(
+                average, payload, count / total_samples, context
             )
             await asyncio.sleep(0)
 
-        if avg_weights is None:
-            return None
-
-        return self._match_reference_structure(avg_weights, baseline_weights)
+        if reference is None:
+            reference = eligible[0][1]
+        return self._match_reference_structure(average, reference)
 
     def _zero_delta(
         self, context: ServerContext, reference_update: Any | None = None
@@ -318,3 +301,20 @@ class FedAvgAggregationStrategy(AggregationStrategy):
             return np.rint(array).astype(reference.dtype, copy=False)
 
         return array.astype(reference.dtype, copy=False)
+
+
+class FedAvgDeltaPayloadStrategy(FedAvgAggregationStrategy):
+    """Average client-supplied deltas and add them to the current model."""
+
+    async def aggregate_weights(
+        self,
+        updates: list[SimpleNamespace],
+        baseline_weights: dict,
+        weights_received: list[dict],
+        context: ServerContext,
+    ) -> dict:
+        algorithm = context.algorithm
+        if algorithm is None:
+            raise RuntimeError("Delta payloads require a server algorithm.")
+        deltas = await self.aggregate_deltas(updates, weights_received, context)
+        return algorithm.update_weights(deltas)

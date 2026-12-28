@@ -227,5 +227,6 @@ def test_late_selector_preserves_valid_zero_total_weights(tmp_path, kind, revers
                 received.report.num_samples = 0
 
         server.client_selection_strategy.on_reports_received = zero
-        asyncio.run(server._process_reports())
+        with pytest.raises(ValueError, match="positive.*sample|sample.*positive"):
+            asyncio.run(server._process_reports())
         assert_tree_equal(server.algorithm.extract_weights(), baseline)

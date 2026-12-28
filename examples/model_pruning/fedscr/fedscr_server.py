@@ -8,9 +8,9 @@ from typing import TYPE_CHECKING, Dict, Optional, cast
 
 import numpy as np
 
-from plato.algorithms import fedavg as fedavg_algorithm
 from plato.config import Config
 from plato.servers import fedavg
+from plato.servers.strategies.aggregation import FedAvgDeltaPayloadStrategy
 
 if TYPE_CHECKING:
     from .fedscr_trainer import Trainer as FedSCRTrainer
@@ -28,6 +28,7 @@ class Server(fedavg.Server):
             algorithm=algorithm,
             trainer=trainer,
             callbacks=callbacks,
+            aggregation_strategy=FedAvgDeltaPayloadStrategy(),
         )
 
         # Loss variances for each communication round used by the adaptive algorithm
@@ -74,19 +75,6 @@ class Server(fedavg.Server):
             self.update_thresholds[str(client_id)] = float(
                 (1 / (1 + (np.exp(-sigmoid)))) * self.orig_threshold
             )
-
-    # pylint: disable=unused-argument
-    async def aggregate_weights(self, updates, baseline_weights, weights_received):
-        """Aggregates the reported weight updates from the selected clients."""
-        deltas = await self.aggregate_deltas(updates, weights_received)
-        algorithm = cast(
-            Optional[fedavg_algorithm.Algorithm],
-            self.algorithm,
-        )
-        if algorithm is None:
-            raise RuntimeError("FedSCR requires a FedAvg-style algorithm.")
-        updated_weights = algorithm.update_weights(deltas)
-        return updated_weights
 
     def weights_aggregated(self, updates):
         """Extracts required information from client reports after aggregating weights."""

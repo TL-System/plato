@@ -123,9 +123,10 @@ Parameter extraction produces owned NumPy snapshots. Trees may contain nested
 dictionaries, lists, tuples, array leaves, and `None`. MLX FedAvg checks the
 whole tree's container types, keys, sequence lengths, and array shapes before
 arithmetic or model restoration. Reports and payloads must have matching counts,
-and sample weights must be finite and nonnegative. Zero total weight preserves
-the existing no-update behavior. Floating aggregation follows client sample
-counts, with result dtypes aligned to the reference tree.
+and sample weights must be finite and nonnegative. FedAvg raises `ValueError`
+if the total sample count of the model updates is zero. Individual zero-weight
+reports are allowed. Floating aggregation follows client sample counts, with
+result dtypes aligned to the reference tree.
 
 Server hooks have a **positional contract**: a replacement weight tree at index
 `i` must still correspond to the report and logical client at index `i`.

@@ -3,8 +3,6 @@ A curious server which will try to attack and reconstruct user private data
     with the received intermediate features.
 """
 
-import multiprocessing as mp
-
 from plato.config import Config
 from plato.servers import split_learning as split_learning_server
 
@@ -67,28 +65,15 @@ class CuriousServer(split_learning_server.Server):
         self.attack_accuracy = evaluation_metrics["attack_accuracy"]
         self.attack_started = False
 
-    async def aggregate_weights(self, updates, baseline_weights, weights_received):
-        """Aggregate weight updates from the clients or train the model."""
-        updated_weights = await super().aggregate_weights(
-            updates, baseline_weights, weights_received
-        )
+    def weights_aggregated(self, updates: list) -> None:
+        """Observe feature rounds after the split-learning strategy has trained."""
         update = updates[0]
-        report = update.report
         if (
-            report.type == "features"
+            update.report.type == "features"
             and self.current_round % Config().parameters.attack.interval == 0
             and not self.attack_started
         ):
-            # Conduct the attack in the background. Otherwise, the client will notice
-            #   as the aggregation time is abnormally long.
-            # probably add some concurrency flag
-            # proc = mp.Process(
-            #     target=self.attack,
-            #     args=(update),
-            # )
-            # proc.start()
             self.attack(update.payload)
-        return updated_weights
 
     def get_logged_items(self):
         """Get items to be logged by the LogProgressCallback class in a .csv file."""

@@ -35,15 +35,16 @@ def server_context(ckks):
     # Execute production HE methods without starting sockets or creating key files.
     server = Server.__new__(Server)
     server.trainer = SimpleNamespace(zeros=torch.zeros)
-    server.he_context = ckks
-    server.weight_shapes = {"layer.weight": (3,)}
-    server.para_nums = {"layer.weight": 3}
+    server.he_context = ts.context_from(
+        ckks.serialize(save_secret_key=False), n_threads=1
+    )
+    server.model_size = 3
     server.encrypted_model = "previous"
     return SimpleNamespace(server=server, trainer=server.trainer)
 
 
 @pytest.mark.parametrize("indices", [[], [0, 2], [0, 1, 2]])
-def test_real_ckks_weighted_average_matches_plaintext(ckks, indices):
+def test_real_ckks_weighted_average_matches_plaintext(ckks, indices, monkeypatch):
     context = server_context(ckks)
     weights = [torch.tensor([1.0, -2.0, 0.5]), torch.tensor([-3.0, 4.0, 1.5])]
     payloads = [
@@ -53,13 +54,25 @@ def test_real_ckks_weighted_average_matches_plaintext(ckks, indices):
         for w in weights
     ]
     updates = [SimpleNamespace(report=SimpleNamespace(num_samples=n)) for n in [2, 6]]
-    result = asyncio.run(
-        FedAvgHEAggregationStrategy().aggregate_weights(updates, {}, payloads, context)
+    baseline = {"layer.weight": torch.zeros(3)}
+    with monkeypatch.context() as guard:
+        guard.setattr(
+            homo_enc, "decrypt_weights", lambda *_: pytest.fail("server decrypted")
+        )
+        result = asyncio.run(
+            FedAvgHEAggregationStrategy().aggregate_weights(
+                updates, baseline, payloads, context
+            )
+        )
+    assert result is baseline
+    assert not context.server.he_context.has_secret_key()
+    received = homo_enc.deserialize_weights(context.server.encrypted_model, ckks)
+    restored = homo_enc.decrypt_weights(
+        received, {"layer.weight": (3,)}, {"layer.weight": 3}
     )
     expected = (2 * weights[0].double() + 6 * weights[1].double()) / 8
-    assert result is not None
     torch.testing.assert_close(
-        result["layer.weight"].double(), expected, atol=2e-5, rtol=0
+        restored["layer.weight"].double(), expected, atol=2e-5, rtol=0
     )
     assert context.server.total_samples == 8
     if indices:
@@ -135,15 +148,16 @@ def test_decrypt_rejects_excess_plaintext_instead_of_dropping_it():
         homo_enc.decrypt_weights(payload, {"w": (3,)}, {"w": 3})
 
 
-def test_default_he_processor_wire_pipeline_roundtrip(ckks, temp_config, monkeypatch):
+def test_default_he_processor_wire_pipeline_roundtrip(tmp_path, monkeypatch):
     from plato.config import Config
-    from plato.processors import registry
+    from plato.processors import model_decrypt, model_encrypt, registry
 
     model = torch.nn.Linear(3, 1, bias=False)
     with torch.no_grad():
         model.weight.copy_(torch.tensor([[1.0, -2.0, 0.5]]))
     trainer = SimpleNamespace(model=model)
-    monkeypatch.setattr(homo_enc, "get_ckks_context", lambda: ckks)
+    monkeypatch.chdir(tmp_path)
+    homo_enc.create_ckks_contexts()
     monkeypatch.setattr(
         Config,
         "clients",
@@ -157,6 +171,12 @@ def test_default_he_processor_wire_pipeline_roundtrip(ckks, temp_config, monkeyp
         client_id=1,
         processor_kwargs={"model_encrypt": {"mask": [0, 2]}},
     )
+    encrypt = outbound.processors[0]
+    decrypt = inbound.processors[-1]
+    assert isinstance(encrypt, model_encrypt.Processor)
+    assert isinstance(decrypt, model_decrypt.Processor)
+    assert not encrypt.context.has_secret_key()
+    assert decrypt.context.has_secret_key()
     encoded = outbound.process(model.state_dict())
     assert isinstance(encoded, bytes)
     restored = inbound.process(encoded)

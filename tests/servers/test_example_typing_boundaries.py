@@ -1,17 +1,22 @@
 """Behavioral checks for maintained example input and scalar boundaries."""
 
+import asyncio
 import importlib.util
 import sys
+import tomllib
 from collections import OrderedDict
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
+from unittest.mock import AsyncMock
 
 import numpy as np
 import pytest
 import torch
 from torch.utils.data import Dataset
 
+from plato.config import Config
 from plato.servers.strategies.aggregation.fedavg import FedAvgAggregationStrategy
+from tests.integration.utils import configure_environment
 
 EXAMPLES = Path(__file__).resolve().parents[2] / "examples"
 
@@ -42,12 +47,10 @@ def test_patched_module_keeps_torch_parameter_iteration(monkeypatch):
 
 @pytest.fixture
 def knot_module(temp_config, monkeypatch):
-    from plato.servers import fedavg
-
-    # These checks exercise input conversion before any optional solver call.
-    # The optimizer and membership inference dependencies have separate profiles.
-    unlearning = ModuleType("fedunlearning_server")
-    setattr(unlearning, "Server", fedavg.Server)
+    # The optional clustering solver has its own qualification profile.
+    unlearning = load_module(
+        "fedunlearning_server", EXAMPLES / "unlearning/knot/fedunlearning_server.py"
+    )
     cvxopt = ModuleType("cvxopt")
 
     def matrix(values, size=None):
@@ -69,6 +72,189 @@ def knot_server(module):
     server.num_clusters = 2
     server.clients_similarity = {1: 0.25, 2: 0.75}
     return server
+
+
+def configured_knot_server(knot_module, optimized=False):
+    algorithm = load_module(
+        "knot_algorithm", EXAMPLES / "unlearning/knot/knot_algorithm.py"
+    )
+    Config().server.clusters = 2
+    Config().server.do_test = False
+    Config().server.do_optimized_clustering = optimized
+    Config().clients.data_deletion_round = 4 if optimized else 2
+    Config().clients.clients_requesting_deletion = [1]
+    server = knot_module.Server(
+        model=lambda: torch.nn.Linear(1, 1, bias=False), algorithm=algorithm.Algorithm
+    )
+    if not optimized:
+        server.clusters = {1: 0, 2: 1}
+    server.configure()
+    # Exercise best-model selection without fetching a test dataset.
+    Config().server.do_test = True
+    server.training_will_start()
+    return server
+
+
+def knot_payload(server, client_id):
+    server.selected_client_id = client_id
+    payload = server.customize_server_payload(server.algorithm.extract_weights())
+    return payload["weight"].item()
+
+
+def knot_update(client_id, value, staleness=0, samples=1):
+    return SimpleNamespace(
+        client_id=client_id,
+        staleness=staleness,
+        report=SimpleNamespace(num_samples=samples, training_time=client_id),
+        payload={"weight": torch.tensor([[value]])},
+    )
+
+
+@pytest.mark.parametrize("example", ["knot", "fedunlearning"])
+def test_unlearning_rejects_resume_at_startup(knot_module, monkeypatch, example):
+    module = knot_module
+    if example == "fedunlearning":
+        # The optional membership inference dependencies are outside this test.
+        from plato.servers import fedavg
+
+        monkeypatch.setitem(sys.modules, "lib_mia", SimpleNamespace(mia_server=fedavg))
+        module = load_module(
+            "fedunlearning_server",
+            EXAMPLES / "unlearning/fedunlearning/fedunlearning_server.py",
+        )
+
+    Config().server.clusters = 2
+    Config.args.resume = True
+    with pytest.raises(
+        SystemExit, match="selection and rollback history.*without --resume"
+    ):
+        module.Server()
+    assert not any(Path(Config.params["checkpoint_path"]).iterdir())
+
+
+@pytest.mark.parametrize(
+    "metric, scores",
+    [("accuracy", (0.9, 0.6)), ("perplexity", (2, 4)), ("perplexity", (100, 1200))],
+)
+@pytest.mark.parametrize("delete_all", [False, True])
+def test_knot_rollback_invalidates_cluster_scores(
+    knot_module, metric, scores, delete_all
+):
+    Config().server.window_size = 1
+    server = configured_knot_server(knot_module)
+    setattr(Config().trainer, f"target_{metric}", 0.5 if metric == "accuracy" else 1500)
+    setattr(Config().trainer, f"target_{metric}_std", 0.01)
+    Config().clients.clients_requesting_deletion = [1, 2] if delete_all else [1]
+    initial = server.algorithm.extract_weights()["weight"].item()
+    server.current_round = 1
+    server.clients_selected([1, 2])
+    server.algorithm.load_weights(knot_update(2, 7.0).payload, cluster_id=1)
+    server.clustered_test_accuracy = {0: scores[0], 1: scores[1]}
+
+    server.current_round = 2
+    server.clients_processed()
+    server.weights_aggregated([])
+    assert server.algorithm.extract_weights()["weight"].item() == (
+        initial if delete_all else 7.0
+    )
+    remaining = 0 if delete_all else scores[1]
+    assert server.clustered_test_accuracy == {0: 0, 1: remaining}
+    assert server._did_stablize() == (not delete_all)
+    assert server.recent_global_accuracies[-1] == remaining
+
+
+@pytest.mark.parametrize("optimized", [False, True])
+def test_knot_aggregates_first_two_rounds(knot_module, optimized):
+    server = configured_knot_server(knot_module, optimized)
+    initial = server.algorithm.extract_weights()["weight"].item()
+    server.current_round = 1
+    assert [knot_payload(server, i) for i in (1, 2)] == [initial, initial]
+    server.clients_selected([1, 2])
+    server.updates = [knot_update(1, 3.0), knot_update(2, 7.0)]
+    asyncio.run(server._aggregate_reports())
+    server.clients_processed()
+    server.save_to_checkpoint()
+
+    server.current_round = 2
+    assert [knot_payload(server, i) for i in (1, 2)] == pytest.approx(
+        [5, 5] if optimized else [3, 7]
+    )
+    server.clients_selected([1, 2])
+    knot_module.solver.solve = lambda *_: [[0, 1], [1, 0]]
+    asyncio.run(server._aggregate_reports())
+    server.clients_processed()
+    if optimized:
+        assert server.clients_similarity == pytest.approx({1: 0.0, 2: 1.0})
+        assert server.clusters == {1: 1, 2: 0}
+        assert server.round_first_selected == {}
+    else:
+        assert server.rollback_round == {0: 0}
+    server.current_round = 3
+    assert [knot_payload(server, i) for i in (1, 2)] == pytest.approx(
+        [initial, initial] if optimized else [initial, 7]
+    )
+
+
+def test_knot_untrained_cluster_keeps_initial_weights(knot_module):
+    server = configured_knot_server(knot_module)
+    server.current_round = 1
+    initial = knot_payload(server, 1)
+    server.updates = [knot_update(1, 3.0)]
+    asyncio.run(server._aggregate_reports())
+    assert server.algorithm.extract_weights()["weight"].item() == pytest.approx(3)
+    server.save_to_checkpoint()
+    server.current_round = 2
+    assert knot_payload(server, 2) == initial
+
+
+@pytest.mark.parametrize("rollback", [False, True])
+def test_knot_late_update_uses_sent_model_unless_rolled_back(knot_module, rollback):
+    server = configured_knot_server(knot_module)
+    server.clusters[2] = 0
+    Config().clients.data_deletion_round = 1 if rollback else 4
+    server.current_round = 1
+    first = knot_payload(server, 1)
+    late = knot_payload(server, 2)
+    server.clients_selected([1, 2])
+    server.updates = [knot_update(1, first + 3)]
+    asyncio.run(server._aggregate_reports())
+    server.clients_processed()
+    server.save_to_checkpoint()
+
+    server.current_round = 2
+    current = knot_payload(server, 1)
+    server.updates = [
+        knot_update(1, current + 2),
+        knot_update(2, late + 6, staleness=1, samples=3),
+    ]
+    asyncio.run(server._aggregate_reports())
+    # The late delta contributes 3/4 of the weight unless it predates rollback.
+    result = server.algorithm.extract_weights(client_id=1)["weight"].item()
+    assert result == pytest.approx(first + (2 if rollback else 8))
+
+
+def test_knot_stops_at_round_limit_without_retraining(knot_module, monkeypatch):
+    Config().server.clusters = 2
+    server = knot_module.Server()
+    monkeypatch.setattr(server, "save_to_checkpoint", lambda: None)
+    close = AsyncMock()
+    monkeypatch.setattr(server, "_close", close)
+    server.current_round = Config().trainer.rounds
+    asyncio.run(server.wrap_up())
+    close.assert_awaited_once()
+
+
+def test_knot_purchase_builds_model_and_optimizer():
+    from plato.models import registry
+    from plato.trainers import optimizers
+
+    config = EXAMPLES / "unlearning/knot/knot_purchase.toml"
+    with configure_environment(tomllib.loads(config.read_text())):
+        model = registry.get()
+        optimizer = optimizers.get(model)
+        assert model(torch.zeros(1, 600)).shape == (1, 100)
+        assert optimizer.param_groups[0]["lr"] == 0.01
+        assert optimizer.param_groups[0]["momentum"] == 0.9
 
 
 def test_knot_solver_assignment_uses_python_scalar_ids(knot_module):

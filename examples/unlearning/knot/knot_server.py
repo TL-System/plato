@@ -55,7 +55,7 @@ class KnotAggregationStrategy(FedAvgAggregationStrategy):
                 baseline_weights, weights_received, cluster_id=None
             )
             logging.info("[%s] Aggregating model weight deltas.", server)
-            deltas = await server.aggregate_deltas(updates, deltas_received)
+            deltas = await self.aggregate_deltas(updates, deltas_received, context)
             updated_weights = server.algorithm.update_weights(deltas)
             return updated_weights
 
@@ -68,37 +68,33 @@ class KnotAggregationStrategy(FedAvgAggregationStrategy):
             return baseline_weights
 
         clustered_updates = {}
+        clustered_deltas = {}
         data_deletion_round = Config().clients.data_deletion_round
 
         for client_update in updates:
             client_id = client_update.client_id
             cluster_id = server.clusters[client_id]
-
-            include_update = True
-            if server.clustered_retraining[cluster_id]:
-                include_update = (
-                    abs(client_update.staleness)
-                    <= server.current_round - data_deletion_round - 1
-                )
-
-            if not include_update:
+            sent_weights = server._sent_weights.pop(client_id)
+            started = server.current_round - client_update.staleness
+            if (
+                server.clustered_retraining[cluster_id]
+                and started <= data_deletion_round
+            ):
                 continue
 
             clustered_updates.setdefault(cluster_id, []).append(client_update)
+            clustered_deltas.setdefault(cluster_id, []).extend(
+                server.algorithm.compute_weight_deltas(
+                    sent_weights, [client_update.payload]
+                )
+            )
 
         server.clustered_updates = clustered_updates
 
         for cluster_id, cluster_updates in clustered_updates.items():
-            if not cluster_updates:
-                continue
-
-            cluster_weights = [update.payload for update in cluster_updates]
-            deltas_received = server.algorithm.compute_weight_deltas(
-                baseline_weights,
-                cluster_weights,
-                cluster_id=cluster_id,
+            deltas = await self.aggregate_deltas(
+                cluster_updates, clustered_deltas[cluster_id], context
             )
-            deltas = await server.aggregate_deltas(cluster_updates, deltas_received)
             updated_weights = server.algorithm.update_weights(
                 deltas, cluster_id=cluster_id
             )
@@ -109,20 +105,15 @@ class KnotAggregationStrategy(FedAvgAggregationStrategy):
 
 
 class Server(fedunlearning_server.Server):
-    """
-    A federated unlearning server that implements the federated unlearning clustering algorithm.
-
-    The work pipeline of the server is as follows:
-
-    1. The server divides the total number of clients randomly into a number of clusters.
-    2. The clients carry out the training normally.
-    3. Model updates from the clients will be aggregated according to the clustering assignments.
-    4. Send the model corresponding to each cluster to its corresponding clients.
-    5. Perform global aggregation (aggregate from all clusters) after convergence or when the
-       target round has reached.
-    """
+    """Train and roll back clusters independently after client assignment."""
 
     def __init__(self, model=None, datasource=None, algorithm=None, trainer=None):
+        if Config().args.resume:
+            raise SystemExit(
+                "Knot checkpoints omit client selection and rollback history. "
+                "Start the run again without --resume."
+            )
+
         super().__init__(
             model=model,
             datasource=datasource,
@@ -164,6 +155,9 @@ class Server(fedunlearning_server.Server):
         # A dictionary that maps cluster IDs to the updates belonging to each cluster
         self.clustered_updates = {}
 
+        # A late client may return after its cluster has advanced.
+        self._sent_weights: dict[int, dict] = {}
+
         # A pre-trained server model generated before the unlearning, for cos similarity
         self.pretrained_server_model = None
 
@@ -181,11 +175,28 @@ class Server(fedunlearning_server.Server):
         self._clustering_clients()
 
     def init_trainer(self) -> None:
-        """Load the trainer and initialize the dictionary that maps cluster IDs to client IDs."""
+        """Give every cluster an independent copy of the initial model."""
         super().init_trainer()
 
         algorithm = self._require_algorithm()
         algorithm.init_clusters(self.clusters)
+        model = self._require_trainer().model
+        algorithm.models = {
+            cluster_id: copy.deepcopy(model) for cluster_id in range(self.num_clusters)
+        }
+
+    def customize_server_payload(self, payload: dict) -> dict:
+        """Send the selected client's cluster model after shared optimization."""
+        if self.initialize_optimization:
+            return payload
+
+        algorithm = self._require_algorithm()
+        client_id = self.selected_client_id
+        model = algorithm.models[self.clusters[client_id]]
+        # Extract via FedAvg so later in-place model loads cannot change this snapshot.
+        weights = algorithm.extract_weights(model=model)
+        self._sent_weights[client_id] = weights
+        return weights
 
     def _require_algorithm(self) -> Any:
         if self.algorithm is None:
@@ -227,24 +238,20 @@ class Server(fedunlearning_server.Server):
 
     def clients_selected(self, selected_clients):
         """Remembers the first round that a particular client ID was selected."""
-        if (
-            hasattr(Config().server, "do_optimized_clustering")
-            and Config().server.do_optimized_clustering
-            and not self.initialize_optimization
-        ):
-            for client_id in selected_clients:
-                if client_id not in self.round_first_selected:
-                    self.round_first_selected[client_id] = self.current_round
+        if not self.initialize_optimization:
+            super().clients_selected(selected_clients)
 
     def weights_aggregated(self, updates):
         """Method called after the updated weights have been aggregated."""
+        if self.initialize_optimization:
+            return
+
         algorithm = self._require_algorithm()
         trainer = self._require_trainer()
         # Testing the updated clustered model directly at the server
         if (
             hasattr(Config().server, "do_clustered_test")
             and Config().server.do_clustered_test
-            and not self.initialize_optimization
         ):
             # First, obtain the set of cluster IDs that have been aggregated
             updated_cluster_ids = set()
@@ -381,6 +388,7 @@ class Server(fedunlearning_server.Server):
                     )
 
                     self._load_model(cluster_id, filename, checkpoint_path)
+                    self.clustered_test_accuracy[cluster_id] = 0
 
                     logging.info(
                         "[Server #%d] Model in cluster #%s's retraining phase loaded from %s.",
@@ -443,7 +451,7 @@ class Server(fedunlearning_server.Server):
         return logged_items
 
     def save_to_checkpoint(self) -> None:
-        """Save a checkpoint for resuming the training session."""
+        """Save the global and cluster models for rollback during this run."""
         super().save_to_checkpoint()
 
         for cluster_id in range(self.num_clusters):
@@ -472,11 +480,7 @@ class Server(fedunlearning_server.Server):
         target_accuracy = None
         target_perplexity = None
 
-        if (
-            self._did_stablize()
-            or self.current_round >= Config().trainer.rounds
-            and max(self.clustered_retraining.values())
-        ):
+        if self._did_stablize() or self.current_round >= Config().trainer.rounds:
             logging.info(
                 fonts.colourize(
                     f"[{self}] Terminating at round {self.current_round} out of "
@@ -519,13 +523,7 @@ class Server(fedunlearning_server.Server):
 
         logging.info("[Server #%d] Loading a model from %s.", os.getpid(), model_path)
 
-        algorithm = self._require_algorithm()
-        trainer = self._require_trainer()
-        if cluster_id in algorithm.models:
-            model = algorithm.models[cluster_id]
-        else:
-            model = trainer.model
-
+        model = self._require_algorithm().models[cluster_id]
         model.load_state_dict(torch.load(model_path), strict=True)
 
     def _save_model(self, cluster_id, filename=None, location=None):
@@ -544,12 +542,7 @@ class Server(fedunlearning_server.Server):
         else:
             model_path = f"{model_path}/{model_name}.pth"
 
-        algorithm = self._require_algorithm()
-        trainer = self._require_trainer()
-        if cluster_id in algorithm.models:
-            model = algorithm.models[cluster_id]
-        else:
-            model = trainer.model
+        model = self._require_algorithm().models[cluster_id]
         torch.save(model.state_dict(), model_path)
 
         logging.info("[Server #%d] Model saved to %s.", os.getpid(), model_path)
@@ -628,7 +621,7 @@ class Server(fedunlearning_server.Server):
         }
 
         if hasattr(Config().trainer, "target_perplexity"):
-            best_cluster_acc = 1000
+            best_cluster_acc = math.inf
         else:
             best_cluster_acc = 0
 
@@ -691,7 +684,11 @@ class Server(fedunlearning_server.Server):
         if hasattr(Config().trainer, "target_perplexity"):
             target_perplexity = Config().trainer.target_perplexity
 
-            global_acc = min(self.clustered_test_accuracy.values())
+            # Zero marks a cluster with no current measurement.
+            global_acc = min(
+                (score for score in self.clustered_test_accuracy.values() if score > 0),
+                default=0,
+            )
             # Update the histories of recent global test accuracies
             self.recent_global_accuracies.append(global_acc)
 
@@ -736,7 +733,7 @@ class Server(fedunlearning_server.Server):
             if hasattr(Config().trainer, "model_name")
             else "custom"
         )
-        filename = f"checkpoint_{model_name}_{self.current_round - 2}.pth"
+        filename = f"checkpoint_{model_name}_{self.current_round - 2}_0.pth"
         checkpoint_path = Config.params["checkpoint_path"]
         model_path = f"{checkpoint_path}/{filename}"
 

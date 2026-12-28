@@ -237,12 +237,12 @@ The example above:
 - swaps the server aggregation logic for FedNova without touching the server
   subclass itself.
 
-Most examples under `examples/` now follow this pattern—copy a nearby strategy,
-customise the hook you need, register it in a factory or config, and keep the
-rest of the stack unchanged. For aggregation strategies, prefer
-`aggregate_deltas()` when your logic operates on framework-agnostic deltas, and
-override `aggregate_weights()` only for algorithms that genuinely need direct
-weight-level aggregation.
+For custom aggregation, subclass `FedAvgAggregationStrategy` and pass it to
+`fedavg.Server(aggregation_strategy=...)`. Implement `aggregate_deltas()` to
+combine changes from the current model or `aggregate_weights()` to return the
+next model directly. Both methods receive a `ServerContext` as their last
+argument. Defining either method on the server itself raises a startup error.
+See [Migrating from Hook Overrides](references/servers.md#migrating-from-hook-overrides).
 
 ---
 

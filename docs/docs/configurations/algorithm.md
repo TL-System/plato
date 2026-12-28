@@ -32,7 +32,8 @@
     Configuration for pFedGraph.
 
     !!! example "pfedgraph_alpha"
-        Hyper-parameter controlling the collaboration graph update.
+        In this implementation, a larger `pfedgraph_alpha` weakens the effect
+        of cosine similarity on the collaboration graph update.
 
         Default value: `0.8`
 

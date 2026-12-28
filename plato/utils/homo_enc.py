@@ -8,38 +8,47 @@ import os
 import pickle
 import zlib
 from collections import OrderedDict
-from collections.abc import Iterable, Mapping
-from typing import Any, Dict, Tuple
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any
 
 import numpy as np
 import tenseal as ts
 import torch
 
+_CONTEXT_DIR = Path(".ckks_context")
 
-def get_ckks_context():
-    """Obtain a TenSEAL context for encryption and decryption."""
-    context_dir = ".ckks_context/"
-    context_name = "context"
+
+def create_ckks_contexts() -> None:
+    """Provision one matching pair on a trusted host, without overwriting keys."""
+    _CONTEXT_DIR.mkdir(mode=0o700)
+    context = ts.context(
+        ts.SCHEME_TYPE.CKKS,
+        poly_modulus_degree=8192,
+        coeff_mod_bit_sizes=[60, 40, 40, 60],
+    )
+    context.global_scale = 2**40
+    for name, private in (("client", True), ("public", False)):
+        path = _CONTEXT_DIR / name
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "wb") as output:
+            output.write(context.serialize(save_secret_key=private))
+
+
+def get_ckks_context(*, private: bool = False) -> ts.Context:
+    """Load an existing context. Only client decryption needs the secret key."""
+    path = _CONTEXT_DIR / ("client" if private else "public")
     try:
-        with open(os.path.join(context_dir, context_name), "rb") as f:
-            return ts.context_from(f.read())
-    except FileNotFoundError:
-        # Create a new context if it does not exist
-        if not os.path.exists(context_dir):
-            os.mkdir(context_dir)
-
-        context = ts.context(
-            ts.SCHEME_TYPE.CKKS,
-            poly_modulus_degree=8192,
-            coeff_mod_bit_sizes=[60, 40, 40, 60],
-        )
-        context.global_scale = 2**40
-
-        with open(os.path.join(context_dir, context_name), "wb") as f:
-            f.write(context.serialize(save_secret_key=True))
-            f.close()
-
-        return context
+        data = path.read_bytes()
+    except FileNotFoundError as exc:
+        raise FileNotFoundError(
+            f"Missing CKKS context {path}. Provision the matching files from "
+            "a single trusted setup (python -m plato.utils.homo_enc)."
+        ) from exc
+    context = ts.context_from(data)
+    if context.has_secret_key() != private:
+        raise ValueError(f"Incorrect CKKS key type for {path}.")
+    return context
 
 
 def encrypt_weights(
@@ -225,3 +234,13 @@ def bitmap_to_indices(bitmap):
     indices = np.where(bit_array == 1)[0].tolist()
 
     return indices
+
+
+if __name__ == "__main__":
+    try:
+        create_ckks_contexts()
+    except FileExistsError:
+        raise SystemExit(
+            f"Remove the existing {_CONTEXT_DIR} directory before generating "
+            "a new key pair."
+        ) from None

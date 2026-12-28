@@ -1,6 +1,8 @@
 """Tests for FedAvg aggregation and algorithm utilities."""
 
 import asyncio
+import importlib
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -241,28 +243,71 @@ def test_aggregation_rejects_cardinality_mismatch(temp_config, direct, payload_c
         asyncio.run(operation)
 
 
+@pytest.mark.parametrize("method", ["aggregate_weights", "aggregate_deltas"])
+def test_removed_server_hooks_fail_at_startup(temp_config, method):
+    from plato.servers import fedavg
+
+    async def obsolete(self, *args):
+        raise AssertionError("Must be rejected before aggregation.")
+
+    legacy = type("LegacyServer", (fedavg.Server,), {method: obsolete})
+    message = rf"{method}.*FedAvgAggregationStrategy.*aggregation_strategy"
+    with pytest.raises(TypeError, match=message):
+        legacy()
+
+
+@pytest.mark.parametrize("example", ["model_pruning/fedscr", "three_layer_fl/fedsaw"])
+def test_client_supplied_deltas_are_added_to_the_baseline(
+    temp_config, monkeypatch, example
+):
+    from plato.config import Config
+
+    directory = Path(__file__).resolve().parents[2] / "examples" / example
+    monkeypatch.syspath_prepend(str(directory))
+    module = importlib.import_module(f"{directory.name}_server")
+    Config().server.do_test = False
+    Config().algorithm.local_rounds = 1
+    server = module.Server(model=lambda: torch.nn.Linear(1, 1, bias=False))
+    server.configure()
+    server.trainer.use_adaptive = False
+    server.algorithm.load_weights({"weight": torch.tensor([[10.0]])})
+    server.updates = [
+        SimpleNamespace(
+            client_id=i,
+            report=SimpleNamespace(
+                num_samples=count,
+                accuracy=0,
+                processing_time=0,
+                comm_time=0,
+                training_time=0,
+            ),
+            payload={"weight": torch.tensor([[delta]])},
+        )
+        for i, count, delta in [(1, 1, 1.0), (2, 3, 5.0)]
+    ]
+    asyncio.run(server._process_reports())
+    assert server.algorithm.extract_weights()["weight"].item() == 14.0
+    assert server.total_samples == 4
+
+
 def _dispatch_server(kind):
     from plato.servers import fedavg
 
-    class InstrumentedServer(fedavg.Server):
-        legacy_calls: int = 0
-
-    class LegacyServer(InstrumentedServer):
-        async def aggregate_weights(self, updates, baseline, weights):
-            self.legacy_calls += 1
-            result = await FedAvgAggregationStrategy().aggregate_weights(
-                updates, baseline, weights, self.context
+    class DirectStrategy(DeltaOnlyStrategy):
+        async def aggregate_weights(
+            self, updates, baseline_weights, weights_received, context
+        ):
+            context.state["direct"] = True
+            return await super().aggregate_weights(
+                updates, baseline_weights, weights_received, context
             )
-            return baseline if result is None else result
 
-    server = (
-        LegacyServer(aggregation_strategy=DeltaOnlyStrategy())
-        if kind == "legacy"
-        else InstrumentedServer(
-            aggregation_strategy=DeltaOnlyStrategy() if kind == "delta" else None
-        )
-    )
-    server.legacy_calls = 0
+    strategies = {
+        "ordinary": None,
+        "delta": DeltaOnlyStrategy(),
+        "direct": DirectStrategy(),
+    }
+    server = fedavg.Server(aggregation_strategy=strategies[kind])
     server.algorithm = DummyAlgorithm({"weight": torch.tensor([10.0])})
     server.context.algorithm = server.algorithm
     server.context.server = server
@@ -284,7 +329,21 @@ def _dispatch_server(kind):
     return server
 
 
-@pytest.mark.parametrize("kind", ["ordinary", "legacy", "delta"])
+def test_detector_median_receives_absolute_weights(temp_config, monkeypatch):
+    from plato.config import Config
+
+    directory = Path(__file__).resolve().parents[2] / "examples/detector"
+    monkeypatch.syspath_prepend(str(directory))
+    from aggregations import MedianAggregationStrategy
+
+    Config().server.do_test = False
+    server = _dispatch_server("ordinary")
+    server.aggregation_strategy = MedianAggregationStrategy()
+    asyncio.run(server._process_reports())
+    assert server.algorithm.current["weight"].item() == 1.0
+
+
+@pytest.mark.parametrize("kind", ["ordinary", "direct", "delta"])
 @pytest.mark.parametrize("reverse", [False, True])
 @pytest.mark.parametrize(
     "defect", ["negative", "nonfinite", "hook_extra", "hook_missing"]
@@ -314,12 +373,12 @@ def test_server_validates_raw_and_hook_inputs_before_any_dispatch(
         asyncio.run(server._process_reports())
     assert torch.equal(server.algorithm.current["weight"], before["weight"])
     assert server.context.state == selection_state
-    assert server.legacy_calls == 0
+    assert "direct" not in server.context.state
     if isinstance(server.aggregation_strategy, DeltaOnlyStrategy):
         assert server.aggregation_strategy.delta_calls == 0
 
 
-@pytest.mark.parametrize("kind", ["ordinary", "legacy", "delta"])
+@pytest.mark.parametrize("kind", ["ordinary", "direct", "delta"])
 @pytest.mark.parametrize("reverse", [False, True])
 @pytest.mark.parametrize("zero", ["none", "one", "all"])
 def test_server_preserves_fractional_and_zero_sample_dispatch(
@@ -335,13 +394,36 @@ def test_server_preserves_fractional_and_zero_sample_dispatch(
         server.updates[1].report.num_samples = 0
     if reverse:
         server.updates.reverse()
+    if zero == "all":
+        with pytest.raises(ValueError, match="positive.*sample|sample.*positive"):
+            asyncio.run(server._process_reports())
+        assert server.algorithm.current["weight"].item() == 10.0
+        return
     asyncio.run(server._process_reports())
-    expected = {"none": 3.25, "one": 4.0, "all": 10.0}[zero]
+    expected = {"none": 3.25, "one": 4.0}[zero]
     assert server.algorithm.current["weight"].item() == pytest.approx(expected)
-    if kind == "legacy":
-        assert server.legacy_calls == 1
+    if kind == "direct":
+        assert server.context.state["direct"]
+        assert server.aggregation_strategy.delta_calls == 0
     if kind == "delta":
         assert server.aggregation_strategy.delta_calls == 1
+
+
+@pytest.mark.parametrize("direct", [False, True])
+def test_zero_samples_cannot_be_hidden_by_feature_reports(temp_config, direct):
+    strategy = FedAvgAggregationStrategy()
+    updates = [
+        SimpleNamespace(report=SimpleNamespace(num_samples=7, type="features")),
+        SimpleNamespace(report=SimpleNamespace(num_samples=0)),
+    ]
+    payloads = [{}, {"weight": torch.ones(1)}]
+    context = ServerContext()
+    with pytest.raises(ValueError, match="positive.*sample|sample.*positive"):
+        asyncio.run(
+            strategy.aggregate_weights(updates, {}, payloads, context)
+            if direct
+            else strategy.aggregate_deltas(updates, payloads, context)
+        )
 
 
 @pytest.mark.parametrize("reverse", [False, True])

@@ -85,6 +85,12 @@ class Server(mia_server.Server):
         trainer=None,
         callbacks=None,
     ):
+        if Config().args.resume:
+            raise SystemExit(
+                "FedUnlearning checkpoints omit client selection and rollback history. "
+                "Start the run again without --resume."
+            )
+
         super().__init__(
             model=model,
             datasource=datasource,
