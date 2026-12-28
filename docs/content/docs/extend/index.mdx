@@ -147,8 +147,8 @@ from plato.config import Config
 limit = getattr(Config().server, "clip_limit", 0.05)
 ```
 
-Plato does not check names. A misspelled setting causes no error, and the program uses the
-default. Write the value to the log at the start of a run to be sure.
+Plato does not know the settings of your program. If you misspell one, there is no error, and the program
+uses the default. Write the value to the log at the start of a run to be sure.
 
 A table in the file becomes an object with attributes. For your own section `[my_method]`,
 use `Config().config.my_method`.
