@@ -133,6 +133,37 @@ def test_seven_attackers_of_a_hundred_need_no_other_setting(attack, tmp_path, na
     assert changed == [True] * 7 + [False] * 93
 
 
+@pytest.fixture
+def oblivion(attack, tmp_path):
+    """Return the mean update of three attackers, and what they send instead."""
+    importance = tmp_path / "map.pt"
+    torch.save(torch.tensor([0.1, 0.2, 0.3, 0.4]), importance)
+
+    def run(name):
+        received, attacked = attack(
+            name,
+            [1, 2, 3],
+            updates=[5 + torch.rand(4) for _ in range(4)],
+            baseline=torch.full((4,), 5.0),
+            map_path=str(importance),
+            sparsity=0.5,
+            shrink_level=0.5,
+            inflation_level=2.0,
+            low_momentum=0.5,
+        )
+        return torch.stack(received[:3]).mean(0), attacked[:3]
+
+    return run
+
+
+@pytest.mark.parametrize("name", OBLIVION)
+def test_oblivion_replaces_the_attackers_weights(oblivion, name):
+    mean, poisoned = oblivion(name)
+    # Weights are about 5. Added to the attackers' own, they would be about 10.
+    assert all(torch.dist(weight, mean) < 2 for weight in poisoned)
+    assert all(torch.equal(weight, poisoned[0]) for weight in poisoned)
+
+
 @pytest.mark.parametrize("name", OBLIVION)
 def test_a_missing_importance_map_is_named(attack, name):
     with pytest.raises(AttributeError, match="map_path"):
