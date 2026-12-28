@@ -7,7 +7,7 @@
     "harness_design_sha256": "0b01acff4e03d725f239af1fcc8d6f778fb1817ce69cb313f947391fcd14d502",
     "harness_review_sha256": "e97e3149a52639c9d13c7507d2e946eec50e1b0c775675255579ad25bc8b62f0"
   },
-  "path_map_sha256": "4e3167fc42201f4a83fa98848bb31b4f1fcc5a3e3f2d05ae84d02bb525cec118",
+  "path_map_sha256": "dfa2b1c134b3692a3e664fb7c252fee37d4585bb4373f47161d621cc56768073",
   "config_bindings_sha256": "f971652a65e18bcf06ed5fcebf4de798f5352028b124b999bc13102b9671f02c",
   "source_inventory": [
     {
@@ -57,7 +57,7 @@
     },
     {
       "path": "configs/CIFAR10/split_learning_resnet18.toml",
-      "sha256": "a6c0596e155d5588737550ebf97669b663ccec65aaea8eff4df9de9941de4aa1",
+      "sha256": "1318c51bf82453ded0e81061dcdbb51eae7d573a32f5d241d618954a3f828abe",
       "family": "configs/CIFAR10/split_learning_resnet18.toml",
       "owner": "P4-split-hf",
       "consumer_owner": "P4-split-hf",

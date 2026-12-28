@@ -1,15 +1,19 @@
 """Tests for the learning rate scheduler registry and applied epoch rates."""
 
 import math
+from pathlib import Path
 
 import pytest
 import torch
 from torch.utils.data import TensorDataset
 
 from plato.callbacks.trainer import TrainerCallback
+from plato.config import TomlConfigLoader
 from plato.trainers import lr_schedulers
 from plato.trainers.basic import TrainerWithTimmScheduler
 from plato.trainers.composable import ComposableTrainer
+from plato.trainers.split_learning import Trainer as SplitTrainer
+from tests.integration.utils import configure_environment
 
 
 def _build_optimizer(lr: float = 0.1):
@@ -207,6 +211,21 @@ def test_local_timm_schedule_starts_at_epoch_zero(temp_config):
     )
     first_rate = 0.1 * (1 - math.tanh(-7)) / 2
     assert rates[::4] == pytest.approx([first_rate] * 3, abs=1e-10)
+
+
+def test_split_learning_does_not_count_batch_exchanges_as_epochs():
+    class ServerHead(torch.nn.Linear):
+        def forward_from(self, inputs):
+            return self(inputs)
+
+    path = Path("configs/CIFAR10/split_learning_resnet18.toml")
+    with configure_environment(TomlConfigLoader(path).load()) as cfg:
+        trainer = SplitTrainer(model=ServerHead(2, 2))
+        # Even if the server forwards the exchange number, only one batch ran.
+        trainer.current_round = 121
+        data = TensorDataset(torch.eye(2), torch.arange(2))
+        trainer.train_model({**cfg.trainer, "run_id": "split"}, data, [0, 1])
+        assert _current_lr(trainer.optimizer) == cfg.parameters.optimizer.lr
 
 
 @pytest.mark.parametrize(
