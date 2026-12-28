@@ -24,9 +24,8 @@ def main() -> None:
         model = resnet.resnet18
     elif model_name in {"mobilenet", "mobilenet_v3_large", "mobilenet_v3_small"}:
         raise ValueError(
-            "The custom HeteroFL MobileNetV3 model was retired. Historical "
-            "source and restoration instructions: "
-            "archives/retired/heterofl-mobilenetv3/README.md."
+            "The custom HeteroFL MobileNetV3 model was retired. "
+            "See https://platodocs.netlify.app/examples/archived/#heterofl-mobilenetv3"
         )
     else:
         raise ValueError(f"No such HeteroFL model: {model_name}")
