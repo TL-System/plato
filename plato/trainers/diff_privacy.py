@@ -201,6 +201,9 @@ class DPOptimizerStrategy(OptimizerStrategy):
         target_delta = config.get("dp_delta", self.target_delta)
         max_grad_norm = config.get("dp_max_grad_norm", self.max_grad_norm)
         total_epochs = config["epochs"] * config["rounds"]
+        algorithm = Config().algorithm
+        if algorithm.get("cross_silo"):
+            total_epochs *= algorithm.local_rounds
 
         # Get train loader from context
         train_loader = context.state.get("train_loader")

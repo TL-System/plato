@@ -12,11 +12,13 @@ from plato.trainers.diff_privacy import DPDataLoaderStrategy, DPOptimizerStrateg
 from plato.trainers.strategies.base import TrainingContext
 
 
-def test_run_budget_and_spent_epsilon_per_round(temp_config, caplog):
+@pytest.mark.parametrize("cross_silo", [False, True])
+def test_run_budget_and_spent_epsilon_per_round(temp_config, caplog, cross_silo):
     """Spend one budget even when this client trains in every round."""
     from plato.trainers.diff_privacy import Trainer
 
     torch.manual_seed(12)
+    temp_config.algorithm.update(cross_silo=cross_silo, local_rounds=4)
     config = temp_config.trainer
     config.update(
         rounds=3,
@@ -30,8 +32,9 @@ def test_run_budget_and_spent_epsilon_per_round(temp_config, caplog):
     trainer.set_client_id(7)
     data = TensorDataset(torch.randn(16, 2), torch.arange(16) % 2)
     spent = []
+    round_ids = [1, 2, 3, 4] * 3 if cross_silo else [1, 2, 3]
     with caplog.at_level(logging.INFO):
-        for round_id in range(1, 4):
+        for round_id in round_ids:
             trainer.current_round = round_id
             trainer.train_model(
                 {**config, "run_id": "budget"}, data, list(range(len(data)))
@@ -41,9 +44,10 @@ def test_run_budget_and_spent_epsilon_per_round(temp_config, caplog):
             assert engine is not None
             spent.append(engine.accountant.get_epsilon(config.dp_delta))
 
-    assert 0 < spent[0] < spent[1] < spent[2] <= config.dp_epsilon
+    assert 0 < spent[0] and all(a < b for a, b in zip(spent, spent[1:]))
+    assert spent[-1] <= config.dp_epsilon
     assert spent[-1] == pytest.approx(config.dp_epsilon, abs=0.01)
-    for round_id, epsilon in enumerate(spent, 1):
+    for round_id, epsilon in zip(round_ids, spent, strict=True):
         assert (
             f"[Client #7] Round {round_id} cumulative epsilon={epsilon:.6f} "
             f"at delta={config.dp_delta}."

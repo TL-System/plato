@@ -33,7 +33,10 @@ below describe the PyTorch path unless stated otherwise. See
     !!! example "dp_epsilon"
         Target epsilon for the whole run at `dp_delta`. The trainer calibrates
         noise for a client training in every round, up to `rounds × epochs`
-        epochs. It uses the logical batch count and Poisson sampling rate.
+        epochs. With `algorithm.cross_silo = true`, a client can train in each
+        edge aggregation round, for `rounds × algorithm.local_rounds × epochs`
+        epochs in total. Calibration uses the logical batch count and Poisson
+        sampling rate.
         A client that participates less often usually spends less.
 
         After each training round the log shows the client's cumulative
