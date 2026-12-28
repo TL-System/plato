@@ -546,4 +546,5 @@ the final round, every client tests, prunes and trains once more, as in a regula
 
 **Limits.** The test before pruning uses the whole test set, not the client's part of it. Hermes
 also prunes the output layer. With a target of 0.5, about half of the classes lose all their weights
-and keep only their bias.
+and keep only their bias. It does not work with a model that shares one tensor between two layers,
+such as GPT-2.
