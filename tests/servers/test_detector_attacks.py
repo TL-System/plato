@@ -25,18 +25,17 @@ OBLIVION = [name for name in ATTACKS if "Oblivion" in name]
 
 
 @pytest.fixture
-def attack(tmp_path, monkeypatch):
+def server_attack(tmp_path, monkeypatch):
+    """Let the server attack updates of any model, and return what it passes on."""
     clusters = SimpleNamespace(AgglomerativeClustering=None, KMeans=None)
     monkeypatch.setitem(sys.modules, "sklearn", SimpleNamespace(cluster=clusters))
     monkeypatch.setitem(sys.modules, "sklearn.cluster", clusters)
     monkeypatch.syspath_prepend(str(DETECTOR))
     server_class = importlib.import_module("detector_server").Server
 
-    def run(name, attackers, clients=4, **settings):
+    def run(name, attackers, baseline, updates, model=None, **settings):
         torch.manual_seed(1)
-        baseline = {"weight": torch.zeros(4)}
-        weights = [{"weight": torch.rand(4)} for _ in range(clients)]
-        received = [weight["weight"].clone() for weight in weights]
+        clients = len(updates)
         config = build_minimal_config()
         config["clients"].update(
             total_clients=clients,
@@ -48,18 +47,47 @@ def attack(tmp_path, monkeypatch):
         config["algorithm"].update(settings)
         algorithm = SimpleNamespace(
             extract_weights=lambda: baseline,
-            compute_weight_deltas=lambda _, updates: updates,
+            require_model=lambda: model or torch.nn.Module(),
+            compute_weight_deltas=lambda base, received: [
+                {name: value - base[name] for name, value in weight.items()}
+                for weight in received
+            ],
         )
         server = SimpleNamespace(
             attacker_list=attackers,
             updates=[SimpleNamespace(client_id=i + 1) for i in range(clients)],
             _require_algorithm=lambda: algorithm,
         )
+        weights = [
+            {name: value.clone() for name, value in update.items()}
+            for update in updates
+        ]
         with configure_environment(config, runtime_root=tmp_path) as current:
             current.params["session_id"] = "run"
             Path(current.params["checkpoint_path"]).mkdir(parents=True, exist_ok=True)
-            attacked = server_class.weights_attacked(server, weights)
-        return received, [weight["weight"] for weight in attacked]
+            return server_class.weights_attacked(server, weights)
+
+    return run
+
+
+@pytest.fixture
+def attack(server_attack):
+    """Run an attack on updates that consist of one tensor."""
+
+    def run(name, attackers, clients=4, updates=None, baseline=None, **settings):
+        torch.manual_seed(1)
+        if updates is None:
+            updates = [torch.rand(4) for _ in range(clients)]
+        if baseline is None:
+            baseline = torch.zeros_like(updates[0])
+        attacked = server_attack(
+            name,
+            attackers,
+            {"weight": baseline},
+            [{"weight": update} for update in updates],
+            **settings,
+        )
+        return updates, [weight["weight"] for weight in attacked]
 
     return run
 
@@ -109,3 +137,119 @@ def test_seven_attackers_of_a_hundred_need_no_other_setting(attack, tmp_path, na
 def test_a_missing_importance_map_is_named(attack, name):
     with pytest.raises(AttributeError, match="map_path"):
         attack(name, [1, 2], low_momentum=0.5)
+
+
+def noisy_updates(clients, drift=0.1):
+    """Updates that share a small drift, as clients with different data send."""
+    torch.manual_seed(1)
+    return [drift + torch.randn(50) for _ in range(clients)]
+
+
+@pytest.mark.parametrize("attackers", [[5], [3, 7], [1, 10]])
+def test_fang_makes_krum_select_a_poisoned_update(attack, caplog, attackers):
+    updates = noisy_updates(10)
+    krum = importlib.import_module("aggregations").krum
+    honest = krum(None, None, [{"weight": update} for update in updates])["weight"]
+
+    with caplog.at_level("INFO"):
+        received, attacked = attack("Fang", attackers, clients=10, updates=updates)
+
+    assert "Fang attack found the strength" in caplog.text
+    for client, (before, after) in enumerate(zip(received, attacked), start=1):
+        assert torch.equal(before, after) == (client not in attackers)
+    selected = krum(None, None, [{"weight": update} for update in attacked])["weight"]
+    poisoned = [attacked[client - 1] for client in attackers]
+    assert any(torch.equal(selected, update) for update in poisoned)
+    # Every parameter moves against the change that Krum would have made.
+    assert torch.equal(torch.sign(selected), -torch.sign(honest))
+    # The attackers support each other from a distance of at most 0.01.
+    for supporter in poisoned[1:]:
+        assert 0 < torch.dist(poisoned[0], supporter) <= 0.0101
+
+
+@pytest.mark.parametrize("seed", [1, 6])
+def test_fang_poisons_only_the_parameters_of_batch_normalization(
+    server_attack, caplog, seed
+):
+    torch.manual_seed(seed)
+    normalization = torch.nn.BatchNorm1d(8)
+    model = torch.nn.Sequential(torch.nn.Linear(6, 8), normalization)
+    parameters = dict(model.named_parameters())
+    # A quiet channel, whose variance would become negative by the attack.
+    torch.nn.init.constant_(normalization.get_buffer("running_var"), 1e-4)
+    baseline = {name: value.detach() for name, value in model.state_dict().items()}
+    updates = []
+    for client in range(10):
+        update = {}
+        for name, value in baseline.items():
+            if name in parameters:
+                update[name] = value + 0.01 + 0.1 * torch.randn_like(value)
+            elif name.endswith("running_mean"):
+                # It differs more between clients than all parameters together.
+                update[name] = value + 4.0 * torch.randn_like(value)
+            elif value.is_floating_point():
+                update[name] = value * (1 + torch.rand_like(value))
+            else:
+                # Clients count their batches, here with different amounts of data.
+                update[name] = value + 300 + client % 2
+        updates.append(update)
+
+    krum = importlib.import_module("aggregations").krum
+    honest = krum(None, None, updates)
+
+    with caplog.at_level("INFO"):
+        attacked = server_attack("Fang", [3, 7], baseline, updates, model)
+
+    assert "Fang attack found the strength" in caplog.text
+    poisoned = [attacked[2], attacked[6]]
+    for before, after in zip(updates, attacked):
+        for name, value in after.items():
+            assert value.dtype == before[name].dtype
+            if (
+                not any(after is item for item in poisoned)
+                or not value.is_floating_point()
+            ):
+                assert torch.equal(value, before[name])
+            elif name not in parameters:
+                assert torch.allclose(value, honest[name])
+            else:
+                assert not torch.allclose(value, baseline[name])
+
+    def krum_selects_a_poisoned_update():
+        selected = krum(None, None, attacked)["0.weight"]
+        return any(torch.equal(selected, update["0.weight"]) for update in poisoned)
+
+    assert krum_selects_a_poisoned_update()
+    # The search starts high enough: twice the strength is too much for Krum.
+    for update in poisoned:
+        for name in parameters:
+            update[name] += update[name] - baseline[name]
+    assert not krum_selects_a_poisoned_update()
+
+
+def test_fang_starts_from_the_received_global_model(attack):
+    updates = noisy_updates(10)
+    _, at_zero = attack("Fang", [3, 7], clients=10, updates=updates)
+    baseline = torch.full((50,), 5.0)
+    shifted = [update + baseline for update in updates]
+    _, attacked = attack("Fang", [3, 7], clients=10, updates=shifted, baseline=baseline)
+    for before, after in zip(at_zero, attacked):
+        assert torch.allclose(before + baseline, after, atol=1e-4)
+
+
+@pytest.mark.parametrize(
+    ("clients", "attackers", "drift", "message"),
+    [
+        (6, [1, 2], 0.1, "needs more than 6 updates for 2 attackers"),
+        (3, [1, 2, 3], 0.1, "needs more than 8 updates for 3 attackers"),
+        (10, [3, 7], 100.0, "found no strength"),
+    ],
+    ids=["too_few", "attackers_only", "no_strength"],
+)
+def test_fang_says_why_it_leaves_the_updates_alone(
+    attack, caplog, clients, attackers, drift, message
+):
+    updates = noisy_updates(clients, drift)
+    received, attacked = attack("Fang", attackers, clients=clients, updates=updates)
+    assert message in caplog.text
+    assert all(torch.equal(a, b) for a, b in zip(received, attacked))

@@ -138,7 +138,7 @@ class Server(fedavg.Server):
         """
         Attacker server performs attack based on malicious clients' reports and aggregation server defences attacks.
         """
-        # Simulate the attacker server to perform model poisoning. Note that the attack server only accesses to malicious clients' updates.
+        # Simulate the attacker server to perform model poisoning. Note that the attack server only accesses to malicious clients' updates, except in the Fang attack.
         weights_attacked = self.weights_attacked(weights_received)
 
         # Simulate the aggregation server to filter out poisoned reports before performing aggregation.
@@ -167,9 +167,24 @@ class Server(fedavg.Server):
         if num_attackers > 0:
             # Attacker server perform attack based on attack type
             attack = attack_registry.get()
-            weights_attacked = attack(
-                baseline_weights, attacker_weights, deltas_received, num_attackers
-            )
+            arguments = [
+                baseline_weights,
+                attacker_weights,
+                deltas_received,
+                num_attackers,
+            ]
+            if attack is attack_registry.fang_attack:
+                # This attacker knows the updates of all clients.
+                benign_weights = [
+                    weight
+                    for weight, update in zip(weights_received, self.updates)
+                    if update.client_id not in self.attacker_list
+                ]
+                arguments += [
+                    algorithm.compute_weight_deltas(baseline_weights, benign_weights),
+                    {name for name, _ in algorithm.require_model().named_buffers()},
+                ]
+            weights_attacked = attack(*arguments)
 
             # Put poisoned model back to weights received for further aggregation
             counter = 0
