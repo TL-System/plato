@@ -5,7 +5,6 @@ This trainer uses the composable trainer architecture with custom strategies
 to implement meta-learning style training with dual learning rates.
 """
 
-import copy
 from collections.abc import Callable, Iterable, Iterator
 from typing import Optional, Tuple, cast
 
@@ -60,72 +59,43 @@ class PerFedAvgTrainingStepStrategy(TrainingStepStrategy):
             optimizer.step()
             return loss
 
-        # Regular training phase: use Per-FedAvg meta-learning
-        else:
-            # Save a copy of the current model weights
-            past_model_params = copy.deepcopy(list(model.parameters()))
+        optimizer.zero_grad()
+        loss_criterion(model(examples), labels).backward()
 
-            # Step 1: Update the model with a fixed learning rate, alpha
-            for g in optimizer.param_groups:
-                g["lr"] = Config().algorithm.alpha
+        train_loader = context.state.get("train_loader")
+        if not isinstance(train_loader, Iterable):
+            raise RuntimeError("Per-FedAvg requires an iterable train_loader.")
+        if self.iter_trainloader is None:
+            self.iter_trainloader = iter(train_loader)
+        try:
+            examples, labels = next(self.iter_trainloader)
+        except StopIteration:
+            self.iter_trainloader = iter(train_loader)
+            examples, labels = next(self.iter_trainloader)
 
+        # The temporary alpha step must leave optimizer momentum untouched.
+        alpha = Config().algorithm.alpha
+        saved = []
+        with torch.no_grad():
+            for parameter in model.parameters():
+                if parameter.grad is not None:
+                    saved.append((parameter, parameter.clone()))
+                    parameter.add_(parameter.grad, alpha=-alpha)
+
+        try:
             optimizer.zero_grad()
-            logits = model(examples)
-            loss = loss_criterion(logits, labels)
+            logits = model(examples.to(context.device))
+            loss = loss_criterion(logits, labels.to(context.device))
             loss.backward()
-            optimizer.step()
+        finally:
+            with torch.no_grad():
+                for parameter, original in saved:
+                    parameter.copy_(original)
 
-            # Step 2: Compute the meta gradients with a fixed learning rate, beta
-            for g in optimizer.param_groups:
-                g["lr"] = Config().algorithm.beta
-
-            optimizer.zero_grad()
-
-            # Get next batch from train loader
-            train_loader = context.state.get("train_loader")
-            if train_loader is None:
-                raise RuntimeError(
-                    "Per-FedAvg requires a train_loader in the context state."
-                )
-            if not isinstance(train_loader, Iterable):
-                raise RuntimeError(
-                    "train_loader must be iterable for Per-FedAvg training."
-                )
-            iterable_loader = cast(
-                Iterable[Tuple[torch.Tensor, torch.Tensor]], train_loader
-            )
-
-            if self.iter_trainloader is None:
-                self.iter_trainloader = iter(iterable_loader)
-
-            try:
-                iterator = self.iter_trainloader
-                if iterator is None:
-                    raise RuntimeError("Training iterator failed to initialize.")
-                examples, labels = next(iterator)
-            except StopIteration:
-                # Restart iterator if we've exhausted the dataset
-                self.iter_trainloader = iter(iterable_loader)
-                iterator = self.iter_trainloader
-                if iterator is None:
-                    raise RuntimeError("Training iterator failed to initialize.")
-                examples, labels = next(iterator)
-
-            examples, labels = examples.to(context.device), labels.to(context.device)
-            logits = model(examples)
-            loss = loss_criterion(logits, labels)
-            loss.backward()
-
-            # Step 3: Restore the model weights saved before step 1
-            for model_param, past_model_param in zip(
-                model.parameters(), past_model_params
-            ):
-                model_param.data = past_model_param.data.clone()
-
-            # Update the model with the meta gradients from step 2
-            optimizer.step()
-
-            return loss
+        for group in optimizer.param_groups:
+            group["lr"] = Config().algorithm.beta
+        optimizer.step()
+        return loss
 
 
 class PerFedAvgCallback(TrainerCallback):
