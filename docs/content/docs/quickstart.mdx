@@ -1,6 +1,177 @@
 ---
 title: "Quick start"
-description: "Run a first federated learning session and read its results."
+description: "Run a first federated learning session, read its results and change one setting."
 ---
 
-{/* to be written */}
+This page takes you from an [installed Plato](/install) to a finished run, its results file and
+a second run with one changed setting. Each run takes one to two minutes on a laptop.
+
+## Run a first session
+
+Run all commands from the root folder of the repository.
+
+```bash
+uv run plato.py -c configs/MNIST/fedavg_lenet5.toml --cpu
+```
+
+This config trains LeNet-5 on MNIST with federated averaging. There are ten clients. In each
+round the server selects two of them, and each trains for five epochs on its own 20,000 images.
+MNIST is downloaded when you run it for the first time.
+
+The log shows the steps of a round. Shortened, it looks like this:
+
+```text
+[Server #96608] Logging runtime results to: ./runtime/results/96608.csv.
+[Server #96608] Started training on 10 clients with 2 per round.
+Training: 5 rounds or accuracy above 97.0%
+Starting client #1.
+[Server #96608] Starting round 1/5.
+[Server] Selected clients: [3, 2]
+[Client #3] Started training in communication round #1.
+[Client #3] Epoch: [1/5][0/625]	Loss: 2.324943
+...
+[Server #96608] All 2 client report(s) received. Processing.
+[Server #96608] Finished aggregating updated weights.
+[Server #96608] Global model accuracy: 97.79%
+[Server #96608] Target accuracy reached.
+[Server #96608] Training concluded.
+```
+
+The number after `Server` is the process ID of the server. `Client #3` is the third of the ten
+clients, whichever process trains it.
+
+The config allows five rounds, but it also sets `target_accuracy = 0.97`. The run stops after
+the first round that reaches this accuracy. In our runs that was round 1.
+
+## Read the results file
+
+The server adds one row to a CSV file after each round. The file is named after the process ID
+of the server and is in `runtime/results`:
+
+```csv title="runtime/results/96608.csv"
+round,accuracy,elapsed_time
+1,0.9779,22.02352547645569
+```
+
+- `accuracy` is the accuracy of the global model on the test set, from 0 to 1. The initial
+  weights of the model are random, so your number is a little different. We saw 97.8% and 98.3%.
+- `elapsed_time` is in seconds. This config sets `simulate_wall_time = true`, so it is the time
+  that the run would take if both clients trained at the same moment. The run itself takes
+  longer, because the two clients train one after the other. [How Plato works](/how-plato-works#simulated-time)
+  explains this clock.
+
+The setting [`results.types`](/configuration/results#types) selects the columns. For example,
+these lines at the end of a config also record the training loss and the megabytes sent so far:
+
+```toml
+[results]
+types = "round, accuracy, elapsed_time, train_loss, comm_overhead"
+```
+
+The folder `runtime` holds everything that a run writes:
+
+| Folder | Content |
+| --- | --- |
+| `runtime/results` | One CSV file for each run |
+| `runtime/models/pretrained` | The final global model, here `lenet5.safetensors` |
+| `runtime/checkpoints` | The global model after each round, and what `--resume` needs |
+| `runtime/data` | The downloaded data sets |
+
+The next run with the same model name replaces the final model and the checkpoints. To keep them,
+give each experiment its own folder with `-b`.
+
+## Change one setting
+
+Local training is the main cost of a client. See what happens when each client trains for one
+epoch instead of five. Copy the config, and keep the copy in the same folder, because it includes
+`mnist_iid.toml` from there:
+
+```bash
+cp configs/MNIST/fedavg_lenet5.toml configs/MNIST/my_run.toml
+```
+
+In the `[trainer]` section of the copy, change the number of epochs:
+
+```toml title="configs/MNIST/my_run.toml"
+epochs = 1
+```
+
+Then run it:
+
+```bash
+uv run plato.py -c configs/MNIST/my_run.toml --cpu
+```
+
+Our run needed two rounds instead of one to reach 97%, but each round was much shorter:
+
+```csv
+round,accuracy,elapsed_time
+1,0.9671,4.859945297241211
+2,0.9799,10.922260522842407
+```
+
+This is a basic trade-off of federated learning: less training on the clients needs more rounds
+of communication.
+
+Other settings to try in the same file are [`clients.per_round`](/configuration/clients#per_round),
+[`trainer.rounds`](/configuration/trainer#rounds) and the data that each client gets,
+[`data.sampler`](/configuration/data#sampler). [Configuration files](/configuration) has an index
+of all settings.
+
+<Callout type="info" title="This config changes the updates">
+
+`outbound_processors = ["unstructured_pruning", "model_compress"]` in its `[clients]` section
+sets the smallest 20% of each client's convolution and linear weights to zero and compresses the
+update before it is sent. For plain federated averaging, remove `"unstructured_pruning"` from
+the list.
+
+</Callout>
+
+## Options on the command line
+
+All programs in the repository take the same options.
+
+| Option | What it does |
+| --- | --- |
+| `-c`, `--config` | The config file. The default is `config.toml` in the current folder. |
+| `-b`, `--base` | The folder for data, models, checkpoints and results. The default is `./runtime`. It replaces [`general.base_path`](/configuration/general#base_path). |
+| `-u`, `--cpu` | Train on the CPU. |
+| `-m`, `--mps` | Train on the GPU of a Mac. |
+| `-r`, `--resume` | Continue an interrupted run. |
+| `-l`, `--log` | The level of the log, for example `debug` or `warning`. The default is `info`. |
+| `-p`, `--port` | The port of the server. It replaces [`server.port`](/configuration/server#port). |
+| `-i`, `--id` | The ID of a client that you [start yourself](/guides/separate-machines). |
+| `-s`, `--server` | The address of the server as `host:port`, for a client that you start yourself. |
+
+Without `--cpu` or `--mps`, Plato uses a CUDA GPU if there is one, and the CPU otherwise. The
+[MLX backend](/guides/mlx) uses the GPU of a Mac by default.
+
+### Continue an interrupted run
+
+Run the same command again with `--resume`, and with the same `-b` if you used it:
+
+```bash
+uv run plato.py -c configs/MNIST/my_run.toml --cpu --resume
+```
+
+The server loads the global model and its random state from the last finished round and goes on
+with the next one. If the run has already finished or reached its target, the server says so and
+stops without training. To go on, raise `trainer.rounds` or change the target.
+
+- Resume synchronous runs only. An asynchronous run does not save the updates that are still on
+  their way.
+- [Federated unlearning and Knot](/methods/unlearning) do not save which clients they selected
+  or what they rolled back. Start them again without `--resume`.
+- Runs with [encrypted updates](/methods/homomorphic-encryption) cannot be resumed. The server
+  stops with an error.
+
+## Run a method
+
+Each folder in `examples/` has a program for one method. It takes the same options:
+
+```bash
+uv run examples/server_aggregation/fednova/fednova.py -c examples/server_aggregation/fednova/fednova_MNIST_lenet5.toml
+```
+
+[All examples](/examples) lists every method with its command. To write your own, start with
+[Extend Plato](/extend).

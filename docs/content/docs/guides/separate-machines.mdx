@@ -3,4 +3,156 @@ title: "Run on separate machines"
 description: "Start the server on one machine and the clients on others."
 ---
 
-{/* to be written */}
+Usually, the server starts all clients itself, on its own machine. This guide turns that off, so that
+you start each client yourself, on any machine that reaches the server. The first part tries it on
+one machine; the second part moves the clients elsewhere.
+
+<Callout type="warn" title="Only for machines that you trust">
+
+Server and clients exchange data in Python's pickle format. Whoever reaches the port of the server
+can run code on it, and a harmful server can run code on its clients. The ID of a client is not a
+password. Allow access only from machines that you trust, with a firewall, a private network or the
+proxy [below](#connect-over-the-internet). The same is true for everyone who can write to the
+[S3 storage](/configuration/server#s3_endpoint_url), if you use one.
+
+</Callout>
+
+## Try it on one machine
+
+Copy the config of the quick start:
+
+```bash
+cp configs/MNIST/fedavg_lenet5.toml configs/MNIST/devices.toml
+```
+
+Add one line to its `[server]` section. The server and all clients need it:
+
+```toml title="configs/MNIST/devices.toml"
+[server]
+disable_clients = true
+```
+
+Start the server:
+
+```bash
+uv run plato.py -c configs/MNIST/devices.toml -b runtime/server
+```
+
+The log says `Waiting for separately started clients.` The config selects two clients in each round,
+so training starts when two clients have connected. Start each in a terminal of its own:
+
+```bash
+uv run python -m plato.client -c configs/MNIST/devices.toml -i 2 -s 127.0.0.1:8000 -b runtime/client-2
+```
+
+```bash
+uv run python -m plato.client -c configs/MNIST/devices.toml -i 4 -s 127.0.0.1:8000 -b runtime/client-4
+```
+
+`-i` is the ID of the client and `-s` the address of the server. Each client uses its own folder and
+downloads its own copy of MNIST. When the run ends, the server closes all connections and the clients
+stop. The results are in `runtime/server/results`.
+
+## Move the clients to other machines
+
+1. [Install Plato](/install) in the same version on each machine, and copy the config to it. The
+   model, the algorithm and the processors must be the same everywhere. The data can differ.
+2. On the server, set [`server.address`](/configuration/server#address) to the address of the network
+   that the clients use. With `127.0.0.1`, only the same machine can connect.
+3. Allow the port, here 8000, in the firewall for the machines of the clients only.
+4. Start each client with the address of the server, for example `-s 192.168.1.10:8000`.
+
+## How the server treats the clients
+
+- **IDs.** Each client needs an ID of its own, from 1 to
+  [`clients.total_clients`](/configuration/clients#total_clients). The server refuses other IDs. If a
+  second client connects with the same ID, it takes the place of the first, which stops with an
+  error.
+- **Selection.** The server selects only among connected clients. The first round waits until
+  [`clients.per_round`](/configuration/clients#per_round) clients are there. `trainer.max_concurrency`
+  does not limit how many clients train at the same time.
+- **A client that leaves.** The server goes on with the updates of the others as soon as they are
+  done. If none are left, it repeats the round with other connected clients. If there are none, it
+  waits for [`server.device_wait_timeout`](/configuration/server#device_wait_timeout) seconds, 60 by
+  default, and then stops with an error.
+- **A client that comes back.** It can start again with the same ID at any time and takes part from
+  the next round on. With [`clients.enable_reconnect = true`](/configuration/clients#enable_reconnect),
+  a running client connects again by itself after an interruption.
+- **Models.** They always go through the network. A transfer must finish within
+  [`server.payload_timeout`](/configuration/server#payload_timeout) seconds, 120 by default. Raise it
+  for large models or slow connections.
+- **Exit codes.** A client that loses its connection or is refused ends with an error code. At the end
+  of the training, it ends with 0.
+
+[Cross-silo training](/how-plato-works#cross-silo-training) with edge servers on other machines is not
+supported.
+
+## Connect over the internet
+
+If the clients are not in the same network, put a web server between them and Plato. It encrypts the
+connection and lets only known addresses through. Plato talks over Socket.IO, so any web server that
+can pass on WebSocket connections works. This is a configuration for nginx on a Linux server. Replace
+the name, the certificate and the addresses:
+
+```nginx title="/etc/nginx/sites-available/plato"
+server {
+    listen 443 ssl;
+    server_name plato.example.org;
+
+    ssl_certificate     /etc/nginx/ssl/plato.cer;
+    ssl_certificate_key /etc/nginx/ssl/plato.key;
+
+    # Only these addresses may connect.
+    allow 203.0.113.0/24;
+    deny  all;
+
+    location /socket.io {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_buffering off;
+    }
+}
+```
+
+Enable it and load it:
+
+```bash
+sudo ln -s /etc/nginx/sites-available/plato /etc/nginx/sites-enabled/
+sudo nginx -t
+sudo systemctl reload nginx
+```
+
+Keep `server.address = "127.0.0.1"` in the config of the server, so that Plato can be reached only
+through nginx. In the config of the clients, turn on HTTPS:
+
+```toml
+[server]
+disable_clients = true
+use_https = true
+```
+
+Then start each client with the name and the HTTPS port:
+
+```bash
+uv run python -m plato.client -c configs/MNIST/devices.toml -i 2 -s plato.example.org:443
+```
+
+The certificate must be one that the clients trust, for example from
+[Let's Encrypt](https://letsencrypt.org/getting-started/).
+
+## Your own server and client program
+
+`examples/customized` has a server and a client with a model, a data source and a trainer of their
+own. Its config has one client. Start the two programs in two terminals:
+
+```bash
+uv run examples/customized/custom_server.py -c examples/customized/server.toml
+```
+
+```bash
+uv run examples/customized/custom_client.py -c examples/customized/client.toml -i 1 -s 127.0.0.1:8000
+```
+

@@ -3,4 +3,170 @@ title: "All examples"
 description: "Every method and example in the repository, with its command and data set."
 ---
 
-{/* to be written */}
+Run all commands from the root folder of the repository. The name of a method leads to its settings,
+its paper and the differences from the paper.
+
+- `uv run` installs the additional packages that an example needs.
+- Add `--cpu` to train on the CPU, or [another option](/quickstart#options-on-the-command-line).
+- Data sets are downloaded in the first run.
+- Many configs have 100 clients or more and many rounds. For a first look, copy the config inside its
+  folder and lower [`trainer.rounds`](/configuration/trainer#rounds) and
+  [`clients.per_round`](/configuration/clients#per_round). Some configs take a section from a file
+  next to them, with `include`; then change the setting in a copy of that file.
+
+## First programs
+
+These programs show how to replace a part of Plato with your own.
+
+| Example | What it shows, its data and model, and the command |
+| --- | --- |
+| [Basic](/extend) | A model, a data source and a trainer of your own.<br />MNIST, small network.<br />`uv run examples/basic/basic.py -c examples/basic/config.toml` |
+| [Callbacks](/extend) | Functions that Plato calls at certain points on the server, the client and the trainer.<br />MNIST, LeNet-5.<br />`uv run examples/callbacks/callbacks.py -c configs/MNIST/fedavg_lenet5.toml` |
+| [Processor](/extend/clients) | A processor of your own, added with a callback.<br />MNIST, LeNet-5.<br />`uv run examples/customized_processor/customize_processor.py -c configs/MNIST/fedavg_lenet5.toml` |
+| [Composable trainer](/extend/trainers) | Trainers built from different parts, without a server.<br />MNIST, LeNet-5.<br />`uv run examples/composable_trainer/composable_trainer.py -c configs/MNIST/fedavg_lenet5.toml` |
+
+`examples/customized` has a server and a client that you start separately, each with its own model
+and trainer. [Run on separate machines](/guides/separate-machines) shows how to use them.
+
+## Server aggregation
+
+These methods change how the server combines the updates of a round. [Server aggregation](/methods/server-aggregation) describes them.
+
+| Method | What it changes, its data and model, and the command |
+| --- | --- |
+| [FedAtt](/methods/server-aggregation#fedatt) | Weights each layer by its distance from the global model.<br />Fashion-MNIST, LeNet-5.<br />`uv run examples/server_aggregation/fedatt/fedatt.py -c examples/server_aggregation/fedatt/fedatt_FashionMNIST_lenet5.toml` |
+| [FedAdp](/methods/server-aggregation#fedadp) | Weights a client by the direction of its update.<br />Fashion-MNIST, LeNet-5.<br />`uv run examples/server_aggregation/fedadp/fedadp.py -c examples/server_aggregation/fedadp/fedadp_FashionMNIST_lenet5.toml` |
+| [FedNova](/methods/server-aggregation#fednova) | Corrects for clients that train for different numbers of epochs.<br />MNIST, LeNet-5.<br />`uv run examples/server_aggregation/fednova/fednova.py -c examples/server_aggregation/fednova/fednova_MNIST_lenet5.toml` |
+| [FedDF](/methods/server-aggregation#feddf) | Trains the global model on the predictions of the clients.<br />MNIST, LeNet-5.<br />`uv run examples/server_aggregation/feddf/feddf.py -c examples/server_aggregation/feddf/feddf_MNIST_lenet5.toml` |
+| [DiLoCo](/methods/server-aggregation#diloco) | Lets clients take many steps, and adds a second optimizer on the server.<br />MNIST, LeNet-5.<br />`uv run plato.py -c configs/MNIST/diloco_lenet5.toml` |
+
+## Client selection
+
+These methods change which clients train in a round. [Client selection](/methods/client-selection) describes them.
+
+| Method | What it changes, its data and model, and the command |
+| --- | --- |
+| [AFL](/methods/client-selection) | Prefers clients whose data has a high loss.<br />Fashion-MNIST, LeNet-5.<br />`uv run examples/client_selection/afl/afl.py -c examples/client_selection/afl/afl_FashionMNIST_lenet5.toml` |
+| [Oort](/methods/client-selection#oort) | Prefers clients that are fast and have useful data.<br />MNIST, LeNet-5.<br />`uv run examples/client_selection/oort/oort.py -c examples/client_selection/oort/oort_MNIST_lenet5.toml` |
+| [Pisces](/methods/client-selection#pisces) | Selects by usefulness and expected staleness, in asynchronous training.<br />MNIST, LeNet-5.<br />`uv run examples/client_selection/pisces/pisces.py -c examples/client_selection/pisces/pisces_MNIST_lenet5.toml` |
+| [Polaris](/methods/client-selection#polaris) | Balances speed and data quality, in asynchronous training. Needs a Mosek license.<br />FEMNIST, LeNet-5.<br />`uv run examples/client_selection/polaris/polaris.py -c examples/client_selection/polaris/polaris_FEMNIST_LeNet5.toml` |
+
+## Client training
+
+These methods change the training on the clients. [Client training](/methods/client-training) describes them.
+
+| Method | What it changes, its data and model, and the command |
+| --- | --- |
+| [SCAFFOLD](/methods/client-training#scaffold) | Corrects each step with control variates of the client and the server.<br />MNIST, LeNet-5.<br />`uv run examples/customized_client_training/scaffold/scaffold.py -c examples/customized_client_training/scaffold/scaffold_MNIST_lenet5.toml` |
+| [FedProx](/methods/client-training#fedprox) | Adds a penalty for moving away from the global model.<br />MNIST, LeNet-5.<br />`uv run examples/customized_client_training/fedprox/fedprox.py -c examples/customized_client_training/fedprox/fedprox_MNIST_lenet5.toml` |
+| [FedDyn](/methods/client-training#feddyn) | Adds a penalty that follows the history of each client.<br />MNIST, LeNet-5.<br />`uv run examples/customized_client_training/feddyn/feddyn.py -c examples/customized_client_training/feddyn/feddyn_MNIST_lenet5.toml` |
+| [MOON](/methods/client-training#moon) | Adds a contrastive loss between the global and earlier local models.<br />MNIST, LeNet-5.<br />`uv run examples/server_aggregation/moon/moon.py -c examples/server_aggregation/moon/moon_MNIST_lenet5.toml` |
+| [FedMoS](/methods/client-training#fedmos) | Uses momentum in the gradients of the client.<br />MNIST, LeNet-5.<br />`uv run examples/customized_client_training/fedmos/fedmos.py -c examples/customized_client_training/fedmos/fedmos_MNIST_lenet5.toml` |
+
+## Asynchronous training
+
+In these methods, the server does not wait for all clients. [Asynchronous training](/methods/asynchronous) describes them.
+
+| Method | What it changes, its data and model, and the command |
+| --- | --- |
+| [FedAsync](/methods/asynchronous#fedasync) | Aggregates each update when it arrives, with less weight for stale ones.<br />MNIST, LeNet-5.<br />`uv run examples/async/fedasync/fedasync.py -c examples/async/fedasync/fedasync_MNIST_lenet5.toml` |
+| [FedBuff](/methods/asynchronous#fedbuff) | Aggregates when a buffer of updates is full.<br />CIFAR-10, ResNet-18.<br />`uv run examples/async/fedbuff/fedbuff.py -c examples/async/fedbuff/fedbuff_cifar10.toml` |
+| [Port](/methods/asynchronous#port) | Gives less weight to stale updates and to those that point elsewhere.<br />CIFAR-10, ResNet-18.<br />`uv run examples/async/port/port.py -c examples/async/port/port_cifar10.toml` |
+
+## Personalized learning
+
+These methods give each client a model of its own. [Personalized learning](/methods/personalized) describes them. It also describes [pFedGraph](/methods/personalized#pfedgraph), for which you edit a config yourself.
+
+| Method | What it changes, its data and model, and the command |
+| --- | --- |
+| [FedAvg with fine-tuning](/methods/personalized) | Trains the global model on each client at the end.<br />CIFAR-10, ResNet-18.<br />`uv run examples/personalized_fl/fedavg_finetune/fedavg_finetune.py -c examples/personalized_fl/configs/fedavg_finetune_CIFAR10_resnet18.toml` |
+| [FedPer](/methods/personalized#fedper) | Keeps the last layers on the client.<br />CIFAR-10, ResNet-18.<br />`uv run examples/personalized_fl/fedper/fedper.py -c examples/personalized_fl/configs/fedper_CIFAR10_resnet18.toml` |
+| [FedRep](/methods/personalized#fedrep) | Trains the kept and the shared layers in turn.<br />CIFAR-10, ResNet-18.<br />`uv run examples/personalized_fl/fedrep/fedrep.py -c examples/personalized_fl/configs/fedrep_CIFAR10_resnet18.toml` |
+| [FedBABU](/methods/personalized#fedbabu) | Freezes the last layers until the final round.<br />CIFAR-10, ResNet-18.<br />`uv run examples/personalized_fl/fedbabu/fedbabu.py -c examples/personalized_fl/configs/fedbabu_CIFAR10_resnet18.toml` |
+| [LG-FedAvg](/methods/personalized#lg-fedavg) | Keeps the first layers on the client.<br />CIFAR-10, ResNet-18.<br />`uv run examples/personalized_fl/lgfedavg/lgfedavg.py -c examples/personalized_fl/configs/lgfedavg_CIFAR10_resnet18.toml` |
+| [APFL](/methods/personalized#apfl) | Mixes a local and the global model.<br />CIFAR-10, ResNet-18.<br />`uv run examples/personalized_fl/apfl/apfl.py -c examples/personalized_fl/configs/apfl_CIFAR10_resnet18.toml` |
+| [Ditto](/methods/personalized#ditto) | Trains a second model that stays close to the global one.<br />CIFAR-10, ResNet-18.<br />`uv run examples/personalized_fl/ditto/ditto.py -c examples/personalized_fl/configs/ditto_CIFAR10_resnet18.toml` |
+| [FedALA](/methods/personalized#fedala) | Learns how much of the global model each weight takes over.<br />MNIST, LeNet-5.<br />`uv run examples/personalized_fl/fedala/fedala.py -c examples/personalized_fl/configs/fedala_MNIST_lenet5.toml` |
+| [Per-FedAvg](/methods/personalized#per-fedavg) | Trains a global model that adapts to a client in a few steps.<br />CIFAR-10, ResNet-18.<br />`uv run examples/personalized_fl/perfedavg/perfedavg.py -c examples/personalized_fl/configs/perfedavg_CIFAR10_resnet18.toml` |
+| [Hermes](/methods/personalized#hermes) | Prunes the model of each client to a part of its own.<br />CIFAR-10, ResNet-18.<br />`uv run examples/personalized_fl/hermes/hermes.py -c examples/personalized_fl/configs/hermes_CIFAR10_resnet18.toml` |
+
+## Self-supervised learning
+
+These methods train without labels first, and then train a small classifier on each client. [Self-supervised learning](/methods/self-supervised) describes them.
+
+| Method | What it changes, its data and model, and the command |
+| --- | --- |
+| [SimCLR](/methods/self-supervised#simclr) | Compares two views of the same image with other images.<br />CIFAR-10, ResNet-18.<br />`uv run --extra ssl examples/ssl/simclr/simclr.py -c examples/ssl/configs/simclr_CIFAR10_resnet18.toml` |
+| [BYOL](/methods/self-supervised#byol) | Predicts one view of an image from another.<br />CIFAR-10, ResNet-18.<br />`uv run --extra ssl examples/ssl/byol/byol.py -c examples/ssl/configs/byol_CIFAR10_resnet18.toml` |
+| [FedEMA](/methods/self-supervised#fedema) | BYOL, with a mix of the global and the local model.<br />CIFAR-10, ResNet-18.<br />`uv run --extra ssl examples/ssl/fedema/fedema.py -c examples/ssl/configs/fedema_CIFAR10_resnet18.toml` |
+| [Calibre](/methods/self-supervised#calibre) | Adds prototypes, so that the representation suits every client.<br />CIFAR-10, ResNet-18.<br />`uv run examples/ssl/calibre/calibre.py -c examples/ssl/configs/calibre_CIFAR10_resnet18.toml` |
+
+## Models of different size and smaller updates
+
+The first four methods give each client a model that fits its resources. [Model search](/methods/model-search) and [Model pruning](/methods/pruning) describe them.
+
+| Method | What it changes, its data and model, and the command |
+| --- | --- |
+| [HeteroFL](/methods/model-search#heterofl) | Trains the same model in five widths.<br />CIFAR-10, ResNet-18.<br />`uv run examples/model_search/heterofl/heterofl.py -c examples/model_search/heterofl/heterofl_resnet18_dynamic.toml` |
+| [FedRolex](/methods/model-search#fedrolex) | Trains a part of the channels that moves on in each round.<br />CIFAR-10, ResNet-18.<br />`uv run examples/model_search/fedrolex/fedrolex.py -c examples/model_search/fedrolex/example_ResNet.toml` |
+| [AnyCostFL](/methods/model-search#anycostfl) | Trains the most important channels.<br />CIFAR-10, ResNet-18.<br />`uv run examples/model_search/anycostfl/anycostfl.py -c examples/model_search/anycostfl/example_ResNet.toml` |
+| [SysHeteroFL](/methods/model-search#sysheterofl) | Chooses a smaller network for each client.<br />CIFAR-10, ResNet-152.<br />`uv run --with 'ptflops>=0.7.5' examples/model_search/sysheterofl/sysheterofl.py -c examples/model_search/sysheterofl/config_ResNet152.toml` |
+| [FedSCR](/methods/pruning#fedscr) | Leaves out filters and channels that changed little.<br />MNIST, LeNet-5.<br />`uv run examples/model_pruning/fedscr/fedscr.py -c examples/model_pruning/fedscr/fedscr_MNIST_lenet5.toml` |
+
+## More layers and split models
+
+These methods change what the server and the clients are.
+
+| Method | What it changes, its data and model, and the command |
+| --- | --- |
+| [Tempo](/methods/cross-silo#tempo) | Sets the number of epochs for each edge server.<br />MNIST, LeNet-5.<br />`uv run examples/three_layer_fl/tempo/tempo.py -c examples/three_layer_fl/tempo/tempo_MNIST_lenet5.toml` |
+| [Split learning](/methods/split-learning) | Trains the first layers on the client and the rest on the server.<br />CIFAR-10, ResNet-18.<br />`uv run plato.py -c configs/CIFAR10/split_learning_resnet18.toml` |
+
+## Security and privacy
+
+The two methods with encrypted updates need keys. [Create them](/methods/homomorphic-encryption) before the first run.
+
+| Method | What it changes, its data and model, and the command |
+| --- | --- |
+| [Encrypted FedAvg](/methods/homomorphic-encryption) | Combines encrypted updates without reading them.<br />MNIST, LeNet-5.<br />`uv run plato.py -c configs/MNIST/fedavg_lenet5_he.toml` |
+| [MaskCrypt](/methods/homomorphic-encryption#maskcrypt) | Encrypts only a part of each update.<br />MNIST, LeNet-5.<br />`uv run examples/secure_aggregation/maskcrypt/maskcrypt.py -c examples/secure_aggregation/maskcrypt/maskcrypt_MNIST_lenet5.toml` |
+| [Private training](/configuration/trainer#dp_epsilon) | Adds noise to the gradients, for differential privacy.<br />MNIST, LeNet-5.<br />`uv run plato.py -c configs/MNIST/fedavg_lenet5_dp.toml` |
+| [Federated unlearning](/methods/unlearning) | Removes the data of a client by training again from a checkpoint.<br />MNIST, LeNet-5.<br />`uv run examples/unlearning/fedunlearning/fedunlearning.py -c examples/unlearning/fedunlearning/fedunlearning_MNIST_lenet5.toml` |
+| [Knot](/methods/unlearning#knot) | Trains clients in clusters, so that fewer train again. This config needs a Mosek license.<br />MNIST, LeNet-5.<br />`uv run examples/unlearning/knot/knot.py -c examples/unlearning/knot/knot_mnist_lenet5.toml` |
+| [AsyncFilter](/methods/poisoning-detection#asyncfilter) | Finds harmful updates in asynchronous training. The program also has other attacks and defenses.<br />Fashion-MNIST, LeNet-5.<br />`uv run examples/detector/detector.py -c examples/detector/asyncfilter_fashion_6.toml` |
+| [Gradient leakage](/methods/gradient-leakage) | Rebuilds the images of a client from its update, with several attacks and defenses.<br />CIFAR-100, ResNet-18.<br />`uv run examples/gradient_leakage_attacks/dlg.py -c examples/gradient_leakage_attacks/untrained_eval_delta.toml` |
+
+## Configs for plato.py
+
+These configs in the folder `configs` need no program of their own:
+
+```bash
+uv run plato.py -c configs/CIFAR10/fedavg_resnet18.toml
+```
+
+| Config | What it shows | Data and model |
+| --- | --- | --- |
+| `MNIST/fedavg_lenet5.toml` | Federated averaging, the [quick start](/quickstart) | MNIST, LeNet-5 |
+| `MNIST/fedavg_lenet5_noniid.toml` | Clients with different shares of the classes | MNIST, LeNet-5 |
+| `MNIST/fedavg_async_lenet5.toml` | [Asynchronous training](/how-plato-works#asynchronous-training) | MNIST, LeNet-5 |
+| `MNIST/fedavg_cross_silo_lenet5.toml` | [Cross-silo training](/how-plato-works#cross-silo-training) | MNIST, LeNet-5 |
+| `MNIST/fedavg_lenet5_mlx.toml` | [Training with MLX](/guides/mlx), with `--extra mlx` | MNIST, LeNet-5 |
+| `MNIST/fedavg_lenet5_timm.toml` | A learning rate schedule from timm | MNIST, LeNet-5 |
+| `FashionMNIST/fedavg_lenet5.toml` | Federated averaging | Fashion-MNIST, LeNet-5 |
+| `EMNIST/fedavg_lenet5.toml` | Federated averaging | EMNIST, LeNet-5 |
+| `FEMNIST/FedAvg_LeNet.toml` | 3,597 clients, one for each writer | FEMNIST, LeNet-5 |
+| `CIFAR10/fedavg_resnet18.toml` | 1,000 clients, 200 in each round | CIFAR-10, ResNet-18 |
+| `CIFAR10/fedavg_vgg16.toml` | Federated averaging | CIFAR-10, VGG-16 |
+| `CIFAR100/fedavg_resnet18.toml` | Federated averaging | CIFAR-100, ResNet-18 |
+| `CINIC10/fedavg_vgg16.toml` | Federated averaging | CINIC-10, VGG-16 |
+| `TinyImageNet/fedavg_shufflenet.toml` | Federated averaging | Tiny ImageNet, ShuffleNet |
+| `CelebA/fedavg_resnet18.toml` | Federated averaging | CelebA, ResNet-18 |
+| `CelebA/fedavg_gan_dcgan.toml` | A generative model with two networks | CelebA, DCGAN |
+| `Purchase100/fedavg_multilayer.toml` | Federated averaging | Purchase-100, fully connected network |
+| `Texas100/fedavg_multilayer.toml` | Federated averaging | Texas-100, fully connected network |
+| `HuggingFace/fedavg_qwen3_06b_lora.toml` | [LoRA](/guides/lora) | Five short texts, Qwen3-0.6B |
+| `HuggingFace/fedavg_opt_lora.toml` | [LoRA](/guides/lora#more-examples) | Short texts, OPT-125M |
+| `HuggingFace/fedavg_smol_smoltalk_smollm2_135m.toml` | [Full fine-tuning with benchmarks](/guides/lighteval), with `--extra llm_eval` | SmolTalk, SmolLM2-135M |
+
+[Archived examples](/project/archived-examples) lists methods that earlier versions had and where to
+find their code.

@@ -3,4 +3,172 @@ title: "Solve problems"
 description: "Find the cause of an error message or a run that does not finish."
 ---
 
-{/* to be written */}
+Search this page for the message that you see. If it is not here, start with the next section.
+
+## Find the first error
+
+Plato runs in several processes, and the log of all of them goes to the same terminal. When one
+process fails, others stop as well and print errors of their own. The last lines are therefore
+often not the cause. Save the log, and look for the first `Traceback` or `ERROR` in it:
+
+```bash
+uv run plato.py -c configs/MNIST/fedavg_lenet5.toml 2>&1 | tee run.log
+grep -n -m 5 "Traceback\|ERROR" run.log
+```
+
+To make a problem easier to find, copy the config and make the run smaller: one round, two clients
+and [`trainer.max_concurrency = 1`](/configuration/trainer#max_concurrency). `--cpu` shows whether the
+problem has to do with the GPU.
+
+## The run does not start
+
+### Please provide a configuration file using the '-c' option
+
+The command has no config, or the path of the config is wrong. Paths are relative to the folder in
+which you run the command, so run it from the root folder of the repository.
+
+### Address already in use
+
+Another program uses the port of the server, often an earlier run that has not ended. Stop that run
+with Ctrl+C in its terminal, or use another port:
+
+```bash
+uv run plato.py -c configs/MNIST/fedavg_lenet5.toml -p 8010
+```
+
+This command shows which program uses port 8000:
+
+```bash
+lsof -nP -iTCP:8000 -sTCP:LISTEN
+```
+
+### Extras are incompatible with the declared conflicts
+
+The extras `llm_eval` and `ssl` need different versions of the same packages, so they cannot be
+installed together. `--all-extras` does not work for the same reason. Name only the extra that you
+need. [Installation](/install) explains extras.
+
+### ModuleNotFoundError
+
+An example or an extra needs a package that is not installed. Start the example with
+`uv run examples/.../name.py` from the root folder, without `python` in the command: uv then also
+installs the packages of the example. The command for each example is in
+[All examples](/examples).
+
+### The … was retired
+
+The config names a method, model or data set that Plato does not include. The message has a link.
+[Archived examples](/project/archived-examples) says where to find the code.
+
+### FEMNIST clients have no test set
+
+FEMNIST has test data for the server only. Set
+[`clients.do_test = false`](/configuration/clients#do_test).
+
+### … is no longer a server hook
+
+Your own server class defines a method that Plato does not call. Put the aggregation into an
+[aggregation strategy](/extend/servers#aggregation-strategies).
+
+## The run stops
+
+### CUDA out of memory
+
+Too many clients train on one GPU at the same time. Lower
+[`trainer.max_concurrency`](/configuration/trainer#max_concurrency): it is the number of clients for
+each GPU. If one client alone is too large, lower
+[`trainer.batch_size`](/configuration/trainer#batch_size).
+
+If the memory is in use before the run starts, look for processes of an earlier run with
+`nvidia-smi`, and stop that run.
+
+### Worker … disconnected, or Simulated worker … disconnected
+
+A client process ended. The reason is higher up in the log. If there is no error, the operating
+system may have stopped the process because the memory was full. An exit code of -9 points to that.
+Lower `trainer.max_concurrency`.
+
+By default, the whole run stops in this case. With
+[`general.debug = false`](/configuration/general#debug), the other client processes take over the
+clients of the failed one where that is possible.
+
+### Payload exceeds maximum byte limit
+
+The model or the update is larger than the limit for one transfer, 512 MiB by default. In a
+simulation, the message can be `Simulated server payload exceeds byte limit.` Raise
+[`server.max_payload_bytes`](/configuration/server#max_payload_bytes), or send less, for example with
+[LoRA](/guides/lora).
+
+### Server buffered payload byte limit exceeded
+
+The updates that wait for aggregation need more memory than
+[`server.max_buffered_bytes`](/configuration/server#max_buffered_bytes) allows. Raise the limit if the
+machine has the memory. Otherwise, select fewer clients in each round.
+
+### Client payload transfer timed out
+
+An update did not arrive within
+[`server.payload_timeout`](/configuration/server#payload_timeout) seconds, 120 by default. Raise it for
+large models or slow connections.
+
+### Timed out waiting for a device
+
+This happens only with [clients that you start yourself](/guides/separate-machines). All of them have
+left, and none came back within
+[`server.device_wait_timeout`](/configuration/server#device_wait_timeout) seconds, 60 by default. Start
+clients again sooner, or raise the time.
+
+### A client loses its connection
+
+Check first whether the client failed or ran out of memory. A slow transfer can also delay its
+answers to the server. [`server.ping_timeout`](/configuration/server#ping_timeout) is the time that
+the server waits for an answer: 3600 seconds in a simulation, and `server.payload_timeout` plus 30
+seconds with clients that you start yourself. Measure the delay before you change it.
+
+## The results are not what you expect
+
+### The run ends before the last round
+
+The global model reached
+[`trainer.target_accuracy`](/configuration/trainer#target_accuracy) or
+[`trainer.target_perplexity`](/configuration/trainer#target_perplexity). Remove the setting from the
+config to train for all rounds.
+
+### The accuracy is nan
+
+Nobody tests the model. Set [`server.do_test = true`](/configuration/server#do_test) to test the
+global model on the server, or [`clients.do_test = true`](/configuration/clients#do_test) to test on
+the clients.
+
+### Two runs give different results
+
+Set [`server.random_seed`](/configuration/server#random_seed) and
+[`data.random_seed`](/configuration/data#random_seed). They fix which clients are selected and which
+samples each client has. The training itself has a random order of its own, so small differences
+remain. For language models, [LoRA](/guides/lora) describes seeds for the training as well.
+
+### Two runs overwrite each other's files
+
+Runs in the same folder share their models and checkpoints. Give each run a folder of its own with
+[`-b`](/quickstart#options-on-the-command-line).
+
+## Start again with a clean folder
+
+Plato keeps data sets, models, checkpoints and results in the folder `runtime`. If a data set was
+only partly downloaded, delete its folder in `runtime/data` and start the run again.
+
+`uv run cleanup.py` empties every folder named `runtime` in the repository and deletes the Python
+caches.
+
+<Callout type="warn" title="This also deletes your results">
+
+`cleanup.py` does not ask before it deletes. Copy the results and models that you want to keep to
+another place first.
+
+</Callout>
+
+## Ask for help
+
+Open an [issue on GitHub](https://github.com/TL-System/plato/issues) with the command, the config, the
+first error with its traceback, the operating system and the output of `git rev-parse HEAD`. Remove
+access tokens from the config and the log.
