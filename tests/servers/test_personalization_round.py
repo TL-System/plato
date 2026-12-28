@@ -12,16 +12,21 @@ from plato.config import Config
 from tests.servers.test_runtime_review_regressions import _complete, _report
 
 EVERYONE = list(range(1, 11))
+REAL_CLOCK = {
+    "synchronous": False,
+    "minimum_clients_aggregated": 1,
+    "staleness_bound": 10,
+}
 
 
 class Run:
     """Drive the real round logic; only sockets, training and files are replaced."""
 
-    def __init__(self, server_type=None, workers=2, **server_settings):
+    def __init__(self, server_type=None, workers=2, per_round=2, **server_settings):
         from plato.servers import base, fedavg_personalized
 
         Config().clients.total_clients = 10
-        Config().clients.per_round = 2
+        Config().clients.per_round = per_round
         Config().trainer.rounds = 2
         Config().server.random_seed = 5
         for name, value in server_settings.items():
@@ -235,29 +240,86 @@ def test_all_clients_share_the_simulated_uplink(temp_config, synchronous, share)
     asyncio.run(scenario())
 
 
-@pytest.mark.parametrize("max_concurrency", [2, None])
-def test_asynchronous_run_on_the_real_clock_hears_from_every_client_once(
+async def _finish_regular_rounds(run, busy=1):
+    """Answer one client per round while the first `busy` clients keep training."""
+    await run.register()
+    slow = [run.sent.popleft() for _ in range(busy)]
+    for _ in range(2):
+        sid, client_id = run.sent.popleft()
+        await _complete(run.server, sid, client_id)
+        await run.server._periodic_task()
+    return slow
+
+
+@pytest.mark.parametrize("max_concurrency", [3, None])
+def test_real_clock_waits_for_busy_clients_and_drops_their_updates(
     temp_config, max_concurrency
 ):
     if max_concurrency is not None:
         Config().trainer.max_concurrency = max_concurrency
 
     async def scenario():
-        run = Run(synchronous=False, minimum_clients_aggregated=1, staleness_bound=10)
-        await run.register()
-        slow = run.sent.popleft()
-        for _ in range(2):
-            sid, client_id = run.sent.popleft()
-            await _complete(run.server, sid, client_id)
+        run = Run(workers=3, per_round=3, **REAL_CLOCK)
+        slow = await _finish_regular_rounds(run, busy=2)
+        for sid, client_id in slow:
             await run.server._periodic_task()
+            assert run.server.current_round == 2
+            assert not run.sent and len(run.aggregated) == 2
+            await _complete(run.server, sid, client_id)
         assert run.server.current_round == 3
-        # A client that is still busy with a regular round is not selected again.
-        assert slow[1] not in run.server.selected_clients
-        await _complete(run.server, *slow)
-        await run.server._periodic_task()
-        assert not run.closed
+        assert not run.server._queued_payload_bytes
+        assert not run.server.client_payload
+        await run.finish()
+        assert run.closed
+        assert sorted(run.clients(3)) == run.aggregated[2] == EVERYONE
+        assert [len(clients) for clients in run.aggregated] == [1, 1, 10]
+        assert {update.staleness for update in run.server.updates} == {0}
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("busy_since", ["first round", "last regular round"])
+@pytest.mark.parametrize("lost", ["during the wait", "after the wait"])
+def test_worker_lost_around_the_wait_does_not_stop_the_run(
+    temp_config, busy_since, lost
+):
+    Config().trainer.max_concurrency = 2
+    Config.general = SimpleNamespace(debug=False)
+
+    async def scenario():
+        run = Run(**REAL_CLOCK)
+        if busy_since == "first round":
+            slow = (await _finish_regular_rounds(run))[0]
+        else:
+            await run.register()
+            await run.finish(until=2)
+            slow = run.sent.popleft()
+            await _complete(run.server, *run.sent.popleft())
+            await run.server._periodic_task()
+        assert run.server.current_round == 2
+        if lost == "after the wait":
+            await _complete(run.server, *slow)
+            slow = run.sent.popleft()
+        await run.server._client_disconnected(slow[0])
         await run.finish()
         assert run.closed
         assert run.aggregated[2] == EVERYONE
+        again = [slow[1]] if lost == "after the wait" else []
+        assert sorted(run.clients(3)) == sorted(EVERYONE + again)
+
+    asyncio.run(scenario())
+
+
+def test_wait_ends_when_a_busy_device_leaves(temp_config):
+    async def scenario():
+        run = Run(workers=6, disable_clients=True, **REAL_CLOCK)
+        sid, client_id = (await _finish_regular_rounds(run))[0]
+        assert run.server.current_round == 2
+        await run.server._client_disconnected(sid)
+        await run.finish()
+        assert run.closed
+        left = [device for device in range(1, 7) if device != client_id]
+        assert sorted(run.clients(3)) == run.aggregated[2] == left
+        assert len(run.aggregated) == 3
 
     asyncio.run(scenario())
