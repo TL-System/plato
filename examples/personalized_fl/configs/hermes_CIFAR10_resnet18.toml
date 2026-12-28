@@ -13,10 +13,10 @@ per_round = 2
 do_test = true
 random_seed = 1
 
-# Amount to prune (%)
+# Share of the model to prune at a time, from 0 to 1
 pruning_amount = 0.2
 
-# Maximum pruning amount of the entire model (%)
+# Share of the model at which a client stops pruning, from 0 to 1
 pruning_target = 0.5
 
 # Target accuracy of each client's personalized model
