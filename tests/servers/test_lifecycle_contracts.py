@@ -34,6 +34,53 @@ def test_fedbuff_preserves_uniform_research_weighting(temp_config):
     assert result["w"].item() == pytest.approx(3.0)
 
 
+@pytest.mark.parametrize("delay, mixed", [(1, False), (1, True), (2, True)])
+def test_fedbuff_measures_late_updates_from_the_sent_model(temp_config, delay, mixed):
+    from plato.servers import fedavg
+
+    Config().server.synchronous = False
+    Config().server.do_test = False
+    Config().server.staleness_bound = delay
+    Config().trainer.rounds = delay + 1
+    server = fedavg.Server(
+        model=lambda: torch.nn.Linear(1, 1, bias=False),
+        aggregation_strategy=FedBuffAggregationStrategy(),
+    )
+    server.configure()
+    algorithm = server.require_algorithm()
+    algorithm.load_weights({"weight": torch.zeros(1, 1)})
+    server.clients = {1: {"sid": "fast"}, 2: {"sid": "slow"}}
+    server.comm_simulation = False
+    setattr(server, "sio", SimpleNamespace(emit=AsyncMock()))
+    server._send = AsyncMock()
+
+    def report(call, change, samples):
+        sid, sent, client_id = call.args
+        server.training_sids.remove(sid)
+        started = server.training_clients.pop(client_id)["starting_round"]
+        return SimpleNamespace(
+            client_id=client_id,
+            staleness=server.current_round - started,
+            report=SimpleNamespace(num_samples=samples),
+            payload={"weight": sent["weight"] + change},
+        )
+
+    asyncio.run(server._select_clients())
+    fast, slow = server._send.await_args_list
+    for _ in range(delay):
+        server.updates = [report(fast, 1, 1)]
+        asyncio.run(server._aggregate_reports())
+        asyncio.run(server._select_clients())
+        fast = server._send.await_args
+
+    server.updates = [report(slow, 2, 1)]
+    if mixed:
+        server.updates.append(report(fast, 4, 9))
+    asyncio.run(server._aggregate_reports())
+    # Keep each +1 and add either +2 or the unweighted mean of +2 and +4.
+    assert algorithm.extract_weights()["weight"].item() == delay + (3 if mixed else 2)
+
+
 def test_fedasync_actual_example_preserves_staleness_mixing(temp_config):
     path = (
         Path(__file__).resolve().parents[2]
