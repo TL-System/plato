@@ -111,7 +111,7 @@ drops one of the two clusters in every round, also without an attack.
 
 These rules replace the average of FedAvg. You can use one alone or after a filter.
 
-<Setting name="server.secure_aggregation_type" type="text" default="FedAvg">
+<Setting name="server.secure_aggregation_type" type="text" default="none, the average of FedAvg">
 
 How the server combines the updates that are left after the filter. Capital letters do not matter.
 
@@ -180,9 +180,9 @@ change comes from the inverse of the normal distribution. Plato uses the distrib
 size is always between 0.69 and 0.84 standard deviations for up to half of the clients as attackers.
 With 24 attackers among 50 clients, the paper uses 1.75 and Plato 0.83.
 
-**Limits.** The search of `Min-Sum` starts from the wrong point. In most rounds it finds no strength,
-and the attackers send their normal updates. In the others, they send about twice their weights. Do
-not use `Min-Sum` to judge a defense.
+**Limits.** The search of `Min-Sum` starts from whole weights instead of updates. If it finds no
+strength, the attackers send their normal updates. If it finds one, they send values about as large as
+whole weights. The log does not say which of the two happened. Do not use `Min-Sum` to judge a defense.
 
 ### Fang
 
