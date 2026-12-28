@@ -10,8 +10,8 @@ import { RootProvider } from 'fumadocs-ui/provider/tanstack';
 import { lazy, useState } from 'react';
 import { Header } from '@/components/header';
 import { SiteLink } from '@/components/link';
-import { getSiteData } from '@/lib/site-data';
 import appCss from '@/styles/app.css?url';
+import { getSiteData } from '@/utils/site-data';
 
 const Search = lazy(() => import('@/components/search'));
 

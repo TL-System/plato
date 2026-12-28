@@ -1,7 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router';
 import { createFromSource } from 'fumadocs-core/search/server';
-import { searchWords } from '@/lib/search-words';
-import { source } from '@/lib/source';
+import { searchWords } from '@/utils/search-words';
+import { source } from '@/utils/source';
 
 const search = createFromSource(source, {
   tokenizer: searchWords,

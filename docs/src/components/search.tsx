@@ -11,7 +11,7 @@ import {
   SearchDialogOverlay,
   type SharedProps,
 } from 'fumadocs-ui/components/dialog/search';
-import { searchWords } from '@/lib/search-words';
+import { searchWords } from '@/utils/search-words';
 
 const initOrama = () => create({ schema: { _: 'string' }, components: { tokenizer: searchWords } });
 

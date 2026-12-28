@@ -14,13 +14,14 @@ const base = process.env.DOCS_BASE ?? '/plato/docs/';
 /** Files of the group site that this one uses or links to. */
 const OUTSIDE = [base.replace(/[^/]+\/$/, ''), '/plato/fonts/'];
 
+for (const file of ['404.html', 'search.json'])
+  if (!existsSync(join(build, file))) throw new Error(`${file} is missing: the build failed.`);
+
 const problems: string[] = [];
 const pages = globSync('**/*.html', { cwd: build });
 const sources = globSync('content/docs/**/*.mdx', { cwd: root });
 if (pages.length !== sources.length + 1)
   problems.push(`${sources.length} pages and 404.html were written as ${pages.length} files.`);
-for (const file of ['404.html', 'search.json'])
-  if (!existsSync(join(build, file))) problems.push(`${file} is missing.`);
 
 const outside = (path: string) =>
   path === OUTSIDE[0] || (path.startsWith(OUTSIDE[1] ?? '') && path.endsWith('.woff2'));

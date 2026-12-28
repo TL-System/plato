@@ -1,7 +1,7 @@
 import { Moon, Sun } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { SiteLink } from '@/components/link';
-import { GITHUB_URL, PROJECT_URL } from '@/lib/links';
+import { GITHUB_URL, PROJECT_URL } from '@/utils/links';
 
 export function Header({ plain = false }: { plain?: boolean }) {
   return (
