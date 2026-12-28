@@ -3,4 +3,301 @@ title: "Client selection"
 description: "Methods that change which clients train in a round."
 ---
 
-{/* to be written */}
+Without a method from this page, Plato selects the clients of a round at random. Random clients may be slow, or may have data that
+the global model already knows well. These methods give each client a score and select clients with a high score more often.
+
+| Method | Score of a client | When to use it |
+| --- | --- | --- |
+| [AFL](#afl) | The loss of the global model on its data. | You want fewer rounds, and all clients are about equally fast. |
+| [Oort](#oort) | The loss on its data, lower for slow clients. | Training is synchronous, and slow clients hold up the rounds. |
+| [Pisces](#pisces) | The loss on its data, lower for clients that report late. | Training is asynchronous. |
+| [Polaris](#polaris) | The size of its last update and its lateness. | Training is asynchronous, and the clients should send nothing but their updates. |
+
+Each command downloads its dataset on the first run. The log shows the selected clients of each round and the `Global model accuracy`, and
+the server adds a line to the [results file](/configuration/results/) after each round.
+
+Two things are the same for all four methods:
+
+- The scores are not in the checkpoints. After `--resume`, all clients count as new.
+- A part of the selection is random and does not follow [`server.random_seed`](/configuration/server#random_seed). Two runs with the same config file can
+  select different clients.
+
+## AFL
+
+AFL stands for Active Federated Learning. Before a client trains, it measures the loss of the global model on its data and sends the result, its valuation,
+to the server. Clients with a high valuation are selected more often. Use it to reach an accuracy in fewer rounds when the clients have different data.
+
+<MethodInfo
+  code="examples/client_selection/afl"
+  paper="J. Goetz et al. Active Federated Learning. 2019"
+  link="https://arxiv.org/abs/1909.12641"
+  settings="clients.per_round, server.synchronous, server.minimum_clients_aggregated"
+>
+
+```bash
+uv run examples/client_selection/afl/afl.py -c examples/client_selection/afl/afl_FashionMNIST_lenet5.toml
+```
+
+</MethodInfo>
+
+The example trains LeNet-5 on FashionMNIST until the accuracy is 70%, for at most 100 rounds. It runs asynchronously with 10 of 100 clients at
+the same time.
+
+<Setting name="algorithm.alpha1" type="number from 0 to 1" default="0.75">
+
+The share of the clients with the lowest valuations that the selection by valuation leaves out.
+
+</Setting>
+
+<Setting name="algorithm.alpha2" type="number" default="0.01">
+
+How strongly a higher valuation raises the chance of a client. With 0, all clients that are not left out have the same chance.
+
+</Setting>
+
+<Setting name="algorithm.alpha3" type="number from 0 to 1" default="0.1">
+
+The share of the selected clients that the server draws at random from all others.
+
+</Setting>
+
+The valuation is the sum of the losses of all samples, divided by the square root of the number of samples. With the same mean loss, a client with four times as many
+samples has twice the valuation.
+
+A valuation changes only when the client trains again or when the client is among those left out. A client that is left out loses its valuation. After that, only the
+random part can select it, until it has trained again.
+
+**Differences from the paper.** The paper suggests differential privacy for the valuations and other ways to compute them. Plato has neither, so the server
+sees the exact valuation of each client.
+
+## Oort
+
+Oort multiplies two scores: how much the global model can learn from a client's data, and how fast the client is. It also tries clients that have not trained
+yet. The paper describes it for synchronous training; in Plato, it also works in asynchronous training.
+
+<MethodInfo
+  code="examples/client_selection/oort"
+  paper="F. Lai et al. Oort: Efficient Federated Learning via Guided Participant Selection. OSDI 2021"
+  link="https://www.usenix.org/system/files/osdi21-lai.pdf"
+  settings="clients.per_round, clients.total_clients, server.synchronous"
+>
+
+```bash
+uv run examples/client_selection/oort/oort.py -c examples/client_selection/oort/oort_MNIST_lenet5.toml
+```
+
+</MethodInfo>
+
+The example trains LeNet-5 on MNIST for two rounds, with 2 of 10 clients in each round.
+
+<Setting name="server.exploration_factor" type="number from 0 to 1" required>
+
+The share of the selected clients that have not trained yet. The example uses 0.9.
+
+</Setting>
+
+<Setting name="server.desired_duration" type="number of seconds" required>
+
+The training time that you want for a round. A client that needs longer gets a lower score. The example uses 50.
+
+</Setting>
+
+<Setting name="server.penalty" type="number" required>
+
+How strongly slowness lowers the score. The score is multiplied by the desired duration divided by the client's training time, to the power of this value. The
+example uses 2.
+
+</Setting>
+
+<Setting name="server.step_window" type="integer" required>
+
+The number of rounds in which the server adds up the scores. If the sum is lower than in the same number of rounds before, the server raises the desired duration by its first
+value, so that slower clients get a chance. The example uses 2.
+
+</Setting>
+
+<Setting name="server.cut_off" type="number from 0 to 1" default="0.95">
+
+If the server needs $k$ clients by score, it draws them from all clients whose score is higher than this share of the $k$-th best score.
+
+</Setting>
+
+<Setting name="server.blacklist_num" type="integer" default="10">
+
+A client that was selected more often than this is not selected again.
+
+</Setting>
+
+**Differences from the paper.**
+
+- The share of new clients stays the same. In the paper, it starts at 0.9 and falls in every round.
+- New clients are drawn at random. The paper prefers fast ones.
+- A client that was not selected for a long time gets a bonus in the paper, and the bonus grows while it waits. In Plato, the score changes only when the client
+  reports.
+- The paper limits very high scores, so that a client with wrong data cannot win every round. Plato does not.
+
+**Limits.** Raise `server.blacklist_num` for a long run, or if `clients.per_round` is a large share of `clients.total_clients`. If every client was selected too often, no client is left, and
+the server waits without end. With 10 clients, two in each round and the default of 10, this happens after about 55 rounds.
+The loss is always cross-entropy, whatever `trainer.loss_criterion` says.
+
+## Pisces
+
+Pisces is made for asynchronous training. It scores a client by the loss on its data and by how late its last reports were, because a late update helps the global
+model less. The server also gives late updates a lower weight. Use it when a few slow clients have useful data that you do not want to lose.
+
+<MethodInfo
+  code="examples/client_selection/pisces"
+  paper="Z. Jiang et al. Pisces: Efficient Federated Learning via Guided Asynchronous Training. SoCC 2022"
+  link="https://arxiv.org/abs/2206.09264"
+  settings="clients.per_round, server.synchronous, server.minimum_clients_aggregated, server.staleness_bound"
+>
+
+```bash
+uv run --package pisces examples/client_selection/pisces/pisces.py -c examples/client_selection/pisces/pisces_MNIST_lenet5.toml
+```
+
+</MethodInfo>
+
+The example trains LeNet-5 on MNIST for five rounds, with 20 of 200 clients at the same time. The option `--package pisces` installs scikit-learn, which this
+example needs.
+
+<Setting name="server.exploration_factor" type="number from 0 to 1" default="0.3">
+
+The chance that a selected client is one that has not trained yet. In the first round, all clients are new.
+
+</Setting>
+
+<Setting name="server.exploration_decaying_factor" type="number from 0 to 1" default="0.99">
+
+The server multiplies `server.exploration_factor` by this value each time it selects clients.
+
+</Setting>
+
+<Setting name="server.min_explore_factor" type="number from 0 to 1" default="0.1">
+
+The lowest value that `server.exploration_factor` can reach.
+
+</Setting>
+
+<Setting name="server.staleness_factor" type="number" default="1.0">
+
+How strongly lateness lowers the score of a client and the weight of its update. Both are divided by $(s + 1)$ to the power of this value, where $s$ is how many rounds late the
+client was in its last reports.
+
+</Setting>
+
+<Setting name="server.history_window" type="integer" default="5">
+
+How many of the last reports of a client count for its lateness.
+
+</Setting>
+
+<Setting name="server.speed_penalty_factor" type="number" default="0.5">
+
+How strongly a long training time lowers the score. It has the full effect when the server replaces a few clients, and no effect when it selects all `clients.per_round`
+clients at once.
+
+</Setting>
+
+<Setting name="server.robustness" type="true or false" default="false">
+
+Whether the server looks for clients with an unusual score and stops selecting them.
+
+</Setting>
+
+<Setting name="server.reliability_credit_initial" type="integer" default="5">
+
+How often a client may be unusual before the server stops selecting it. Used with `robustness = true`.
+
+</Setting>
+
+<Setting name="server.augmented_factor" type="integer" default="5">
+
+The server compares the scores of clients that started from the last global models. This is the number of these models. Used with `robustness = true`.
+
+</Setting>
+
+<Setting name="server.threshold_factor" type="number" default="1.0">
+
+The search starts when there are at least this many times `clients.per_round` reports. Used with `robustness = true`.
+
+</Setting>
+
+The score is the number of samples times the loss in the first epoch of the client's training, lowered by its lateness and its training time. The weight of an update is the client's share of the samples, lowered by its lateness. The weights are not scaled to a sum of 1, so late updates also make the
+step of the global model smaller.
+
+**Differences from the paper.** The paper adjusts how long the server waits between two aggregations, so that no update is too late. Plato does not: set
+`server.minimum_clients_aggregated` and `server.staleness_bound` instead. The training time lowers the score in Plato, as in the code of the authors; the formula in the paper has only the
+lateness. For `robustness`, the paper compares the losses of the clients, and Plato compares their scores, which also contain the number of samples.
+
+**Limits.** Leave `server.robustness` off. With it, the server also stops selecting clients with correct data, because it takes scores for unusual if they differ by more than
+0.5, and the scores of normal clients usually differ by more than that.
+
+## Polaris
+
+Polaris solves an optimization problem to find the chance of each client. A client with a large last update gets a higher chance, and a client that reports late gets a lower one. The clients send nothing extra, so
+Polaris works with every way of aggregation.
+
+<MethodInfo
+  code="examples/client_selection/polaris"
+  paper="Y. Kang, B. Li. Polaris: Accelerating Asynchronous Federated Learning with Client Selection. IEEE Trans. Cloud Computing 2024"
+  link="https://iqua.ece.toronto.edu/papers/ykang-tcc24.pdf"
+  settings="clients.per_round, server.synchronous, server.minimum_clients_aggregated, server.staleness_bound"
+>
+
+```bash
+uv run --package polaris examples/client_selection/polaris/polaris.py -c examples/client_selection/polaris/polaris_FEMNIST_LeNet5.toml
+```
+
+</MethodInfo>
+
+The example trains LeNet-5 on FEMNIST for 150 rounds, with 20 of 200 clients at the same time. The option `--package polaris` installs the
+packages cvxopt and mosek. You do not need a license for Mosek: the package must be installed, but cvxopt solves the problem with its own solver.
+
+<Fold title="If uv has to build cvxopt on macOS">
+
+uv downloads a ready cvxopt for Linux, Windows, and macOS 15 or later. On an older macOS, it builds cvxopt from its source code and needs these libraries:
+
+```bash
+brew install suite-sparse gsl glpk fftw
+```
+
+If the build stops with `fatal error: 'umfpack.h' file not found`, set these variables and run the command again:
+
+```bash
+export CVXOPT_BUILD_GLPK=0
+export CVXOPT_BUILD_FFTW=0
+export CVXOPT_BUILD_GSL=0
+export CVXOPT_BUILD_DSDP=0
+export CVXOPT_SUITESPARSE_LIB_DIR=/opt/homebrew/opt/suite-sparse/lib
+export CVXOPT_SUITESPARSE_INC_DIR=/opt/homebrew/opt/suite-sparse/include/suitesparse
+```
+
+</Fold>
+
+<Setting name="server.polaris_beta" type="number" default="1.0">
+
+A higher value favors clients with large updates more.
+
+</Setting>
+
+<Setting name="server.polaris_staleness_weight" type="number" default="1.0">
+
+A higher value avoids late clients more.
+
+</Setting>
+
+<Setting name="server.polaris_alpha" type="number" default="10.0">
+
+A client that has not trained yet counts as if its update had this many times the average size.
+
+</Setting>
+
+The server averages the updates by the number of samples, as in FedAvg.
+
+**Differences from the paper.** For client $i$, let $q_i$ be the chance, $p_i$ its share of the samples, $G_i$ the size of its update and $\tau_i$ its lateness. The paper minimizes
+$\sum_i p_i^2 G_i^2 / q_i + A \sum_i p_i^2 q_i \tau_i G_i$. Plato uses $e^{-q_i}$ in place of $1/q_i$, $e^{q_i}$ in place of $q_i$, and $\tau_i^2$ in place of $\tau_i$. With the same updates, a client with a
+large update therefore gets a higher chance than in the paper.
+
+**Limits.** Only layers with `conv` in their name count for the size of an update. If the model has no such layer, all clients count as equally useful, and only their lateness and number of
+samples make a difference.
