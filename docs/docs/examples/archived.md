@@ -19,6 +19,10 @@ datasets.
 | <a id="anycostfl-vit"></a>[AnyCostFL ViT][anycostfl-vit] | The local transformer was a separate model implementation. Maintenance focused on the variable-width ResNet. | AnyCostFL `example_ResNet.toml`. | [`6311960c`][last-search] ([`477f2f1b`][search]) |
 | <a id="fedrolex-vit"></a>[FedRolex ViT][fedrolex-vit] | The rolling submodel experiment had its own transformer branch. Maintenance focused on ResNet. | FedRolex `example_ResNet.toml`. | [`6311960c`][last-search] ([`477f2f1b`][search]) |
 | <a id="heterofl-mobilenetv3"></a>[HeteroFL MobileNetV3][heterofl-mobilenetv3] | This custom heterogeneous model lacked a dedicated training recipe. | HeteroFL `heterofl_resnet18_dynamic.toml`. | [`6311960c`][last-search] ([`477f2f1b`][search]) |
+| <a id="moco"></a>[MoCoV2][moco] ([config][moco-config]) | A momentum encoder supplied a queue of negative examples. SimCLR covers the contrastive baseline without a separate queue. | [SimCLR](<algorithms/9. Personalized Federated Learning Algorithms based on Self-Supervised Learning.md#simclr>) | [`8c7044fc`][last-ssl] ([`ebbfaf60`][ssl-source]) |
+| <a id="simsiam"></a>[SimSiam][simsiam] ([config][simsiam-config]) | A stop-gradient prediction loss aligned pairs of views. BYOL covers the same baseline comparison without negative pairs. | [BYOL](<algorithms/9. Personalized Federated Learning Algorithms based on Self-Supervised Learning.md#byol>) | [`8c7044fc`][last-ssl] |
+| <a id="swav"></a>[SwAV][swav] ([config][swav-config]) | Clients predicted cluster assignments across views. Plato now uses Calibre for federated experiments with prototypes. | [Calibre](<algorithms/9. Personalized Federated Learning Algorithms based on Self-Supervised Learning.md#calibre>) | [`8c7044fc`][last-ssl] |
+| <a id="smog"></a>[SMoG][smog] ([config][smog-config]) | This image baseline grouped representations in a memory bank. Its grouping logic added a separate training path without changing federated aggregation. | [Calibre](<algorithms/9. Personalized Federated Learning Algorithms based on Self-Supervised Learning.md#calibre>) | [`8c7044fc`][last-ssl] ([`ebbfaf60`][ssl-source]) |
 | <a id="fei"></a>[FEI][fei] | The RL experiment computed state correlations that disagreed with the published gradient definitions. | None. | [`e81248da`][last-fei] ([`3d4e08b2`][fei-source]) |
 | <a id="rl-utils"></a>[Server-side RL utilities][rl-utils] (`rl` extra) | This old, separate interface used DDPG, SAC or TD3 to weight client updates on the server. It relied on a retired aggregation hook and did not train policies on clients. | For custom weights, use an [aggregation strategy](../references/servers.md#migrating-from-hook-overrides). For standalone RL, use [Gymnasium](https://gymnasium.farama.org/) environments with [Stable-Baselines3](https://stable-baselines3.readthedocs.io/en/master/guide/algos.html). | [`4e5d6ec4`][last-rl-utils] ([`ebbfaf60`][rl-snapshot]) |
 | <a id="adahessian"></a>[AdaHessian unlearning][adahessian] | A single second-order retraining recipe required a separate optimizer dependency. | [Adam retraining](<algorithms/4. Federated Unlearning.md>) uses a different optimizer. | [`c1359992`][recipes] |
@@ -71,6 +75,16 @@ For new extensions, start with the [client guide](../references/clients.md).
 [anycostfl-vit]: https://github.com/TL-System/plato/tree/retired-sources-2026-12/archives/retired/anycostfl-vit/original/examples/model_search/anycostfl
 [fedrolex-vit]: https://github.com/TL-System/plato/tree/retired-sources-2026-12/archives/retired/fedrolex-vit/original/examples/model_search/fedrolex
 [heterofl-mobilenetv3]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/archives/retired/heterofl-mobilenetv3/original/examples/model_search/heterofl/mobilenetv3.py
+[moco]: https://github.com/TL-System/plato/tree/retired-sources-2026-12/examples/ssl/moco
+[moco-config]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/examples/ssl/configs/mocov2_CIFAR10_resnet18.toml
+[simsiam]: https://github.com/TL-System/plato/tree/retired-sources-2026-12/examples/ssl/simsiam
+[simsiam-config]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/examples/ssl/configs/simsiam_CIFAR10_resnet18.toml
+[swav]: https://github.com/TL-System/plato/tree/retired-sources-2026-12/examples/ssl/swav
+[swav-config]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/examples/ssl/configs/swav_CIFAR10_resnet18.toml
+[smog]: https://github.com/TL-System/plato/tree/retired-sources-2026-12/examples/ssl/smog
+[smog-config]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/examples/ssl/configs/smog_CIFAR10_resnet18.toml
+[last-ssl]: https://github.com/TL-System/plato/commit/8c7044fc1aaff8b6e50f09f0257989ca48710bf7
+[ssl-source]: https://github.com/TL-System/plato/commit/ebbfaf6043ac1e165d6358a3cd4c79cd0884b190
 [fei]: https://github.com/TL-System/plato/tree/retired-sources-2026-12/archives/retired/fei/original/examples/reinforcement_learning/fei
 [rl-utils]: https://github.com/TL-System/plato/tree/retired-sources-2026-12/plato/utils/reinforcement_learning
 [adahessian]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/archives/retired/adahessian/original/examples/unlearning/fedunlearning/fedunlearning_adahessian_MNIST_lenet5.toml

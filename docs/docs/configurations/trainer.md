@@ -184,7 +184,6 @@ below describe the PyTorch path unless stated otherwise. See
     - `DINOLoss`
     - `PMSNCustomLoss`
     - `PMSNLoss`
-    - `SwaVLoss`
     - `TiCoLoss`
     - `VICRegLoss`
     - `VICRegLLoss`
@@ -193,11 +192,10 @@ below describe the PyTorch path unless stated otherwise. See
     !!! note "Optional dependency"
         Install the `ssl` extra to use Lightly loss functions. For a symmetric
         loss, average `NegativeCosineSimilarity` over the two view assignments
-        as in SimSiam. Lightly 1.6 removed `SymNegCosineSimilarityLoss`.
+        as in BYOL. Lightly 1.6 removed `SymNegCosineSimilarityLoss`.
 
         For `NTXentLoss`, set `parameters.loss_criterion.memory_bank_size` to
         `[capacity, projection_out_dim]` for a memory bank or `0` to disable it.
-        The MoCoV2 example stores 4096 projections of width 256.
 
 !!! example "global_lr_scheduler"
     By default, each round restarts the schedule at zero for `epochs` local

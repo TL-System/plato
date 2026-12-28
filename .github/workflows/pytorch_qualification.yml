@@ -128,10 +128,10 @@ jobs:
       - name: Self-supervised learning with Lightly
         timeout-minutes: 10
         env:
-          UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/plato-smog
+          UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/plato-calibre
         run: |
           set -euo pipefail
-          uv run --locked --package smog --group test python -m pytest \
+          uv run --locked --package calibre --group test python -m pytest \
             tests/trainers/ssl_runtime.py -ra --junitxml=ci-artifacts/ssl.xml \
             2>&1 | tee ci-artifacts/ssl.log
 
