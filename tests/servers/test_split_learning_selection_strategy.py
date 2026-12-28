@@ -162,6 +162,75 @@ def test_split_server_keeps_trained_layers_tests_and_advances(
     assert server.choose_clients([1, 2], 1) != first
 
 
+@pytest.mark.parametrize("others", [[], [2]])
+def test_lost_client_restarts_its_turn(
+    temp_config, fake_datasource_cls, monkeypatch, others
+):
+    """A device that comes back must not get gradients it has already used."""
+    from plato.servers.split_learning import Server
+
+    config = temp_config
+    config.clients.update(per_round=1, iteration=2)
+    config.server.update(disable_clients=True, do_test=False)
+    config.trainer.type = config.algorithm.type = "split_learning"
+    server = Server(model=TwoLayers, datasource=fake_datasource_cls)
+    server.configure()
+    server.clients = {f"device-{i}": i for i in [1, 3, *others]}
+    assigned = []
+
+    async def assign(sid, client_id):
+        assigned.append(client_id)
+
+    monkeypatch.setattr(server, "_send_assignment", assign)
+    monkeypatch.setattr(server, "_wait_for_device", lambda: None)
+    monkeypatch.setattr(
+        server.client_selection_strategy, "_shuffle_clients", lambda pool, _: [*pool]
+    )
+
+    context = ClientContext()
+    context.client_id = 1
+    context.sampler = Partition()
+    context.trainset = TensorDataset(torch.randn(8, 3), torch.arange(8) % 2)
+    model = TwoLayers()
+    context.trainer = Trainer(model=model)
+    context.trainer.set_client_id(1)
+    context.algorithm = Algorithm(context.trainer)
+    client = SplitLearningTrainingStrategy()
+    client.setup(context)
+
+    def exchange(arrives=True):
+        client.load_payload(context, server.customize_server_payload(None))
+        report, payload = asyncio.run(client.train(context))
+        if arrives:
+            asyncio.run(
+                server.aggregation_strategy.aggregate_weights(
+                    [SimpleNamespace(report=report)], {}, [payload], server.context
+                )
+            )
+        return report.type
+
+    asyncio.run(server._select_clients())
+    assert [exchange(), exchange(), exchange(arrives=False)][-1] == "weights"
+
+    # A device that only waits for its turn leaves first, then the one that trains.
+    asyncio.run(server._client_disconnected("device-3"))
+    assert server.phase == "gradient"
+    asyncio.run(server._client_disconnected("device-1"))
+    assert assigned == [1, *others]
+
+    server.clients["device-1"] = 1
+    assert [exchange(), exchange(), exchange()] == ["features", "features", "weights"]
+
+    # In its next turn it leaves before it can apply a gradient.
+    layers = model.front.state_dict()
+    trained = {name: value.clone() for name, value in layers.items()}
+    assert exchange() == "features"
+    server.selected_clients = [1]
+    asyncio.run(server._client_disconnected("device-1"))
+    assert exchange() == "features"
+    torch.testing.assert_close(layers, trained, rtol=0, atol=0)
+
+
 class TwoLayers(nn.Module):
     layers = ["front", "back"]
     cut_layer = "front"

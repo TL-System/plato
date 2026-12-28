@@ -71,6 +71,13 @@ class Server(fedavg.Server):
             return (None, "prompt")
         return (trainer.get_gradients(), "gradients")
 
+    async def _client_disconnected(self, sid):
+        """Give up the turn of a lost client: it may have used the last gradients."""
+        if self.clients.get(sid) in self.selected_clients:
+            self.phase = "prompt"
+            self.next_client = True
+        await super()._client_disconnected(sid)
+
     async def _evaluate_model(self) -> None:
         """Test the assembled model once before scheduling another client."""
         if self.phase != "prompt":

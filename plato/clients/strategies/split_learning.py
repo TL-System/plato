@@ -69,7 +69,7 @@ class SplitLearningTrainingStrategy(TrainingStrategy):
         contexts = state["contexts"]
 
         if client_id in contexts:
-            weights, sampler = contexts.pop(client_id)
+            weights, sampler = contexts[client_id]
             context.algorithm.load_weights(weights)
             state["static_sampler"] = sampler
             return
@@ -131,7 +131,8 @@ class SplitLearningTrainingStrategy(TrainingStrategy):
     def _handle_prompt(
         self, context: ClientContext, state: dict[str, Any]
     ) -> tuple[Any, Any]:
-        """Respond to a prompt by performing feature extraction."""
+        """Start a turn, also if the server gave up the last one."""
+        state["iter_left"] = state["iterations"]
         sampler = context.sampler
         num_samples = sampler.num_samples() if sampler is not None else 0
         context.trainer.start_turn(context.current_round, num_samples)

@@ -52,6 +52,8 @@ class SplitLearningSequentialSelectionStrategy(ClientSelectionStrategy):
             request_next_client = getattr(server, "next_client", True)
 
         if request_next_client or current_client is None:
+            # Devices can disconnect while they wait for their turn.
+            client_queue[:] = [c for c in client_queue if c in clients_pool]
             # Refresh queue if exhausted.
             if not client_queue:
                 client_queue.extend(self._shuffle_clients(clients_pool, context))
