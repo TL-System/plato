@@ -359,7 +359,7 @@ def oblivion_min_max_attack(
 
     # Search for lambda such that its maximum distance from any other gradient is bounded
     lambda_value = torch.Tensor([50.0]).float()
-    threshold = 1  # e-3 #1e-5
+    threshold = 1e-5
     lambda_step = lambda_value
     lambda_succ = 0
 

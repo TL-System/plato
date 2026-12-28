@@ -164,7 +164,7 @@ def test_oblivion_replaces_the_attackers_weights(oblivion, name):
     assert all(torch.equal(weight, poisoned[0]) for weight in poisoned)
 
 
-@pytest.mark.parametrize("name", ["Oblivion-minsum"])
+@pytest.mark.parametrize("name", ["Oblivion-minmax", "Oblivion-minsum"])
 def test_oblivion_finds_a_strength_below_the_spread(oblivion, name):
     mean, poisoned = oblivion(name)
     # Without a strength, the attackers send the plain mean of their updates.
