@@ -393,21 +393,26 @@ class DataSource(base.DataSource):
         if self.label_strategy != "assistant_only":
             raise ValueError(f"Unsupported chat label strategy: {self.label_strategy}")
 
-        if not hasattr(self.tokenizer, "apply_chat_template"):
-            raise AttributeError(
-                "Tokenizer must expose apply_chat_template() for chat_sft preprocessing."
-            )
-
         labels = [-100] * len(input_ids)
         previous_length = 0
-        for index, message in enumerate(messages):
-            rendered = self.tokenizer.apply_chat_template(
-                messages[: index + 1],
-                tokenize=True,
-                add_generation_prompt=False,
-            )
-            rendered_ids, _ = _normalize_chat_template_output(rendered)
-            current_length = min(len(rendered_ids), len(input_ids))
+        for index, message in enumerate(messages, start=1):
+            current_length = len(input_ids)
+            if index < len(messages):
+                rendered = self.tokenizer.apply_chat_template(
+                    messages[:index], tokenize=True, add_generation_prompt=False
+                )
+                prefix, _ = _normalize_chat_template_output(rendered)
+                current_length = len(prefix)
+                if (
+                    current_length < previous_length
+                    or prefix != input_ids[:current_length]
+                ):
+                    name = getattr(self.tokenizer, "name_or_path", None)
+                    raise ValueError(
+                        f"Chat template for {name or type(self.tokenizer).__name__} "
+                        "rewrites conversation history. Cannot safely determine "
+                        "assistant_only labels."
+                    )
             if message.get("role") == "assistant":
                 labels[previous_length:current_length] = input_ids[
                     previous_length:current_length
@@ -416,7 +421,7 @@ class DataSource(base.DataSource):
         return labels
 
     def preprocess_chat_sft(self, dataset_split):
-        """Tokenize chat-style supervision examples one conversation at a time."""
+        """Tokenize conversations only when the sampler requests their rows."""
         if self.pack_sequences:
             raise NotImplementedError(
                 "chat_sft preprocessing does not support pack_sequences=true."
@@ -426,18 +431,23 @@ class DataSource(base.DataSource):
                 "Tokenizer must expose apply_chat_template() for chat_sft preprocessing."
             )
 
-        column_names_raw = getattr(dataset_split, "column_names", None)
-        if not isinstance(column_names_raw, list):
-            raise AttributeError("Chat split must expose 'column_names'.")
-        remove_columns = [str(name) for name in column_names_raw]
-        max_seq_length = self._chat_max_seq_length()
-        messages_field = self.messages_field
+        return dataset_split.with_transform(
+            self._tokenize_chat_batch, columns=[self.messages_field]
+        )
 
-        def tokenize_chat_example(example: dict[str, Any]) -> dict[str, list[int]]:
-            messages = example[messages_field]
+    def _tokenize_chat_batch(
+        self, batch: dict[str, Any]
+    ) -> dict[str, list[list[int]]]:
+        max_length = self._chat_max_seq_length()
+        result: dict[str, list[list[int]]] = {
+            "input_ids": [],
+            "attention_mask": [],
+            "labels": [],
+        }
+        for messages in batch[self.messages_field]:
             if not isinstance(messages, list):
                 raise TypeError(
-                    f"Expected a list of messages under '{messages_field}'."
+                    f"Expected a list of messages under '{self.messages_field}'."
                 )
 
             rendered = self.tokenizer.apply_chat_template(
@@ -448,31 +458,12 @@ class DataSource(base.DataSource):
             input_ids, attention_mask = _normalize_chat_template_output(rendered)
             labels = self._build_chat_labels(messages, input_ids)
 
-            if len(input_ids) > max_seq_length:
-                input_ids = input_ids[-max_seq_length:]
-                labels = labels[-max_seq_length:]
-                if attention_mask is not None:
-                    attention_mask = attention_mask[-max_seq_length:]
-
             if attention_mask is None:
                 attention_mask = [1] * len(input_ids)
-            return {
-                "input_ids": input_ids,
-                "attention_mask": attention_mask,
-                "labels": labels,
-            }
-
-        training_args = cast(TrainingArguments, self.training_args)
-        with training_args.main_process_first(desc="chat sft preprocessing"):
-            tokenized = dataset_split.map(
-                tokenize_chat_example,
-                num_proc=None,
-                remove_columns=remove_columns,
-                load_from_cache_file=True,
-                desc="Running chat template preprocessing",
-            )
-
-        return tokenized
+            result["input_ids"].append(input_ids[-max_length:])
+            result["attention_mask"].append(attention_mask[-max_length:])
+            result["labels"].append(labels[-max_length:])
+        return result
 
     def preprocess_data(self, datasets):
         """Backward-compatible alias for the legacy corpus LM preprocessing path."""

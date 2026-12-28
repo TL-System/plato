@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import pickle
 from types import SimpleNamespace
 
 import pytest
@@ -21,6 +22,9 @@ class DummyChatTokenizer:
 
     role_ids = {"system": 71, "user": 72, "assistant": 73}
 
+    def __init__(self):
+        self.seen = set()
+
     def apply_chat_template(
         self,
         messages,
@@ -36,6 +40,7 @@ class DummyChatTokenizer:
 
         tokens = []
         for message in messages:
+            self.seen.add(message["content"])
             tokens.append(self.role_ids[message["role"]])
             tokens.extend(100 + ord(char) for char in message["content"])
             tokens.append(0)
@@ -304,7 +309,7 @@ def test_huggingface_corpus_mode_keeps_legacy_default_block_size(
     assert datasource.block_size == 128
 
 
-def test_chat_sft_preprocesses_messages_without_corpus_concatenation(
+def test_chat_sft_tokenizes_only_requested_conversations(
     temp_config, monkeypatch
 ):
     from plato.datasources import huggingface as huggingface_datasource
@@ -371,10 +376,45 @@ def test_chat_sft_preprocesses_messages_without_corpus_concatenation(
     trainset = datasource.require_trainset()
 
     assert trainset.num_rows == 2
+    assert datasource.tokenizer.seen == set()
     example = trainset[0]
+    assert datasource.tokenizer.seen == {"u", "a"}
     assert set(example) == {"input_ids", "attention_mask", "labels"}
     assert len(example["input_ids"]) == len(example["attention_mask"])
     assert len(example["input_ids"]) == len(example["labels"])
+
+    # With max_concurrency, the training worker receives a pickled dataset.
+    restored = pickle.loads(pickle.dumps(trainset))
+    batch = restored[[1, 0]]
+    assert batch["input_ids"] == [restored[1]["input_ids"], example["input_ids"]]
+    assert batch["labels"][1] == example["labels"]
+
+
+def test_chat_sft_rejects_rewritten_history_and_names_template():
+    from plato.datasources.huggingface import DataSource
+
+    class RewritingTokenizer(DummyChatTokenizer):
+        name_or_path = "example/rewriting-template"
+
+        def apply_chat_template(self, messages, **kwargs):
+            ids = super().apply_chat_template(messages, **kwargs)
+            if len(messages) == 2:
+                # The template adds a suffix only to the latest assistant turn.
+                ids.extend([1, 2])
+            return ids
+
+    data = DataSource.__new__(DataSource)
+    data.tokenizer = RewritingTokenizer()
+    data.label_strategy = "assistant_only"
+    messages = [
+        {"role": "user", "content": "u"},
+        {"role": "assistant", "content": "a"},
+        {"role": "user", "content": "v"},
+        {"role": "assistant", "content": "b"},
+    ]
+    ids = data.tokenizer.apply_chat_template(messages, tokenize=True)
+    with pytest.raises(ValueError, match="example/rewriting-template.*history"):
+        data._build_chat_labels(messages, ids)
 
 
 def test_chat_sft_masks_non_assistant_tokens_with_minus_100(temp_config, monkeypatch):
@@ -398,6 +438,8 @@ def test_chat_sft_masks_non_assistant_tokens_with_minus_100(temp_config, monkeyp
                         [
                             {"role": "user", "content": "u"},
                             {"role": "assistant", "content": "a"},
+                            {"role": "user", "content": "v"},
+                            {"role": "assistant", "content": "b"},
                         ]
                     ]
                 }
@@ -437,7 +479,9 @@ def test_chat_sft_masks_non_assistant_tokens_with_minus_100(temp_config, monkeyp
     example = datasource.require_trainset()[0]
 
     assert example["labels"][:3] == [-100, -100, -100]
-    assert example["labels"][3:] == example["input_ids"][3:]
+    assert example["labels"][3:6] == example["input_ids"][3:6]
+    assert example["labels"][6:9] == [-100, -100, -100]
+    assert example["labels"][9:] == example["input_ids"][9:]
 
 
 def test_chat_sft_honors_max_seq_length_and_messages_field(temp_config, monkeypatch):
