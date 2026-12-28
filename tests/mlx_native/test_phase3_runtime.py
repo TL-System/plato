@@ -2,6 +2,7 @@
 
 import asyncio
 import copy
+from pathlib import Path
 from typing import cast
 
 import mlx.core as mx
@@ -10,6 +11,7 @@ import pytest
 
 from plato.algorithms.mlx_fedavg import Algorithm
 from plato.callbacks.server import ServerCallback
+from plato.config import Config
 from plato.models.mlx.lenet5 import LeNet5
 from plato.processors.safetensor_decode import Processor as Decode
 from plato.processors.safetensor_encode import Processor as Encode
@@ -237,6 +239,16 @@ def paired_reference(first, second):
     return (first.astype(np.float64) * 0.25 + second.astype(np.float64) * 0.75).astype(
         first.dtype
     )
+
+
+@pytest.mark.parametrize("options", [{}, {"max_concurrency": 1}])
+def test_native_training_leaves_no_client_model_file(tmp_path, options):
+    with native_config(tmp_path, **options):
+        trainer = ComposableMLXTrainer(model=LeNet5)
+        trainer.set_client_id(1)
+        trainer.train(dataset(), list(range(8)))
+        root = Path(Config.params["model_path"])
+        assert [path.name for path in root.glob("*")] == []
 
 
 def test_native_checkpoint_codec_prediction_equality_and_next_update(tmp_path):

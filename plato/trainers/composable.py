@@ -414,11 +414,13 @@ class ComposableTrainer(base.Trainer):
             process_config = {**config, "_defer_strategy_commit": True}
             self.train_model(process_config, trainset, sampler, **kwargs)
             model_finished = True
-            model_name = Config().trainer.model_name
-            filename = checkpoint_name(
-                model_name, self.client_id, config["run_id"], suffix=".safetensors"
-            )
-            self.save_model(filename)
+            if "max_concurrency" in config:
+                # The client process loads the model that this process trained.
+                model_name = Config().trainer.model_name
+                filename = checkpoint_name(
+                    model_name, self.client_id, config["run_id"], suffix=".safetensors"
+                )
+                self.save_model(filename)
             token = config.get("worker_state_token")
             if token is not None and self.model_update_strategy.requires_worker_state:
                 state = {

@@ -127,6 +127,8 @@
 
     Default value: `<base_path>/models/pretrained`, where `<base_path>` is specified in the `general` section.
 
+    After a run, the final model is in this folder. The clients' last models are not kept, but with `server.request_update = true` saved epochs of some clients stay there.
+
 !!! example "checkpoint_path"
     The path to temporary checkpoints used for resuming the training session.
 

@@ -1344,10 +1344,6 @@ class ComposableMLXTrainer(base.Trainer):
         self.train_model(config, trainset, sampler, **kwargs)
         toc = time.perf_counter()
 
-        model_name = Config().trainer.model_name
-        filename = f"{model_name}_{self.client_id}_{config['run_id']}.safetensors"
-        self.save_model(filename)
-
         training_time = toc - tic
         return training_time
 
