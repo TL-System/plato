@@ -286,16 +286,14 @@ class HuggingFaceTrainingStepStrategy(TrainingStepStrategy):
         """Account for accumulation, including a partial final window."""
         return math.ceil(batches / max(self.gradient_accumulation_steps, 1))
 
-    def _normalize_partial_window(self, optimizer, context: TrainingContext) -> None:
-        """Average a tail window over its actual number of microbatches."""
-        counter = int(context.state.get("grad_accum_counter", 0))
-        accumulation_steps = self.get_accumulation_steps(context)
-        if 0 < counter < accumulation_steps:
-            correction = accumulation_steps / counter
+    def _average_gradients(self, optimizer, context: TrainingContext) -> None:
+        """Average the summed gradients over the window's target tokens."""
+        tokens = context.state.get("grad_accum_loss_count", 0)
+        if self.get_accumulation_steps(context) > 1 and tokens > 0:
             for group in optimizer.param_groups:
                 for parameter in group["params"]:
                     if parameter.grad is not None:
-                        parameter.grad.mul_(correction)
+                        parameter.grad.div_(tokens)
 
     def training_step(
         self,
@@ -321,18 +319,28 @@ class HuggingFaceTrainingStepStrategy(TrainingStepStrategy):
         labels_tensor = batch_inputs.get("labels")
         loss = _resolve_hf_loss(outputs, labels_tensor)
 
-        loss_for_backward = loss.div(accum_steps) if accum_steps > 1 else loss
-        loss_for_backward.backward()
+        # The model returns a mean over its own target tokens. Weight it by their
+        # number, so that a window gives the gradient of one large batch.
+        # Dividing only once, at the step, also keeps small gradients from being
+        # lost in a frozen 16-bit base.
+        weight = 1
+        if accum_steps > 1 and labels_tensor is not None:
+            weight = int(labels_tensor[..., 1:].ne(-100).sum())
+
+        loss_detached = loss.detach()
+        # Without target tokens the mean is NaN, and there is nothing to learn.
+        if weight > 0:
+            (loss * weight).backward()
+            context.state["grad_accum_loss_total"] = (
+                context.state.get("grad_accum_loss_total", 0.0)
+                + loss_detached.item() * weight
+            )
+            context.state["grad_accum_loss_count"] = (
+                context.state.get("grad_accum_loss_count", 0) + weight
+            )
 
         counter += 1
         context.state["grad_accum_counter"] = counter
-        loss_detached = loss.detach()
-        context.state["grad_accum_loss_total"] = (
-            context.state.get("grad_accum_loss_total", 0.0) + loss_detached.item()
-        )
-        context.state["grad_accum_loss_count"] = (
-            context.state.get("grad_accum_loss_count", 0) + 1
-        )
 
         should_step = counter >= accum_steps
         if not should_step and context.state.get("is_last_batch", False):
@@ -341,7 +349,7 @@ class HuggingFaceTrainingStepStrategy(TrainingStepStrategy):
         trainer = context.state.get("hf_trainer")
 
         if should_step:
-            self._normalize_partial_window(optimizer, context)
+            self._average_gradients(optimizer, context)
             if trainer is not None:
                 trainer._hf_on_pre_optimizer_step()
 
@@ -379,7 +387,7 @@ class HuggingFaceTrainingStepStrategy(TrainingStepStrategy):
             context.state["optimizer_step_completed"] = False
             return None
 
-        self._normalize_partial_window(optimizer, context)
+        self._average_gradients(optimizer, context)
         trainer = context.state.get("hf_trainer")
         if trainer is not None:
             trainer._hf_on_pre_optimizer_step()
