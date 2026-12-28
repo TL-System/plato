@@ -1,9 +1,0 @@
-{
-  "title": "Case Studies",
-  "pages": [
-    "qwen3-lora",
-    "lora",
-    "composable-trainer",
-    "smollm2-lighteval"
-  ]
-}

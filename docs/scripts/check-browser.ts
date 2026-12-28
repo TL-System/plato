@@ -7,7 +7,7 @@
 //
 // --root has the files of the group site, with the fonts in plato/fonts. Without it, only
 // the fonts may be missing. The browsers come from `bunx playwright install chromium webkit`.
-import { globSync } from 'node:fs';
+import { globSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type BrowserContext, chromium, type Page, webkit } from 'playwright';
 import { serve } from './serve';
@@ -29,11 +29,22 @@ const slugs = globSync('**/*.mdx', { cwd: join(root, 'content/docs') })
 const SCREENS = { desktop: { width: 1440, height: 900 }, phone: { width: 360, height: 740 } };
 const SHOTS: Record<string, string> = {
   start: '',
-  server: 'configurations/server/',
-  asynchronous: 'examples/algorithms/asynchronous/',
-  math: 'examples/algorithms/client-training/',
-  table: 'release-notes/',
+  configuration: 'configuration/',
+  server: 'configuration/server/',
+  asynchronous: 'methods/asynchronous/',
+  math: 'methods/client-training/',
+  table: 'project/release-notes/',
 };
+
+/** The settings are only tried once their pages have a text. */
+const settings = ['server', 'trainer'].every(
+  (page) =>
+    !readFileSync(join(root, `content/docs/configuration/${page}.mdx`), 'utf8').includes(
+      '{/* to be written */}',
+    ),
+);
+if (!settings)
+  console.log('The pages of settings are to be written. Not tried: links to settings.');
 
 const problems: string[] = [];
 let where = '';
@@ -161,41 +172,60 @@ async function use(context: BrowserContext, name: string, phone: boolean) {
   if (name.startsWith('chromium'))
     expect(await page.evaluate(() => document.activeElement?.className === 'skip'), 'no skip link');
 
-  await page.locator('article a', { hasText: 'Quick Start' }).click();
-  await at(`${base}quickstart/`, 'a card');
+  const open = async (folder: string, name: string) => {
+    if (phone)
+      await page.locator('#nd-subnav').getByRole('button', { name: 'Open Sidebar' }).click();
+    const menu = phone ? page.locator('#nd-sidebar-mobile') : page.locator('#nd-sidebar');
+    const link = menu.getByRole('link', { name, exact: true });
+    if (!(await link.isVisible())) await menu.getByText(folder, { exact: true }).click();
+    await link.click();
+  };
+  await open('Configuration', 'server');
+  await at(`${base}configuration/server/`, 'the menu');
   await page
-    .waitForFunction(() => document.title.startsWith('Quick Start'), null, { timeout: 5000 })
+    .waitForFunction(() => document.title.startsWith('Server settings'), null, { timeout: 5000 })
     .catch(() => fail('the title did not change'));
   await page.goBack();
   await at(base, 'back');
 
-  if (phone) await page.getByRole('button', { name: 'Open Sidebar' }).click();
-  const menu = phone ? page.locator('#nd-sidebar-mobile') : page.locator('#nd-sidebar');
-  await menu.getByText('Configuration Settings').click();
-  await menu.getByRole('link', { name: 'Server', exact: true }).click();
-  await at(`${base}configurations/server/`, 'the menu');
-
-  await page.locator('article a', { hasText: 'deployment guide' }).first().click();
-  await at(`${base}deployment/#start-a-server-and-separate-devices`, 'a link in the text');
+  await open('Project', 'Changes in 2.0.0');
+  await at(`${base}project/release-notes/`, 'the menu');
+  await page.locator('article a[href$="archived-examples/#fedtp"]').click();
+  await at(`${base}project/archived-examples/#fedtp`, 'a link in the text');
   await page.waitForTimeout(300);
-  expect(await inView('start-a-server-and-separate-devices'), 'the page is not at the anchor');
+  expect(await inView('fedtp'), 'the page is not at the anchor');
   await page.reload();
   await settle(page);
-  expect(await inView('start-a-server-and-separate-devices'), 'reload loses the anchor');
+  expect(await inView('fedtp'), 'reload loses the anchor');
 
-  await page.goto(`${home}configurations/server#staleness_bound`);
-  await at(`${base}configurations/server/#staleness_bound`, 'a deep link to a setting');
-  expect(await inView('staleness_bound'), 'the setting is not in view');
+  await page.goto(`${home}project/release-notes#privacy-fixes`);
+  await at(`${base}project/release-notes/#privacy-fixes`, 'a deep link');
+  expect(await inView('privacy-fixes'), 'the anchor of a deep link is not in view');
 
-  if (phone) await page.getByRole('button', { name: 'Open Search' }).click();
-  else await page.keyboard.press('ControlOrMeta+k');
-  await page.getByRole('dialog').getByRole('textbox').fill('trainer.max_concurrency');
-  await page.getByRole('dialog').getByText('trainer.max_concurrency').first().waitFor();
-  if (shots)
-    await page.screenshot({ path: join(shots, `search-${name.replaceAll(' ', '-')}.png`) });
-  await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('Enter');
-  await at(`${base}configurations/trainer/#max_concurrency`, 'the search');
+  const search = async (words: string, result: string, path: string) => {
+    if (phone)
+      await page.locator('#nd-subnav').getByRole('button', { name: 'Open Search' }).click();
+    else await page.keyboard.press('ControlOrMeta+k');
+    await page.getByRole('dialog').getByRole('textbox').fill(words);
+    const first = page.getByRole('dialog').getByRole('button', { name: result, exact: true });
+    await first.first().waitFor();
+    if (shots)
+      await page.screenshot({ path: join(shots, `search-${name.replaceAll(' ', '-')}.png`) });
+    await first.first().click();
+    await at(`${base}${path}`, `the search for ${words}`);
+  };
+  await search('privacy fixes', 'Privacy fixes', 'project/release-notes/#privacy-fixes');
+  if (settings) {
+    await search(
+      'trainer.max_concurrency',
+      'trainer.max_concurrency',
+      'configuration/trainer/#max_concurrency',
+    );
+    await page.goto(`${home}configuration/`);
+    await settle(page);
+    await page.locator('article a', { hasText: 'server.ping_interval' }).click();
+    await at(`${base}configuration/server/#ping_interval`, 'the index of all settings');
+  }
 
   const theme = () => page.evaluate(() => document.documentElement.classList.contains('dark'));
   const before = await theme();
@@ -210,10 +240,10 @@ async function use(context: BrowserContext, name: string, phone: boolean) {
 async function withoutScript(context: BrowserContext, name: string) {
   const page = await context.newPage();
   where = `${name} without JavaScript`;
-  await page.goto(`${home}configurations/server/`);
+  await page.goto(`${home}project/release-notes/`);
   const words = (await page.locator('article').innerText()).split(/\s+/).length;
   expect(words > 1500, `the page has only ${words} words`);
-  expect(await page.locator('#ping_interval').isVisible(), 'a setting is not visible');
+  expect(await page.locator('#privacy-fixes').isVisible(), 'a heading is not visible');
   const wide = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );

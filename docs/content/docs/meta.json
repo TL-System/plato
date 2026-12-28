@@ -4,14 +4,12 @@
     "index",
     "install",
     "quickstart",
-    "mlx",
+    "how-plato-works",
     "examples",
-    "configurations",
-    "references",
-    "development",
-    "deployment",
-    "ccdb",
-    "release-notes",
-    "misc"
+    "guides",
+    "methods",
+    "configuration",
+    "extend",
+    "project"
   ]
 }

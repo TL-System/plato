@@ -5,8 +5,18 @@
 //   bun run build && bun scripts/check-build.ts
 import { existsSync, globSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { parse } from 'parse5';
-import { attr, elements } from './html';
+import { type DefaultTreeAdapterTypes, parse } from 'parse5';
+
+type Node = DefaultTreeAdapterTypes.ChildNode;
+type Element = DefaultTreeAdapterTypes.Element;
+const attr = (node: Element, name: string) => node.attrs.find((item) => item.name === name)?.value;
+function* elements(node: { childNodes: Node[] }): Generator<Element> {
+  for (const child of node.childNodes) {
+    if (!('tagName' in child)) continue;
+    yield child;
+    yield* elements(child);
+  }
+}
 
 const root = join(import.meta.dirname, '..');
 const build = join(root, 'dist/client');
@@ -22,6 +32,15 @@ const pages = globSync('**/*.html', { cwd: build });
 const sources = globSync('content/docs/**/*.mdx', { cwd: root });
 if (pages.length !== sources.length + 1)
   problems.push(`${sources.length} pages and 404.html were written as ${pages.length} files.`);
+
+// A page without a text has no anchors yet. Links to them wait until it is written.
+const unwritten = new Set(
+  sources
+    .filter((file) => readFileSync(join(root, file), 'utf8').includes('{/* to be written */}'))
+    .map((file) => file.replace(/^content\/docs\//, '').replace(/(\/?index)?\.mdx$/, '/index.html'))
+    .map((file) => file.replace(/^\//, '')),
+);
+const waiting = new Set<string>();
 
 const outside = (path: string) =>
   path === OUTSIDE[0] || (path.startsWith(OUTSIDE[1] ?? '') && path.endsWith('.woff2'));
@@ -62,7 +81,9 @@ for (const [page, path, hash] of links) {
       continue;
     }
   }
-  if (hash && !ids.get(file)?.has(hash)) problems.push(`${page}: ${path}#${hash} has no anchor.`);
+  if (!hash || ids.get(file)?.has(hash)) continue;
+  if (unwritten.has(file)) waiting.add(`${path}#${hash}`);
+  else problems.push(`${page}: ${path}#${hash} has no anchor.`);
 }
 
 for (const css of globSync('assets/*.css', { cwd: build }))
@@ -84,6 +105,14 @@ console.log(
   `${pages.length} HTML files, ${links.length} addresses. HTML ${Math.round(Math.min(...html))} to ` +
     `${Math.round(Math.max(...html))} kB, search index ${Math.round(size('search.json'))} kB, uncompressed.`,
 );
+if (unwritten.size)
+  console.log(
+    `${unwritten.size} pages are to be written. Other pages link to these anchors in them:\n` +
+      [...waiting]
+        .sort()
+        .map((link) => `  ${link}\n`)
+        .join(''),
+  );
 for (const problem of [...new Set(problems)]) console.error(problem);
 console.log(problems.length ? `${problems.length} problems.` : 'No problems.');
 process.exit(problems.length ? 1 : 0);

@@ -11,6 +11,9 @@ export const docs = defineDocs({
   dir: 'content/docs',
   docs: {
     schema: pageSchema.extend({
+      title: z.string().refine((title) => title.split(' ').length <= 5, 'at most five words'),
+      /** One sentence below the title, also for search engines. */
+      description: z.string(),
       /** A shorter title for the sidebar. */
       navTitle: z.string().optional(),
       /** The section of the configuration file that the settings of the page are in. */
