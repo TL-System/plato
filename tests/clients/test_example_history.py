@@ -67,8 +67,9 @@ def test_fedema_mixes_only_the_clients_own_snapshot(temp_config, monkeypatch):
     model.encoder = encoder
     client = SimpleNamespace(trainer=SimpleNamespace(model=model))
 
-    def exchange(client_id, trained_weight, worker=callback, rate=0.25):
+    def exchange(client_id, trained_weight, worker=callback, rate=0.25, round_=1):
         client.client_id = client.trainer.client_id = client_id
+        client.current_round = round_
         inbound = Processor([])
         worker.on_inbound_received(client, inbound)
         incoming = inbound.process([{"encoder.weight": torch.tensor([[4.0]])}, rate])
@@ -82,6 +83,8 @@ def test_fedema_mixes_only_the_clients_own_snapshot(temp_config, monkeypatch):
     assert exchange(1, 1.0) == 3.0
     assert exchange(2, 8.0, other_worker) == 5.0
     assert exchange(1, 9.0, other_worker) == 1.75
+    # Personalization freezes the global encoder, also for a returning client.
+    assert exchange(1, 9.0, round_=temp_config.trainer.rounds + 1) == 4.0
 
 
 def test_history_is_shared_only_within_the_run(temp_config):
