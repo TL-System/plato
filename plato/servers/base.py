@@ -589,7 +589,7 @@ class Server:
         """
         for path in Path(Config().params["model_path"]).iterdir():
             if snapshot_details(path.name) is not None:
-                path.unlink()
+                path.unlink(missing_ok=True)
 
     async def _close_connections(self):
         """Closes all socket.io connections after training completes."""
