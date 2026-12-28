@@ -23,12 +23,14 @@ from plato.callbacks.trainer import TrainerCallback
 from plato.config import Config
 from plato.datasources import feature
 from plato.samplers import all_inclusive
+from plato.trainers import optimizers
 from plato.trainers.composable import ComposableTrainer
 from plato.trainers.strategies.base import (
     TestingStrategy,
     TrainingContext,
     TrainingStepStrategy,
 )
+from plato.trainers.strategies.optimizer import DefaultOptimizerStrategy
 from plato.utils.checkpoint_paths import checkpoint_name, checkpoint_path
 
 
@@ -99,21 +101,13 @@ class SplitLearningTrainingStepStrategy(TrainingStepStrategy):
             return self._server_train_step(
                 model, optimizer, examples, labels, loss_criterion, context, trainer
             )
-        else:
-            return self._client_train_step(
-                model, optimizer, examples, labels, loss_criterion, context, trainer
-            )
+        return self._client_train_step(optimizer, context, trainer)
 
-    def _client_train_step(
-        self, model, optimizer, examples, labels, loss_criterion, context, trainer
-    ):
+    def _client_train_step(self, optimizer, context, trainer):
         """Complete the client side training with gradients from server."""
         optimizer.zero_grad()
-
-        examples, batch_size = trainer.process_samples_before_client_forwarding(
-            examples
-        )
-        outputs = model.forward_to(examples)
+        outputs = trainer.cut_output
+        trainer.cut_output = None
 
         # Backpropagate with gradients from the server
         gradients = trainer.gradients[0] if trainer.gradients else None
@@ -243,7 +237,7 @@ class Trainer(ComposableTrainer):
             model=model,
             callbacks=callbacks_with_split,
             loss_strategy=None,  # Uses DefaultLossCriterionStrategy
-            optimizer_strategy=None,  # Uses DefaultOptimizerStrategy
+            optimizer_strategy=DefaultOptimizerStrategy(self._round_optimizer),
             training_step_strategy=split_learning_training_strategy,
             lr_scheduler_strategy=None,  # Uses DefaultLRSchedulerStrategy
             model_update_strategy=None,  # Uses NoOpUpdateStrategy
@@ -254,11 +248,17 @@ class Trainer(ComposableTrainer):
         # Split learning-specific attributes
         # Client side variables
         self.training_samples = None
+        self.cut_output = None
         self.gradients = None
         self.data_loader = None
 
         # Server side variables
         self.cut_layer_grad = []
+
+    def _round_optimizer(self, model: torch.nn.Module) -> torch.optim.Optimizer:
+        if self.client_id and self.optimizer is not None:
+            return self.optimizer
+        return optimizers.get(model)
 
     def get_train_samples(self, batch_size, trainset, sampler):
         """
@@ -362,7 +362,8 @@ class Trainer(ComposableTrainer):
         Returns:
             Processed training samples
         """
-        return training_samples
+        # The feature datasource treats lists as collections of batches.
+        return tuple(training_samples)
 
     def process_samples_before_client_forwarding(self, examples):
         """
@@ -437,16 +438,11 @@ class Trainer(ComposableTrainer):
             raise RuntimeError("Model layers attribute must support index().")
         cut_layer_idx = layers.index(cut_layer)
 
-        for i in range(0, cut_layer_idx):
-            layer_name = layers[i]
-            weight_name = f"{layer_name}.weight"
-            bias_name = f"{layer_name}.bias"
-
-            if weight_name in current_weights:
-                current_weights[weight_name] = weights[weight_name]
-
-            if bias_name in current_weights:
-                current_weights[bias_name] = weights[bias_name]
+        # forward_to includes the cut module, its submodules and their buffers.
+        client_layers = set(layers[: cut_layer_idx + 1])
+        for name in current_weights:
+            if name.partition(".")[0] in client_layers:
+                current_weights[name] = weights[name]
 
         return current_weights
 
@@ -463,15 +459,13 @@ class Trainer(ComposableTrainer):
                 - outputs: the intermediate feature
                 - targets: the targets to get of the whole model
         """
-        with torch.no_grad():
-            model = self._require_model()
-            forward_to = getattr(model, "forward_to", None)
-            if not callable(forward_to):
-                raise RuntimeError(
-                    "Model does not implement forward_to for split learning."
-                )
-            logits = forward_to(inputs)
-
-        outputs = logits.detach().cpu()
-        targets = targets.detach().cpu()
-        return outputs, targets
+        model = self._require_model()
+        forward_to = getattr(model, "forward_to", None)
+        if not callable(forward_to):
+            raise RuntimeError(
+                "Model does not implement forward_to for split learning."
+            )
+        inputs, _ = self.process_samples_before_client_forwarding(inputs)
+        # Replaying the batch would update BatchNorm twice and resample dropout.
+        self.cut_output = forward_to(inputs)
+        return self.cut_output.detach().cpu(), targets.detach().cpu()
