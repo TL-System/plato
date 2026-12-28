@@ -140,8 +140,8 @@
 !!! example "outbound_processors"
     A list of processors to apply on the payload before sending it out to the clients. Multiple processors are permitted.
 
-    - `unstructured_pruning` Process unstructured pruning on model weights. The `model_compress` processor needs to be applied after it in the configuration file or the communication overhead will not be reduced.
-    - `structured_pruning` Process structured pruning on model weights. The `model_compress` processor needs to be applied after it in the configuration file or the communication overhead will not be reduced.
+    - `unstructured_pruning` Apply unstructured pruning only to weights in the payload. Omitted layers stay out of the payload. Follow with `model_compress` to reduce communication overhead.
+    - `structured_pruning` Apply structured pruning only to weights in the payload. Omitted layers stay out of the payload. Follow with `model_compress` to reduce communication overhead.
     - `model_compress` Compress model parameters with `Zstandard` compression algorithm. Must be placed as the last processor if applied.
 
 !!! example "inbound_processors"
