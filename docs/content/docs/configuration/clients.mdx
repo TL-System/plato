@@ -101,7 +101,7 @@ What one side does, the other side has to undo. If a client lists a processor fr
 | `model_deepcopy` | none | Copies the weights, so that later processors do not change the client's model. |
 | `compress` | `decompress` | Compresses the payload with Zstandard as one block. |
 
-The two pruning processors treat the weights of `Conv2d` and `Linear` layers. If there are none, they log a warning and change nothing. The share of 20% is fixed. Zeros save traffic only when `model_compress` follows:
+The two pruning processors treat the weights of `Conv2d` and `Linear` layers that are in the payload. If there are none, they log a warning and change nothing. The share of 20% is fixed. Zeros save traffic only when `model_compress` follows:
 
 ```toml
 [clients]
@@ -115,7 +115,7 @@ inbound_processors = ["model_decompress"]
 
 The number of levels to which `model_quantize_qsgd` rounds the size of a value. Fewer levels give smaller updates and larger rounding errors. With 8 levels or fewer, two values share one byte. With more, each value takes one byte.
 
-Tensors with fewer than two dimensions, such as biases, are sent without rounding. The receiver reads the level from the message, so set it only in the section that sends. Any other number stops the server at startup.
+Tensors with fewer than two dimensions, such as biases, are sent without rounding. The receiver reads the level from the message, so set it only in the section that sends. Any other number stops the server at startup, and a device that you start yourself when it is first selected.
 
 </Setting>
 
