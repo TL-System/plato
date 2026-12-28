@@ -155,7 +155,8 @@ everywhere. Plato rejects an update whose parameter names do not match.
 ### Memory
 
 The server and each client process hold a copy of the base model. In float32, a model needs four
-bytes for each parameter, here about 2.4 GB for each copy, and more during training. In the example, all processes together needed 10 to 11 GB at the peak.
+bytes for each parameter, here about 2.2 GiB for each copy, and more
+during training. In the example, all processes together needed 10 to 11 GiB at the peak.
 Keep [`trainer.max_concurrency = 1`](/configuration/trainer#max_concurrency) until you know what one
 client needs.
 

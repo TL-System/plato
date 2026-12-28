@@ -8,7 +8,9 @@ its paper and the differences from the paper.
 
 - `uv run` installs the additional packages that an example needs.
 - Add `--cpu` to train on the CPU, or [another option](/quickstart#options-on-the-command-line).
-- Data sets are downloaded in the first run.
+- Data sets are downloaded in the first run. CelebA comes from Google Drive, which can refuse a
+  download when too many people ask for the file. Try again later, or put the files into
+  `runtime/data/celeba` yourself.
 - Many configs have 100 clients or more and many rounds. For a first look, copy the config inside its
   folder and lower [`trainer.rounds`](/configuration/trainer#rounds) and
   [`clients.per_round`](/configuration/clients#per_round). Some configs take a section from a file
@@ -168,5 +170,5 @@ uv run plato.py -c configs/CIFAR10/fedavg_resnet18.toml
 | `HuggingFace/fedavg_opt_lora.toml` | [LoRA](/guides/lora#more-examples) | Short texts, OPT-125M |
 | `HuggingFace/fedavg_smol_smoltalk_smollm2_135m.toml` | [Full fine-tuning with benchmarks](/guides/lighteval), with `--extra llm_eval` | SmolTalk, SmolLM2-135M |
 
-[Archived examples](/project/archived-examples) lists methods that earlier versions had and where to
-find their code.
+[Archived examples](/project/archived-examples) lists methods that are not in Plato and says where
+to find their code.

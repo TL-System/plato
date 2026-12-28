@@ -107,7 +107,8 @@ In synchronous training, a round ends when all selected clients have reported, s
 client sets the pace. With [`server.synchronous = false`](/configuration/server#synchronous), the
 server aggregates before all of them are done. Clients that still train go on with their model, and
 the server selects new clients in place of those that reported. A late update started from an older
-global model. Its *staleness* is the number of rounds that passed since then.
+global model. Its *staleness* is the number of rounds between that model and the
+current one.
 
 When the server aggregates depends on the clock:
 
