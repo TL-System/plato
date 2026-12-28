@@ -160,6 +160,41 @@ def test_pinned_tokenizer_failure_never_retries_main(tmp_path, monkeypatch):
     assert calls == ["missing-revision"]
 
 
+def test_lora_collator_pads_only_to_batch_length_and_masks_shifted_targets(tmp_path):
+    from plato.datasources.lora import DataSource
+    from plato.trainers.huggingface import HuggingFaceCollateWrapper
+
+    config = reference_config(create_tiny_qwen3(tmp_path / "model"))
+    with configure_environment(config):
+        data = DataSource()
+        rows = sorted(data.get_test_set(), key=lambda row: len(row["input_ids"]))
+        batch, labels = HuggingFaceCollateWrapper(data.tokenizer)(rows)
+
+    short, long = (row["input_ids"] for row in rows)
+    assert len(short) < len(long) < config["data"]["max_length"]
+    padding = len(long) - len(short)
+    assert batch["attention_mask"][0].tolist() == [1] * len(short) + [0] * padding
+    assert labels is not None
+    assert labels[:, 1:].tolist() == [short[1:] + [-100] * padding, long[1:]]
+
+
+@pytest.mark.parametrize("loader", ["datasource", "trainer"])
+def test_llama_named_repository_uses_its_own_tokenizer(tmp_path, loader):
+    from plato.datasources.lora import DataSource
+    from plato.models.huggingface import Model
+    from plato.trainers.huggingface import Trainer
+
+    config = reference_config(create_tiny_qwen3(tmp_path / "llama-model"))
+    with configure_environment(config):
+        tokenizer = (
+            DataSource().tokenizer
+            if loader == "datasource"
+            else Trainer(model=Model.get()).tokenizer
+        )
+        text = "The baker opened the kitchen"
+        assert tokenizer.decode(tokenizer.encode(text)) == text
+
+
 def test_dataset_cache_identity_includes_revision_local_path_and_content(tmp_path):
     from plato.datasources.huggingface import _dataset_cache_path
 

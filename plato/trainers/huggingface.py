@@ -21,13 +21,7 @@ from typing import TYPE_CHECKING, Any, Dict, Optional, Tuple, TypeGuard, Union, 
 import torch
 import torch.nn.functional as F
 import torch.utils.data
-from transformers import (
-    AutoConfig,
-    AutoTokenizer,
-    HfArgumentParser,
-    LlamaTokenizer,
-    TrainingArguments,
-)
+from transformers import AutoConfig, AutoTokenizer, HfArgumentParser, TrainingArguments
 from transformers import (
     TrainerCallback as HFTrainerCallback,
 )
@@ -569,15 +563,12 @@ class Trainer(ComposableTrainer):
         )
         self.config = AutoConfig.from_pretrained(model_name, **config_kwargs)
 
-        tokenizer_loader: Any = (
-            LlamaTokenizer if "llama" in tokenizer_name else AutoTokenizer
-        )
         tokenizer_kwargs = pretrained_kwargs(
             revision=identity["tokenizer_revision"],
             cache_dir=Config().params["data_path"] + "/huggingface",
         )
         tokenizer_kwargs.update(config=self.config, use_fast=True)
-        self.tokenizer: Any = tokenizer_loader.from_pretrained(
+        self.tokenizer: Any = AutoTokenizer.from_pretrained(
             tokenizer_name,
             **tokenizer_kwargs,
         )
