@@ -157,7 +157,7 @@ class Server:
         self._session_assignments: dict[str, int] = {}
         self._inbound_transfers: dict[str, InboundTransfer] = {}
         self._queued_payload_bytes: dict[object, int] = {}
-        self._completed_payload_bytes: dict[str, tuple[object, int]] = {}
+        self._completed_transfers: dict[str, object] = {}
         self.s3_client = None
         self.outbound_processor = None
         self.inbound_processor = None
@@ -569,8 +569,7 @@ class Server:
 
     async def _close_connections(self):
         """Closes all socket.io connections after training completes."""
-        completed_sids = self._completed_payload_bytes.keys()
-        for sid in list(self._inbound_transfers.keys() | completed_sids):
+        for sid in self._inbound_transfers.keys() | self._completed_transfers.keys():
             self._clear_inbound_transfer(sid)
         self._session_assignments.clear()
         self._queued_payload_bytes.clear()
@@ -586,7 +585,8 @@ class Server:
     async def _select_clients(self, for_next_batch=False):
         """Select logical clients, then route each assignment to one free session."""
         if not for_next_batch:
-            self.updates = []
+            # The context would otherwise keep the last round's payloads alive.
+            self.updates = self.context.updates = []
             self.current_round += 1
             self.round_start_wall_time = self.wall_time
             self.trained_clients.clear()
@@ -927,13 +927,12 @@ class Server:
         self.reports.pop(sid, None)
         self.client_chunks.pop(sid, None)
         self.client_payload.pop(sid, None)
-        self._completed_payload_bytes.pop(sid, None)
+        self._completed_transfers.pop(sid, None)
 
     def _complete_inbound_transfer(self, sid: str, transfer_id: object) -> None:
-        """Keep completed values available to legacy completion hooks, within budget."""
-        transfer = self._inbound_transfers.pop(sid)
-        self._completed_payload_bytes[sid] = (transfer_id, transfer.buffered_bytes)
-        transfer.close()
+        """Keep completed values available to completion hooks until they are used."""
+        self._inbound_transfers.pop(sid).close()
+        self._completed_transfers[sid] = transfer_id
 
     def _assign_client(self, sid: str, client_id: int) -> None:
         """Bind a worker to the logical client in a server-issued request."""
@@ -980,19 +979,21 @@ class Server:
         self._require_transfer(sid).reserve(count)
 
     def _buffered_inbound_bytes(self) -> int:
-        return (
-            sum(t.buffered_bytes for t in self._inbound_transfers.values())
-            + sum(self._queued_payload_bytes.values())
-            + sum(
-                count
-                for transfer_id, count in self._completed_payload_bytes.values()
-                if transfer_id not in self._queued_payload_bytes
-            )
+        return sum(t.buffered_bytes for t in self._inbound_transfers.values()) + sum(
+            self._queued_payload_bytes.values()
         )
 
     def _release_processed_payloads(self) -> None:
-        for update in self.updates:
-            self._queued_payload_bytes.pop(getattr(update, "transfer_id", None), None)
+        """Keep only updates that wait for a later round.
+
+        A server may have filtered `updates`, so it does not list all used ones.
+        """
+        waiting = {info[2].get("transfer_id") for info in self.reported_clients}
+        for transfer_id in self._queued_payload_bytes.keys() - waiting:
+            del self._queued_payload_bytes[transfer_id]
+        for sid, transfer_id in list(self._completed_transfers.items()):
+            if transfer_id not in waiting:
+                self._clear_inbound_transfer(sid)
 
     async def _client_report_arrived(self, sid, client_id, report):
         """Upon receiving a report from a client."""

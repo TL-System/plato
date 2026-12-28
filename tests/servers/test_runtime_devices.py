@@ -1,9 +1,11 @@
 """Registration, recovery and stopping criteria for separate devices."""
 
 import asyncio
+import gc
 import pickle
 import random
 import threading
+import weakref
 from contextlib import suppress
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -153,6 +155,81 @@ def test_late_upload_waits_for_server_evaluation_to_finish_the_round(temp_config
         assert server.current_round == 2
         assert [(u.client_id, u.staleness) for u in server.updates] == [(5, 1)]
     server._aggregate_reports.assert_awaited_once()
+
+
+class Weights:
+    """A payload that can be watched for collection."""
+
+
+async def _upload(server, sid, client_id, training_time=1):
+    """Upload one update and return a weak reference to the server's copy."""
+    seen = []
+    process = server._process_clients
+
+    async def watch(info):
+        seen.append(weakref.ref(info[2]["payload"]))
+        await process(info)
+
+    server._process_clients = watch
+    report = pickle.dumps(_report(client_id, training_time))
+    await server._client_report_arrived(sid, client_id, report)
+    await server._client_chunk_arrived(sid, pickle.dumps(Weights()))
+    await server._client_payload_arrived(sid, client_id)
+    await server._client_payload_done(sid, client_id)
+    server._process_clients = process
+    return seen[0]
+
+
+@pytest.mark.parametrize("filtered", [False, True])
+def test_idle_devices_leave_no_update_behind(temp_config, filtered):
+    async def scenario():
+        server, events = devices()
+        for client_id in range(1, 6):
+            server.clients[f"d{client_id}"] = client_id
+
+        async def aggregate():
+            server.context.updates = server.updates
+            if filtered:
+                # The poisoning detector drops updates this way.
+                server.updates = server.updates[:1]
+
+        server._process_reports = aggregate
+        await server._select_clients()
+        for _ in range(4):
+            uploads = [
+                await _upload(server, sid, client_id)
+                for sid, client_id in list(server._session_assignments.items())
+            ]
+            assert server._buffered_inbound_bytes() == 0
+            assert not server.client_payload and not server.reports
+            gc.collect()
+            assert [upload() for upload in uploads] == [None, None]
+        assert server.current_round == 5
+
+    asyncio.run(scenario())
+
+
+def test_update_waiting_for_a_later_round_is_kept(temp_config):
+    async def scenario():
+        server, events = devices()
+        server.asynchronous_mode = server.simulate_wall_time = True
+        server.staleness_bound = 10
+        server.wall_time = 0
+        server.clients = {"a": 2, "b": 5}
+        await server._select_clients()
+        slow = await _upload(server, "b", 5, training_time=1000)
+        size = server._buffered_inbound_bytes()
+        assert size > 0
+        fast = await _upload(server, "a", 2)
+        gc.collect()
+        assert server.current_round == 2 and fast() is None
+        assert slow() is not None and server._buffered_inbound_bytes() == size
+        # A late chunk from the waiting device is refused and costs it nothing.
+        with pytest.raises(ValueError, match="assignment"):
+            await server._client_chunk_arrived("b", b"late")
+        assert slow() is not None and server._buffered_inbound_bytes() == size
+
+    asyncio.run(scenario())
 
 
 def test_shutdown_preserves_reports_for_round_logging(temp_config):

@@ -34,11 +34,6 @@ def _updates_held() -> int:
     elif Config().is_edge_server():
         # Clients are split evenly, so round up for the largest silo.
         updates = math.ceil(updates / silos)
-    if not getattr(Config().server, "synchronous", True) and getattr(
-        Config().server, "simulate_wall_time", False
-    ):
-        # Workers left idle after a round also keep their last aggregated update.
-        updates *= 2
     return updates
 
 

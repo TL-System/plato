@@ -91,9 +91,7 @@ def test_incomplete_server_transfer_breaks_socket_wait(temp_config):
         (26, {}, 26 * 513 * MIB),
         (4, {"max_payload_bytes": 640 * MIB, "max_report_bytes": MIB}, 2564 * MIB),
         (26, {"max_buffered_bytes": 100}, 100),
-        # Real-time asynchronous servers reassign every idle worker after a round.
-        (26, {"synchronous": False}, 26 * 513 * MIB),
-        (26, {"synchronous": False, "simulate_wall_time": True}, 52 * 513 * MIB),
+        (26, {"synchronous": False, "simulate_wall_time": True}, 26 * 513 * MIB),
     ],
 )
 def test_update_buffer_default(temp_config, per_round, settings, expected):
@@ -155,7 +153,7 @@ def test_shipped_configs_admit_the_largest_update_from_each_client():
 
 
 def test_simulated_async_run_fits_the_default_buffer(temp_config):
-    """Idle workers keep their last update after its aggregation."""
+    """Idle workers leave nothing behind once their update is aggregated."""
     from tests.servers.test_runtime_review_regressions import _report, _server
 
     Config().clients.update(per_round=4, total_clients=20)

@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock
 import pytest
 import socketio
 
+from plato.clients.transport import TransportLimits
 from plato.config import Config
 
 
@@ -234,8 +235,10 @@ def test_distinct_retained_transfers_survive_worker_reuse_and_cleanup(temp_confi
             _assign(server, sid, client_id)
             await _complete(server, sid, client_id)
         _assign(server, "third", 3)
-        server._release_processed_payloads()
         assert server._buffered_inbound_bytes() == 2 * wire_size
+        server._release_processed_payloads()
+        assert server._buffered_inbound_bytes() == 0
+        assert server.client_payload == {}
         server.choose_clients = lambda pool, count: [7, 8]
         server.sio = socketio.AsyncServer()
         server.sio.emit = AsyncMock()
@@ -243,36 +246,70 @@ def test_distinct_retained_transfers_survive_worker_reuse_and_cleanup(temp_confi
         server._process_reports = AsyncMock()
 
         async def send(sid, payload, client_id):
-            if sid == "first":
-                await _complete(server, "first", 7)
-                # Two physical workers retain distinct transfers for logical client 7.
-                assert server.client_payload == {"first": {"w": 7}, "second": {"w": 7}}
-                assert server._buffered_inbound_bytes() == 2 * wire_size
-                with pytest.raises(ValueError, match="buffered"):
-                    await server._client_report_arrived(
-                        "third", 3, pickle.dumps(_report(3))
-                    )
-                assert server._session_assignments["third"] == 3
+            await _complete(server, sid, client_id)
 
         server._send = send
         await server._select_clients()
-        # Reassigning the second worker clears only its old completion cache.
-        assert server._buffered_inbound_bytes() == wire_size
+        # Both reused workers own a distinct update that waits for aggregation.
+        assert server.client_payload == {"first": {"w": 7}, "second": {"w": 8}}
+        assert server._buffered_inbound_bytes() == 2 * wire_size
+        with pytest.raises(ValueError, match="buffered"):
+            await server._client_report_arrived("third", 3, pickle.dumps(_report(3)))
+        assert server._session_assignments["third"] == 3
+        server.transport_limits = TransportLimits()
         await server._client_report_arrived("third", 3, pickle.dumps(_report(3)))
         with pytest.raises(ValueError, match="limit"):
             await server._client_chunk_arrived(
                 "third", b"x" * (server.transport_limits.max_chunk_bytes + 1)
             )
-        # Malformed ingress cleanup cannot release the first worker's queued update.
-        assert server._buffered_inbound_bytes() == wire_size
+        # Malformed ingress cleanup cannot release the queued updates.
+        assert server._buffered_inbound_bytes() == 2 * wire_size
         with pytest.raises(RuntimeError, match="disconnected"):
             await server._client_disconnected("first")
         # Its unprocessed update still owns its bytes after completion cache removal.
-        assert server._buffered_inbound_bytes() == wire_size
+        assert server._buffered_inbound_bytes() == 2 * wire_size
         assert server.updates[0].payload == {"w": 7}
         server._release_processed_payloads()
         assert server._buffered_inbound_bytes() == 0
         await server._close_connections()
+        assert server._buffered_inbound_bytes() == 0
+
+    asyncio.run(scenario())
+
+
+def test_worker_idle_on_another_gpu_keeps_no_earlier_update(temp_config, monkeypatch):
+    """Clients follow their GPU, so an even-only batch leaves one worker idle."""
+    monkeypatch.setattr(Config, "gpu_count", staticmethod(lambda: 2))
+    Config().trainer.max_concurrency = 1
+    Config().trainer.rounds = 10
+
+    async def scenario():
+        server = _server()
+        server.comm_simulation = False
+        server.total_clients = 20
+        server.clients = {"first": 1, "second": 2}
+        server.sio = SimpleNamespace(emit=AsyncMock())
+        server.algorithm = SimpleNamespace(extract_weights=lambda: {"w": 0})
+        server._send = server._process_reports = server.wrap_up = AsyncMock()
+        rounds = iter([[1, 2], [2, 4], [1, 2]])
+        server.choose_clients = lambda pool, count: next(rounds)
+
+        await server._select_clients()
+        for sid, client_id in list(server._session_assignments.items()):
+            await _complete(server, sid, client_id)
+        assert server.current_round == 2
+        assert len(server._session_assignments) == 1
+        assert server._buffered_inbound_bytes() == 0
+
+        ((sid, client_id),) = server._session_assignments.items()
+        await _complete(server, sid, client_id)
+        # The first batch waits for the second one and must survive it.
+        size = server._buffered_inbound_bytes()
+        assert size > 0 and [u.client_id for u in server.updates] == [client_id]
+        ((sid, client_id),) = server._session_assignments.items()
+        assert server._buffered_inbound_bytes() == size
+        await _complete(server, sid, client_id)
+        assert server.current_round == 3
         assert server._buffered_inbound_bytes() == 0
 
     asyncio.run(scenario())
