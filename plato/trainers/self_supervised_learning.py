@@ -651,6 +651,8 @@ class SSLTrainRunStartCallback(TrainerCallback):
 class Trainer(BasicTrainer):
     """A federated SSL trainer using composable architecture."""
 
+    supports_local_steps = False
+
     def __init__(self, model=None, callbacks=None):
         """Initialize the SSL trainer with custom strategies."""
         # Datasets for personalization

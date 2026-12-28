@@ -5,6 +5,7 @@
     - `fedavg_cross_silo` a Federated Averaging server that handles cross-silo federated learning by interacting with edge servers rather than with clients directly. When this server is used, `algorithm.type` must be `fedavg`.
     - `fedavg_gan` a Federated Averaging server that handles Generative Adversarial Networks (GANs).
     - `fedavg_he` aggregates encrypted model updates with the public CKKS context. Set `server.do_test = false`, `clients.do_test = true` and enable the client processors `model_decrypt` (inbound) and `model_encrypt` (outbound). Follow the [key setup instructions](../examples/algorithms/2. Homomorphic Encryption.md) before starting.
+    - `diloco` a Federated Averaging server that treats the clients' average change as a gradient for an outer optimizer. See the `diloco` settings below.
     - `fedavg_personalized` a Federated Averaging server that supports all-purpose personalized federated learning by controlling when and which group of clients are to perform local personalization.
     - `split_learning` trains the server layers on one client's features at a time. Set `clients.per_round = 1`. Each client sends its activations and labels to the server. When the client sends weights, the server uses `update_weights_before_cut` to merge all parameters and buffers through the cut layer, tests the assembled model and advances to the next client.
     - `fedavg_personalized` a personalized federated learning server that starts from a number of regular rounds of federated learning. In these regular rounds, only a subset of the total clients can be selected to perform the local update (the ratio of which is a configuration setting). After all regular rounds are completed, it starts one final round of personalization, where every client performs local training using its local dataset. An asynchronous run waits for every client in this round. With `simulate_wall_time = true`, it drops updates from regular rounds that have not been aggregated yet. On the real clock, a client that is still busy with a regular round is not personalized, and its late update is averaged with the others.
@@ -145,6 +146,23 @@
     building a trainer, and edge servers forward the central server's ID.
     Older clients ignore the field and newer clients use `None` when an older
     server omits it.
+
+!!! example "diloco"
+    The outer optimizer of `server.type = "diloco"`, in a `[server.diloco]`
+    section. See [DiLoCo](<../examples/algorithms/1. Server Aggregation Algorithms.md#diloco>)
+    for the other settings that a run needs.
+
+    - `outer_optimizer` can be `nesterov` (default), `sgdm` (momentum) or
+      `sgd`. All three follow `torch.optim.SGD`.
+    - `outer_learning_rate` must be positive. Default value: `0.7`
+    - `outer_momentum` must be at least 0 and below 1. `sgd` ignores it.
+      Default value: `0.9`
+    - `aggregation_weighting` can be `uniform` (default), which gives every
+      client the same weight, or `num_samples`, the weights of FedAvg.
+    - `apply_outer_optimizer_to` can be `parameters` (default) or
+      `all_floating`. By default, buffers such as batch normalization
+      statistics take the plain average. The second value also applies the
+      outer optimizer to floating-point buffers.
 
 !!! example "outbound_processors"
     A list of processors to apply on the payload before sending it out to the clients. Multiple processors are permitted.

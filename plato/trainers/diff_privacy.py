@@ -378,6 +378,8 @@ class Trainer(ComposableTrainer):
     to implement differential privacy without inheritance.
     """
 
+    supports_local_steps = False
+
     def __init__(self, model=None, callbacks=None):
         """
         Initialize DP trainer with custom strategies and callbacks.

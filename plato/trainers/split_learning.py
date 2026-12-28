@@ -214,6 +214,8 @@ class Trainer(ComposableTrainer):
     to implement split learning without inheritance.
     """
 
+    supports_local_steps = False
+
     def __init__(self, model=None, callbacks=None):
         """
         Initialize split learning trainer with custom strategies.

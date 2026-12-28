@@ -165,8 +165,8 @@ if it does not answer the server for 150 seconds (`server.ping_timeout`). See
 [Server settings](configurations/server.md). ([#427], [#458])
 
 **Private client state.** Clients keep personal models, private layers and classifiers,
-SCAFFOLD's corrections, Hermes masks, FedSCR's omitted changes and MaskCrypt's weight
-estimates in `<model_path>/private/<session ID>/<method>/`. Each new run gets its own
+SCAFFOLD's corrections, Hermes masks, FedSCR's omitted changes, MaskCrypt's weight
+estimates and kept optimizer states in `<model_path>/private/<session ID>/<method>/`. Each new run gets its own
 session ID. Files saved by 1.4.3 are ignored. **Finish a run with the version that
 started it.** You can delete the folder of a finished run. ([#462], [#475]) See
 [What the client keeps](<examples/algorithms/8. Personalized Federated Learning Algorithms.md#what-the-client-keeps>).
@@ -209,6 +209,8 @@ alternatives. Most old config names stop with a message that points there.
   for personalized models.
 - [FedDF](<examples/algorithms/1. Server Aggregation Algorithms.md#feddf>), which combines
   client models by distillation on the server.
+- [DiLoCo](<examples/algorithms/1. Server Aggregation Algorithms.md#diloco>), with an outer
+  optimizer on the server and a fixed number of local steps in each round. ([#415])
 - LoRA fine-tuning of [Qwen3](<examples/case-studies/6. Qwen3 Federated LoRA.md>), and full
   fine-tuning of [SmolLM2](<examples/case-studies/4. Server-side Lighteval for SmolLM2.md>).
 - Training on [chat conversations](configurations/data.md) from Hugging Face datasets.
@@ -237,6 +239,7 @@ alternatives. Most old config names stop with a message that points there.
   [Deployment Guide](deployment.md).
 
 [#408]: https://github.com/TL-System/plato/pull/408
+[#415]: https://github.com/TL-System/plato/pull/415
 [#417]: https://github.com/TL-System/plato/pull/417
 [#418]: https://github.com/TL-System/plato/pull/418
 [#425]: https://github.com/TL-System/plato/pull/425

@@ -424,6 +424,8 @@ class GANTestingStrategy(TestingStrategy):
 class Trainer(ComposableTrainer):
     """A federated learning trainer for GAN models using composable architecture."""
 
+    supports_local_steps = False
+
     def __init__(self, model=None, callbacks=None):
         """
         Initialize GAN trainer with GAN-specific strategies.

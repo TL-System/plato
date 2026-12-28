@@ -4,6 +4,7 @@ Aggregation strategies package.
 Each strategy is defined in its own module for clarity.
 """
 
+from plato.servers.strategies.aggregation.diloco import DiLoCoAggregationStrategy
 from plato.servers.strategies.aggregation.fedasync import FedAsyncAggregationStrategy
 from plato.servers.strategies.aggregation.fedavg import (
     FedAvgAggregationStrategy,
@@ -21,6 +22,7 @@ from plato.servers.strategies.aggregation.split_learning import (
 )
 
 __all__ = [
+    "DiLoCoAggregationStrategy",
     "FedAvgAggregationStrategy",
     "FedAvgDeltaPayloadStrategy",
     "FedBuffAggregationStrategy",
