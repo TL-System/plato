@@ -3,8 +3,10 @@
 import asyncio
 import importlib.util
 import sys
+import tomllib
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
+from unittest.mock import AsyncMock
 
 import numpy as np
 import pytest
@@ -13,6 +15,7 @@ from torch.utils.data import Dataset
 
 from plato.config import Config
 from plato.servers.strategies.aggregation.fedavg import FedAvgAggregationStrategy
+from tests.integration.utils import configure_environment
 
 EXAMPLES = Path(__file__).resolve().parents[2] / "examples"
 
@@ -55,24 +58,28 @@ def knot_server(module):
 
 
 @pytest.mark.parametrize("optimized", [False, True])
-def test_knot_aggregates_clusters_or_initial_optimization_round(knot_module, optimized):
+def test_knot_aggregates_first_two_rounds(knot_module, optimized):
     algorithm = load_module(
         "knot_algorithm", EXAMPLES / "unlearning/knot/knot_algorithm.py"
     )
     Config().server.clusters = 2
     Config().server.do_test = False
     Config().server.do_optimized_clustering = optimized
-    Config().clients.data_deletion_round = 10
+    Config().clients.data_deletion_round = 4 if optimized else 2
+    Config().clients.clients_requesting_deletion = [1]
     server = knot_module.Server(
         model=lambda: torch.nn.Linear(1, 1, bias=False), algorithm=algorithm.Algorithm
     )
-    server.clusters = {1: 0, 2: 1}
+    if not optimized:
+        server.clusters = {1: 0, 2: 1}
     server.configure()
+    server.training_will_start()
     server.current_round = 1
+    server.clients_selected([1, 2])
     server.updates = [
         SimpleNamespace(
             client_id=client_id,
-            report=SimpleNamespace(num_samples=1),
+            report=SimpleNamespace(num_samples=1, training_time=client_id),
             payload={"weight": torch.tensor([[value]])},
         )
         for client_id, value in [(1, 3.0), (2, 7.0)]
@@ -81,6 +88,43 @@ def test_knot_aggregates_clusters_or_initial_optimization_round(knot_module, opt
     assert [
         server.algorithm.extract_weights(client_id=i)["weight"].item() for i in (1, 2)
     ] == pytest.approx([5, 5] if optimized else [3, 7])
+    server.clients_processed()
+
+    server.current_round = 2
+    server.clients_selected([1, 2])
+    knot_module.solver.solve = lambda *_: [[0, 1], [1, 0]]
+    asyncio.run(server._aggregate_reports())
+    server.clients_processed()
+    if optimized:
+        assert server.clients_similarity == pytest.approx({1: 0.0, 2: 1.0})
+        assert server.clusters == {1: 1, 2: 0}
+        assert server.round_first_selected == {}
+    else:
+        assert server.rollback_round == {0: 0}
+
+
+def test_knot_stops_at_round_limit_without_retraining(knot_module, monkeypatch):
+    Config().server.clusters = 2
+    server = knot_module.Server()
+    monkeypatch.setattr(server, "save_to_checkpoint", lambda: None)
+    close = AsyncMock()
+    monkeypatch.setattr(server, "_close", close)
+    server.current_round = Config().trainer.rounds
+    asyncio.run(server.wrap_up())
+    close.assert_awaited_once()
+
+
+def test_knot_purchase_builds_model_and_optimizer():
+    from plato.models import registry
+    from plato.trainers import optimizers
+
+    config = EXAMPLES / "unlearning/knot/knot_purchase.toml"
+    with configure_environment(tomllib.loads(config.read_text())):
+        model = registry.get()
+        optimizer = optimizers.get(model)
+        assert model(torch.zeros(1, 600)).shape == (1, 100)
+        assert optimizer.param_groups[0]["lr"] == 0.01
+        assert optimizer.param_groups[0]["momentum"] == 0.9
 
 
 def test_knot_solver_assignment_uses_python_scalar_ids(knot_module):

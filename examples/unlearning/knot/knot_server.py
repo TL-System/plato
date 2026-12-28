@@ -229,14 +229,8 @@ class Server(fedunlearning_server.Server):
 
     def clients_selected(self, selected_clients):
         """Remembers the first round that a particular client ID was selected."""
-        if (
-            hasattr(Config().server, "do_optimized_clustering")
-            and Config().server.do_optimized_clustering
-            and not self.initialize_optimization
-        ):
-            for client_id in selected_clients:
-                if client_id not in self.round_first_selected:
-                    self.round_first_selected[client_id] = self.current_round
+        if not self.initialize_optimization:
+            super().clients_selected(selected_clients)
 
     def weights_aggregated(self, updates):
         """Method called after the updated weights have been aggregated."""
@@ -474,11 +468,7 @@ class Server(fedunlearning_server.Server):
         target_accuracy = None
         target_perplexity = None
 
-        if (
-            self._did_stablize()
-            or self.current_round >= Config().trainer.rounds
-            and max(self.clustered_retraining.values())
-        ):
+        if self._did_stablize() or self.current_round >= Config().trainer.rounds:
             logging.info(
                 fonts.colourize(
                     f"[{self}] Terminating at round {self.current_round} out of "
@@ -738,7 +728,7 @@ class Server(fedunlearning_server.Server):
             if hasattr(Config().trainer, "model_name")
             else "custom"
         )
-        filename = f"checkpoint_{model_name}_{self.current_round - 2}.pth"
+        filename = f"checkpoint_{model_name}_{self.current_round - 2}_0.pth"
         checkpoint_path = Config.params["checkpoint_path"]
         model_path = f"{checkpoint_path}/{filename}"
 
