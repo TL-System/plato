@@ -284,7 +284,8 @@ uv run plato.py -c configs/MNIST/fedavg_lenet5_diloco_comparison.toml
 
 This config file has the same local optimizer and schedule and almost the same number of steps: 63 rounds of 160 steps are
 10,080 steps, and the DiLoCo example takes 10,000. `configs/CIFAR10/diloco_resnet18.toml` and
-`configs/CIFAR10/fedavg_resnet18_diloco_comparison.toml` are the same pair for ResNet-18 on CIFAR-10.
+`configs/CIFAR10/fedavg_resnet18_diloco_comparison.toml` compare the two servers for ResNet-18 on CIFAR-10. There, both
+take at most 20 rounds of 500 steps.
 
 To use DiLoCo with your own config file, add these lines:
 

@@ -173,8 +173,8 @@ plus the average of the histories of **all** clients.
 
 **Differences from the paper.** Both terms are in the loss, and the optimizer has no weight decay. This
 gives the same gradient as the
-[code of the authors](https://github.com/alpemreacar/FedDyn), as long as that code does not clip the
-gradient. The code of the authors also reports the accuracy of two other averages, one of the models of
+[code of the authors](https://github.com/alpemreacar/FedDyn), if that code uses no weight decay of its own
+and does not clip the gradient. The code of the authors also reports the accuracy of two other averages, one of the models of
 the round and one of the models of all clients. Plato reports only the global model.
 
 **Limits.** Plato stops with an error if one of these rules is broken:
@@ -242,10 +242,10 @@ In its first round, a client has no earlier models, so the extra loss is zero. T
 temporary folder in the model folder and are deleted at the end of the run. A client that you start on
 another machine keeps its own earlier models.
 
-**Differences from the paper.** The features come from a small projection network, as in the paper. The
-[code of the authors](https://github.com/Xtra-Computing/MOON) leaves this network out for some models. Plato
-also scales the features to length 1 before it compares them. The server averages the models by the number of
-samples, as in FedAvg.
+**Differences from the paper.** The extra loss compares the output of a small projection network, as in the
+paper. In the paper and in the [code of the authors](https://github.com/Xtra-Computing/MOON), the last layer
+also makes its predictions from this output. In Plato, it uses the features before the projection network, so
+only the extra loss trains that network. The server averages the models by the number of samples, as in FedAvg.
 
 **Limits.** ResNets with 50 or more layers do not work, because their features have another size. MOON also does not work with a model that
 shares one tensor between two layers, such as GPT-2.

@@ -131,7 +131,7 @@ A client that was selected more often than this is not selected again.
 
 **Differences from the paper.**
 
-- The share of new clients stays the same. In the paper, it starts at 0.9 and falls in every round.
+- The share of new clients stays the same. In the paper, it starts at 0.9 and falls after each round until it is 0.2.
 - New clients are drawn at random. The paper prefers fast ones.
 - A client that was not selected for a long time gets a bonus in the paper, and the bonus grows while it waits. In Plato, the score changes only when the client
   reports.
@@ -236,8 +236,7 @@ lateness. For `robustness`, the paper compares the losses of the clients, and Pl
 
 ## Polaris
 
-Polaris solves an optimization problem to find the chance of each client. A client with a large last update gets a higher chance, and a client that reports late gets a lower one. The clients send nothing extra, so
-Polaris works with every way of aggregation.
+Polaris solves an optimization problem to find the chance of each client. A client with a large last update gets a higher chance, and a client that reports late gets a lower one. The clients send nothing extra.
 
 <MethodInfo
   code="examples/client_selection/polaris"

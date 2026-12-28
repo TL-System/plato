@@ -9,7 +9,7 @@ decide what such a late update is worth.
 
 | Method | Idea | When to use it |
 | --- | --- | --- |
-| [FedAsync](#fedasync) | Every update changes the global model at once; late ones change it less. | You want the smallest waiting time. |
+| [FedAsync](#fedasync) | Every update changes the global model at once; late ones can change it less. | You want the smallest waiting time. |
 | [FedBuff](#fedbuff) | The server collects some updates and adds the mean of their changes. | You want a simple method that keeps the server's work small. |
 | [Port](#port) | Late updates and updates in an unusual direction get a lower weight. | Some clients are very slow, and you want to limit how late they can be. |
 
@@ -24,8 +24,8 @@ To compare with FedAvg in asynchronous training, use this config file:
 uv run plato.py -c configs/MNIST/fedavg_async_lenet5.toml
 ```
 
-It runs two rounds with 10 clients and downloads MNIST on the first run. `configs/EMNIST/fedavg_async_lenet5.toml` does the
-same with EMNIST. After each round, the log shows the `Global model accuracy`, and the server adds a line to the
+It runs two rounds with 10 clients and downloads MNIST on the first run. `configs/EMNIST/fedavg_async_lenet5.toml` is a
+longer run on EMNIST, with 20 of 100 clients at the same time for at most 50 rounds. After each round, the log shows the `Global model accuracy`, and the server adds a line to the
 [results file](/configuration/results/). With a simulated clock, `elapsed_time` in this file is the simulated time in seconds.
 
 Asynchronous training also works with other methods: [Pisces](/methods/client-selection#pisces) and
@@ -178,7 +178,7 @@ $$
 $$
 
 where $n_i / n$ is the client's share of the samples, $\alpha$ is `server.staleness_weight`, and $\beta$ is `server.similarity_weight`. The value $c$ is the cosine of the angle
-between the client's change and the last change of the global model. $\Omega$ is `server.staleness_bound`, which must be larger than 0; if it is missing, the formula uses 10. The server then
+between the client's change and the last change of the global model. Plato measures the change of a client from the current global model. $\Omega$ is `server.staleness_bound`, which must be larger than 0; if it is missing, the formula uses 10. The server then
 scales the weights so that their sum is 1.
 
 With `server.request_update = true`, the server asks a client that is more than `server.staleness_bound` rounds late for its model, and does not wait
@@ -191,7 +191,7 @@ simulated clients are.
 
 **Differences from the paper.** Plato compares directions only for updates that are at least two rounds late. All other updates get the highest similarity.
 The paper has no such exception. In the paper, a client that is asked for its model first finishes its current epoch; in Plato, it sends an epoch that it
-has finished. Plato measures the change of a client from the current global model, not from the model that the client received.
+has finished.
 
 **Limits.** The server saves the global model of every round in the [model folder](/configuration/server#model_path), because it needs earlier models to
 compare directions. A long run therefore needs much disk space.
