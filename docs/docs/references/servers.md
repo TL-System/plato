@@ -49,7 +49,7 @@ and [Oort](<../examples/algorithms/6. Client Selection Algorithms.md#oort>).
 | Aggregation | `FedAvgDeltaPayloadStrategy` | Adds the sample-weighted mean of client deltas to the current model, as in [FedSCR](<../examples/algorithms/13. Model Pruning Algorithms.md#fedscr>). |
 | Aggregation | `SplitLearningAggregationStrategy` | Trains on features and merges only the client's layers before the cut. |
 | Aggregation | `PFedGraphAggregationStrategy` | Uses client similarities to personalize the next models. |
-| Aggregation | `FedAsyncAggregationStrategy` | Staleness-aware mixing for asynchronous training. |
+| Aggregation | `FedAsyncAggregationStrategy` | Mixes each client model into the server's model. Late models can get a lower weight. It needs an algorithm with its own `aggregate_weights`, as in the [FedAsync](<../examples/algorithms/3. Asynchronous Federated Learning Algorithms.md#fedasync>) example. With Plato's own algorithm, it averages the reports like FedAvg. |
 | Aggregation | `FedBuffAggregationStrategy` | Averages client changes since dispatch. |
 | Aggregation | `PortAggregationStrategy` | Weights updates by sample count, staleness and similarity, as in [Port](<../examples/algorithms/3. Asynchronous Federated Learning Algorithms.md#port>). |
 | Aggregation | `DiLoCoAggregationStrategy` | Applies the average client change through an outer optimizer, as in [DiLoCo](<../examples/algorithms/1. Server Aggregation Algorithms.md#diloco>). |
