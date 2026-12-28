@@ -93,6 +93,7 @@ configuration pages describe. `paper` and `settings` may be left out.
 
 **Other parts.** `<Method name="configure()">` describes a function, like a setting.
 `<Callout type="warn" title="...">` is a box (`info`, `warn`, `idea`), `<Fold title="...">`
-hides a long text, and `<Cards>` with `<Card title="..." href="...">` shows links. A code
-block starts with ` ```toml title="server.toml" ` to have a title. A diagram is a `mermaid`
-block with a description for readers who cannot see it: ` ```mermaid One round `.
+hides a long text, and `<Cards>` with `<Card title="..." href="...">` shows links.
+`<PageList />` in the `index.mdx` of a folder lists its pages with their descriptions.
+A code block starts with ` ```toml title="server.toml" ` to have a title. A diagram is a
+`mermaid` block with a description for readers who cannot see it: ` ```mermaid One round `.

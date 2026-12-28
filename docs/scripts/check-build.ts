@@ -51,7 +51,9 @@ for (const page of pages) {
   const html = readFileSync(join(build, page), 'utf8');
   const own = new Set<string>();
   if (/ hidden(="")? id="S:|<!--\$[!?]-->/.test(html))
-    problems.push(`${page}: a part needs JavaScript.`);
+    problems.push(
+      `${page}: the page has an error, or a part needs JavaScript. Braces in text are \\{ and \\}.`,
+    );
   for (const node of elements(parse(html))) {
     const id = attr(node, 'id');
     if (id && own.has(id) && !node.namespaceURI.endsWith('svg'))

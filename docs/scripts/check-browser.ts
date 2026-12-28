@@ -156,7 +156,10 @@ async function use(context: BrowserContext, name: string, phone: boolean) {
     await page
       .waitForURL(`${origin}${path}`, { timeout: 5000 })
       .catch(() => fail(`${text} leads to ${address(page)}, not ${path}`));
+    // A link that is now below the mouse starts to load. Leaving at once would stop it.
+    await page.waitForTimeout(300);
     await settle(page);
+    where = `${name} after ${text}`;
   };
   const inView = (id: string) =>
     page.evaluate((anchor) => {
@@ -177,9 +180,19 @@ async function use(context: BrowserContext, name: string, phone: boolean) {
       await page.locator('#nd-subnav').getByRole('button', { name: 'Open Sidebar' }).click();
     const menu = phone ? page.locator('#nd-sidebar-mobile') : page.locator('#nd-sidebar');
     const link = menu.getByRole('link', { name, exact: true });
-    if (!(await link.isVisible())) await menu.getByText(folder, { exact: true }).click();
+    // The arrow unfolds a section. Its name may lead to a page.
+    const section = menu.locator('a, button').filter({ hasText: new RegExp(`^${folder}$`) });
+    if (!(await link.isVisible())) await section.locator('svg').click();
     await link.click();
   };
+  // A section has a page of its own, which lists its pages.
+  await page.goto(`${home}methods`);
+  await at(`${base}methods/`, 'a section without a slash');
+  await page.locator('article a', { hasText: 'Split learning' }).click();
+  await at(`${base}methods/split-learning/`, 'the list of a section');
+  await page.goto(home);
+  await settle(page);
+
   await open('Configuration', 'server');
   await at(`${base}configuration/server/`, 'the menu');
   await page

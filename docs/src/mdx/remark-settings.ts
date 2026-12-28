@@ -173,6 +173,15 @@ function methodInfo(node: MdxJsxFlowElement) {
   node.attributes = [];
 }
 
+/** An error in the settings of a page names that page, not the one with the index. */
+function inFile<T>(path: string, work: () => T): T {
+  try {
+    return work();
+  } catch (error) {
+    throw new Error(`${path}: ${error instanceof Error ? error.message : error}`);
+  }
+}
+
 /** A table for each section of the configuration file, from the settings of all pages. */
 function settingsIndex(parse: (text: string) => Root, uses: (path: string) => void) {
   const all: IndexEntry[] = [];
@@ -192,7 +201,7 @@ function settingsIndex(parse: (text: string) => Root, uses: (path: string) => vo
       .replaceAll('\\', '/')
       .slice(PAGES.length)
       .replace(/(\/index)?\.mdx$/, '');
-    for (const { id, method, ...setting } of writeEntries(tree, page))
+    for (const { id, method, ...setting } of inFile(path, () => writeEntries(tree, page)))
       all.push({
         ...setting,
         href: `${address}#${id}`,
