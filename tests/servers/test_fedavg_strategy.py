@@ -372,7 +372,7 @@ def test_client_test_interval_uses_the_training_round(temp_config, edge):
         )
         for age, score in [(0, 0), (1, 0.8)]
     ]
-    server._evaluate_model()
+    asyncio.run(server._evaluate_model())
     assert (server.accuracy, server.accuracy_std) == (0.8, 0.0)
 
 
@@ -392,10 +392,10 @@ def test_central_accuracy_ignores_unmeasured_silos(temp_config, edge_test):
     for update, score in zip(server.updates, [0.8, math.nan], strict=True):
         update.report.accuracy = score
         update.report.average_accuracy = math.nan if edge_test else score
-    server._evaluate_model()
+    asyncio.run(server._evaluate_model())
     assert (server.accuracy, server.accuracy_std) == (0.8, 0.0)
     server.updates = []
-    server._evaluate_model()
+    asyncio.run(server._evaluate_model())
     logged = server.get_logged_items()
     assert math.isnan(logged["accuracy"]) and math.isnan(logged["accuracy_std"])
 
