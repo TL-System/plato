@@ -163,8 +163,11 @@ class Server(fedavg.Server):
 
     def customize_server_response(self, server_response: dict, client_id) -> dict:
         """Wrap up generating the server response with any additional information."""
-        if Config().is_central_server():
-            server_response["current_global_round"] = self.current_round
+        server_response["current_global_round"] = (
+            self.current_round
+            if Config().is_central_server()
+            else self.current_global_round
+        )
         return server_response
 
     async def _aggregate_reports(self) -> None:

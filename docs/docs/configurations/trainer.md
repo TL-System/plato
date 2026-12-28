@@ -103,9 +103,6 @@ below describe the PyTorch path unless stated otherwise. See
     the data again as needed. With gradient accumulation, only updates count,
     not mini-batches.
 
-    Each round reads the client's data in a new order. Without this setting,
-    every round uses the same order.
-
     Learning-rate schedules then count optimizer steps instead of epochs. Give
     `warmup_steps`, `milestone_steps`, `T_max` and similar settings in steps.
     With `global_lr_scheduler = true`, round `r` begins at

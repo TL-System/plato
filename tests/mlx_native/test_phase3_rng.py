@@ -7,6 +7,7 @@ import subprocess
 import sys
 from collections.abc import Sequence
 from pathlib import Path
+from types import SimpleNamespace
 from typing import cast
 
 import mlx.core as mx
@@ -17,6 +18,7 @@ import torch
 from plato.algorithms.mlx_fedavg import Algorithm
 from plato.config import Config
 from plato.models.mlx.lenet5 import LeNet5
+from plato.samplers.all_inclusive import Sampler
 from plato.trainers.mlx import ComposableMLXTrainer
 from tests.mlx_native.helpers import assert_tree_equal, dataset, native_config
 
@@ -123,3 +125,35 @@ def test_initialization_seed_replays_and_unseeded_initialization_remains_legacy(
         assert not np.array_equal(
             np.asarray(cast(Sequence[mx.array], mx.random.state)[0]), before
         )
+
+
+def test_each_round_reads_the_same_samples_in_a_new_order(tmp_path):
+    class RecordedData(list):
+        def __getitem__(self, index):
+            read.append(index)
+            return super().__getitem__(index)
+
+    def order(current_round):
+        """Return the order in each of two epochs; a test keeps its own."""
+        read.clear()
+        trainer = ComposableMLXTrainer(model=LeNet5)
+        trainer.current_round = current_round
+        trainer.train_model(Config().trainer._asdict(), samples, Sampler(source, 1, 0))
+        orders = tuple(read[:8]), tuple(read[8:])
+        read.clear()
+        list(
+            trainer.data_loader_strategy.create_test_loader(
+                samples, Sampler(source, 1, 0), 8, trainer.context
+            )
+        )
+        assert read == list(range(8))
+        return orders
+
+    read = []
+    samples = RecordedData(dataset())
+    source = SimpleNamespace(get_train_set=lambda: samples)
+    with native_config(tmp_path, epochs=2):
+        first, second = order(1), order(2)
+        assert len({*first, *second}) == 4
+        assert {tuple(sorted(epoch)) for epoch in first + second} == {tuple(range(8))}
+        assert order(2) == second

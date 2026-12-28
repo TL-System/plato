@@ -32,6 +32,7 @@ class ClientContext:
         self.owner: Any | None = None
         self.client_id: int = 0
         self.current_round: int = 0
+        self.current_global_round: int = 0
 
         # Data and learning stack
         self.datasource: Any = None

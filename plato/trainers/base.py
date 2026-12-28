@@ -21,6 +21,8 @@ class Trainer(ABC):
         self.device = Config().device()
         self.client_id = 0
         self.current_round = 0
+        # Set at the clients of an edge server, where current_round starts over.
+        self.current_global_round = 0
         # Subclasses populate the actual model instance during initialization.
         self.model: Any | None = None
 

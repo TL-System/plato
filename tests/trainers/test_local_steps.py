@@ -173,8 +173,6 @@ def test_each_round_reads_the_data_in_its_own_order(settings):
 
     assert order(1) == order(1)
     assert len({tuple(order(current_round)) for current_round in (1, 2, 3)}) == 3
-    del settings["local_steps_per_round"]
-    assert order(1) == order(2)
 
 
 def test_optimizer_state_follows_the_client_across_processes(settings):
