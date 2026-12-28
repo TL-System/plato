@@ -18,11 +18,16 @@ from plato.trainers.composable import ComposableTrainer
 class LocalData(DataSource):
     def __init__(self):
         super().__init__()
-        n = Config().args.id
+        n = Config().args.id or 2
         self.trainset = TensorDataset(torch.ones(n, 1, 28, 28), torch.arange(n))
+        self.testset = self.trainset
 
 
 class DeviceTrainer(ComposableTrainer):
+    def test(self, testset, sampler=None, **kwargs) -> float:
+        time.sleep(5)
+        return super().test(testset, sampler, **kwargs)
+
     def train(self, trainset, sampler, **kwargs) -> float:
         print(f"training {self.client_id} {self.current_round} {len(trainset)}")
         gate = Path(f"pause-{self.client_id}-{self.current_round}")
@@ -41,7 +46,7 @@ class ObserveRounds(fedavg.Server):
 if __name__ == "__main__":
     torch.manual_seed(1)
     if Config().args.id is None:
-        server = ObserveRounds()
+        server = ObserveRounds(datasource=LocalData, trainer=DeviceTrainer)
         # Exercise the real default on a shorter clock (20 s -> 2 s, 150 s -> 15 s).
         server.ping_timeout /= 10
         server.run()

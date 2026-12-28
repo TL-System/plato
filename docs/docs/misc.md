@@ -10,8 +10,8 @@ If runtime exceptions occur that prevent a federated learning session from runni
     **Potential solutions:** Decrease the `max_concurrency` value in the `trainer` section in your configuration file.
 
 !!! warning "Client Timeout Issues"
-    A long server evaluation or a slow model transfer can delay ping replies.
     First check whether a client crashed or ran out of memory.
+    A slow model transfer can also delay ping replies.
 
     In simulation, `server.ping_timeout` defaults to 3600 seconds. With
     `server.disable_clients = true`, it defaults to `server.payload_timeout`

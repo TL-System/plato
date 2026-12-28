@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import time
+import tomllib
 from contextlib import asynccontextmanager
 
 import pytest
@@ -132,6 +133,25 @@ def test_slow_model_transfer_within_payload_timeout(peers):
             assert "round 4 received [(2, 2), (4, 4)]" in server[1].read_text()
 
     asyncio.run(scenario())
+
+
+def test_server_evaluation_outlasts_ping_window_without_losing_devices(peers, tmp_path):
+    start, _ = peers
+    config = tomllib.loads((tmp_path / "client.toml").read_text())
+    # The harness scales the timeout to 2 s. Each server test takes at least 5 s.
+    config["server"].update(do_test=True, ping_timeout=20)
+    config["trainer"]["rounds"] = 2
+    del config["trainer"]["target_perplexity"]
+    toml_writer.dump(config, tmp_path / "server.toml")
+    server = start("server")
+    wait_for(server, "Running on")
+    devices = [start("first", 2), start("second", 4)]
+    for proc, log in [*devices, server]:
+        assert proc.wait(timeout=40) == 0, log.read_text()
+    output = server[1].read_text()
+    assert output.count("Global model accuracy") == 2
+    for number in (1, 2):
+        assert output.count(f"round {number} received [(2, 2), (4, 4)]") == 1
 
 
 def test_devices_keep_partitions_through_loss_and_return(peers, tmp_path):

@@ -2,8 +2,11 @@
 A simple federated learning server using federated averaging.
 """
 
+import asyncio
 import logging
 import os
+
+import torch
 
 from plato.algorithms import registry as algorithms_registry
 from plato.config import Config
@@ -156,6 +159,15 @@ class Server(base.Server):
         elif self.trainer is None and self.custom_trainer is not None:
             self.trainer = self.custom_trainer(model=self.model)
 
+        if getattr(Config().trainer, "type", None) == "mlx" or getattr(
+            Config().trainer, "framework", ""
+        ).lower() == "mlx":
+            import mlx.core as mx
+
+            # Aggregation and evaluation run on different threads.
+            context = self.require_trainer().context
+            context.stream = mx.new_thread_local_stream(context.device)
+
         if self.algorithm is None and self.custom_algorithm is None:
             self.algorithm = algorithms_registry.get(trainer=self.trainer)
         elif self.algorithm is None and self.custom_algorithm is not None:
@@ -195,7 +207,7 @@ class Server(base.Server):
     async def _process_reports(self) -> None:
         """Aggregate a round, evaluate it and notify callbacks."""
         await self._aggregate_reports()
-        self._evaluate_model()
+        await self._evaluate_model()
         self.clients_processed()
         self.callback_handler.call_event("on_clients_processed", self)
 
@@ -279,7 +291,7 @@ class Server(base.Server):
         self.weights_aggregated(self.updates)
         self.callback_handler.call_event("on_weights_aggregated", self, self.updates)
 
-    def _evaluate_model(self) -> None:
+    async def _evaluate_model(self) -> None:
         """Use client reports when server-side testing is disabled."""
         if not getattr(Config().server, "do_test", True):
             self.accuracy, self.accuracy_std = self.get_accuracy_mean_std(self.updates)
@@ -287,13 +299,22 @@ class Server(base.Server):
                 "[%s] Average client accuracy: %.2f%%.", self, 100 * self.accuracy
             )
             return
-        self._test_global_model()
+        await self._test_global_model()
 
-    def _test_global_model(self) -> None:
+    async def _test_global_model(self) -> None:
         """Test the updated model on the server's test set."""
         logging.info("[%s] Started model testing.", self)
         trainer = self.require_trainer()
-        self.accuracy = trainer.test(self.testset, self.testset_sampler)
+
+        # PyTorch's inference and gradient modes are thread-local.
+        inference = torch.is_inference_mode_enabled()
+        grad_enabled = torch.is_grad_enabled()
+
+        def evaluate() -> float:
+            with torch.inference_mode(inference), torch.set_grad_enabled(grad_enabled):
+                return trainer.test(self.testset, self.testset_sampler)
+
+        self.accuracy = await asyncio.to_thread(evaluate)
 
         if hasattr(Config().trainer, "target_perplexity"):
             logging.info(

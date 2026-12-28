@@ -3,6 +3,7 @@
 import asyncio
 import pickle
 import random
+import threading
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
@@ -63,6 +64,49 @@ def test_ping_defaults_and_overrides(temp_config, device, timeout):
     Config().server.ping_timeout = 7
     server = _server()
     assert (server.ping_interval, server.ping_timeout) == (4, 7)
+
+
+def test_late_upload_waits_for_server_evaluation_to_finish_the_round(temp_config):
+    async def scenario():
+        server, events = devices()
+        del server._process_reports
+        server._aggregate_reports = AsyncMock()
+        server.asynchronous_mode = True
+        server.minimum_clients = 1
+        loop = asyncio.get_running_loop()
+        testing = asyncio.Event()
+        release = threading.Event()
+
+        def evaluate(testset, sampler):
+            loop.call_soon_threadsafe(testing.set)
+            assert release.wait(5)
+            return 0.75
+
+        server.trainer = SimpleNamespace(test=evaluate)
+        await register(events, "a", 2)
+        await register(events, "b", 5)
+        await _complete(server, "a", 2)
+        tick = asyncio.create_task(server._run_round_action(server._periodic_task))
+        try:
+            await asyncio.wait_for(testing.wait(), 2)
+            late = asyncio.create_task(_complete(server, "b", 5))
+            await asyncio.sleep(0)
+            assert server.client_payload["b"] == {"w": 5}
+            assert not late.done()
+            assert server.current_round == 1
+            assert [u.client_id for u in server.updates] == [2]
+            server.wrap_up.assert_not_awaited()
+        finally:
+            release.set()
+            await tick
+        await late
+        server._aggregate_reports.assert_awaited_once()
+        server.wrap_up.assert_awaited_once()
+        assert server.accuracy == 0.75
+        assert server.current_round == 2
+        assert [(u.client_id, u.staleness) for u in server.updates] == [(5, 1)]
+
+    asyncio.run(scenario())
 
 
 @pytest.mark.parametrize(
