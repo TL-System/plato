@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 import torch
+from torch.utils.data import TensorDataset
 from torchvision import transforms
 from torchvision.datasets import FakeData
 
@@ -82,6 +83,21 @@ def test_calibre_knn_score_repeats_on_a_fixed_model(monkeypatch):
             scores.append(trainer.test_model({"batch_size": 8}, testset))
     # Without augmentation, each test image is its own nearest neighbour.
     assert scores == [1.0, 1.0, 1.0]
+
+
+def test_calibre_knn_compares_with_every_training_image(monkeypatch):
+    config = TomlConfigLoader(SSL / "configs/calibre_CIFAR10_resnet18.toml").load()
+    monkeypatch.syspath_prepend(str(SSL / "calibre"))
+    points = torch.arange(10.0).unsqueeze(1)
+    # Test image i has the features and label of training image 9 - i.
+    reference = TensorDataset(points, torch.arange(10))
+    testset = TensorDataset(points.flip(0), torch.arange(10).flip(0))
+    with configure_environment(config):
+        model = torch.nn.Module()
+        model.encoder = torch.nn.Flatten()
+        trainer = importlib.import_module("calibre_trainer").Trainer(model=model)
+        trainer.set_personalized_datasets(reference, testset)
+        assert trainer.test_model({"batch_size": 4}, testset, [0, 1, 2]) == 1.0
 
 
 def test_ntxent_loss_stores_the_second_view_in_its_memory_bank():

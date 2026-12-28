@@ -601,25 +601,20 @@ class SSLTestingStrategy(TestingStrategy):
 
     def _collect_encodings(self, model, data_loader, context):
         """Collect encodings of the data by using the model encoder."""
-        samples_encoding = None
-        samples_label = None
+        encodings = []
+        labels = []
         model.eval()
         model.to(context.device)
 
-        for examples, labels in data_loader:
-            examples, labels = examples.to(context.device), labels.to(context.device)
-            with torch.no_grad():
-                features = model.encoder(examples)
-                if samples_encoding is None:
-                    samples_encoding = features
-                else:
-                    samples_encoding = torch.cat([samples_encoding, features], dim=0)
-                if samples_label is None:
-                    samples_label = labels
-                else:
-                    samples_label = torch.cat([samples_label, labels], dim=0)
+        with torch.no_grad():
+            for examples, batch_labels in data_loader:
+                encodings.append(model.encoder(examples.to(context.device)))
+                labels.append(batch_labels.to(context.device))
 
-        return samples_encoding, samples_label
+        if not encodings:
+            return None, None
+        # Joining once: growing a tensor per batch held several GB on CIFAR-10.
+        return torch.cat(encodings), torch.cat(labels)
 
 
 # ============================================================================
