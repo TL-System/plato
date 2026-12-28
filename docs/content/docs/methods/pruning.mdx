@@ -49,12 +49,14 @@ learning rate and the number of epochs, because all three change the size of an 
 
 Gives each client its own threshold, from its second participation on. The example turns it
 on. The client reports its loss, how far its model moved from the global model (the
-divergence), and its average update. The server then sends it
+divergence), and its average update. The server then sends it `update_threshold` times the sigmoid of
 
 $$
-\text{threshold} = \text{update\_threshold} \cdot
-\mathrm{sigmoid}(\delta_1 \cdot \text{divergence} + \delta_2 \cdot
-\text{average update} + \delta_3 \cdot \text{variance of the losses}).
+\begin{aligned}
+&\delta_1 \cdot \text{divergence} \\
+&+ \delta_2 \cdot \text{average update} \\
+&+ \delta_3 \cdot \text{variance of the losses}
+\end{aligned}
 $$
 
 The new threshold is never above `update_threshold`. A client prints it as
