@@ -1056,13 +1056,38 @@ class ComposableTrainer(base.Trainer):
         else:
             return model_update
 
+    def _snapshot_at_time(self, client_id, requested_time) -> str:
+        """Return the last snapshot finished before a time, or the first epoch's."""
+        root = Config().params["model_path"]
+        snapshots = []
+        for filename in os.listdir(root) if os.path.isdir(root) else []:
+            details = snapshot_details(filename)
+            if (
+                details is not None
+                and details[0] == client_id
+                and filename.endswith(".safetensors")
+            ):
+                snapshots.append((details[2], details[1], filename))
+        finished = [snapshot for snapshot in snapshots if snapshot[0] < requested_time]
+        if finished:
+            return max(finished)[2]
+        if not snapshots:
+            raise ValueError(f"[Client #{client_id}] Cannot find a saved epoch.")
+
+        # The server cannot know when an epoch ends, so it may ask too early. Files
+        # from the client's earlier selections remain, so take the newest one.
+        first = min(epoch for _, epoch, _ in snapshots)
+        return max(
+            (filename for _, epoch, filename in snapshots if epoch == first),
+            key=lambda filename: os.path.getmtime(checkpoint_path(root, filename)),
+        )
+
     def obtain_model_at_time(self, client_id, requested_time):
         """
         Obtain the latest snapshot completed strictly before the requested time.
 
         This method is used for asynchronous training with wall-clock simulation.
-        It searches through saved model checkpoints and returns the model from
-        the latest completion time strictly below the cutoff (epoch breaks ties).
+        If no epoch was complete by then, the first epoch's snapshot is used.
 
         Subclasses can override this method to provide custom model retrieval logic
         (e.g., loading models with specific architectures or configurations).
@@ -1075,37 +1100,17 @@ class ComposableTrainer(base.Trainer):
             The model corresponding to the requested time
 
         Raises:
-            ValueError: If no model checkpoint matches the wall-clock time provided
+            ValueError: If the client has no saved epoch
         """
-        root = Config().params["model_path"]
-        candidates = []
-        if os.path.isdir(root):
-            for filename in os.listdir(root):
-                details = snapshot_details(filename)
-                if (
-                    details is None or details[0] != client_id
-                    or not filename.endswith(".safetensors")
-                ):
-                    continue
-                _, epoch, finished = details
-                if finished < requested_time:
-                    candidates.append((finished, epoch, filename))
-        if candidates:
-            finished, epoch, filename = max(candidates)
-            with open(checkpoint_path(root, filename), "rb") as checkpoint:
-                pretrained = deserialize_tree(checkpoint.read())
-            # Preserve injected architecture and current model/device/mode.
-            model = copy.deepcopy(self._require_model())
-            model.load_state_dict(pretrained, strict=True)
-            logging.info(
-                "[Client #%s] Responding with epoch %s, finished at time %s.",
-                client_id, epoch, finished,
-            )
-            return model
-
-        raise ValueError(
-            f"[Client #{client_id}] Cannot find an epoch that matches the wall-clock time provided."
-        )
+        filename = self._snapshot_at_time(client_id, requested_time)
+        path = checkpoint_path(Config().params["model_path"], filename)
+        with open(path, "rb") as checkpoint:
+            pretrained = deserialize_tree(checkpoint.read())
+        # Preserve injected architecture and current model/device/mode.
+        model = copy.deepcopy(self._require_model())
+        model.load_state_dict(pretrained, strict=True)
+        logging.info("[Client #%s] Responding with snapshot %s.", client_id, filename)
+        return model
 
     def __del__(self):
         """Teardown strategies when trainer is destroyed."""

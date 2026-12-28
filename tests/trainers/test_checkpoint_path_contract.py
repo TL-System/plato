@@ -1,6 +1,7 @@
 """Real checkpoint writers/readers and logical-name isolation."""
 
 import copy
+import os
 from pathlib import Path
 
 import pytest
@@ -131,10 +132,25 @@ def test_urgent_actual_snapshots_numerical_order_cutoff_architecture_and_state(
             assert historical.weight.device == trainer.model.weight.device
         for key, value in trainer.model.state_dict().items():
             torch.testing.assert_close(value, current[key])
-        with pytest.raises(ValueError, match="Cannot find"):
-            trainer.obtain_model_at_time(7, 9.0)
+        # Nothing was finished yet, so the client answers with its first epoch.
+        for cutoff in (9.0, 0.0):
+            assert torch.all(trainer.obtain_model_at_time(7, cutoff).weight == 9.0)
         with pytest.raises(ValueError, match="Cannot find"):
             trainer.obtain_model_at_time(99, 100.0)
+
+
+def test_early_request_uses_the_first_epoch_of_the_latest_training(tmp_path):
+    """Snapshots of a client's earlier selection stay on disk."""
+    with configure_environment(build_minimal_config(), runtime_root=tmp_path):
+        trainer = ComposableTrainer(model=torch.nn.Linear(1, 1))
+        assert trainer.model is not None
+        root = Path(Config.params["model_path"])
+        # Older snapshots first; the older first epoch was the faster one.
+        for age, name in enumerate(["7_1_2.0", "7_2_4.0", "7_1_3.0", "7_2_6.0"]):
+            trainer.model.weight.data.fill_(age)
+            trainer.save_model(f"{name}.safetensors")
+            os.utime(root / f"{name}.safetensors", (age, age))
+        assert trainer.obtain_model_at_time(7, 1.0).weight.item() == 2
 
 
 @pytest.mark.slow

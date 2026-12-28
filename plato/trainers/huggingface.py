@@ -43,7 +43,6 @@ from plato.utils.checkpoint_paths import (
     checkpoint_name,
     checkpoint_path,
     checkpoint_sidecar,
-    snapshot_details,
 )
 from plato.utils.huggingface import (
     adapter_save_embeddings,
@@ -877,19 +876,7 @@ class Trainer(ComposableTrainer):
         if not self._is_peft_model(self._require_model()):
             return super().obtain_model_at_time(client_id, requested_time)
         root = Config().params["model_path"]
-        candidates = []
-        for filename in os.listdir(root):
-            details = snapshot_details(filename)
-            if (
-                details is not None
-                and details[0] == client_id
-                and details[2] < requested_time
-                and filename.endswith(".safetensors")
-            ):
-                candidates.append((details[2], details[1], filename))
-        if not candidates:
-            raise ValueError(f"Cannot find an adapter snapshot for client {client_id}.")
-        _, _, filename = max(candidates)
+        filename = self._snapshot_at_time(client_id, requested_time)
         model = copy.deepcopy(self._require_model())
         self._load_adapter(model, root, checkpoint_path(root, filename))
         return model
