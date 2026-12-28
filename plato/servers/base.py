@@ -589,9 +589,12 @@ class Server:
         self._queued_payload_bytes.clear()
         self.reported_clients.clear()
         self.updates.clear()
-        for sid, client_id in list(self.clients.items()):
-            logging.info("Closing the connection to client #%d.", client_id)
-            await self._require_sio().disconnect(sid)
+        # A connected device may still be waiting to register behind the last round.
+        sio = self._require_sio()
+        for sid, _ in sio.manager.get_participants("/", None):
+            if sid in self.clients:
+                logging.info("Closing the connection to client #%d.", self.clients[sid])
+            await sio.disconnect(sid)
         self.clients.clear()
 
     async def _select_clients(self, for_next_batch=False):

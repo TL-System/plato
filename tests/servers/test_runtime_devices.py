@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+import socketio
 
 from plato.config import Config
 from tests.servers.test_runtime_review_regressions import _complete, _report, _server
@@ -50,6 +51,33 @@ def test_device_admission_and_routing_ignore_worker_limit_and_pid(temp_config):
             "fifth",
         }
         assert (server.ping_interval, server.ping_timeout) == (25, 150)
+
+    asyncio.run(scenario())
+
+
+def test_shutdown_disconnects_device_waiting_to_register(temp_config):
+    async def scenario():
+        server, events = devices()
+        sio = server.sio = socketio.AsyncServer()
+        sio.register_namespace(events)
+        sio.eio.send = AsyncMock()
+        active = await sio.manager.connect("first", "/")
+        await register(events, active, 2)
+
+        async with server._round_lock:
+            late = await sio.manager.connect("last", "/")
+            waiting = asyncio.create_task(register(events, late, 5))
+            await asyncio.sleep(0)
+            assert not waiting.done()
+            await server._shutdown(None)
+        await waiting
+        assert {call.args[0] for call in sio.eio.send.await_args_list} == {
+            "first",
+            "last",
+        }
+        assert not sio.manager.is_connected(active, "/")
+        assert not sio.manager.is_connected(late, "/")
+        assert not server.clients
 
     asyncio.run(scenario())
 

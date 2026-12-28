@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+import socketio
 
 from plato.config import Config
 
@@ -236,7 +237,8 @@ def test_distinct_retained_transfers_survive_worker_reuse_and_cleanup(temp_confi
         server._release_processed_payloads()
         assert server._buffered_inbound_bytes() == 2 * wire_size
         server.choose_clients = lambda pool, count: [7, 8]
-        server.sio = SimpleNamespace(emit=AsyncMock(), disconnect=AsyncMock())
+        server.sio = socketio.AsyncServer()
+        server.sio.emit = AsyncMock()
         server.algorithm = SimpleNamespace(extract_weights=lambda: {"w": 0})
         server._process_reports = AsyncMock()
 
