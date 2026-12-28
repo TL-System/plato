@@ -110,7 +110,7 @@ These classes are in `plato.servers.strategies.aggregation`. Most of them belong
 | `FedAvgAggregationStrategy()` | averages, weighted by the number of samples; the default |
 | `FedAvgDeltaPayloadStrategy()` | the same for clients that send changes instead of weights |
 | `FedNovaAggregationStrategy()` | corrects for different numbers of local epochs, which each client reports as `report.epochs` |
-| `FedAsyncAggregationStrategy(mixing_hyperparameter=0.9, adaptive_mixing=False, staleness_func_type="constant", staleness_func_params=None)` | mixes each update into the global model by itself. It calls your algorithm's `aggregate_weights` once for each report, with a list of one model |
+| `FedAsyncAggregationStrategy(mixing_hyperparameter=0.9, adaptive_mixing=False, staleness_func_type="constant", staleness_func_params=None)` | mixes each update into the global model by itself. It needs an algorithm with its own `aggregate_weights`, as in the example of [FedAsync](/methods/asynchronous#fedasync), and calls it once for each report, with a list of one model. With Plato's own algorithm, it averages like FedAvg |
 | `FedBuffAggregationStrategy()` | averages a buffer of asynchronous updates with equal weights |
 | `PortAggregationStrategy()` | weights asynchronous updates by age and similarity |
 | `DiLoCoAggregationStrategy(outer_optimizer="nesterov", outer_learning_rate=0.7, outer_momentum=0.9, aggregation_weighting="uniform", apply_outer_optimizer_to="parameters")` | uses the average change as a gradient for a second optimizer |
@@ -302,7 +302,7 @@ server = fedavg.Server(callbacks=[ShowClients])
 | Method | When it is called |
 | --- | --- |
 | `on_training_will_start(server, **kwargs)` | before the first round |
-| `on_clients_selected(server, selected_clients, **kwargs)` | after each selection |
+| `on_clients_selected(server, selected_clients, **kwargs)` | after the model was sent to the selected clients, once for each batch of clients |
 | `on_weights_received(server, weights_received)` | when all payloads of a round are there |
 | `on_weights_aggregated(server, updates)` | when the global model is new, before its test |
 | `on_clients_processed(server, **kwargs)` | after the test and after the row in the results file |
@@ -378,12 +378,6 @@ the choice. `super().choose_clients()` stops with an error.
 
 </Method>
 
-<Method name="clients_selected(selected_clients)">
-
-Called after each selection with the chosen IDs. Returns nothing.
-
-</Method>
-
 <Method name="customize_server_response(server_response, client_id)">
 
 Called once for each selected client before the model is sent. Add your values to the dictionary
@@ -396,6 +390,14 @@ Called once for each selected client before the model is sent. Add your values t
 Called right after it, also once for each client, with the weights that will be sent. Returns what
 is sent instead. The weights are a copy, so you can change them without changing the global model.
 `self.selected_client_id` tells which client they are for.
+
+</Method>
+
+<Method name="clients_selected(selected_clients)">
+
+Called after the model was sent to the clients, with the chosen IDs. If they train in batches, it is called once for each
+batch, each time with all IDs. To act before the model is sent, use `on_clients_selected` of a
+[selection strategy](#client-selection). Returns nothing.
 
 </Method>
 

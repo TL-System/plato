@@ -111,6 +111,9 @@ client._configure_composable(
 server.run(client)
 ```
 
+The name `_configure_composable` starts with an underscore, but Plato's own examples use this way too. There is no public
+method for it.
+
 | Strategy | Its job | Default class |
 | --- | --- | --- |
 | lifecycle | read the server's message, load the data, create the trainer | `DefaultLifecycleStrategy` |
@@ -255,7 +258,7 @@ All strategies of a client share one `context`:
 | Attribute | Content |
 | --- | --- |
 | `client_id`, `current_round` | whom the process plays, and the round |
-| `trainer`, `algorithm`, `model` | created before the first `process_server_response` |
+| `trainer`, `algorithm` | created before the first `process_server_response`; the model is `context.trainer.model` |
 | `datasource`, `trainset`, `testset` | the data; `testset` only with [`clients.do_test`](/configuration/clients#do_test) |
 | `sampler`, `testset_sampler` | which samples belong to the client |
 | `outbound_processor`, `inbound_processor` | the processors, as objects with a list `processors` |
@@ -270,8 +273,8 @@ changes. Use the client ID as a key there. For values that must last for the who
 ## Reference: strategies
 
 Every strategy can have `setup(context)`, which is called when it is put into the client and again before a new
-run on the same process, and `teardown(context)`, which is called when it is replaced. At the time of `setup`, there is
-no trainer and no data yet.
+run on the same process, and `teardown(context)`, which is called when it is replaced. For the payload strategy,
+`teardown` is also called when the client disconnects. At the time of `setup`, there is no trainer and no data yet.
 
 ### Lifecycle
 

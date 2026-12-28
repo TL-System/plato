@@ -148,7 +148,7 @@ All strategies of a trainer share one `context`:
 | `model` | the model |
 | `device` | the device for the training |
 | `client_id` | the client; 0 on the server |
-| `current_round`, `current_epoch` | both from 1 |
+| `current_round`, `current_epoch` | both from 1, during a training. In methods that run in the client's process, they stay 0 if the training has its own |
 | `config` | the section `[trainer]` as a dictionary |
 | `state` | a dictionary for your own values |
 
@@ -341,7 +341,9 @@ Called after the last epoch. The model that it leaves is the one that is sent.
 
 <Method name="on_train_cleanup(context, successful)">
 
-Called at the end in every case, also when the training failed. Release what you hold.
+Called after each training, also when it failed (`successful` is then `False`). Remove hooks and temporary values.
+Keep the state of the client: `get_worker_state` and `on_train_result_accepted` come after this method. If the training
+has its own process, this method is also called before it, with `successful=False`.
 
 </Method>
 
