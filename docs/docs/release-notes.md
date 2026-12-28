@@ -150,6 +150,10 @@ With private training, the real privacy loss in 1.4.3 could be higher than
 - **Accuracy without tests.** With testing off, accuracy is `NaN` instead of 0. Check
   scripts that read the results. ([#427])
 - **Failed runs** now exit with a nonzero status. ([#427])
+- **Client models in the model folder.** Without `trainer.max_concurrency`, and always with
+  MLX, 1.4.3 left each client's last model there as
+  `<model>_<client>_<process ID>.safetensors`. Plato no longer does.
+  ([#483](https://github.com/TL-System/plato/pull/483))
 
 **New limits.** One upload can have up to 512 MiB (`server.max_payload_bytes`). The
 server also limits the updates it holds in memory (`server.max_buffered_bytes`). By

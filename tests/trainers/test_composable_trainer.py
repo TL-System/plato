@@ -5,6 +5,8 @@ Tests the ComposableTrainer with various strategy combinations to ensure
 it works correctly in end-to-end training scenarios.
 """
 
+from pathlib import Path
+
 import pytest
 import torch
 import torch.nn as nn
@@ -26,6 +28,7 @@ from plato.trainers.strategies.base import (
     ModelUpdateStrategy,
     TrainingContext,
 )
+from tests.integration.utils import build_minimal_config, configure_environment
 
 
 @pytest.fixture(autouse=True)
@@ -380,6 +383,28 @@ class TestComposableTrainerModelOperations:
         assert model2 is not None
         for p1, p2 in zip(model.parameters(), model2.parameters()):
             assert torch.allclose(p1, p2)
+
+    @pytest.mark.parametrize("workers", [None, 1])
+    def test_training_leaves_no_client_model_file(self, tmp_path, workers):
+        """Only a separate training process writes its model to a file."""
+        config = build_minimal_config()
+        config["trainer"].update(batch_size=5, epochs=1)
+        if workers is not None:
+            config["trainer"]["max_concurrency"] = workers
+        with configure_environment(config, runtime_root=tmp_path):
+            trainer = ComposableTrainer(model=nn.Linear(4, 2))
+            trainer.set_client_id(3)
+            trainer.device = "cpu"
+            trainer.context.device = torch.device("cpu")
+            before = {
+                k: v.clone() for k, v in trainer.require_model().state_dict().items()
+            }
+            data = TensorDataset(torch.randn(10, 4), torch.randint(0, 2, (10,)))
+            trainer.train(data, list(range(10)))
+            after = trainer.require_model().state_dict()
+            assert all(not torch.equal(before[key], after[key]) for key in before)
+            root = Path(Config.params["model_path"])
+            assert [path.name for path in root.glob("*")] == []
 
 
 class TestComposableTrainerWithDifferentModels:
