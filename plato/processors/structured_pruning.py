@@ -38,11 +38,12 @@ class Processor(model.Processor):
         self.model = trainer.model
 
         output = data.copy()
-        for name, module in self.model.named_modules():
-            key = f"{name}.weight" if name else "weight"
-            if key not in data or not isinstance(
-                module, (torch.nn.Conv2d, torch.nn.Linear)
-            ):
+        names = self._payload_names(self.model, data)
+        for module in self.model.modules():
+            if not isinstance(module, (torch.nn.Conv2d, torch.nn.Linear)):
+                continue
+            key = names.get(module.weight)
+            if key is None:
                 continue
             if self.pruning_method == "ln":
                 prune.ln_structured(

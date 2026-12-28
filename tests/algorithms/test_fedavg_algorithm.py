@@ -44,6 +44,17 @@ class BFloat16ToyModel(torch.nn.Module):
         )
 
 
+class TiedToyModel(torch.nn.Module):
+    """Toy language model that uses one tensor as embedding and output layer."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.encoder = torch.nn.Embedding(4, 3)
+        self.body = torch.nn.Linear(3, 3)
+        self.decoder = torch.nn.Linear(3, 4, bias=False)
+        self.decoder.weight = self.encoder.weight
+
+
 def _algorithm_for(model: torch.nn.Module) -> FedAvgAlgorithm:
     trainer = cast(Any, SimpleNamespace(model=model))
     return FedAvgAlgorithm(trainer=trainer)
@@ -154,3 +165,49 @@ def test_fedavg_full_mode_round_trip_with_large_weights():
 
     state = model.state_dict()
     assert torch.allclose(state["weight"], received[0]["weight"])
+
+
+def test_tied_tensor_is_sent_once_and_loads_under_both_names():
+    """A shared tensor travels under its first name and updates both layers."""
+    sender = _algorithm_for(TiedToyModel())
+    payload = sender.extract_weights()
+    assert list(payload) == ["encoder.weight", "body.weight", "body.bias"]
+
+    # Payloads and checkpoints from earlier versions also hold the second name.
+    old_payload = {**payload, "decoder.weight": payload["encoder.weight"]}
+    for weights in (payload, old_payload):
+        model = TiedToyModel()
+        _algorithm_for(model).load_weights(weights)
+        state = model.state_dict()
+        assert list(state) == [*payload, "decoder.weight"]
+        for name, value in old_payload.items():
+            assert torch.equal(state[name], value)
+        assert model.decoder.weight is model.encoder.weight
+
+
+def test_tied_tensor_is_averaged_once():
+    """Deltas of a tied model apply to the shared tensor exactly once."""
+    server = _algorithm_for(TiedToyModel())
+    baseline = server.extract_weights()
+    received = {name: value + 1 for name, value in baseline.items()}
+    (delta,) = server.compute_weight_deltas(baseline, [received])
+    server.load_weights(server.update_weights(delta))
+    state = server.require_model().state_dict()
+    expected = baseline["encoder.weight"] + delta["encoder.weight"]
+    assert torch.equal(state["encoder.weight"], expected)
+    assert torch.equal(state["decoder.weight"], state["encoder.weight"])
+
+
+def test_tied_adapter_tensor_is_sent_once():
+    """Adapter mode keeps the first trainable name of a shared tensor."""
+    model = cast(Any, TiedToyModel())
+    model.plato_finetune_mode = "adapter"
+    model.plato_trainable_parameter_names = ("decoder.weight", "encoder.weight")
+    assert list(_algorithm_for(model).extract_weights()) == ["decoder.weight"]
+
+
+def test_equal_but_separate_tensors_are_all_sent():
+    """Only a shared tensor is left out, never an equal copy of one."""
+    model = TiedToyModel()
+    model.decoder.weight = torch.nn.Parameter(model.encoder.weight.detach().clone())
+    assert list(_algorithm_for(model).extract_weights()) == list(model.state_dict())

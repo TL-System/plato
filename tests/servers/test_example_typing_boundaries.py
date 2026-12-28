@@ -76,7 +76,9 @@ def knot_server(module):
     return server
 
 
-def configured_knot_server(knot_module, optimized=False):
+def configured_knot_server(
+    knot_module, optimized=False, model=lambda: torch.nn.Linear(1, 1, bias=False)
+):
     algorithm = load_module(
         "knot_algorithm", EXAMPLES / "unlearning/knot/knot_algorithm.py"
     )
@@ -85,9 +87,7 @@ def configured_knot_server(knot_module, optimized=False):
     Config().server.do_optimized_clustering = optimized
     Config().clients.data_deletion_round = 4 if optimized else 2
     Config().clients.clients_requesting_deletion = [1]
-    server = knot_module.Server(
-        model=lambda: torch.nn.Linear(1, 1, bias=False), algorithm=algorithm.Algorithm
-    )
+    server = knot_module.Server(model=model, algorithm=algorithm.Algorithm)
     if not optimized:
         server.clusters = {1: 0, 2: 1}
     server.configure()
@@ -305,6 +305,44 @@ def test_knot_rollback_invalidates_cluster_scores(
     assert server.clustered_test_accuracy == {0: 0, 1: remaining}
     assert server._did_stablize() == (not delete_all)
     assert server.recent_global_accuracies[-1] == remaining
+
+
+class TiedModel(torch.nn.Module):
+    """A language model's shared input embedding and output layer."""
+
+    def __init__(self):
+        super().__init__()
+        self.wte = torch.nn.Embedding(3, 2)
+        self.lm_head = torch.nn.Linear(2, 3, bias=False)
+        self.lm_head.weight = self.wte.weight
+
+
+@pytest.mark.parametrize("optimized", [False, True])
+def test_knot_trains_tied_models(knot_module, optimized):
+    server = configured_knot_server(knot_module, optimized, TiedModel)
+    knot_module.solver.solve = lambda *_: [[0, 1], [1, 0]]
+    # Optimized clustering trains one shared model for the first two rounds.
+    for current_round in range(1, 4 if optimized else 2):
+        server.current_round = current_round
+        server.updates = []
+        for client_id in (1, 2):
+            server.selected_client_id = client_id
+            sent = server.customize_server_payload(server.algorithm.extract_weights())
+            assert list(sent) == ["wte.weight"]
+            update = knot_update(client_id, 0.0)
+            update.payload = {"wte.weight": sent["wte.weight"] + client_id}
+            server.updates.append(update)
+        server.clients_selected([1, 2])
+        asyncio.run(server._aggregate_reports())
+        server.clients_processed()
+        server.save_to_checkpoint()
+
+    for update in server.updates:
+        model = server.algorithm.models[server.clusters[update.client_id]]
+        for value in model.state_dict().values():
+            torch.testing.assert_close(value, update.payload["wte.weight"])
+    with pytest.raises(RuntimeError, match="Unexpected key"):
+        server.algorithm.load_weights({"typo": torch.ones(1)}, cluster_id=0)
 
 
 @pytest.mark.parametrize("optimized", [False, True])

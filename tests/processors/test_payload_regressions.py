@@ -150,6 +150,28 @@ def test_pruning_respects_the_payload_boundary(processor):
     assert prune.process({"adapter": payload["adapter"]}).keys() == {"adapter"}
 
 
+@pytest.mark.parametrize("processor", [structured_pruning, unstructured_pruning])
+def test_pruning_finds_a_shared_tensor_under_the_name_it_is_sent(processor):
+    embedding, body = torch.nn.Embedding(4, 4), torch.nn.Linear(4, 4)
+    output = torch.nn.Linear(4, 4, bias=False)
+    output.weight = embedding.weight
+    prune = processor.Processor(
+        trainer=SimpleNamespace(model=torch.nn.Sequential(embedding, body, output)),
+        client_id=1,
+        amount=1.0,
+    )
+    weight = embedding.weight.detach().clone()
+
+    # A private shared tensor is in the payload under neither name.
+    result = prune.process({"1.weight": body.weight.detach().clone()})
+    assert result.keys() == {"1.weight"}
+    assert torch.equal(embedding.weight, weight)
+
+    result = prune.process({"0.weight": weight})
+    assert result.keys() == {"0.weight"}
+    assert torch.count_nonzero(result["0.weight"]) == 0
+
+
 def test_pruning_uses_replaced_trainer_model():
     trainer = SimpleNamespace(model=torch.nn.Linear(4, 2, bias=False))
     processor = unstructured_pruning.Processor(trainer=trainer, client_id=1, amount=0.5)

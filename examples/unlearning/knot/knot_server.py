@@ -734,11 +734,11 @@ class Server(fedunlearning_server.Server):
         initial_model.load_state_dict(torch.load(model_path))
 
         initial = torch.zeros(0)
-        for __, weight in initial_model.cpu().state_dict().items():
+        for __, weight in algorithm.extract_weights(initial_model).items():
             initial = torch.cat((initial, weight.view(-1)))
 
         current = torch.zeros(0)
-        for __, weight in trainer.model.cpu().state_dict().items():
+        for __, weight in algorithm.extract_weights().items():
             current = torch.cat((current, weight.view(-1)))
 
         weights_received = [update.payload for update in self.updates]

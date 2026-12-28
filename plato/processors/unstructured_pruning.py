@@ -40,19 +40,18 @@ class Processor(model.Processor):
 
         self.model = trainer.model
 
-        names = {module: name for name, module in self.model.named_modules()}
+        names = self._payload_names(self.model, data)
         candidates = self.parameters_to_prune
         if candidates is None:
             candidates = [
                 (module, "weight")
-                for module in names
+                for module in self.model.modules()
                 if isinstance(module, (torch.nn.Conv2d, torch.nn.Linear))
             ]
         selected = {}
         for module, name in candidates:
-            prefix = names[module]
-            key = f"{prefix}.{name}" if prefix else name
-            if key in data:
+            key = names.get(getattr(module, name))
+            if key is not None:
                 selected[key] = (module, name)
         output = data.copy()
         if not selected:
