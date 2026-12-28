@@ -40,10 +40,10 @@ In contrast, if server asynchronous mode is activated (`server:synchronous` set 
 
 ## Running unit tests
 
-Tests are in `tests/`. From the repository root, provision Python 3.13 and run focused learning-rate scheduler coverage:
+Tests are in `tests/`. From the repository root, provision Python 3.14 and run focused learning-rate scheduler coverage:
 
 ```bash
-uv sync --locked --python 3.13 --group test-model-search
+uv sync --locked --python 3.14 --group test-model-search
 uv run --locked --group test-model-search python -m pytest tests/trainers/test_lr_scheduler_registry.py -ra
 ```
 

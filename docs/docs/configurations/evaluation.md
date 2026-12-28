@@ -38,7 +38,7 @@ controls failures during evaluation, not unsupported backend selection.
 
 | Evaluator | Install path | Primary output style | Typical use |
 | --- | --- | --- | --- |
-| `lighteval` | `uv sync --locked --python 3.13 --extra llm_eval` | Named benchmark metrics such as `ifeval_avg` and `arc_avg` | Server-side LLM evaluation |
+| `lighteval` | `uv sync --locked --python 3.14 --extra llm_eval` | Named benchmark metrics such as `ifeval_avg` and `arc_avg` | Server-side LLM evaluation |
 
 ## Lighteval
 

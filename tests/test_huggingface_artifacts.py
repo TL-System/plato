@@ -1,5 +1,8 @@
 """Revision propagation and cache identity across the maintained HF loaders."""
 
+import importlib
+from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -32,22 +35,10 @@ def test_tokenizer_revision_follows_only_same_model_repository(
     assert artifact_identity()["tokenizer_revision"] == expected
 
 
-def test_all_hf_loaders_propagate_exact_revisions_with_real_local_artifacts(
-    tmp_path,
-    monkeypatch,
-):
+@pytest.fixture
+def loader_calls(monkeypatch):
     from transformers import AutoConfig, AutoModelForCausalLM, AutoTokenizer
 
-    from plato.datasources.huggingface import DataSource as CorpusDataSource
-    from plato.datasources.lora import DataSource as LoRADataSource
-    from plato.models.huggingface import Model
-    from plato.trainers.huggingface import Trainer
-
-    directory = create_tiny_qwen3(tmp_path / "model")
-    config = reference_config(directory)
-    config["trainer"]["model_revision"] = "model-pin"
-    config["trainer"]["tokenizer_revision"] = "tokenizer-pin"
-    config["data"].update(block_size=16, preprocessing_num_proc=1)
     calls = {"config": [], "model": [], "tokenizer": []}
     for kind, loader in (
         ("config", AutoConfig),
@@ -61,12 +52,32 @@ def test_all_hf_loaders_propagate_exact_revisions_with_real_local_artifacts(
             return _original(*args, **kwargs)
 
         monkeypatch.setattr(loader, "from_pretrained", spy)
-    with configure_environment(config):
+    return calls
+
+
+def test_all_hf_loaders_propagate_exact_revisions_with_real_local_artifacts(
+    tmp_path, loader_calls
+):
+    from plato.datasources.huggingface import DataSource as CorpusDataSource
+    from plato.datasources.lora import DataSource as LoRADataSource
+    from plato.models.huggingface import Model
+    from plato.trainers.huggingface import Trainer
+
+    directory = create_tiny_qwen3(tmp_path / "model")
+    config = reference_config(directory)
+    config["trainer"]["model_revision"] = "model-pin"
+    config["trainer"]["tokenizer_revision"] = "tokenizer-pin"
+    config["data"]["block_size"] = 16
+    calls = loader_calls
+    with configure_environment(config) as cfg:
+        # Datasets 5 creates a process pool even for one worker.
+        cfg.data.preprocessing_num_proc = None
         model = Model.get()
         Trainer(model=model)
         LoRADataSource()
         CorpusDataSource()
     assert len(calls["model"]) == 1
+    assert calls["model"][0].get("use_kernels") is False
     # LoRA's AutoTokenizer also resolves its own config at the tokenizer pin.
     assert sorted(call["revision"] for call in calls["config"]) == [
         "model-pin",
@@ -80,6 +91,30 @@ def test_all_hf_loaders_propagate_exact_revisions_with_real_local_artifacts(
             assert call["revision"] == revision
             assert call["trust_remote_code"] is False
             assert "use_auth_token" not in call
+
+
+def test_split_loaders_share_model_and_tokenizer_policy(
+    tmp_path, monkeypatch, loader_calls
+):
+    examples = Path(__file__).parents[1] / "examples"
+    monkeypatch.syspath_prepend(str(examples / "split_learning/llm_split_learning"))
+    models = importlib.import_module("split_learning_llm_model")
+    training = importlib.import_module("split_learning_trainer")
+    config = reference_config(create_tiny_qwen3(tmp_path / "model"))
+    config["parameters"] = {
+        "model": {"cut_layer": 1, "transformer_module_name": "model.layers"},
+        "huggingface_token": "fixture",
+    }
+    with configure_environment(config):
+        trainer = SimpleNamespace(model=models.ServerModel())
+        training.LLMTokenizerCallback().on_trainer_initialized(trainer)
+    assert trainer.tokenizer is not None
+    assert len(loader_calls["model"]) == 2
+    assert all(call["use_kernels"] is False for call in loader_calls["model"])
+    for calls in loader_calls.values():
+        for call in calls:
+            assert "use_auth_token" not in call
+            assert call["token"] == "fixture"
 
 
 def test_pinned_model_loader_failure_never_retries_main(temp_config, monkeypatch):

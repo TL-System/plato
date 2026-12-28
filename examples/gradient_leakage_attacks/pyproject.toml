@@ -8,6 +8,7 @@ dependencies = [
     "plato-learn>=1.4.3",
     "lpips>=0.1.4",
     "matplotlib>=3.11.2",
+    "torchmetrics>=1.9.0",
 ]
 
 [tool.uv.sources]

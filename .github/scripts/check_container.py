@@ -42,12 +42,12 @@ class ResourceRecord(TypedDict):
     docker_arch: str
 
 BASE_IMAGE = (
-    "nvidia/cuda:13.0.3-devel-ubuntu24.04@sha256:"
-    "b7ae301dea2c162444795462ce17a05f6a516e5a75944b57af5b88540a1a2266"
+    "nvidia/cuda:13.2.1-devel-ubuntu24.04@sha256:"
+    "44a9504c6dfb50b1241464241b02a93871928f373de6f5a644cf5fe9f080aa63"
 )
 UV_IMAGE = (
-    "ghcr.io/astral-sh/uv:0.12.22@sha256:"
-    "f513a91fc62fe7c17567eee97230dd198e43edb8a9fbecca843714a4358fe1bc"
+    "ghcr.io/astral-sh/uv:0.14.0@sha256:"
+    "63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f"
 )
 SOURCE_FILES = (
     "Dockerfile",
@@ -249,7 +249,7 @@ def inside_probe(expected_lock: str, mounted: bool) -> dict[str, object]:
     environment = Path("/opt/plato/.venv")
     require(Path(sys.prefix).resolve() == environment, "Wrong Python environment.")
     require(Path(sys.executable).parent == environment / "bin", "Wrong executable.")
-    require(sys.version_info[:2] == (3, 13), "Python 3.13 is required.")
+    require(sys.version_info[:2] == (3, 14), "Python 3.14 is required.")
     require(
         sys.dont_write_bytecode,
         "Container imports must not write bytecode into the mounted checkout.",
@@ -373,7 +373,7 @@ def inside_probe(expected_lock: str, mounted: bool) -> dict[str, object]:
         "Loaded cuDNN must come from the locked Python wheel.",
     )
     uv_version = subprocess.check_output(["uv", "--version"], text=True).strip()
-    require(uv_version.startswith("uv 0.12.22 "), "Unexpected uv version.")
+    require(uv_version.startswith("uv 0.14.0 "), "Unexpected uv version.")
     pip_check = subprocess.run(
         ["uv", "pip", "check", "--python", sys.executable],
         check=True,

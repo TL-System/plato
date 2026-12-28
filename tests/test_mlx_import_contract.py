@@ -40,8 +40,7 @@ def _audit(tmp_path, arguments, *, mode="observe", directory=""):
 
 
 def _assert_no_backend_resolution(record):
-    # Transformers checks package presence without importing MLX or its backend.
-    # Every backend lookup, including a non-Transformers top-level import, fails.
+    # Transformers and kernels check for MLX without importing the backend.
     assert all(
         lookup["module"] == "mlx" and lookup["upstream_presence_query"]
         for lookup in record["backend_spec_lookups"]

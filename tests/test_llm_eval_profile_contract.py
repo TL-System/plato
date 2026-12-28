@@ -286,6 +286,8 @@ def test_actual_uv_selects_persistent_environment_before_import(
         'Path("ci-artifacts/llm-eval-interpreter.json").write_text', 1
     )[0]
     environment = os.environ.copy()
+    version = f"{sys.version_info.major}.{sys.version_info.minor}"
+    environment["PYTHON_VERSION"] = version
     if mode == "omitted":
         environment.pop("UV_PROJECT_ENVIRONMENT", None)
     else:
@@ -297,7 +299,7 @@ def test_actual_uv_selects_persistent_environment_before_import(
     command = (
         [sys.executable]
         if mode == "wrong"
-        else ["uv", "run", "--no-sync", "--python", "3.13", "python"]
+        else ["uv", "run", "--no-sync", "--python", version, "python"]
     )
     result = subprocess.run(
         command + ["-c", source + "\nprint(interpreter_identity())"],

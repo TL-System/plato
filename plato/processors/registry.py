@@ -102,9 +102,9 @@ def get(
 
     if not outbound_processors:
         outbound_processors = ["safetensor_encode"]
-    elif (
+    elif "safetensor_encode" not in outbound_processors and (
         "model_encrypt" in outbound_processors
-        and "safetensor_encode" not in outbound_processors
+        or outbound_processors[-1].startswith("mpc_model_encrypt_")
     ):
         outbound_processors = [*outbound_processors, "safetensor_encode"]
 

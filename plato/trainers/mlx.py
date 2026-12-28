@@ -245,7 +245,7 @@ def _rng_scope(seed: int | None):
     python_state = random.getstate()
     numpy_state = np.random.get_state()
     torch_state = torch.get_rng_state() if torch is not None else None
-    # MLX 0.32.3 exposes a read-only key pair, also the uint64 seed encoding.
+    # The read-only MLX key pair encodes the uint64 seed.
     key = np.array(cast(Any, mx.random.state)[0], copy=True)
     saved_seed = (int(key[0]) << 32) | int(key[1])
     try:

@@ -7,7 +7,7 @@
     "harness_design_sha256": "0b01acff4e03d725f239af1fcc8d6f778fb1817ce69cb313f947391fcd14d502",
     "harness_review_sha256": "e97e3149a52639c9d13c7507d2e946eec50e1b0c775675255579ad25bc8b62f0"
   },
-  "path_map_sha256": "404a1b8a1ef79bcf21c027d263ee93d81870df1b2dba4a80b71ee8c816988e91",
+  "path_map_sha256": "a26e3b44272e85c623f74bd2ce9798d5f642c0211c883e22372700720bbfac1b",
   "config_bindings_sha256": "eb9c21afc4a9b9b8d9047e8c8e4eeac7802bbe0104a8b56faf2377d15ddfae39",
   "source_inventory": [
     {
@@ -786,7 +786,7 @@
     },
     {
       "path": "examples/client_selection/pisces/pyproject.toml",
-      "sha256": "8a005096f6da9d0381c8eb3102fcf22cf78dafeee93d89c264c530ad6bb32320",
+      "sha256": "e334f38d78ed9ae0f580fd1ed99d18b89a644cd77b40a0955439778ff5c87f5e",
       "family": "pisces",
       "owner": "root-manifests",
       "consumer_owner": "P4-scheduling",
@@ -840,7 +840,7 @@
     },
     {
       "path": "examples/client_selection/polaris/pyproject.toml",
-      "sha256": "1cf692406d601f817efed5d385e34d13af5a625095d0f927e8d38084c020bac2",
+      "sha256": "c9b304a7205d385945053ba91ddcaf7bc21480a80987085a416e018bbcd21920",
       "family": "polaris",
       "owner": "root-manifests",
       "consumer_owner": "P4-scheduling",
@@ -1236,7 +1236,7 @@
     },
     {
       "path": "examples/detector/pyproject.toml",
-      "sha256": "8e1b6c2eb9587e911034ff8cc12209fd4b9b9ef1cd5285f7e02d5b2e823a2b8e",
+      "sha256": "5b91adef247f691df72f3f72db18e51874558c9e6c326b054558f7206f0c7367",
       "family": "detector",
       "owner": "root-manifests",
       "consumer_owner": "P4-detector",
@@ -1326,7 +1326,7 @@
     },
     {
       "path": "examples/gradient_leakage_attacks/dlg_server.py",
-      "sha256": "4793c79bf80041c83b76742c45c72ea68b3e5dfce79a21a722a9d0075d53f14f",
+      "sha256": "2de1862084d6da9736586221843dab381ad2d76a78394618eb37dfcd299079b2",
       "family": "gradient-leakage",
       "owner": "P4-leakage",
       "consumer_owner": "P4-leakage",
@@ -1443,7 +1443,7 @@
     },
     {
       "path": "examples/gradient_leakage_attacks/pyproject.toml",
-      "sha256": "afebe8707bd8ab0e00e0a46c8fd724a2ee5facb4e14add9481c03757ff109dc6",
+      "sha256": "a6399d9e53773069e97d9142a260a40365cceb6b7e56099bcaae7c736ef1125f",
       "family": "gradient-leakage",
       "owner": "root-manifests",
       "consumer_owner": "P4-leakage",
@@ -1497,7 +1497,7 @@
     },
     {
       "path": "examples/gradient_leakage_attacks/utils/evaluations.py",
-      "sha256": "2a5e9b7aca142be7731214ede739563490ecc045bfbd74c50f0fcba4cd478132",
+      "sha256": "fa4d7a90ca6e8d0db9b209c0daccdb2d367533e9f6daa149e9af48d5e39838a5",
       "family": "gradient-leakage",
       "owner": "P4-leakage",
       "consumer_owner": "P4-leakage",
@@ -1515,7 +1515,7 @@
     },
     {
       "path": "examples/gradient_leakage_attacks/utils/modules.py",
-      "sha256": "fd8658f74a2790081ac41bb2c7c0a42c176739f76862fb07eb102655587e56c5",
+      "sha256": "aac276ed6cf7fb7568b106036b79f235cf6e0cba95374d367f69005e7935ed90",
       "family": "gradient-leakage",
       "owner": "P4-leakage",
       "consumer_owner": "P4-leakage",
@@ -2640,7 +2640,7 @@
     },
     {
       "path": "examples/split_learning/llm_split_learning/pyproject.toml",
-      "sha256": "19a50a6625a5daa195bbdde1ac4c64a7c39bfe81630f6389add8a1b1769c436e",
+      "sha256": "eb3c235b9d41e0ac4e910e3e0581d823b518d4c6578468d4baa6766a34f27ac7",
       "family": "split-llm",
       "owner": "root-manifests",
       "consumer_owner": "P4-split-hf",
@@ -2649,7 +2649,7 @@
     },
     {
       "path": "examples/split_learning/llm_split_learning/split_learning_llm_model.py",
-      "sha256": "d11ebddf0cf1372aa0abe1d4bc07838f7f78b945b4c7f7ddb9cb24fc24d9e87f",
+      "sha256": "71deda5cf08c0de4e1ab75ee8e88e2271e8e37db46593ec09e6268b1f04443c8",
       "family": "split-llm",
       "owner": "P4-split-hf",
       "consumer_owner": "P4-split-hf",
@@ -2658,7 +2658,7 @@
     },
     {
       "path": "examples/split_learning/llm_split_learning/split_learning_llm_model_attack.py",
-      "sha256": "b1629761fd9ff902c7595e74fe76d2428498c5de542a1a7b7ca9f1855545f4ef",
+      "sha256": "65c5333cbeb6c0d05f102f247d63b8fce9e4be584daf6d1c037916f8a64c17f3",
       "family": "split-llm",
       "owner": "P4-split-hf",
       "consumer_owner": "P4-split-hf",
@@ -2703,7 +2703,7 @@
     },
     {
       "path": "examples/split_learning/llm_split_learning/split_learning_trainer.py",
-      "sha256": "189e94080b8af3d2bd6d18773b3739803b7c7dc505cc0fe229fa38069bd68767",
+      "sha256": "c7de8175104bdd35dd83f752445da735656c2ba4f8fca1b287790e43db33cb63",
       "family": "split-llm",
       "owner": "P4-split-hf",
       "consumer_owner": "P4-split-hf",
@@ -2883,7 +2883,7 @@
     },
     {
       "path": "examples/ssl/calibre/pyproject.toml",
-      "sha256": "b891dc30cf912bdc6ebec3ce3e5b1ace41cbd84eaf4fb5c54e3aff17c1d1c813",
+      "sha256": "54821015e8e5b04e99680204caf618d757264abc6aef9e92d8b9348275a4a46d",
       "family": "ssl-calibre",
       "owner": "root-manifests",
       "consumer_owner": "P4-ssl",
@@ -2928,7 +2928,7 @@
     },
     {
       "path": "examples/ssl/configs/mocov2_CIFAR10_resnet18.toml",
-      "sha256": "ec9616844854c7c7856f656f7ac8b63809a7cb6de6e7975b79b0313f2f5e9c12",
+      "sha256": "a078511b6371b75da0b73dcb42a25554b0e0f13df068ae58d2f79416aacf96d8",
       "family": "ssl-config-includes",
       "owner": "P4-ssl",
       "consumer_owner": "P4-ssl",
@@ -3126,7 +3126,7 @@
     },
     {
       "path": "examples/ssl/smog/pyproject.toml",
-      "sha256": "e8ae0edbd3f2c0d4bdb271d1b9db4f7dfd676865fc835230be95e15f29ffa8b1",
+      "sha256": "632701efffdf0dbf26169f0c39a943cd7c8b6346cf2142a96a395621c83178b6",
       "family": "ssl-smog",
       "owner": "root-manifests",
       "consumer_owner": "P4-ssl",
@@ -3144,7 +3144,7 @@
     },
     {
       "path": "examples/ssl/smog/smog_model.py",
-      "sha256": "62debeb1968460572bb906d05ae7ed97a4e9e7d0d36350546ccc94d982f0d205",
+      "sha256": "b2d4aaad9d6e2fdb744d8860e673cf7a9568fca49781d838a98ee125f066bb80",
       "family": "ssl-smog",
       "owner": "P4-ssl",
       "consumer_owner": "P4-ssl",
@@ -3153,7 +3153,7 @@
     },
     {
       "path": "examples/ssl/smog/smog_trainer.py",
-      "sha256": "907e844c29cda06773122ae69187a6d86a7d437f9e1148bf9665d3470ebd7b6e",
+      "sha256": "b299557116cb749d67a33458ec19d6947c998b9ffa7d3e643d9d5f0eb14c10c8",
       "family": "ssl-smog",
       "owner": "P4-ssl",
       "consumer_owner": "P4-ssl",
@@ -3360,7 +3360,7 @@
     },
     {
       "path": "examples/unlearning/fedunlearning/pyproject.toml",
-      "sha256": "8df3c5e4dd3e886998ae20d0c718d63d1f15aa2018bbaa501a41d7dfb07fec7b",
+      "sha256": "e0eaf8b1dfaefad22fa4708aaf9d36f363b39ac8d8fcf575dee7022326a03573",
       "family": "fedunlearning",
       "owner": "root-manifests",
       "consumer_owner": "P4-unlearning",
@@ -3459,7 +3459,7 @@
     },
     {
       "path": "examples/unlearning/knot/knot_server.py",
-      "sha256": "08d5497406074a8e4adcf45a7fff42b4bc5d473d14bd22566a7a1c0871b9d46a",
+      "sha256": "d11cb8a6c7af9eeb77beaac63c753ad2ad5af13638e531cf7b871e52a93cfbfc",
       "family": "knot",
       "owner": "P4-unlearning",
       "consumer_owner": "P4-unlearning",
@@ -3477,7 +3477,7 @@
     },
     {
       "path": "examples/unlearning/knot/pyproject.toml",
-      "sha256": "29336891fb0e1972df24d7c5f244472f8bacdef8965630884a446bed98aeaf5d",
+      "sha256": "f551c0c27dde12cb0588d7c09a54ed45265804ffacf154166c5413a41cd0a21c",
       "family": "knot",
       "owner": "root-manifests",
       "consumer_owner": "P4-unlearning",
