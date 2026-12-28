@@ -3,4 +3,224 @@ title: "Data, samplers and models"
 description: "Add a data set, a way to divide it among clients, or a model."
 ---
 
-{/* to be written */}
+A **data source** loads the data, a **sampler** decides which samples belong to which client, and the model is
+any PyTorch module. You can replace each of them alone. The program below replaces all three.
+
+## A complete example
+
+It makes a small data set with ten classes, gives each of five clients two classes, and trains a model with two layers.
+
+```py title="two_classes.py"
+"""Train an own model on own data, two classes per client."""
+
+from functools import partial
+
+import torch
+from torch import nn
+from torch.utils.data import SubsetRandomSampler, TensorDataset
+
+from plato.clients import simple
+from plato.datasources import base as datasources
+from plato.samplers import base as samplers
+from plato.samplers import registry as samplers_registry
+from plato.servers import fedavg
+
+CLASSES = 10
+FEATURES = 32
+
+
+class DataSource(datasources.DataSource):
+    """Points around one center per class."""
+
+    def __init__(self):
+        super().__init__()
+        generator = torch.Generator().manual_seed(1)
+        self.centers = torch.randn(CLASSES, FEATURES, generator=generator)
+        self.trainset = self.make_set(10000, generator)
+        self.testset = self.make_set(2000, generator)
+
+    def make_set(self, size, generator):
+        labels = torch.arange(size) % CLASSES
+        noise = 2 * torch.randn(size, FEATURES, generator=generator)
+        dataset = TensorDataset(self.centers[labels] + noise, labels)
+        dataset.targets = labels
+        dataset.classes = [str(label) for label in range(CLASSES)]
+        return dataset
+
+
+class Sampler(samplers.Sampler):
+    """Give client k the samples of the classes 2k - 2 and 2k - 1."""
+
+    def __init__(self, datasource, client_id, testing):
+        super().__init__(client_id)
+        dataset = datasource.get_test_set() if testing else datasource.get_train_set()
+        first = 2 * (client_id - 1) % CLASSES
+        own = (dataset.targets == first) | (dataset.targets == first + 1)
+        self.indices = own.nonzero().flatten().tolist()
+
+    def get(self):
+        generator = torch.Generator().manual_seed(self.random_seed)
+        return SubsetRandomSampler(self.indices, generator=generator)
+
+    def num_samples(self):
+        return len(self.indices)
+
+
+samplers_registry.registered_samplers["two_classes"] = Sampler
+
+Model = partial(
+    nn.Sequential, nn.Linear(FEATURES, 64), nn.ReLU(), nn.Linear(64, CLASSES)
+)
+
+if __name__ == "__main__":
+    client = simple.Client(model=Model, datasource=DataSource)
+    server = fedavg.Server(model=Model, datasource=DataSource)
+    server.run(client)
+```
+
+```toml title="two_classes.toml"
+include = "configs/MNIST/fedavg_lenet5_noniid.toml"
+
+[clients]
+total_clients = 5
+per_round = 5
+
+[data]
+sampler = "two_classes"
+
+[trainer]
+model_name = "two_layers"
+epochs = 1
+```
+
+```bash
+uv run two_classes.py -c two_classes.toml
+```
+
+After each round, the log shows the accuracy on all ten classes, although each client has only two. In our run on a CPU, it was
+79.4% after five rounds.
+
+Pass the model and the data source to both sides: the clients train with them, and the server tests the global model.
+
+## Data sources
+
+Write a class based on `plato.datasources.base.DataSource` that sets `self.trainset` and `self.testset` in its
+constructor. Each is a PyTorch data set that gives pairs of an example and a label. Every client process and the
+server create the object, and each sees the complete data. The sampler then selects.
+
+The samplers of Plato that divide by classes, such as `noniid`, also need the labels. Give both data sets the
+attribute `targets`, with one label for each sample, and the training set also `classes`, a list with the class names.
+The data sets of torchvision have them already.
+
+<Method name="download(url, data_path, *, ready=None)">
+
+Downloads an archive and unpacks it into `data_path`. The name must end in `.gz`, `.tar.gz` or `.zip`. If several processes
+call it, one downloads and the others wait. A finished download is not repeated, unless the function `ready` returns `False`.
+
+```py
+class DataSource(datasources.DataSource):
+    def __init__(self):
+        super().__init__()
+        path = Config().params["data_path"]
+        self.download("https://example.org/my_data.tar.gz", path)
+        self.trainset = ...
+```
+
+</Method>
+
+<Method name="num_train_examples()">
+
+Returns the size of the training set. `num_test_examples()` does the same for the test set. Override them if your data
+sets have no length.
+
+</Method>
+
+<Method name="targets()">
+
+Returns the labels of the training set, by default `self.trainset.targets`. `classes()` does the same for the class names.
+
+</Method>
+
+<Method name="get_train_set()">
+
+Returns the data for the training. `get_test_set()` returns the test data.
+
+</Method>
+
+## Samplers
+
+Write a class based on `plato.samplers.base.Sampler`, and register it under a name for
+[`data.sampler`](/configuration/data#sampler) or [`data.testset_sampler`](/configuration/data#testset_sampler). Do this at
+the top level of your program, because the processes of the clients need it.
+
+<Method name="Sampler(datasource, client_id, testing)">
+
+The constructor. Plato calls it for each client, with `testing=True` for the samples of a client's own test. Call
+`super().__init__(client_id)`. It sets:
+
+- `self.random_seed`: the value of [`data.random_seed`](/configuration/data#random_seed),
+- `self.rng`: a NumPy random generator with this seed.
+
+The samples of a client must be the same in every process and round. Draw random numbers only from `self.rng`. All clients then draw the same
+numbers, so they can compute the same division and each take its part. Call `self._seed_for_client(client_id)` before
+drawing if each client needs its own numbers.
+
+</Method>
+
+<Method name="get()">
+
+Returns the sampler for PyTorch. Use one with a `generator`, such as `SubsetRandomSampler`: Plato then gives it a new
+order in each round. Without a generator, the order is the one that you return.
+
+</Method>
+
+<Method name="num_samples()">
+
+Returns the number of samples of this client. It is the client's weight in federated averaging.
+
+</Method>
+
+[Data settings](/configuration/data#sampler) describes the samplers that exist. Try them before you write one.
+
+## Models
+
+Pass a class or a function that returns the model, not the model itself. `functools.partial` turns a class with
+arguments into such a function:
+
+```py
+Model = partial(
+    nn.Sequential, nn.Linear(FEATURES, 64), nn.ReLU(), nn.Linear(64, CLASSES)
+)
+```
+
+The layers of a `partial` are made once, so two models made with it share their weights. That is fine for a method with
+one model. If yours needs a second one, write a class or a function that makes the layers.
+
+The model gets a batch of examples and returns what the loss expects. With the default loss, cross entropy, these are the
+scores of the classes.
+
+[`trainer.model_name`](/configuration/trainer#model_name) then only names the files of the model. Settings below
+`[parameters.model]` are not used; give the arguments in your code.
+
+Many models need no code: see [`trainer.model_name`](/configuration/trainer#model_name) for the models of Plato, torchvision and
+Hugging Face.
+
+## Select them in a config file
+
+To use your data source or model from any config file, add it to Plato's registry. For a data source, write a module in
+`plato/datasources/` with a class named `DataSource`, and add the module to `registered_datasources` in
+`plato/datasources/registry.py`:
+
+```py
+registered_datasources = {
+    # ...
+    "MyData": my_data,
+}
+```
+
+`datasource = "MyData"` then selects it. If each client loads its own files, use `registered_partitioned_datasources` instead. The constructor
+then gets the client ID; 0 means the server.
+
+For a model, add the class to `registered_models` in `plato/models/registry.py`. It is called with the settings
+of `[parameters.model]` as arguments. Its name must be that of [`trainer.model_type`](/configuration/trainer#model_type). Without this setting, it
+is the part of `trainer.model_name` before the first underscore.

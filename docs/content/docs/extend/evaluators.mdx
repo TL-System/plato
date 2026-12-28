@@ -1,6 +1,155 @@
 ---
 title: "Custom evaluators"
-description: "Add your own benchmark to the tests of the server."
+description: "Measure more than the accuracy in each test of the model."
 ---
 
-{/* to be written */}
+An evaluator runs after each test of the global model and adds its numbers to the results file. Write one
+to measure something next to the accuracy, such as the accuracy of single classes or your own benchmark. To
+replace the accuracy itself, write a [testing strategy](/extend/trainers#testing).
+
+## An evaluator of your own
+
+This evaluator finds the class that the global model recognizes worst.
+
+```py title="worst_class.py"
+"""Report the accuracy of the class that the global model knows worst."""
+
+import torch
+
+from plato.evaluators import registry
+from plato.evaluators.base import EvaluationResult, Evaluator
+from plato.servers import fedavg
+
+
+class WorstClassEvaluator(Evaluator):
+    """Compute the accuracy of every class on the test set."""
+
+    def evaluate(self, request):
+        device = request.context.device
+        loader = torch.utils.data.DataLoader(request.testset, batch_size=256)
+        correct, total = {}, {}
+
+        model = request.model.to(device)
+        model.eval()
+        with torch.no_grad():
+            for examples, labels in loader:
+                predicted = model(examples.to(device)).argmax(dim=1).cpu()
+                for label, hit in zip(labels.tolist(), (predicted == labels).tolist()):
+                    correct[label] = correct.get(label, 0) + hit
+                    total[label] = total.get(label, 0) + 1
+
+        accuracy = {label: correct[label] / total[label] for label in total}
+        worst = min(accuracy, key=accuracy.get)
+        return EvaluationResult(
+            evaluator="worst_class",
+            primary_metric="worst_class_accuracy",
+            metrics={"worst_class_accuracy": accuracy[worst], "worst_class": worst},
+            higher_is_better={"worst_class_accuracy": True},
+            metadata={"accuracy_by_class": accuracy},
+        )
+
+
+registry.register("worst_class", WorstClassEvaluator)
+
+if __name__ == "__main__":
+    server = fedavg.Server()
+    server.run()
+```
+
+It is selected by its name in the config file:
+
+```toml title="worst_class.toml"
+include = "configs/MNIST/fedavg_lenet5_noniid.toml"
+
+[evaluation]
+type = "worst_class"
+```
+
+```bash
+uv run worst_class.py -c worst_class.toml
+```
+
+The numbers are in the results file, in `runtime/results/` (shortened here):
+
+```text
+round,accuracy,elapsed_time,evaluation_primary_value,evaluation_worst_class_accuracy,evaluation_worst_class
+1,0.9488,67.6,0.834,0.834,9
+```
+
+The global model has an accuracy of 94.9%, but only 83.4% for the digit 9.
+
+The columns appear without a setting: `evaluation_primary_value` for the main number, and
+`evaluation_<name>` for each entry of `metrics` that is a number.
+
+## When it runs
+
+Plato creates the evaluator and calls it after every test:
+
+- on the server, after the test of the global model in each round,
+- on the clients, if they test too ([`clients.do_test`](/configuration/clients#do_test)). These results do not
+  reach the results file.
+
+With [`trainer.max_concurrency`](/configuration/trainer#max_concurrency), a test runs in a process of its own. Register
+the evaluator at the top level of your file, as above, so that this process knows it too. Do not keep values in the
+evaluator for the next round: it is created again for each test.
+
+If the evaluator raises an error, Plato writes it to the log and continues without these numbers. Set
+[`evaluation.fail_on_error`](/configuration/evaluation#fail_on_error) to stop instead. A name in `evaluation.type` that is not registered
+always stops the run.
+
+## Reference
+
+<Method name="evaluate(request)">
+
+Measures the model and returns an `EvaluationResult`. A class based on `plato.evaluators.base.Evaluator` must have this
+method.
+
+`request` has these attributes. Those that do not apply are `None`:
+
+| Attribute | Content |
+| --- | --- |
+| `model` | the model |
+| `testset` | the test data |
+| `sampler` | the sampler for the test data, or `None` for all of it |
+| `context` | the [context of the trainer](/extend/trainers#the-context), with `device`, `client_id` and `current_round` |
+| `trainer` | the trainer |
+| `tokenizer` | the tokenizer of a language model |
+| `config` | the section `[trainer]` as a dictionary |
+| `local_metric` | the result of the normal test, for example the accuracy |
+
+</Method>
+
+<Method name="EvaluationResult(evaluator, primary_metric, metrics, higher_is_better={}, metadata={}, artifacts={})">
+
+What an evaluator returns.
+
+- `evaluator`: its name.
+- `primary_metric`: the name of the main number. It must be in `metrics`.
+- `metrics`: a dictionary from names to numbers.
+- `higher_is_better`: for each name, whether a higher number is better.
+- `metadata`, `artifacts`: dictionaries for details that are not numbers. They do not go into the results file.
+
+</Method>
+
+<Method name="Evaluator(config)">
+
+The constructor gets the section `[evaluation]` as a dictionary. Add your own settings to this section and read them with
+`self.config.get("my_setting", default)`.
+
+</Method>
+
+<Method name="registry.register(name, factory)">
+
+Gives an evaluator the name for `evaluation.type`. `factory` is the class, or a function that takes the same
+dictionary and returns an evaluator. `registry` is `plato.evaluators.registry`. It also has `unregister(name)` and
+`registered_names()`.
+
+</Method>
+
+After a test, your code on the server can read the full result, with `metadata`:
+
+```py
+results = server.trainer.context.state["evaluation_results"]["worst_class"]
+```
+
+Plato has one evaluator, [Lighteval](/guides/lighteval) for language models.

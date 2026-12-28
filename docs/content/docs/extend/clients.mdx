@@ -3,4 +3,410 @@ title: "Custom clients"
 description: "Change what a client does with strategies, callbacks or a subclass."
 ---
 
-{/* to be written */}
+A client receives the global model, trains it on its own data, and sends back a report and a
+payload. Replace one of its strategies to change what happens before or after the
+training, or what is sent. To change the training itself, see [custom trainers](/extend/trainers).
+
+## Change what is sent
+
+In this program, a client sends the change of the model instead of the trained weights, and scales it down
+if its length, the L2 norm, is more than 1. It also reports the length that the change had
+before.
+
+```py title="small_changes.py"
+"""Send a change of limited length instead of the whole model."""
+
+import logging
+
+import torch
+
+from plato.clients import simple
+from plato.clients.strategies import DefaultTrainingStrategy
+from plato.servers import fedavg
+from plato.servers.strategies.aggregation import FedAvgDeltaPayloadStrategy
+
+
+class ClippedUpdate(DefaultTrainingStrategy):
+    """Train as usual, then send the change, scaled down to a maximum norm."""
+
+    def __init__(self, max_norm):
+        self.max_norm = max_norm
+
+    async def train(self, context):
+        received = context.algorithm.extract_weights()
+        report, weights = await super().train(context)
+        (change,) = context.algorithm.compute_weight_deltas(received, [weights])
+
+        norm = torch.sqrt(sum(delta.square().sum() for delta in change.values())).item()
+        scale = min(1.0, self.max_norm / norm)
+        change = {name: delta * scale for name, delta in change.items()}
+
+        report.update_norm = norm
+        return report, change
+
+
+class Server(fedavg.Server):
+    """Show the norms that the clients reported."""
+
+    def weights_aggregated(self, updates):
+        for update in updates:
+            logging.info(
+                "Client %d: norm %.2f", update.client_id, update.report.update_norm
+            )
+
+
+def main():
+    client = simple.Client()
+    client._configure_composable(
+        lifecycle_strategy=client.lifecycle_strategy,
+        payload_strategy=client.payload_strategy,
+        training_strategy=ClippedUpdate(max_norm=1.0),
+        reporting_strategy=client.reporting_strategy,
+        communication_strategy=client.communication_strategy,
+    )
+    server = Server(aggregation_strategy=FedAvgDeltaPayloadStrategy())
+    server.run(client)
+
+
+if __name__ == "__main__":
+    main()
+```
+
+```bash
+uv run small_changes.py -c configs/MNIST/fedavg_lenet5_noniid.toml
+```
+
+The log shows what each client reported:
+
+```text
+Client 3: norm 8.09
+Client 1: norm 7.28
+```
+
+The global model learns more slowly than without the limit, because each change is cut to
+length 1. In our run on a CPU, its accuracy was 83.6% after five rounds.
+
+Three parts work together:
+
+- `ClippedUpdate` extends the default training strategy. `super().train(context)` trains the model and returns the
+  report and the weights. What this method returns is sent.
+- Each attribute that you add to `report` arrives at the server as `update.report.<name>`.
+- `FedAvgDeltaPayloadStrategy` tells the server that it receives changes. The default
+  strategy expects weights.
+
+## Put a strategy into a client
+
+`simple.Client` has five strategies. You replace them with one call that names all five, and
+pass the client's own strategy where you want to keep it:
+
+```py
+client = simple.Client()
+client._configure_composable(
+    lifecycle_strategy=client.lifecycle_strategy,
+    payload_strategy=client.payload_strategy,
+    training_strategy=ClippedUpdate(max_norm=1.0),
+    reporting_strategy=client.reporting_strategy,
+    communication_strategy=client.communication_strategy,
+)
+server.run(client)
+```
+
+The name `_configure_composable` starts with an underscore, but Plato's own examples use this way too. There is no public
+method for it.
+
+| Strategy | Its job | Default class |
+| --- | --- | --- |
+| lifecycle | read the server's message, load the data, create the trainer | `DefaultLifecycleStrategy` |
+| payload | receive the payload and lead through the steps below | `DefaultPayloadStrategy` |
+| training | load the model, train it, return report and payload | `DefaultTrainingStrategy` |
+| reporting | complete the report | `DefaultReportingStrategy` |
+| communication | send report and payload | `DefaultCommunicationStrategy` |
+
+All of them are in `plato.clients.strategies`. Base your class on the default class and call `super()`,
+so that you write only the difference.
+
+In each round, the client calls them in this order:
+
+```mermaid The steps of a client in one round, from the server's message to the sent payload
+flowchart TD
+  A["lifecycle: process_server_response"] --> B["lifecycle: load_data, configure, allocate_data"]
+  B --> C["payload: inbound_received"]
+  C --> D["inbound processors"]
+  D --> E["training: load_payload"]
+  E --> F["training: train"]
+  F --> G["reporting: build_report"]
+  G --> H["payload: outbound_ready"]
+  H --> I["outbound processors"]
+  I --> J["communication: send_report_and_payload"]
+```
+
+## Receive a value from the server
+
+A server can [add values to its message](/extend/servers#send-a-value-with-the-model). The client reads them in
+the lifecycle strategy. This one hands the value `mu` to a loss strategy of the trainer:
+
+```py
+from plato.clients.strategies import DefaultLifecycleStrategy
+
+
+class ReceiveMu(DefaultLifecycleStrategy):
+    def process_server_response(self, context, server_response):
+        super().process_server_response(context, server_response)
+        context.trainer.loss_strategy.mu = server_response["mu"]
+```
+
+Pass `lifecycle_strategy=ReceiveMu()` in the call above. What you set on the trainer here also reaches a
+training that runs in a process of its own.
+
+## Processors
+
+A processor changes a payload on its way, for example to make it smaller. It is
+independent of the method, so you can combine it with any other part. This one rounds all weights:
+
+```py
+from plato.processors import model as model_processors
+from plato.processors import registry as processors_registry
+
+
+class RoundingProcessor(model_processors.Processor):
+    def _process_layer(self, layer):
+        return layer.round(decimals=3) if layer.is_floating_point() else layer
+
+
+processors_registry.registered_processors["rounding"] = RoundingProcessor
+```
+
+Register it at the top level of your program, then name it in the config file:
+
+```toml
+[clients]
+outbound_processors = ["rounding", "safetensor_encode"]
+```
+
+Without a list, Plato uses `safetensor_encode` for sending and `safetensor_decode` for
+receiving. Your list replaces this default, so include the two if you want the same format. The processors run in the order
+of the list. If the clients encode or compress a payload, the server must undo it with
+[`server.inbound_processors`](/configuration/server#inbound_processors), in the opposite order.
+[Client settings](/configuration/clients#outbound_processors) lists the processors that exist.
+
+<Method name="process(data)">
+
+Receives the payload and returns the changed payload. A class based on `plato.processors.base.Processor` must have
+this method. The constructor gets `name`, `trainer` and, as keyword arguments, `client_id` or `server_id`; call
+`super().__init__(**kwargs)`.
+
+</Method>
+
+<Method name="_process_layer(layer)">
+
+For a class based on `plato.processors.model.Processor`, this method is enough. It is called for each tensor
+of the payload and returns the new tensor.
+
+</Method>
+
+A strategy can give arguments to a processor: set `context.processor_kwargs["rounding"] = {...}` in its `setup`.
+
+## Callbacks
+
+A callback acts at three points without replacing a strategy. It can change the lists of processors:
+
+```py
+from plato.callbacks.client import ClientCallback
+
+
+class ShowProcessors(ClientCallback):
+    def on_outbound_ready(self, client, report, outbound_processor):
+        logging.info("%s sends through %s", client, outbound_processor.processors)
+
+
+client = simple.Client(callbacks=[ShowProcessors])
+```
+
+| Method | When it is called |
+| --- | --- |
+| `on_inbound_received(client, inbound_processor)` | before the inbound processors |
+| `on_inbound_processed(client, data)` | after the training; `data` is what the inbound processors returned |
+| `on_outbound_ready(client, report, outbound_processor)` | before the outbound processors |
+
+To act during the training, use a [trainer callback](/extend/trainers#callbacks) and pass it as
+`simple.Client(trainer_callbacks=[...])`.
+
+## The client class
+
+```py
+simple.Client(
+    model=None,
+    datasource=None,
+    algorithm=None,
+    trainer=None,
+    callbacks=None,
+    trainer_callbacks=None,
+)
+```
+
+`model`, `datasource`, `algorithm` and `trainer` are classes or functions that Plato calls to create the
+object. The trainer is called with the arguments `model` and `callbacks`. What you leave out comes from the config file.
+
+For [cross-silo training](/methods/cross-silo), pass the parts of the edge servers too:
+`server.run(client, edge_server, edge_client)`. There, `edge_client` and `edge_server` are
+functions or classes that create the object. `examples/three_layer_fl/tempo/` shows this.
+
+### The context
+
+All strategies of a client share one `context`:
+
+| Attribute | Content |
+| --- | --- |
+| `client_id`, `current_round` | whom the process plays, and the round |
+| `trainer`, `algorithm` | created before the first `process_server_response`; the model is `context.trainer.model` |
+| `datasource`, `trainset`, `testset` | the data; `testset` only with [`clients.do_test`](/configuration/clients#do_test) |
+| `sampler`, `testset_sampler` | which samples belong to the client |
+| `outbound_processor`, `inbound_processor` | the processors, as objects with a list `processors` |
+| `latest_report` | the last report |
+| `state` | a dictionary for your own values |
+| `owner` | the client object |
+
+One process plays several clients in turn, and `context.state` stays when the client
+changes. Use the client ID as a key there. For values that must last for the whole run, use
+[a file for each client](/extend#rules-for-every-program).
+
+## Reference: strategies
+
+Every strategy can have `setup(context)`, which is called when it is put into the client and again before a new
+run on the same process, and `teardown(context)`, which is called when it is replaced. For the payload strategy,
+`teardown` is also called when the client disconnects. At the time of `setup`, there is no trainer and no data yet.
+
+### Lifecycle
+
+<Method name="process_server_response(context, server_response)">
+
+Called first in each round, with the server's message as a dictionary. Returns nothing.
+
+</Method>
+
+<Method name="load_data(context)">
+
+Sets `context.datasource`. The default keeps the data source between rounds unless
+[`data.reload_data`](/configuration/data#reload_data) is set.
+
+</Method>
+
+<Method name="configure(context)">
+
+Creates the trainer, the algorithm, the processors and the sampler. In the first round it is called once more
+before `process_server_response`, without data. To choose a sampler in code, call `super().configure(context)`
+and then set `context.sampler`, if `context.datasource` is there.
+
+</Method>
+
+<Method name="allocate_data(context)">
+
+Sets `context.trainset` and `context.testset`.
+
+</Method>
+
+### Training
+
+<Method name="load_payload(context, server_payload)">
+
+Loads the payload into the model. The default calls `context.algorithm.load_weights(server_payload)`.
+
+</Method>
+
+<Method name="async train(context)">
+
+Trains and returns the pair of report and payload. The default calls `context.trainer.train`, tests the
+model if [`clients.do_test`](/configuration/clients#do_test) is set, and extracts the weights.
+
+</Method>
+
+### Reporting
+
+<Method name="build_report(context, report)">
+
+Returns the complete report. Call `super().build_report(context, report)`: it also keeps the report for later requests of the server.
+
+</Method>
+
+<Method name="async obtain_model_at_time(context, client_id, requested_time)">
+
+Returns report and payload for a moment during the last training. It is called when the server asks
+for them, with [`server.request_update`](/configuration/server#request_update).
+
+</Method>
+
+### Payload
+
+<Method name="inbound_received(context)">
+
+Called before the inbound processors. Returns nothing.
+
+</Method>
+
+<Method name="outbound_ready(context, report, outbound_payload)">
+
+Called before the outbound processors. What it returns is ignored. You can change the dictionary
+`outbound_payload` in place; to send another object, use the training strategy.
+
+</Method>
+
+<Method name="async handle_server_payload(context, server_payload, *, training, reporting, communication)">
+
+Leads through all steps from the inbound processors to sending. Override it only if your method
+needs another order.
+
+</Method>
+
+The methods `reset_payload`, `accumulate_chunk`, `commit_chunk_group` and `finalise_inbound_payload` put a payload together
+that arrives in pieces over the network. A method of federated learning does not need to change them.
+
+### Communication
+
+<Method name="async send_report(context, report)">
+
+Sends the report.
+
+</Method>
+
+<Method name="async send_payload(context, payload)">
+
+Sends the payload.
+
+</Method>
+
+<Method name="async send_report_and_payload(context, report, payload)">
+
+Calls the two in this order. The server expects the report first.
+
+</Method>
+
+## Write a subclass
+
+A subclass of `simple.Client` is enough for a small change at one of these points:
+
+```py
+class Client(simple.Client):
+    def customize_report(self, report):
+        report.device_name = platform.node()
+        return report
+```
+
+<Method name="customize_report(report)">
+
+Called by the default reporting strategy. Returns the report.
+
+</Method>
+
+<Method name="inbound_received(inbound_processor)">
+
+Called by the default payload strategy before the inbound processors. Returns nothing.
+
+</Method>
+
+<Method name="outbound_ready(report, outbound_processor)">
+
+Called by the default payload strategy before the outbound processors. Returns nothing.
+
+</Method>
+
+A class based on a strategy of your own keeps these three only if it calls `super()`.
