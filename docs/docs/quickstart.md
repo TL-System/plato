@@ -18,7 +18,9 @@ The following command-line parameters are supported:
 
 - `-r` (`--resume`) resumes an interrupted synchronous training session.
   If the run has already finished, the server says so and exits with status zero
-  without training. Raise `trainer.rounds` to continue it.
+  without training. Raise `trainer.rounds` to continue it. A run that reached
+  `trainer.target_accuracy` or `trainer.target_perplexity` has finished too. Change
+  the target to continue it.
   Restart FedUnlearning and Knot without this flag because their checkpoints
   omit client selection and rollback history.
 

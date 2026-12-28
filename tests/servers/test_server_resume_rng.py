@@ -390,3 +390,69 @@ def test_personalization_takes_one_round_after_the_last_regular_one(tmp_path, re
         server.current_round = 3
         asyncio.run(server.wrap_up())
         server._close.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    "target,measured,resumed_target,starts",
+    [
+        ("target_accuracy", 0.6, 0.5, False),
+        ("target_accuracy", 0.6, 0.7, True),  # the user raised the target
+        ("target_accuracy", 0.4, 0.5, True),  # interrupted before the target
+        ("target_accuracy", float("nan"), 0.5, True),
+        ("target_perplexity", 4.0, 5.0, False),
+        ("target_perplexity", 4.0, 3.0, True),
+        ("target_perplexity", 6.0, 5.0, True),
+        ("target_accuracy", None, 0.5, True),  # a checkpoint from before this check
+    ],
+)
+def test_resume_stops_after_a_reached_target(
+    monkeypatch, tmp_path, caplog, target, measured, resumed_target, starts
+):
+    config = runtime_config(False, 17)
+    config["server"]["do_test"] = True
+    config["trainer"].pop("target_accuracy", None)
+    with configure_environment(config, runtime_root=tmp_path):
+        first = make_server()
+        first.init_trainer()
+        first._close = AsyncMock()
+        first.current_round = 2
+        first.accuracy = measured
+        if measured is None:
+            first.save_to_checkpoint()
+        else:
+            asyncio.run(first.wrap_up())
+
+        Config().trainer[target] = resumed_target
+        resumed = make_server()
+        monkeypatch.setattr(resumed, "configure", resumed.init_trainer)
+        launches = intercept_process_launches(monkeypatch)
+        Config.args.resume = True
+        started = []
+        monkeypatch.setattr(resumed, "start", lambda: started.append(True))
+        resumed.run()
+        assert bool(launches) == bool(started) == starts
+        assert (f"trainer.{target}" in caplog.text) == (not starts)
+
+
+def test_regular_rounds_of_a_personalized_run_ignore_the_target(monkeypatch, tmp_path):
+    from plato.servers import fedavg_personalized
+
+    config = runtime_config(False, 17)
+    config["server"]["do_test"] = True
+    config["trainer"].update(rounds=5, target_accuracy=0.5)
+    with configure_environment(config, runtime_root=tmp_path):
+        servers = [make_server(fedavg_personalized.Server) for _ in range(2)]
+        for server in servers:
+            monkeypatch.setattr(server, "configure", server.init_trainer)
+        first, resumed = servers
+        first.init_trainer()
+        first._close = AsyncMock()
+        first.current_round, first.accuracy = 2, 0.6
+        asyncio.run(first.wrap_up())
+        first._close.assert_not_awaited()
+
+        launches = intercept_process_launches(monkeypatch)
+        Config.args.resume = True
+        monkeypatch.setattr(resumed, "start", lambda: None)
+        resumed.run()
+        assert launches
