@@ -90,6 +90,10 @@ def run_probe(
     }
     if case.startswith("socket"):
         config["server"]["disable_clients"] = False
+    if case == "socket_stall":
+        config["server"].update(ping_interval=1, ping_timeout=5)
+    if case == "socket_slow_test":
+        config["trainer"]["rounds"] = 2
     if case.startswith("edge") or case in ("central", "socket_silos"):
         config["algorithm"] = {
             **config["algorithm"],

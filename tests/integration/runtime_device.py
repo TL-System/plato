@@ -41,7 +41,10 @@ class ObserveRounds(fedavg.Server):
 if __name__ == "__main__":
     torch.manual_seed(1)
     if Config().args.id is None:
-        ObserveRounds().run()
+        server = ObserveRounds()
+        # Exercise the real default on a shorter clock (20 s -> 2 s, 150 s -> 15 s).
+        server.ping_timeout /= 10
+        server.run()
     else:
         # Devices in separate containers can both be PID 1.
         emit = socketio.AsyncClient.emit

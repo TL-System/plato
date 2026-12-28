@@ -313,8 +313,10 @@ class DefaultPayloadStrategy(PayloadStrategy):
             processed_inbound = server_payload
         context.processing_time = time.perf_counter() - tic
 
-        training.load_payload(context, processed_inbound)
         session = getattr(context.sio, "sid", None)
+        await asyncio.to_thread(training.load_payload, context, processed_inbound)
+        if session != getattr(context.sio, "sid", None):
+            return
         report, outbound_payload = await training.train(context)
         if session != getattr(context.sio, "sid", None):
             LOGGER.info("[%s] Discarding a result from a closed session.", context)

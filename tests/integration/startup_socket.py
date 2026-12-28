@@ -99,6 +99,9 @@ class ObserveServer(ServerCallback):
     def on_weights_aggregated(self, server, updates):
         if CASE == "socket_handler":
             raise ValueError("aggregation failed")
+        if CASE == "socket_slow_test" and server.current_round == 1:
+            # Synchronous server evaluation can hold the loop past a device ping.
+            time.sleep(5)
         emit("server_aggregate", weights=snapshot(server.algorithm.extract_weights()))
 
     def on_server_will_close(self, server, **kwargs):
@@ -170,4 +173,8 @@ def real_round():
         else fedavg.Server
     )
     server = server_class(model=TinyModel, callbacks=[ObserveServer])
+    if CASE == "socket_slow_test":
+        # Compress the default timeouts to 3 s for devices and 72 s locally.
+        server.ping_interval = 1
+        server.ping_timeout /= 50
     server.run(client=client)

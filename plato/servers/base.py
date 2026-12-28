@@ -222,7 +222,11 @@ class Server:
         self.prng_state = random.getstate()
 
         self.ping_interval = getattr(Config().server, "ping_interval", 25)
-        self.ping_timeout = getattr(Config().server, "ping_timeout", 20)
+        # Ping replies can queue behind an entire model transfer on a slow link.
+        default_timeout = (
+            self.transport_limits.payload_timeout + 30 if self.disable_clients else 3600
+        )
+        self.ping_timeout = getattr(Config().server, "ping_timeout", default_timeout)
         self.asynchronous_mode = False
         self.periodic_interval = 5
         self.staleness_bound = 1000

@@ -139,6 +139,33 @@ def test_reconnect_announces_device_again(temp_config, monkeypatch):
     ] == [("client_alive", 1), ("client_alive", 1)]
 
 
+def test_loading_data_and_model_leaves_loop_responsive(temp_config):
+    Config().server.disable_clients = True
+    client = _build_client()
+    client.sio = AsyncMock(sid="device")
+    lifecycle = client.lifecycle_strategy
+
+    async def scenario():
+        loop = asyncio.get_running_loop()
+        completed = []
+
+        def load(*args):
+            tick = Event()
+            loop.call_soon_threadsafe(tick.set)
+            assert tick.wait(1), "loading blocked the socket loop"
+            completed.append(tick)
+
+        lifecycle.load_data = lifecycle.configure = lifecycle.allocate_data = load
+        client.training_strategy.load_payload = load
+        client.training_strategy.train = AsyncMock(return_value=(Mock(), {}))
+        client.communication_strategy.send_report_and_payload = AsyncMock()
+        await client._payload_to_arrive({"id": 1, "current_round": 1})
+        await client._handle_payload({})
+        assert len(completed) == 4
+
+    asyncio.run(scenario())
+
+
 def test_training_and_testing_leave_loop_responsive(temp_config):
     Config().clients.do_test = True
     client = _build_client()

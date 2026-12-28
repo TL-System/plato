@@ -48,9 +48,21 @@ def test_device_admission_and_routing_ignore_worker_limit_and_pid(temp_config):
             "second",
             "fifth",
         }
-        assert server.ping_interval + server.ping_timeout <= 60
+        assert (server.ping_interval, server.ping_timeout) == (25, 150)
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("device,timeout", [(False, 3600), (True, 105)])
+def test_ping_defaults_and_overrides(temp_config, device, timeout):
+    Config().server.disable_clients = device
+    Config().server.payload_timeout = 75
+    server = _server()
+    assert (server.ping_interval, server.ping_timeout) == (25, timeout)
+    Config().server.ping_interval = 4
+    Config().server.ping_timeout = 7
+    server = _server()
+    assert (server.ping_interval, server.ping_timeout) == (4, 7)
 
 
 @pytest.mark.parametrize(

@@ -332,6 +332,14 @@ class ComposableClient:
         ):
             raise ValueError("Server assignment conflicts with device identity.")
 
+    def _load_data_and_model(self) -> None:
+        self.lifecycle_strategy.load_data(self.context)
+        self._sync_owner_from_context()
+        self.lifecycle_strategy.configure(self.context)
+        self._sync_owner_from_context()
+        self.lifecycle_strategy.allocate_data(self.context)
+        self._sync_owner_from_context()
+
     async def on_payload_to_arrive(self, response: dict) -> None:
         """Handle notification that a new payload is about to arrive."""
         self._sync_context_from_owner()
@@ -346,14 +354,10 @@ class ComposableClient:
         self.lifecycle_strategy.process_server_response(self.context, response)
         self._sync_owner_from_context()
 
-        self.lifecycle_strategy.load_data(self.context)
-        self._sync_owner_from_context()
-
-        self.lifecycle_strategy.configure(self.context)
-        self._sync_owner_from_context()
-
-        self.lifecycle_strategy.allocate_data(self.context)
-        self._sync_owner_from_context()
+        session = getattr(self.context.sio, "sid", None)
+        await asyncio.to_thread(self._load_data_and_model)
+        if session != getattr(self.context.sio, "sid", None):
+            return
 
         self.payload_strategy.reset_payload(self.context)
         self._sync_owner_from_context(("server_payload", "processing_time", "chunks"))

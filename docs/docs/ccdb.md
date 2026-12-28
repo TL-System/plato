@@ -167,7 +167,9 @@ node, load the same modules, enter the checkout, and use the prepared
 
 !!! tip "Client timeout"
     Check for failed or memory-constrained clients before attributing a missing
-    client to a slow server response. The default `server.ping_timeout` is
-    3600 seconds. Measure delays in the affected session before choosing an
+    client to a slow server response. In simulation, `server.ping_timeout`
+    defaults to 3600 seconds. With `server.disable_clients = true`, it defaults
+    to `server.payload_timeout` plus 30 seconds (normally 150 seconds).
+    Measure delays in the affected session before choosing an
     override in the `server` configuration section. See
     [Miscellaneous Notes](misc.md#potential-runtime-errors) for related guidance.

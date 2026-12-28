@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import time
+from contextlib import asynccontextmanager
 
 import pytest
 import socketio
@@ -25,7 +26,6 @@ def peers(tmp_path):
         disable_clients=True,
         do_test=False,
         ping_interval=1,
-        ping_timeout=3,
         device_wait_timeout=0.5,
     )
     config["clients"]["shutdown_delay"] = 0
@@ -36,11 +36,11 @@ def peers(tmp_path):
     toml_writer.dump(config, tmp_path / "server.toml")
     processes = []
 
-    def start(name, client_id=None):
+    def start(name, client_id=None, *, via=port):
         log = tmp_path / f"{name}.log"
         args = ["-c", "server.toml" if client_id is None else "client.toml"]
         if client_id is not None:
-            args.extend(["-i", str(client_id), "-s", f"127.0.0.1:{port}"])
+            args.extend(["-i", str(client_id), "-s", f"127.0.0.1:{via}"])
         env = {**os.environ, "PYTHONPATH": str(REPO)}
         env.pop("config_file", None)
         with log.open("w") as output:
@@ -78,6 +78,52 @@ def wait_for(peer, message, count=1):
     while log.read_text().count(message) < count:
         assert proc.poll() is None and time.monotonic() < deadline, log.read_text()
         time.sleep(0.02)
+
+
+@asynccontextmanager
+async def device_link(port, *, delay=0):
+    """Relay TCP bytes and optionally hold back the first model download."""
+    delayed = False
+
+    async def copy(reader, writer, pause=0):
+        nonlocal delayed
+        try:
+            while data := await reader.read(65536):
+                if pause and len(data) > 4096:
+                    await asyncio.sleep(pause)
+                    delayed = True
+                    pause = 0
+                writer.write(data)
+                await writer.drain()
+        except ConnectionError:
+            pass
+        finally:
+            writer.close()
+
+    async def relay(reader, writer):
+        source, target = await asyncio.open_connection("127.0.0.1", port)
+        await asyncio.gather(copy(reader, target), copy(source, writer, delay))
+
+    async with await asyncio.start_server(relay, "127.0.0.1", 0) as proxy:
+        yield proxy.sockets[0].getsockname()[1]
+        assert not delay or delayed
+
+
+def test_slow_model_transfer_within_payload_timeout(peers):
+    start, port = peers
+    server = start("server")
+    wait_for(server, "Running on")
+
+    async def scenario():
+        # The former ping window is 1 + 2 seconds in this harness.
+        async with device_link(port, delay=5) as via:
+            slow = start("slow", 2, via=via)
+            other = start("other", 4)
+            for proc, log in [slow, other, server]:
+                assert await asyncio.to_thread(proc.wait, 40) == 0, log.read_text()
+            assert "round 4 received [(2, 2), (4, 4)]" in server[1].read_text()
+
+    asyncio.run(scenario())
 
 
 def test_devices_keep_partitions_through_loss_and_return(peers, tmp_path):
@@ -166,6 +212,13 @@ def test_simulation_failure_reaches_caller(tmp_path, case, reason):
         e["event"] == "caller_error" and reason in e["message"]
         for e in result["events"]
     ), result
+
+
+def test_simulation_survives_blocked_server_loop(tmp_path):
+    result = run_probe(tmp_path / "slow", "socket_slow_test", timeout=60)
+    assert not result["timed_out"] and not result["forced"], result
+    assert result["returncode"] == 0 and not result["survivors"], result
+    assert sum(e["event"] == "server_aggregate" for e in result["events"]) == 2
 
 
 def test_central_completion_stops_edges_and_leaf_clients(tmp_path):

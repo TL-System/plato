@@ -10,11 +10,16 @@ If runtime exceptions occur that prevent a federated learning session from runni
     **Potential solutions:** Decrease the `max_concurrency` value in the `trainer` section in your configuration file.
 
 !!! warning "Client Timeout Issues"
-    **Issue:** The time that a client waits for the server to respond before disconnecting is too short. This could happen when training with large neural network models. If you get an `AssertionError` saying that there are not enough launched clients for the server to select, this could be the reason. But make sure you first check if it is due to the *out of CUDA memory* error.
+    A long server evaluation or a slow model transfer can delay ping replies.
+    First check whether a client crashed or ran out of memory.
 
-    **Potential solutions:** The default `server.ping_timeout` is 3600 seconds. Measure the delays in the affected session and check for failed or memory-constrained clients before overriding it in your configuration file.
+    In simulation, `server.ping_timeout` defaults to 3600 seconds. With
+    `server.disable_clients = true`, it defaults to `server.payload_timeout`
+    plus 30 seconds (150 seconds with the default transfer limit).
+    Measure response delays before overriding the timeout.
 
-    Choose an override from observed response delays for your workload. See the [Digital Research Alliance of Canada guide](ccdb.md) for cluster preparation and job management.
+    See the [Digital Research Alliance of Canada guide](ccdb.md) for cluster
+    preparation and job management.
 
 !!! warning "Process Cleanup"
     **Issue:** Running processes have not been terminated from previous runs.
