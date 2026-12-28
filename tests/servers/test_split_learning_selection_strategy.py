@@ -3,6 +3,7 @@
 import asyncio
 import copy
 import random
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -248,6 +249,69 @@ class TwoLayers(nn.Module):
 
     def forward(self, inputs):
         return self.back(self.forward_to(inputs))
+
+
+def test_split_server_saves_a_checkpoint_after_each_turn(
+    temp_config, fake_datasource_cls, monkeypatch
+):
+    """Resuming goes back to the last finished turn, or finds the finished run."""
+    from plato.servers.split_learning import Server
+
+    config = temp_config
+    config.clients.update(per_round=1, iteration=2)
+    config.server.do_test = False
+    config.trainer.type = config.algorithm.type = "split_learning"
+    # Two turns of three rounds, and one that the end of the run cuts short.
+    config.trainer.rounds = 7
+
+    def start():
+        server = Server(model=TwoLayers, datasource=fake_datasource_cls)
+        server.configure()
+        monkeypatch.setattr(server.require_trainer(), "test", Mock(return_value=0.5))
+        return server
+
+    def resume():
+        server = start()
+        server._resume_from_checkpoint()
+        bias = server.require_algorithm().extract_weights()["back.bias"]
+        assert server.customize_server_payload(None) == (None, "prompt")
+        return server.current_round, bias
+
+    server = start()
+    server.prng_state = random.getstate()
+    monkeypatch.setattr(server, "_stop", lambda: None)
+    algorithm = server.require_algorithm()
+    features = [(torch.ones(2, 4), torch.zeros(2, dtype=torch.long))]
+    trained = {}
+    with pytest.raises(FileNotFoundError, match="current_round"):
+        resume()
+    for server.current_round in range(1, 8):
+        ends_turn = server.current_round % 3 == 0
+        server.updates = [
+            SimpleNamespace(
+                client_id=1,
+                payload=algorithm.extract_weights() if ends_turn else features,
+                report=SimpleNamespace(
+                    type="weights" if ends_turn else "features",
+                    num_samples=2,
+                    accuracy=0,
+                    processing_time=0,
+                    training_time=0,
+                    comm_time=0,
+                ),
+            )
+        ]
+        asyncio.run(server._process_reports())
+        asyncio.run(server.wrap_up())
+        trained[server.current_round] = algorithm.extract_weights()["back.bias"]
+        if server.current_round in (5, 7):
+            last = {5: 3, 7: 7}[server.current_round]
+            restored, bias = resume()
+            assert restored == last
+            assert torch.equal(bias, trained[last])
+
+    root = Path(Config.params["checkpoint_path"])
+    assert len(list(root.glob("checkpoint_*.safetensors"))) == 3
 
 
 class Partition:
