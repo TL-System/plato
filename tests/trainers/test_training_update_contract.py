@@ -360,6 +360,49 @@ def test_validation_wrapper_retains_accumulation_and_checks_tail_gradients():
     assert model.weight.grad is None
 
 
+def test_fedmos_evaluates_previous_weights_on_current_batch_each_round(temp_config):
+    from plato.trainers.strategies.algorithms.fedmos_strategy import (
+        FedMosOptimizerStrategy,
+        FedMosStepStrategy,
+        FedMosUpdateStrategy,
+    )
+
+    model = torch.nn.Linear(1, 1, bias=False).double()
+    data = TensorDataset(
+        torch.tensor([[1.0], [2.0], [1.0]], dtype=torch.double),
+        torch.tensor([[0.0], [1.0], [-1.0]], dtype=torch.double),
+    )
+    estimates = []
+
+    class RecordMomentum(TrainerCallback):
+        def on_train_step_end(self, trainer, config, batch, loss, **kwargs):
+            estimates.append(
+                trainer.optimizer.state[model.weight]["momentum_buffer"].item()
+            )
+
+    trainer = ComposableTrainer(
+        model=model,
+        callbacks=[RecordMomentum()],
+        loss_strategy=MSELossStrategy(),
+        optimizer_strategy=FedMosOptimizerStrategy(lr=0.1, a=0.25, mu=0.0),
+        model_update_strategy=FedMosUpdateStrategy(),
+        training_step_strategy=FedMosStepStrategy(),
+    )
+    for round_id in (1, 2):
+        trainer.current_round = round_id
+        with torch.no_grad():
+            model.weight.fill_(1)
+        trainer.train_model(
+            {"epochs": 1, "batch_size": 1, "run_id": "fedmos"},
+            data,
+            torch.utils.data.SequentialSampler(data),
+        )
+        # At step two g(0.8, B2) = 2.4 and g(1, B2) = 4, so d = 0.9.
+        # At step three the previous weight must have advanced to 0.8.
+        assert estimates[-3:] == pytest.approx([2.0, 0.9, 1.395])
+        assert model.weight.item() == pytest.approx(0.5705)
+
+
 def test_fedmos_distinct_same_shape_parameters_keep_corresponding_global_reference():
     from plato.trainers.strategies.algorithms.fedmos_strategy import FedMosOptimizer
 

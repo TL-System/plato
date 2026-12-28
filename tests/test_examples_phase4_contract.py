@@ -138,7 +138,7 @@ def test_draft_ownership_matches_frozen_authority(policy):
     assert len(LEDGER["tasks"]) == 11
     assert all(r["state"] == "draft" and r["cases"] == [] for r in LEDGER["tasks"])
     inventory = LEDGER["source_inventory"]
-    assert len(inventory) == len({r["path"] for r in inventory}) == 389
+    assert len(inventory) == len({r["path"] for r in inventory}) == 388
     assert common._digest(inventory) == LEDGER["path_map_sha256"]
     paths = [p for row in LEDGER["tasks"] for p in row["owned_paths"]]
     assert len(paths) == len(set(paths))
