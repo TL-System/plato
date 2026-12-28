@@ -588,7 +588,6 @@ class Server:
         self._session_assignments.clear()
         self._queued_payload_bytes.clear()
         self.reported_clients.clear()
-        self.updates.clear()
         # A connected device may still be waiting to register behind the last round.
         sio = self._require_sio()
         for sid, _ in sio.manager.get_participants("/", None):
@@ -829,7 +828,11 @@ class Server:
         its execution is defined in 'server:periodic_interval'.
         """
         while not self._closing:
-            await self._run_round_action(self._periodic_task)
+            try:
+                await self._run_round_action(self._periodic_task)
+            except Exception as exc:
+                self._stop(exc)
+                return
             await asyncio.sleep(periodic_interval)
 
     async def _periodic_task(self):

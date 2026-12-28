@@ -4,11 +4,13 @@ import asyncio
 import pickle
 import random
 import threading
+from contextlib import suppress
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
 import socketio
+from aiohttp import web
 
 from plato.config import Config
 from tests.servers.test_runtime_review_regressions import _complete, _report, _server
@@ -94,9 +96,12 @@ def test_ping_defaults_and_overrides(temp_config, device, timeout):
     assert (server.ping_interval, server.ping_timeout) == (4, 7)
 
 
-def test_late_upload_waits_for_server_evaluation_to_finish_the_round(temp_config):
+@pytest.mark.parametrize("fail", [False, True], ids=["success", "failure"])
+def test_late_upload_waits_for_server_evaluation_to_finish_the_round(temp_config, fail):
+    server, events = devices()
+    failure = RuntimeError("server evaluation failed")
+
     async def scenario():
-        server, events = devices()
         del server._process_reports
         server._aggregate_reports = AsyncMock()
         server.asynchronous_mode = True
@@ -108,13 +113,15 @@ def test_late_upload_waits_for_server_evaluation_to_finish_the_round(temp_config
         def evaluate(testset, sampler):
             loop.call_soon_threadsafe(testing.set)
             assert release.wait(5)
+            if fail:
+                raise failure
             return 0.75
 
         server.trainer = SimpleNamespace(test=evaluate)
         await register(events, "a", 2)
         await register(events, "b", 5)
         await _complete(server, "a", 2)
-        tick = asyncio.create_task(server._run_round_action(server._periodic_task))
+        tick = asyncio.create_task(server._periodic(60))
         try:
             await asyncio.wait_for(testing.wait(), 2)
             late = asyncio.create_task(_complete(server, "b", 5))
@@ -126,13 +133,39 @@ def test_late_upload_waits_for_server_evaluation_to_finish_the_round(temp_config
             server.wrap_up.assert_not_awaited()
         finally:
             release.set()
-            await tick
-        await late
-        server._aggregate_reports.assert_awaited_once()
+        try:
+            await late
+        finally:
+            tick.cancel()
+            with suppress(asyncio.CancelledError):
+                await tick
+
+    if fail:
+        with pytest.raises(web.GracefulExit):
+            asyncio.run(scenario())
+        assert server._failure is failure
+        assert server.current_round == 1
+        server.wrap_up.assert_not_awaited()
+    else:
+        asyncio.run(scenario())
         server.wrap_up.assert_awaited_once()
         assert server.accuracy == 0.75
         assert server.current_round == 2
         assert [(u.client_id, u.staleness) for u in server.updates] == [(5, 1)]
+    server._aggregate_reports.assert_awaited_once()
+
+
+def test_shutdown_preserves_reports_for_round_logging(temp_config):
+    async def scenario():
+        server, events = devices()
+        server.sio = socketio.AsyncServer()
+        await register(events, "a", 2)
+        await register(events, "b", 5)
+        await _complete(server, "a", 2)
+        round_time = server.get_logged_items()["round_time"]
+        await server._shutdown(None)
+        assert server.get_logged_items()["round_time"] == round_time
+        assert server._buffered_inbound_bytes() == 0
 
     asyncio.run(scenario())
 
