@@ -95,6 +95,38 @@ def test_fedema_mixes_only_the_clients_own_snapshot(temp_config, monkeypatch):
     assert exchange(1, 2.0) == 4.0
 
 
+def test_fedema_scales_a_client_that_first_trains_late(temp_config, monkeypatch):
+    monkeypatch.syspath_prepend(str(EXAMPLES / "ssl/fedema"))
+    monkeypatch.delitem(sys.modules, "utils", raising=False)
+    module = importlib.import_module("fedema_server")
+    temp_config.algorithm.encoder_layer_names = ["encoder"]
+    temp_config.algorithm.adaptive_divergence_scale = True
+    temp_config.algorithm.divergence_scale_tau = 0.5
+    temp_config.algorithm.compute_scale_before_round = 3
+    model = torch.nn.Module()
+    encoder = torch.nn.Linear(1, 1, bias=False)
+    torch.nn.init.zeros_(encoder.weight)
+    model.encoder = encoder
+    server = module.Server(model=model)
+    server.algorithm = SimpleNamespace(model=model)
+
+    def scale_after(round_, client_id, distance):
+        server.current_round = round_
+        payload = {"encoder.weight": torch.full((1, 1), distance)}
+        report = SimpleNamespace(client_id=client_id)
+        server.weights_aggregated([SimpleNamespace(report=report, payload=payload)])
+        server.selected_client_id = client_id
+        return float(server.customize_server_payload({})[1])
+
+    assert scale_after(1, 1, 1.0) == 0.5
+    # Up to the configured round, a returning client is measured again.
+    assert scale_after(3, 1, 2.0) == 0.25
+    assert scale_after(4, 1, 1.0) == 0.25
+    # A client that trains for the first time later is measured once.
+    assert scale_after(4, 2, 2.0) == 0.25
+    assert scale_after(5, 2, 1.0) == 0.25
+
+
 def test_history_is_shared_only_within_the_run(temp_config):
     from plato.callbacks.server import ClientModelHistory
 

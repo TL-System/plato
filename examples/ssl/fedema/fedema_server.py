@@ -50,17 +50,22 @@ class Server(personalized_server.Server):
         """Get client divergence based on the aggregated weights and
         the client's update.
         """
-        # Get the divergence will be computed within how many rounds
+        # Up to this round, a returning client's scale is computed again
         if not hasattr(Config().algorithm, "compute_scale_before_round"):
             divg_before_round = 1
         else:
             divg_before_round = Config().algorithm.compute_scale_before_round
 
-        # To compute the divergence scale adaptively
-        # and within the computing rounds
-        if self.adaptive_divg_scale and self.current_round <= divg_before_round:
-            clients_id = [update.report.client_id for update in updates]
+        # As in the paper, a client gets its scale in the first round it trains in,
+        # however late. Until then, its scale is 0.
+        clients_id = [
+            update.report.client_id
+            for update in updates
+            if self.current_round <= divg_before_round
+            or self.clients_divg_scale[update.report.client_id] == 0
+        ]
 
+        if self.adaptive_divg_scale and clients_id:
             # Compute the divergence scale based on the distance between
             # the updated local model and the aggregated global model
             encoder_layer_names = Config().algorithm.encoder_layer_names
