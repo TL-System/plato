@@ -5,6 +5,7 @@ import importlib.util
 import os
 import subprocess
 import sys
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -109,6 +110,42 @@ def test_cross_silo_invalid_hook_output_preserves_trainer_identity(temp_config):
     with pytest.raises(ValueError, match="payload"):
         asyncio.run(server._process_reports())
     assert server.trainer.client_id == 9
+
+
+@pytest.mark.parametrize("edge", [False, True], ids=["central", "edge"])
+def test_cross_silo_evaluation_runs_in_worker_before_round_hook(temp_config, edge):
+    from plato.servers import fedavg_cs
+
+    Config().algorithm.cross_silo = True
+    Config().algorithm.total_silos = 1
+    Config().algorithm.local_rounds = 1
+    Config().args.id = 3 if edge else None
+    Config().args.port = 8001 if edge else None
+    Config().server.edge_do_test = edge
+    Config().server.do_test = not edge
+    server = fedavg_cs.Server()
+    server._aggregate_reports = AsyncMock()
+    server.callback_handler = Mock()
+    caller = threading.get_ident()
+
+    def evaluate(testset, sampler):
+        assert threading.get_ident() != caller
+        return torch.rand(()).item()
+
+    processed = []
+
+    def record_result():
+        processed.append((threading.get_ident(), server.accuracy))
+
+    server.trainer = SimpleNamespace(test=evaluate)
+    server.clients_processed = Mock(side_effect=record_result)
+    with torch.random.fork_rng(devices=[]):
+        torch.manual_seed(7)
+        expected = torch.rand(2).tolist()
+        torch.manual_seed(7)
+        asyncio.run(server._process_reports())
+        assert [server.accuracy, torch.rand(()).item()] == expected
+    assert processed == [(caller, expected[0])]
 
 
 @pytest.mark.parametrize("batched", [False, True])

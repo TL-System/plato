@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+import socketio
 
 from plato.config import Config
 from tests.servers.test_runtime_review_regressions import _complete, _report, _server
@@ -32,7 +33,8 @@ async def _batched_urgent_server():
 
     server.choose_clients = choose
     server.algorithm = SimpleNamespace(extract_weights=lambda: {"w": 0})
-    server.sio = SimpleNamespace(emit=AsyncMock(), disconnect=AsyncMock())
+    server.sio = socketio.AsyncServer()
+    server.sio.emit = AsyncMock()
     server.wrap_up = AsyncMock()
     aggregates = []
 

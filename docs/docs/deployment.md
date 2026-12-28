@@ -39,9 +39,10 @@ Each device keeps its `-i` identity. Use a unique integer from 1 through
 `clients.total_clients`. The newest connection for an ID replaces the previous
 one, so a device can return before the old connection times out. If the old
 device is still connected, it receives an explanation and exits with a nonzero
-status without reconnecting. An out-of-range ID is refused with a reason and
-also exits nonzero. The first round waits for `clients.per_round` registrations
-regardless of `trainer.max_concurrency`.
+status without reconnecting. Two devices with the same ID will keep replacing
+each other if a supervisor restarts them on failure. An out-of-range ID is
+refused with a reason and also exits nonzero. The first round waits for
+`clients.per_round` registrations regardless of `trainer.max_concurrency`.
 
 If a selected device leaves, the server keeps completed reports and aggregates
 once all remaining participants have reported. A device that rejoins during a
@@ -50,8 +51,8 @@ participants left, the server retries that round with available devices. If none
 are connected, it waits up to `server.device_wait_timeout` seconds (default 60)
 for a registration and then fails. Set `clients.enable_reconnect = true` to let
 a running device reconnect after a lost connection. A device that exits
-because it lost the connection returns a nonzero status. A normal shutdown
-after training returns zero.
+because it lost the connection returns a nonzero status. At the end of training,
+devices exit with status zero even if they are still waiting to register.
 
 In cross-silo simulation the central server starts the edges and leaves and
 shuts them down when training ends. With `disable_clients = true` it launches

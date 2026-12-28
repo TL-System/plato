@@ -179,7 +179,10 @@ def test_server_rejects_observable_hook_reordering(tmp_path, kind):
 def test_actual_unequal_client_training_matches_float64_weighted_reference(
     tmp_path, kind, optimizer
 ):
-    with native_config(tmp_path, optimizer=optimizer, model_seed=17, training_seed=29):
+    with native_config(
+        tmp_path, optimizer=optimizer, model_seed=17, training_seed=29
+    ) as config:
+        config.server.do_test = True
         server_trainer = ComposableMLXTrainer(model=LeNet5)
         baseline = Algorithm(server_trainer).extract_weights()
         retained = copy.deepcopy(baseline)
@@ -204,8 +207,13 @@ def test_actual_unequal_client_training_matches_float64_weighted_reference(
         assert_tree_equal(baseline, retained)
         reference = paired_reference(trained[0], trained[1])
         server = server_for(server_trainer, kind)
+        server.init_trainer()
+        server.testset = dataset()
         server.updates = [update(1, 8, trained[0]), update(2, 24, trained[1])]
         asyncio.run(server._process_reports())
+        assert server.accuracy == server_trainer.test_model(
+            trainer_config(server_trainer), server.testset
+        )
         assert_tree_equal(
             server.algorithm.extract_weights(), reference, rtol=1e-5, atol=1e-6
         )

@@ -63,7 +63,10 @@
 !!! example "ping_timeout"
     The time in seconds the server waits for a client to answer a ping before
     marking it disconnected. Client data loading, model loading, training and
-    testing run off the socket event loop. Server evaluation can still delay pings.
+    testing run off the socket event loop. FedAvg servers, including central
+    and edge servers, evaluate the model in a worker thread so they can keep
+    sending pings while the round waits for the result. Custom server hooks
+    still run on the event loop and can delay pings.
 
     In simulation the default is 3600 seconds. With `disable_clients = true`,
     it is `payload_timeout + 30` seconds (150 seconds by default), so a ping

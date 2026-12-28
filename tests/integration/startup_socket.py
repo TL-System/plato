@@ -100,7 +100,7 @@ class ObserveServer(ServerCallback):
         if CASE == "socket_handler":
             raise ValueError("aggregation failed")
         if CASE == "socket_slow_test" and server.current_round == 1:
-            # Synchronous server evaluation can hold the loop past a device ping.
+            # A slow aggregation callback can still block the server's pings.
             time.sleep(5)
         emit("server_aggregate", weights=snapshot(server.algorithm.extract_weights()))
 

@@ -71,11 +71,11 @@ class Server(fedavg.Server):
             return (None, "prompt")
         return (trainer.get_gradients(), "gradients")
 
-    def _evaluate_model(self) -> None:
+    async def _evaluate_model(self) -> None:
         """Test the assembled model once before scheduling another client."""
         if self.phase != "prompt":
             return
-        self._test_global_model()
+        await self._test_global_model()
         self.next_client = True
         release = getattr(
             self.client_selection_strategy, "release_current_client", None

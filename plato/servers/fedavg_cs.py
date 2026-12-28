@@ -177,7 +177,7 @@ class Server(fedavg.Server):
         finally:
             trainer.set_client_id(client_id)
 
-    def _evaluate_model(self) -> None:
+    async def _evaluate_model(self) -> None:
         """Evaluate the central or edge model at the configured tier."""
         if (Config().is_edge_server() and Config().clients.do_test) or (
             Config().is_central_server()
@@ -217,7 +217,7 @@ class Server(fedavg.Server):
             Config().is_edge_server()
             and getattr(Config().server, "edge_do_test", False)
         ):
-            self._test_global_model()
+            await self._test_global_model()
         else:
             self.accuracy = self.average_accuracy
             self.accuracy_std = self.std_accuracy
