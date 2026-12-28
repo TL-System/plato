@@ -16,6 +16,20 @@
     crops and rotations. The server reshapes and normalizes the held-out images.
     Use Plato 1.4.3 to reproduce older scores on augmented training data.
 
+!!! example "Hugging Face chat fine-tuning"
+    Set `preprocessing_mode = "chat_sft"` to read conversations from
+    `messages_field` (default `"messages"`). Plato caches the raw splits and
+    tokenizes each conversation when a client or evaluator requests its row.
+    Repeated reads tokenize the row again. `max_seq_length` keeps the most
+    recent tokens and their matching labels.
+
+    The default `label_strategy = "assistant_only"` masks user and system
+    turns with `-100`. To locate each assistant turn, Plato checks that the
+    tokens before and through that turn match the start of the full conversation.
+    A template may add one closing end-of-sequence token to each rendering.
+    If it rewrites earlier turns, Plato names the tokenizer in an error and
+    stops processing that batch.
+
 !!! tip "Torchvision configuration"
     When using the `Torchvision` datasource, specify `dataset_name` to choose the
     dataset class exposed by `torchvision.datasets`. Optional fields include:
