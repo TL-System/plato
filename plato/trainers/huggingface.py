@@ -109,11 +109,7 @@ class HuggingFaceCollateWrapper:
         return normalized
 
     def _pad_labels(
-        self,
-        label_rows: list[list[int]],
-        sequence_length: int,
-        *,
-        padding_side: str = "right",
+        self, label_rows: list[list[int]], sequence_length: int
     ) -> torch.Tensor:
         padded = torch.full(
             (len(label_rows), sequence_length),
@@ -123,12 +119,7 @@ class HuggingFaceCollateWrapper:
         for index, row in enumerate(label_rows):
             row_tensor = torch.tensor(row, dtype=torch.long)
             length = min(sequence_length, row_tensor.numel())
-            if length <= 0:
-                continue
-            if padding_side == "left":
-                padded[index, sequence_length - length :] = row_tensor[-length:]
-            else:
-                padded[index, :length] = row_tensor[:length]
+            padded[index, :length] = row_tensor[:length]
         return padded
 
     def __call__(
@@ -143,10 +134,11 @@ class HuggingFaceCollateWrapper:
             for example in example_list
         ]
 
-        padding_side = getattr(self.tokenizer, "padding_side", "right")
+        # A left pad would make the first real token a next-token target.
         batch = self.tokenizer.pad(
             feature_rows,
             padding=True,
+            padding_side="right",
             return_tensors="pt",
         )
 
@@ -158,11 +150,7 @@ class HuggingFaceCollateWrapper:
                 list(label) if label is not None else list(example["input_ids"])
                 for example, label in zip(example_list, labels_raw, strict=False)
             ]
-            labels = self._pad_labels(
-                normalized_rows,
-                batch["input_ids"].shape[1],
-                padding_side=padding_side,
-            )
+            labels = self._pad_labels(normalized_rows, batch["input_ids"].shape[1])
         else:
             input_ids = batch.get("input_ids")
             if input_ids is not None:
@@ -456,7 +444,7 @@ class HuggingFaceTestingStrategy(TestingStrategy):
                 loss = _resolve_hf_loss(outputs, labels)
 
                 if labels is not None:
-                    weight = labels.ne(-100).sum().item()
+                    weight = labels[:, 1:].ne(-100).sum().item()
                     if weight == 0:
                         continue
                 else:

@@ -86,7 +86,13 @@ class DataSource(base.DataSource):
             tokenize_function,
             batched=True,
             remove_columns=column_names,
-        )
+        ).filter(lambda row: len(row["input_ids"]) >= 2)
+
+        for name in (train_split, val_split):
+            if name in tokenized_datasets and not tokenized_datasets[name]:
+                raise ValueError(
+                    f"LoRA split '{name}' has no rows with at least two tokens."
+                )
 
         train_tokenized = tokenized_datasets[train_split]
         shuffle_fn = getattr(train_tokenized, "shuffle", None)

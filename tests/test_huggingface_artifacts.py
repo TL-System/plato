@@ -167,15 +167,57 @@ def test_lora_collator_pads_only_to_batch_length_and_masks_shifted_targets(tmp_p
     config = reference_config(create_tiny_qwen3(tmp_path / "model"))
     with configure_environment(config):
         data = DataSource()
+        data.tokenizer.padding_side = "left"
         rows = sorted(data.get_test_set(), key=lambda row: len(row["input_ids"]))
         batch, labels = HuggingFaceCollateWrapper(data.tokenizer)(rows)
 
+    assert data.tokenizer.padding_side == "left"
     short, long = (row["input_ids"] for row in rows)
     assert len(short) < len(long) < config["data"]["max_length"]
     padding = len(long) - len(short)
     assert batch["attention_mask"][0].tolist() == [1] * len(short) + [0] * padding
     assert labels is not None
     assert labels[:, 1:].tolist() == [short[1:] + [-100] * padding, long[1:]]
+
+
+def test_lora_drops_rows_without_next_token_targets_from_both_splits(tmp_path):
+    from plato.datasources.lora import DataSource
+
+    config = reference_config(create_tiny_qwen3(tmp_path / "model"))
+    rows = tmp_path / "rows.json"
+    rows.write_text('[{"text":""},{"text":"The"},{"text":"The baker"}]')
+    config["data"]["data_files"] = {"train": str(rows), "validation": str(rows)}
+    with configure_environment(config):
+        data = DataSource()
+        for split in (data.get_train_set(), data.get_test_set()):
+            assert [len(row["input_ids"]) for row in split] == [2]
+
+
+@pytest.mark.parametrize("split", ["train", "validation"])
+def test_lora_rejects_split_without_next_token_targets(tmp_path, split):
+    from plato.datasources.lora import DataSource
+
+    config = reference_config(create_tiny_qwen3(tmp_path / "model"))
+    rows = tmp_path / "rows.json"
+    rows.write_text('[{"text":""},{"text":"The"}]')
+    config["data"]["data_files"][split] = str(rows)
+    with configure_environment(config), pytest.raises(
+        ValueError, match=rf"{split}.*at least two tokens"
+    ):
+        DataSource()
+
+
+def test_lora_perplexity_weights_only_next_token_targets(tmp_path):
+    from plato.models.huggingface import Model
+    from plato.trainers.huggingface import Trainer
+
+    config = reference_config(create_tiny_qwen3(tmp_path / "model"))
+    rows = [{"input_ids": [3, 4]}, {"input_ids": [5, 5, 5, 5, 5]}]
+    with configure_environment(config):
+        trainer = Trainer(model=Model.get())
+        separate = trainer.test_model({"batch_size": 1}, rows)
+        together = trainer.test_model({"batch_size": 2}, rows)
+        assert separate == pytest.approx(together)
 
 
 @pytest.mark.parametrize("loader", ["datasource", "trainer"])
