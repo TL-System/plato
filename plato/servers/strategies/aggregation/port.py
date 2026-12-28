@@ -142,7 +142,8 @@ class PortAggregationStrategy(AggregationStrategy):
                     historical_path, map_location="cpu", weights_only=True
                 )
             current_weights = current_model.state_dict()
-            names = list(current_weights)
+            # Updates omit private layers and repeated names of a shared tensor.
+            names = [name for name in current_weights if name in update_delta]
             previous = torch.cat(
                 [previous_weights[name].detach().cpu().reshape(-1) for name in names]
             )

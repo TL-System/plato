@@ -70,3 +70,25 @@ def test_actual_port_hook_to_stale_similarity_and_aggregation(
     assert torch.allclose(result["weight"], expected)
     assert torch.equal(model.weight, torch.tensor([[3.0, 2.0]]))
     assert model.training
+
+
+def test_similarity_uses_only_the_names_in_the_update(temp_config, tmp_path):
+    """Updates omit private layers and the second name of a shared tensor."""
+    Config.params["model_path"] = str(tmp_path)
+    trainer = ComposableTrainer(model=lambda: torch.nn.Linear(2, 1))
+    trainer.set_client_id(0)
+    model = trainer.require_model()
+    torch.nn.init.zeros_(model.weight)
+    trainer.save_model("model_1.safetensors", str(tmp_path))
+    with torch.no_grad():
+        model.weight.copy_(torch.tensor([[2.0, 1.0]]))
+        model.bias.fill_(100.0)
+
+    context = ServerContext()
+    context.trainer = trainer
+    context.current_round = 3
+    delta = {"weight": torch.tensor([[2.0, -1.0]])}
+    similarity = asyncio.run(
+        PortAggregationStrategy()._cosine_similarity(delta, 2, context)
+    )
+    assert similarity == pytest.approx(3 / 5)
