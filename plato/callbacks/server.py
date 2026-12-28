@@ -57,14 +57,15 @@ class ServerCallback(ABC):
 
 
 class ClientModelHistory(ServerCallback):
-    """Give simulated clients a shared snapshot directory for one run."""
+    """Give simulated clients a shared snapshot directory, separate for each run."""
 
     def __init__(self) -> None:
         self._directory = TemporaryDirectory(dir=Config().params["model_path"])
 
     def path_for(self, client_id: int) -> Path:
         """Return the same path for this client on every worker."""
-        name = checkpoint_name(client_id, suffix=".safetensors")
+        session_id = Config().params.get("session_id") or ""
+        name = checkpoint_name(client_id, session_id, suffix=".safetensors")
         return Path(self._directory.name) / name
 
     def on_server_will_close(self, server: Any, **kwargs: Any) -> None:

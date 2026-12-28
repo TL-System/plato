@@ -16,9 +16,12 @@ import torch
 
 from plato import client as client_launcher
 from plato.algorithms import fedavg, fedavg_personalized
-from plato.clients import edge, simple
+from plato.clients import edge, simple, split_learning
 from plato.clients.strategies.base import ClientContext
-from plato.clients.strategies.defaults import DefaultCommunicationStrategy
+from plato.clients.strategies.defaults import (
+    DefaultCommunicationStrategy,
+    DefaultLifecycleStrategy,
+)
 from plato.clients.strategies.fedavg_personalized import (
     FedAvgPersonalizedPayloadStrategy,
 )
@@ -150,6 +153,124 @@ def test_older_server_clears_previous_client_session(tmp_path):
         Config.params["session_id"] = "previous"
         asyncio.run(client._payload_to_arrive({"id": 1, "current_round": 1}))
         assert Config.params.get("session_id") is None
+
+
+@pytest.mark.parametrize(
+    ("example", "path_name"),
+    [
+        ("personalized_fl/ditto", "personalized_model_path"),
+        ("personalized_fl/apfl", "personalized_model_path"),
+        ("personalized_fl/fedala", "_local_model_path"),
+        ("customized_client_training/scaffold", "client_control_variate_path"),
+    ],
+)
+def test_running_device_forgets_its_state_only_for_a_new_run(
+    tmp_path, monkeypatch, example, path_name
+):
+    folder = Path(__file__).parents[2] / "examples" / example
+    monkeypatch.syspath_prepend(str(folder))
+    trainer_type = importlib.import_module(f"{folder.name}_trainer").Trainer
+    built, hook_trainers = [], []
+
+    def build_trainer(**kwargs):
+        built.append(trainer_type(**kwargs))
+        return built[-1]
+
+    class Lifecycle(DefaultLifecycleStrategy):
+        def process_server_response(self, context, server_response):
+            hook_trainers.append(context.trainer)
+
+    config = build_minimal_config()
+    config["server"]["disable_clients"] = True
+    with configure_environment(config, runtime_root=tmp_path):
+        Config.args.id = 1
+        client = simple.Client(
+            model=lambda: torch.nn.Linear(2, 2),
+            datasource=FakeDatasource,
+            trainer=build_trainer,
+        )
+        client._configure_composable(
+            lifecycle_strategy=Lifecycle(),
+            payload_strategy=client.payload_strategy,
+            training_strategy=client.training_strategy,
+            reporting_strategy=client.reporting_strategy,
+            communication_strategy=client.communication_strategy,
+        )
+        client_launcher._prepare_client(client)
+
+        def assign(session_id):
+            response = {"id": 1, "current_round": 1, "session_id": session_id}
+            asyncio.run(client._payload_to_arrive(response))
+            trainer = client.require_trainer()
+            # Nothing may still use the trainer of an earlier run.
+            assert client._context.algorithm.trainer is trainer
+            assert client._context.trainer is client.trainer is trainer
+            assert client.algorithm is client._context.algorithm
+            assert hook_trainers[-1] is trainer
+            context = client._context
+            for pipeline in (context.inbound_processor, context.outbound_processor):
+                assert all(p.trainer is trainer for p in pipeline.processors)
+            return trainer
+
+        first = assign("first")
+        datasource = client.datasource
+        assert assign("first") is first
+        second = assign("second")
+        assert second is not first
+        assert second.model_update_strategy is not first.model_update_strategy
+        assert "/first/" in getattr(first.model_update_strategy, path_name)
+        assert "/second/" in getattr(second.model_update_strategy, path_name)
+        # Older servers send no session ID, so every assignment looks the same.
+        unnamed = assign(None)
+        assert assign(None) is unnamed
+        assert built == [first, second, unnamed]
+        assert client.datasource is datasource
+
+
+def test_split_learning_device_forgets_its_layers_in_a_new_run(tmp_path):
+    config = build_minimal_config()
+    config["server"]["disable_clients"] = True
+    config["clients"].update(iteration=3)
+    with configure_environment(config, runtime_root=tmp_path):
+        Config.args.id = 1
+        client = split_learning.Client(
+            model=lambda: torch.nn.Linear(2, 2), datasource=FakeDatasource
+        )
+        strategy, context = client.training_strategy, client._context
+
+        def layers_after_prompt(session_id):
+            response = {"id": 1, "current_round": 1, "session_id": session_id}
+            asyncio.run(client._payload_to_arrive(response))
+            weight = client.require_trainer().model.weight
+            built = weight.detach().clone()
+            strategy._load_context(context, context.state["split_learning"])
+            return weight, built
+
+        weight, _ = layers_after_prompt("first")
+        torch.nn.init.constant_(weight, 5.0)
+        strategy._save_context(context, context.state["split_learning"])
+        client.iter_left = 1
+        weight, _ = layers_after_prompt("first")
+        assert torch.equal(weight, torch.full((2, 2), 5.0))
+        strategy._save_context(context, context.state["split_learning"])
+
+        weight, built = layers_after_prompt("second")
+        assert torch.equal(weight, built)
+        assert client.iter_left == 3
+
+
+def test_worker_keeps_its_trainer_across_logical_clients(tmp_path):
+    with configure_environment(build_minimal_config(), runtime_root=tmp_path):
+        client = simple.Client(datasource=FakeDatasource)
+        client._context.comm_simulation = client.comm_simulation = False
+        trainers = set()
+        for client_id in (1, 2, 1):
+            response = {"id": client_id, "current_round": 1, "session_id": "run"}
+            asyncio.run(client._payload_to_arrive(response))
+            trainer = client.require_trainer()
+            assert trainer.client_id == client_id
+            trainers.add(trainer)
+        assert len(trainers) == 1
 
 
 @pytest.mark.parametrize(
