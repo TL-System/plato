@@ -53,8 +53,11 @@ def algorithm(tmp_path, monkeypatch):
         "model": {"num_classes": 10},
         "optimizer": {"lr": LEARNING_RATE},
     }
-    monkeypatch.syspath_prepend(str(EXAMPLE))
-    # Other examples also have a top-level "utils", which can still be loaded.
+    # Other examples also have a top-level "utils", loaded or on the path. It would
+    # hide this example's folder of that name, which has no __init__.py.
+    others = str(EXAMPLE.parent)
+    path = [entry for entry in sys.path if not entry.startswith(others)]
+    monkeypatch.setattr(sys, "path", [str(EXAMPLE), *path])
     for name in list(sys.modules):
         if name.split(".")[0] in ("defense", "nn", "utils"):
             monkeypatch.delitem(sys.modules, name)
