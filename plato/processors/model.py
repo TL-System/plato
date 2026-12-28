@@ -6,7 +6,8 @@ import logging
 import pickle
 import sys
 from collections import OrderedDict
-from collections.abc import MutableMapping
+from collections.abc import Mapping, MutableMapping
+from typing import Any
 
 import torch
 
@@ -52,6 +53,17 @@ class Processor(base.Processor):
             )
 
         return new_data
+
+    @staticmethod
+    def _payload_names(
+        model: torch.nn.Module, data: Mapping[str, Any]
+    ) -> dict[torch.Tensor, str]:
+        """Map each model tensor to its name in the payload.
+
+        A tensor that several layers share travels under only one of their names.
+        """
+        state = model.state_dict(keep_vars=True)
+        return {state[name]: name for name in data if name in state}
 
     def _process_layer(self, layer: torch.Tensor) -> torch.Tensor:
         """Processes an individual layer of the model."""
