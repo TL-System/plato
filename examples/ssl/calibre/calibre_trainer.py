@@ -203,9 +203,8 @@ class CalibreDivergenceStrategy(ModelUpdateStrategy):
         if not callable(encoder_module):
             raise AttributeError("Context model does not expose a callable encoder.")
 
-        if context.current_round > Config().trainer.rounds:
-            # Keep the batch normalization statistics of the frozen encoder.
-            model.eval()
+        # Measuring must not change the batch normalization statistics.
+        model.eval()
 
         with torch.no_grad():
             for examples, _ in personalized_train_loader:

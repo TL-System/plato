@@ -130,6 +130,29 @@ def test_calibre_personalization_trains_only_the_classifier(monkeypatch, tmp_pat
             assert not torch.equal(value, head[name])
 
 
+def test_calibre_divergence_keeps_the_encoder_in_regular_rounds(monkeypatch, tmp_path):
+    config = TomlConfigLoader(SSL / "configs/calibre_CIFAR10_resnet18.toml").load()
+    monkeypatch.syspath_prepend(str(SSL / "calibre"))
+    with configure_environment(config, runtime_root=tmp_path) as cfg:
+        torch.manual_seed(17)
+        encoder = FeatureEncoder(torch.nn.Linear(8, 4), torch.nn.BatchNorm1d(4))
+        model = torch.nn.Sequential()
+        model.encoder = encoder
+        context = TrainingContext()
+        context.model = model.train()
+        context.current_round = cfg.trainer.rounds
+        labels = torch.zeros(20, dtype=torch.long)
+        context.state["personalized_trainset"] = TensorDataset(
+            torch.randn(20, 8) + 3, labels
+        )
+        # Includes the batch normalization statistics.
+        before = copy.deepcopy(encoder.state_dict())
+        module = importlib.import_module("calibre_trainer")
+        module.CalibreDivergenceStrategy().on_train_end(context)
+        for name, value in encoder.state_dict().items():
+            torch.testing.assert_close(value, before[name], rtol=0, atol=0)
+
+
 @pytest.mark.parametrize("device", ["cpu", "mps"])
 def test_calibre_classifier_returns_from_the_worker(monkeypatch, tmp_path, device):
     if device == "mps" and not torch.backends.mps.is_available():
