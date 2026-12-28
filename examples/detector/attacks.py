@@ -118,15 +118,7 @@ def compute_sali_indicator():
 
 
 def smoothing(keywords, value):
-    total_clients = Config().clients.total_clients
-    num_attackers = len(Config().clients.attacker_ids)
-    clients_per_round = Config().clients.per_round
-
-    malicious_expectation = (num_attackers / total_clients) * clients_per_round
-    if num_attackers < malicious_expectation:
-        momentum = Config().algorithm.high_momentum
-    else:
-        momentum = Config().algorithm.low_momentum
+    momentum = Config().algorithm.low_momentum
     # Smooth poison value
     file_path = state_path(f"{keywords}_updates")
     if os.path.exists(file_path):
@@ -211,9 +203,15 @@ def lie_attack(baseline_weights, weights_received, deltas_received, num_attacker
         return weights_poisoned
 
 
-def oblivion_lie_attack(weights_received, deltas_received, num_attackers):
+def oblivion_lie_attack(
+    baseline_weights, weights_received, deltas_received, num_attackers
+):
     """Little is enough"""
     """     LIE importance dynamic momentum attack   """
+    if num_attackers == 1:
+        # One update has no standard deviation, as in the LIE attack.
+        return weights_received
+
     total_clients = Config().clients.per_round
     # num_attackers = len(Config().clients.attacker_ids)
 
@@ -305,7 +303,13 @@ def min_max_attack(
     return weights_poisoned
 
 
-def oblivion_min_max_attack(weights_received, dev_type="unit_vec"):
+def oblivion_min_max_attack(
+    baseline_weights,
+    weights_received,
+    deltas_received,
+    num_attackers,
+    dev_type="unit_vec",
+):
     """
     Attack: Min-Max
 
@@ -441,7 +445,13 @@ def min_sum_attack(
     return weights_poisoned
 
 
-def oblivion_min_sum_attack(weights_received, dev_type="unit_vec"):
+def oblivion_min_sum_attack(
+    baseline_weights,
+    weights_received,
+    deltas_received,
+    num_attackers,
+    dev_type="unit_vec",
+):
     """
     Attack: Min-Max
 

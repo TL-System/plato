@@ -59,6 +59,7 @@ under the stated conditions. They are not the results that 1.4.3 gives.
 | Asynchronous examples | The AsyncFilter configs for CIFAR-10 and CINIC-10 and the EMNIST config ran synchronously. The CIFAR-10 config also had no filter. | They run asynchronously, and the filter is on. ([#439]) | These configs |
 | AFL | The server chose clients by their mean loss. With `max_concurrency`, the loss before training was lost and a training loss took its place. | It uses the sum of the losses over the client's samples, measured before training. ([#433]) | Every AFL run |
 | Average client accuracy | A client that did not test counted as 0%. | It is left out. If no client tested, accuracy is `nan`. ([#444]) | Runs with `clients.do_test = true` where some clients skip tests. For runs without any test, see [Accuracy without tests](#what-you-may-have-to-change). |
+| Detector example | A second run in the same directory continued from the first run's history. This always happened with AFA, and with AsyncFilter and FLDetector when the server got the same process ID again, which is common in containers. The three Oblivion attacks stopped with an error. | Each run starts with an empty history. The Oblivion attacks run, but need an importance map that Plato does not provide. ([#479], [#482]) | Repeated runs in the same directory, above all with AFA |
 
 ### Unlearning
 
@@ -226,6 +227,8 @@ alternatives. Most old config names stop with a message that points there.
   weights, because the trained model stays encrypted. These runs cannot be resumed.
 - **Stopping the server during a test** can leave that round without a checkpoint.
   `--resume` then repeats the round.
+- **The `Fang` attack** in the detector example stops with an error. Its search needs
+  more updates than the attackers' own, but the server passes only those.
 - **Trusted networks only:** Plato still uses pickle for its messages. Anyone who can
   reach the server port can run code on the server. See the
   [Deployment Guide](deployment.md).
@@ -278,4 +281,6 @@ alternatives. Most old config names stop with a message that points there.
 [#474]: https://github.com/TL-System/plato/pull/474
 [#475]: https://github.com/TL-System/plato/pull/475
 [#476]: https://github.com/TL-System/plato/pull/476
+[#479]: https://github.com/TL-System/plato/pull/479
+[#482]: https://github.com/TL-System/plato/pull/482
 [14ce22af]: https://github.com/TL-System/plato/commit/14ce22af

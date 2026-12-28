@@ -70,7 +70,7 @@ def test_a_new_run_never_continues_from_saved_history(
     config = build_minimal_config()
     config["clients"].update(total_clients=2, per_round=2, attacker_ids="1")
     config["server"]["staleness_bound"] = 5
-    config["algorithm"].update(high_momentum=0.5, low_momentum=0.5)
+    config["algorithm"].update(low_momentum=0.5)
 
     def run(session, process):
         monkeypatch.setattr(os, "getpid", lambda: process)
