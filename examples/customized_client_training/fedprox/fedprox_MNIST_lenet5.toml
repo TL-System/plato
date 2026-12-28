@@ -40,6 +40,9 @@ type = "fedavg"
 [parameters]
 include = "lenet5_params.toml"
 
+[parameters.model]
+num_classes = 10
+
 [results]
 
 # Write the following parameter(s) into a CSV

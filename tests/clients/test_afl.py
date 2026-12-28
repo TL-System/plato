@@ -12,7 +12,7 @@ from torch.utils.data import SequentialSampler, TensorDataset
 from tests.integration.utils import build_minimal_config, configure_environment
 
 
-@pytest.mark.parametrize("spawn", [False, pytest.param(True, marks=pytest.mark.slow)])
+@pytest.mark.parametrize("spawn", [False, True])
 def test_afl_values_uneven_batches_before_training(tmp_path, monkeypatch, spawn):
     example = Path(__file__).resolve().parents[2] / "examples/client_selection/afl"
     monkeypatch.syspath_prepend(str(example))

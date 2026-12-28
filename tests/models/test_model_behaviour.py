@@ -1,10 +1,37 @@
 """Behavioural tests for key model implementations."""
 
+from pathlib import Path
+
 import pytest
 import torch
 import torch.nn.functional as F
 
+from plato.config import TomlConfigLoader
 from plato.models import lenet5, registry, resnet
+from tests.integration.utils import configure_environment
+
+ROOT = Path(__file__).resolve().parents[2]
+FEDPROX = ROOT / "examples/customized_client_training/fedprox"
+
+
+@pytest.mark.parametrize(
+    "path, shape, classes",
+    [
+        *[
+            (path, (3, 299, 299), 200)
+            for path in sorted((ROOT / "configs/TinyImageNet").glob("fedavg_*.toml"))
+        ],
+        (ROOT / "configs/CIFAR10/fedavg_resnet18_torchvision.toml", (3, 32, 32), 10),
+        (ROOT / "examples/async/fedasync/fedasync_MNIST_lenet5.toml", (1, 28, 28), 10),
+        (FEDPROX / "fedprox_MNIST_lenet5.toml", (1, 28, 28), 10),
+        (FEDPROX / "fedprox_EMNIST_lenet5.toml", (1, 28, 28), 47),
+    ],
+    ids=lambda value: value.stem if isinstance(value, Path) else None,
+)
+def test_shipped_classifier_matches_dataset(path, shape, classes):
+    with configure_environment(TomlConfigLoader(path).load()), torch.no_grad():
+        model = registry.get().eval()
+        assert model(torch.zeros(1, *shape)).shape == (1, classes)
 
 
 def test_lenet5_forward_produces_log_probs():
