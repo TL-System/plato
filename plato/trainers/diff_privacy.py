@@ -30,6 +30,7 @@ from plato.trainers.strategies.base import (
     TrainingContext,
     TrainingStepStrategy,
 )
+from plato.trainers.strategies.lr_scheduler import create_scheduler
 from plato.utils.checkpoint_paths import checkpoint_name
 
 
@@ -512,8 +513,8 @@ class Trainer(ComposableTrainer):
         model = self.context.model
 
         # Create LR scheduler using strategy
-        self.lr_scheduler = self.lr_scheduler_strategy.create_scheduler(
-            self.optimizer, self.context
+        self.lr_scheduler = create_scheduler(
+            self.lr_scheduler_strategy, self.optimizer, self.context
         )
 
         # Move model to device

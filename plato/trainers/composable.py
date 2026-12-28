@@ -56,7 +56,10 @@ from plato.trainers.strategies.base import (
 )
 from plato.trainers.strategies.data_loader import DefaultDataLoaderStrategy
 from plato.trainers.strategies.loss_criterion import DefaultLossCriterionStrategy
-from plato.trainers.strategies.lr_scheduler import DefaultLRSchedulerStrategy
+from plato.trainers.strategies.lr_scheduler import (
+    DefaultLRSchedulerStrategy,
+    create_scheduler,
+)
 from plato.trainers.strategies.model_update import NoOpUpdateStrategy
 from plato.trainers.strategies.optimizer import DefaultOptimizerStrategy
 from plato.trainers.strategies.testing import DefaultTestingStrategy
@@ -588,8 +591,8 @@ class ComposableTrainer(base.Trainer):
         self.context.state["optimizer"] = self.optimizer
 
         # Create LR scheduler using strategy
-        self.lr_scheduler = self.lr_scheduler_strategy.create_scheduler(
-            self.optimizer, self.context
+        self.lr_scheduler = create_scheduler(
+            self.lr_scheduler_strategy, self.optimizer, self.context
         )
 
         # Move model to device

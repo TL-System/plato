@@ -14,7 +14,14 @@
     All the parameter settings that need to be passed as keyword parameters when initializing the optimizer, such as `lr`, `momentum`, or `weight_decay`. The set of parameters permitted or needed depends on the optimizer.
 
 !!! example "learning_rate"
-    All the parameter settings that need to be passed as keyword parameters when initializing the learning rate scheduler, such as `gamma`. The set of parameters permitted or needed depends on the learning rate scheduler.
+    Use the scheduler's keyword arguments here. Durations such as `step_size`,
+    `total_iters` and `T_max` count epochs. For `LambdaLR` and `MultiStepLR`,
+    `milestone_steps` takes comma-separated epoch counts such as `"80ep,120ep"`
+    or `"80, 120"`. At each milestone the rate is multiplied by `gamma`.
+    `LambdaLR` also accepts a linear warmup, for example `warmup_steps = "3ep"`
+    starts at zero and reaches the base rate after three epochs. Iteration
+    suffixes such as `3it` are invalid. See
+    [trainer settings](trainer.md) for scheduling across communication rounds.
 
 !!! example "loss_criterion"
     All the parameter settings that need to be passed as keyword parameters when initializing the loss criterion, such as `size_average`. The set of parameters permitted or needed depends on the loss criterion.

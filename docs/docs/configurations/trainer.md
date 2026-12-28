@@ -96,7 +96,10 @@ below describe the PyTorch path unless stated otherwise. See
     - `SGD`
 
 !!! example "lr_scheduler"
-    The learning rate scheduler. The following learning rate schedulers are supported:
+    Write schedules in **completed epochs**. The first epoch starts at position
+    zero. All batches in an epoch use the same rate, including when the trainer
+    accumulates gradients. A milestone of 30 changes the rate for epoch 31.
+    The following PyTorch schedulers are supported:
 
     - `CosineAnnealingLR`
     - `LambdaLR`
@@ -109,7 +112,9 @@ below describe the PyTorch path unless stated otherwise. See
     - `CyclicLR`
     - `CosineAnnealingWarmRestarts`
 
-    Alternatively, all four schedulers from [timm](https://timm.fast.ai/schedulers) are supported if `lr_scheduler` is specified as `timm` and `trainer -> type` is specified as `timm_basic`. For example, to use the `SGDR` scheduler, we specify `cosine` as `sched` in its arguments (`parameters -> learning_rate`) in this configuration fragment:
+    For a [timm](https://timm.fast.ai/schedulers) epoch schedule, use
+    `timm_basic`. This example warms up for three epochs and uses a cosine
+    schedule. Plato rejects `sched_on_updates = true`.
 
     ```toml
     [trainer]
@@ -164,8 +169,32 @@ below describe the PyTorch path unless stated otherwise. See
         Self-supervised loss criteria are loaded lazily and require the optional `lightly` package in the runtime environment.
 
 !!! example "global_lr_scheduler"
-    Whether the learning rate should be scheduled globally (`true`) or not (`false`).
-    If `true`, the learning rate of the first epoch in the next communication round is scheduled based on that of the last epoch in the previous communication round.
+    By default, each round restarts the schedule at zero for `epochs` local
+    epochs. Set `global_lr_scheduler = true` for a schedule spanning
+    `rounds × epochs`. Round `r` begins at `(r - 1) × epochs`, even if the
+    client skipped earlier rounds or the run resumed from a checkpoint.
+    The default cosine duration and the timm schedule use this full length.
+    An explicit `T_max` sets the PyTorch cosine duration in epochs.
+
+    For example, to multiply the rate by 0.1 **after 80 rounds** of five
+    epochs each, set the milestone to 400 epochs.
+
+    ```toml
+    [trainer]
+    rounds = 100
+    epochs = 5
+    lr_scheduler = "MultiStepLR"
+    global_lr_scheduler = true
+
+    [parameters.learning_rate]
+    milestone_steps = "400ep"
+    gamma = 0.1
+    ```
+
+    `ReduceLROnPlateau` and timm's `plateau` use the last training loss of each
+    epoch. They require a local schedule because a round number cannot recover
+    the history of losses. Plato rejects these schedulers in global mode.
+    Use Plato 1.4.3 to reproduce results from the earlier scheduling behavior.
 
 !!! example "model_type"
     The repository where the machine learning model should be retrieved from. The following options are available:

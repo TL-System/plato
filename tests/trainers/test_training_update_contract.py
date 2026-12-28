@@ -235,7 +235,7 @@ def test_timm_real_lr_sequence_epochs_rounds_and_accumulation(
             epoch_steps.append(epoch)
             super().step(epoch, metric)
 
-    def factory(optimizer, iterations_per_epoch):
+    def factory(optimizer, **kwargs):
         return RecordingCosine(optimizer, t_initial=100, lr_min=0.0, t_in_epochs=False)
 
     monkeypatch.setattr(lr_schedulers, "get", factory)
@@ -551,7 +551,7 @@ def test_lgfedavg_two_real_updates_dispatch_timm_between_passes(tmp_path, monkey
     monkeypatch.setattr(
         lr_schedulers,
         "get",
-        lambda optimizer, iterations_per_epoch: RecordCosine(
+        lambda optimizer, **kwargs: RecordCosine(
             optimizer, t_initial=100, t_in_epochs=False
         ),
     )
