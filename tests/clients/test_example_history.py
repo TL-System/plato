@@ -1,0 +1,100 @@
+"""Client model history follows logical clients when workers are reused."""
+
+import asyncio
+import copy
+import importlib
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import torch
+from torch.utils.data import TensorDataset
+
+from plato.algorithms import fedavg
+from plato.callbacks.trainer import TrainerCallback
+from plato.clients.strategies.base import ClientContext
+from plato.processors.pipeline import Processor
+
+EXAMPLES = Path(__file__).resolve().parents[2] / "examples"
+
+
+def test_moon_uses_only_the_clients_last_two_models(temp_config, monkeypatch):
+    monkeypatch.syspath_prepend(str(EXAMPLES / "server_aggregation/moon"))
+    moon = importlib.import_module("moon_client")
+    observed = []
+
+    class Observe(TrainerCallback):
+        def on_train_run_start(self, trainer, config, **kwargs):
+            negatives = trainer.context.state["moon_prev_models"]
+            observed.append(
+                [model.classifier.bias.detach().clone() for model in negatives]
+            )
+
+    torch.manual_seed(7)
+    context = ClientContext()
+    context.trainer = moon.MoonTrainer(callbacks=[Observe])
+    context.algorithm = fedavg.Algorithm(context.trainer)
+    context.trainset = TensorDataset(torch.randn(2, 1, 28, 28), torch.tensor([0, 1]))
+    context.sampler = range(2)
+    worker = moon.MoonTrainingStrategy(buffer_size=2)
+    other_worker = copy.deepcopy(worker)
+
+    def train(client_id, strategy=worker):
+        context.client_id = client_id
+        context.trainer.set_client_id(client_id)
+        _, weights = asyncio.run(strategy.train(context))
+        return weights["classifier.bias"]
+
+    first = train(1)
+    second = train(2)
+    third = train(1)
+    fourth = train(1, other_worker)
+    train(1)
+    train(2, other_worker)
+    torch.testing.assert_close(
+        observed, [[], [], [first], [first, third], [third, fourth], [second]]
+    )
+
+
+def test_fedema_mixes_only_the_clients_own_snapshot(temp_config, monkeypatch):
+    monkeypatch.syspath_prepend(str(EXAMPLES / "ssl/fedema"))
+    monkeypatch.delitem(sys.modules, "utils", raising=False)
+    callback = importlib.import_module("fedema_callback").FedEMACallback()
+    other_worker = copy.deepcopy(callback)
+    temp_config.algorithm.encoder_layer_names = ["encoder"]
+    model = torch.nn.Module()
+    encoder = torch.nn.Linear(1, 1, bias=False)
+    model.encoder = encoder
+    client = SimpleNamespace(trainer=SimpleNamespace(model=model))
+
+    def exchange(client_id, trained_weight, worker=callback, rate=0.25):
+        client.client_id = client.trainer.client_id = client_id
+        inbound = Processor([])
+        worker.on_inbound_received(client, inbound)
+        incoming = inbound.process([{"encoder.weight": torch.tensor([[4.0]])}, rate])
+        with torch.no_grad():
+            encoder.weight.fill_(trained_weight)
+        worker.on_outbound_ready(client, SimpleNamespace(client_id=client_id), None)
+        return incoming["encoder.weight"].item()
+
+    assert exchange(1, 2.0, rate=0) == 4.0
+    assert exchange(2, 6.0) == 4.0
+    assert exchange(1, 1.0) == 3.0
+    assert exchange(2, 8.0, other_worker) == 5.0
+    assert exchange(1, 9.0, other_worker) == 1.75
+
+
+def test_history_is_shared_only_within_the_run(temp_config):
+    from plato.callbacks.server import ClientModelHistory
+
+    history = ClientModelHistory()
+    worker = copy.deepcopy(history)
+    path = worker.path_for(1)
+    path.write_bytes(b"client one")
+    assert history.path_for(1).read_bytes() == b"client one"
+
+    another_run = ClientModelHistory()
+    assert not another_run.path_for(1).exists()
+    history.on_server_will_close(None)
+    assert not path.exists()
+    another_run.on_server_will_close(None)
