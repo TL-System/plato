@@ -250,17 +250,14 @@ def test_client_rejects_retired_privacy_processor_at_configuration(name):
 )
 def test_default_receiver_reads_a_payload_without_safetensors(name, sender, receiver):
     config = build_minimal_config()
-    config[{"Client": "clients", "Server": "server"}[sender]][
-        "outbound_processors"
-    ] = [name]
+    section = "clients" if sender == "Client" else "server"
+    config[section]["outbound_processors"] = [name]
     model = torch.nn.Sequential(torch.nn.Conv2d(1, 2, 3), torch.nn.Linear(4, 4))
-    kwargs = {
-        "Client": {"trainer": SimpleNamespace(model=model), "client_id": 1},
-        "Server": {"trainer": SimpleNamespace(model=model), "server_id": 1},
-    }
+    trainer = SimpleNamespace(model=model)
+    ids = {"Client": {"client_id": 1}, "Server": {"server_id": 1}}
     with configure_environment(config):
-        outbound, _ = registry.get(sender, **kwargs[sender])
-        _, inbound = registry.get(receiver, **kwargs[receiver])
+        outbound, _ = registry.get(sender, trainer=trainer, **ids[sender])
+        _, inbound = registry.get(receiver, trainer=trainer, **ids[receiver])
         sent = outbound.process(model.state_dict())
         received = inbound.process(sent)
     assert received.keys() == model.state_dict().keys()
