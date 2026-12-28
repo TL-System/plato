@@ -129,6 +129,29 @@ def test_calibre_personalization_trains_only_the_classifier(monkeypatch, tmp_pat
             assert not torch.equal(value, head[name])
 
 
+@pytest.mark.parametrize("device", ["cpu", "mps"])
+def test_calibre_classifier_returns_from_the_worker(monkeypatch, tmp_path, device):
+    if device == "mps" and not torch.backends.mps.is_available():
+        pytest.skip("needs an Apple GPU")
+    config = TomlConfigLoader(SSL / "configs/calibre_CIFAR10_resnet18.toml").load()
+    monkeypatch.syspath_prepend(str(SSL / "calibre"))
+    with configure_environment(config, runtime_root=tmp_path) as cfg:
+        torch.manual_seed(17)
+        model = torch.nn.Sequential()
+        model.encoder = FeatureEncoder(torch.nn.Linear(8, 4), torch.nn.BatchNorm1d(4))
+        trainer = importlib.import_module("calibre_trainer").Trainer(model=model)
+        trainer.device = device
+        trainer.context.device = torch.device(device)
+        data = TensorDataset(torch.randn(20, 8), torch.arange(20) % 10)
+        trainer.set_personalized_datasets(data, data)
+        trainer.current_round = cfg.trainer.rounds + 1
+        trainer.train(data, list(range(20)))
+        head = copy.deepcopy(trainer.local_layers.state_dict())
+        trainer.train(data, list(range(20)))
+        for name, value in trainer.local_layers.state_dict().items():
+            assert not torch.equal(value, head[name])
+
+
 def test_ntxent_loss_stores_the_second_view_in_its_memory_bank():
     config = TomlConfigLoader(SSL / "configs/simclr_CIFAR10_resnet18.toml").load()
     config["parameters"]["loss_criterion"]["memory_bank_size"] = [8, 4]

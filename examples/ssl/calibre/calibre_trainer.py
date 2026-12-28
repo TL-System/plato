@@ -125,6 +125,26 @@ class CalibreDivergenceStrategy(ModelUpdateStrategy):
     Model update strategy that computes and saves divergence rate after training.
     """
 
+    def on_train_start(self, context: TrainingContext) -> None:
+        # Only the worker moves the classifier: MPS tensors cannot be sent to it.
+        head = context.state.get("local_layers")
+        if head is not None:
+            head.to(context.device)
+
+    @property
+    def requires_worker_state(self) -> bool:
+        return True
+
+    def get_worker_state(self, context: TrainingContext):
+        head = context.state.get("local_layers")
+        if head is None:
+            return None
+        return {name: value.cpu() for name, value in head.state_dict().items()}
+
+    def load_worker_state(self, state, context: TrainingContext) -> None:
+        if state is not None:
+            context.state["local_layers"].load_state_dict(state)
+
     def compute_divergence_rate(self, encodings, device):
         """
         Compute the divergence rate, which is the normalized distance between the points
@@ -309,7 +329,6 @@ class Trainer(ComposableTrainer):
                 )
 
             if self.local_layers is not None:
-                self.local_layers.to(self.device)
                 self.local_layers.train()
                 self.context.state["local_layers"] = self.local_layers
                 self.training_step_strategy = SSLTrainingStepStrategy(self.local_layers)
