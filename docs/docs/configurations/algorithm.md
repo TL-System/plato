@@ -30,6 +30,10 @@
         values for them and sends a full starting model. A returning client
         restores its saved local layers over that model.
 
+        If a private layer shares a tensor with another layer, that tensor
+        stays private under both names. For example, `["wte"]` also covers
+        `lm_head.weight` in GPT-2.
+
     !!! example "participating_clients_ratio"
         A float to show the proportion of clients participating in the federated training process. It is under `personalization`, which is a sub-config path that contains other personalized training parameters.
 

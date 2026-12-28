@@ -32,9 +32,12 @@ class Algorithm(fedavg.Algorithm):
                     "local_layer_names matched no parameter: "
                     + ", ".join(sorted(unknown))
                 )
-            self._local_keys = {
-                key for key in model.state_dict() if layers.intersection(key.split("."))
+            # A tensor shared with a public layer is private under every name.
+            state = model.state_dict(keep_vars=True)
+            private = {
+                id(state[key]) for key in state if layers.intersection(key.split("."))
             }
+            self._local_keys = {key for key in state if id(state[key]) in private}
 
     def _local_path(self) -> Path:
         filename = checkpoint_name(
