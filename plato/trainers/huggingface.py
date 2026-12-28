@@ -580,8 +580,6 @@ class Trainer(ComposableTrainer):
         self.training_args.gradient_checkpointing = bool(
             getattr(Config().trainer, "gradient_checkpointing", False)
         )
-        self.training_args.bf16 = bool(getattr(Config().trainer, "bf16", False))
-        self.training_args.fp16 = bool(getattr(Config().trainer, "fp16", False))
 
         plato_callbacks_list = list(plato_callbacks)
 

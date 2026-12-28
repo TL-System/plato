@@ -142,7 +142,7 @@ Plato's Lighteval adapter adds several integration details on top of upstream Li
   - `batch_size = 1`
   - `model_parallel = false`
   - `device = Config.device()`
-  - `dtype` inferred from `trainer.bf16` / `trainer.fp16`
+  - Lighteval selects the dtype unless you set `evaluation.dtype`
 - when `trainer.max_concurrency` spawns a subprocess for testing, Plato persists evaluator state so the parent server process still logs the structured metrics.
 
 The adapter also exposes the preset `smollm_round_fast`, used by the SmolLM2 server-side evaluation example.

@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+import torch
 
 from plato.config import Config
 from plato.utils.huggingface import artifact_identity
@@ -137,6 +138,61 @@ def test_pinned_model_loader_failure_never_retries_main(temp_config, monkeypatch
     with pytest.raises(OSError, match="Pinned config is unavailable"):
         Model.get()
     assert calls == [("missing-pinned-model", "missing-revision")]
+
+
+def test_full_fine_tuning_loads_bfloat16_checkpoint_in_float32(tmp_path):
+    from transformers import AutoModelForCausalLM
+
+    from plato.models.huggingface import Model
+
+    directory = create_tiny_qwen3(tmp_path / "model")
+    checkpoint = AutoModelForCausalLM.from_pretrained(directory, dtype=torch.bfloat16)
+    checkpoint.save_pretrained(directory)
+    config = reference_config(directory)
+    config["algorithm"]["type"] = "fedavg"
+    del config["parameters"]["lora"]
+    del config["trainer"]["model_dtype"]
+    with configure_environment(config):
+        model = Model.get()
+    assert {p.dtype for p in model.parameters() if p.requires_grad} == {torch.float32}
+
+
+@pytest.mark.parametrize("dtype", ["float16", "bfloat16"])
+def test_full_fine_tuning_rejects_lower_precision(tmp_path, dtype):
+    from plato.models.huggingface import Model
+
+    config = reference_config(create_tiny_qwen3(tmp_path / "model"))
+    config["algorithm"]["type"] = "fedavg"
+    del config["parameters"]["lora"]
+    config["trainer"]["model_dtype"] = dtype
+    with configure_environment(config), pytest.raises(
+        ValueError, match=r"model_dtype.*float32.*\[parameters.lora\]"
+    ):
+        Model.get()
+
+
+@pytest.mark.parametrize("dtype", ["float16", "bfloat16"])
+def test_lora_keeps_only_frozen_weights_in_lower_precision(tmp_path, dtype):
+    from plato.models.huggingface import Model
+
+    config = reference_config(create_tiny_qwen3(tmp_path / "model"))
+    config["trainer"]["model_dtype"] = dtype
+    with configure_environment(config):
+        model = Model.get()
+    assert {p.dtype for p in model.parameters() if p.requires_grad} == {torch.float32}
+    assert any(p.dtype == getattr(torch, dtype) for p in model.parameters())
+
+
+def test_lora_with_trainable_output_head_keeps_forward_pass_in_float32(tmp_path):
+    from plato.models.huggingface import Model
+
+    config = reference_config(create_tiny_qwen3(tmp_path / "model"))
+    config["trainer"]["model_dtype"] = "bfloat16"
+    config["parameters"]["lora"]["modules_to_save"] = ["lm_head"]
+    with configure_environment(config):
+        model = Model.get()
+    assert {p.dtype for p in model.parameters() if p.requires_grad} == {torch.float32}
+    assert model(input_ids=torch.tensor([[1, 2]])).logits.dtype == torch.float32
 
 
 def test_pinned_tokenizer_failure_never_retries_main(tmp_path, monkeypatch):

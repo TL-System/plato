@@ -193,19 +193,6 @@ def _optional_int_config(
         raise ValueError(f"Lighteval config '{key}' must be an integer.") from exc
 
 
-def _default_lighteval_dtype() -> str | None:
-    """Infer a sensible evaluation dtype from the trainer config."""
-    trainer_cfg = getattr(Config(), "trainer", None)
-    if trainer_cfg is None:
-        return None
-
-    if bool(getattr(trainer_cfg, "bf16", False)):
-        return "bfloat16"
-    if bool(getattr(trainer_cfg, "fp16", False)):
-        return "float16"
-    return None
-
-
 def _normalize_nested_metrics(raw_metrics: dict[str, Any]) -> dict[str, float]:
     metrics: dict[str, float] = {}
 
@@ -419,7 +406,7 @@ def _run_lighteval_pipeline(
     max_length = _optional_int_config(config, "max_length", None)
     max_samples = _optional_int_config(config, "max_samples", None)
     model_parallel = bool(_config_value(config, "model_parallel", False))
-    dtype = _config_value(config, "dtype", _default_lighteval_dtype())
+    dtype = _config_value(config, "dtype")
     device = _config_value(config, "device", Config.device())
 
     with tempfile.TemporaryDirectory(prefix="plato-lighteval-output-") as output_dir:
