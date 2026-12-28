@@ -107,8 +107,10 @@ them in place (see `ComposableClient._sync_owner_from_context` for reference).
   alternative channels (file system, RPC, simulated environments) by replacing
   `send_report` and `send_payload`.
 
-Each strategy exposes optional `setup`/`teardown` hooks; use them to allocate
-resources when the client boots or release them once the round finishes.
+Each strategy exposes optional `setup` and `teardown` hooks. Use `setup` to allocate
+resources when the client starts. `teardown` runs when a client's strategies are
+replaced, not after each round. For the payload strategy, it also runs when the
+client disconnects.
 
 ## Strategy Recipes in Examples
 
@@ -120,9 +122,7 @@ overriding legacy hooks. The following patterns provide practical templates:
   `examples/client_selection/`) compute statistical utility or valuations
   inside `build_report`, pulling metrics from trainer run histories and
   tolerating missing data.
-- **Lifecycle configuration.** `ScaffoldLifecycleStrategy`
-  (`examples/customized_client_training/scaffold/scaffold_client.py`) restores
-  persisted control variates, while `FedNovaLifecycleStrategy`
+- **Lifecycle configuration.** `FedNovaLifecycleStrategy`
   (`examples/server_aggregation/fednova/fednova_client.py`) performs per-client
   RNG seeding during `configure`.
 - **Training specialisation.** `DLGTrainingStrategy` in
@@ -166,7 +166,7 @@ For infrastructure changes, such as logging and recording metrics, we tend to cu
 
 Within the implementation of these callback methods, one can access additional information about the local training by using the `client` instance.
 
-To use callbacks, subclass the `ClientCallback` class in `plato.callbacks.client`, and override the following methods, then pass it to the client when it is initialized, or call `client.add_callbacks` after initialization. Examples can be found in `examples/callbacks`.
+To use callbacks, subclass the `ClientCallback` class in `plato.callbacks.client`, and override the following methods, then pass it to the client when it is initialized, or call `client.add_callbacks` after initialization. Examples can be found in `examples/callbacks`. For a callback that adds a custom processor, see `examples/customized_processor`.
 
 
 !!! example "on_inbound_received()"
@@ -180,22 +180,24 @@ To use callbacks, subclass the `ClientCallback` class in `plato.callbacks.client
 !!! example "on_inbound_processed()"
     **`def on_inbound_processed(self, client, data)`**
 
-    Override this method to complete additional tasks when the inbound data has been processed by inbound processors.
+    Override this method to complete additional tasks with the processed inbound data. Plato calls it after local training.
 
-    `data` the inbound data after being processed by inbound processors, e.g., model weights before loaded to the trainer.
+    `data` the inbound data after being processed by inbound processors, e.g., the model weights that the server sent.
 
     **Example:**
 
     ```py
     def on_inbound_processed(self, client, data):
-        # print the layer names of the model weights before further operations
-        for name, weights in data:
+        # print the layer names of the model weights
+        for name, weights in data.items():
             print(name)
     ```
 
 !!! example "on_outbound_ready()"
-    **`def on_outbound_ready(self, client, outbound_processor)`**
+    **`def on_outbound_ready(self, client, report, outbound_processor)`**
 
     Override this method to complete additional tasks before the outbound processors start to process the data to be sent to the server.
 
-    `outbound_processor` the pipeline of outbound processors. The list of inbound processor instances can be accessed through its attribute 'processors'.
+    `report` the report that the client is about to send.
+
+    `outbound_processor` the pipeline of outbound processors. The list of outbound processor instances can be accessed through its attribute 'processors'.

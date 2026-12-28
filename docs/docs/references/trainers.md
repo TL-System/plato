@@ -41,8 +41,9 @@ fedprox_trainer = ComposableTrainer(
 )
 ```
 
-Pass `trainer=fedprox_trainer` when instantiating clients or servers to reuse the
-same strategy stack in every round.
+Clients and servers create the trainer themselves, so pass them a class, not an
+instance. For an example, see `Trainer` in
+`examples/customized_client_training/fedprox/fedprox_trainer.py`.
 
 ## Strategy Extension Points
 
@@ -197,7 +198,7 @@ trainer = ComposableTrainer(
 
 For infrastructure changes, such as logging, recording metrics, and stopping the training loop early, we tend to customize the training loop using callbacks instead. The advantage of using callbacks is that one can pass a list of multiple callbacks to the trainer when it is initialized, and they will be called in their order in the provided list. This helps when it is necessary to group features into different callback classes.
 
-Within the implementation of these callback methods, one can access additional information about the training loop by using the `trainer` instance. For example, `trainer.sampler` can be used to access the sampler used by the train dataloader, `trainer.trainloader` can be used to access the current train dataloader, and `trainer.current_epoch` can be used to access the current epoch number.
+Within the implementation of these callback methods, one can access additional information about the training loop by using the `trainer` instance. For example, `trainer.sampler` can be used to access the sampler used by the train dataloader, `trainer.train_loader` can be used to access the current train dataloader, and `trainer.current_epoch` can be used to access the current epoch number.
 
 To use callbacks, subclass the `TrainerCallback` class in `plato.callbacks.trainer`, and override the following methods, then pass it to the trainer when it is initialized, or call `trainer.add_callbacks` after initialization. For built-in trainers that user has no access to the initialization, one can also pass the trainer callbacks to client through parameter `trainer_callbacks`, which will be delivered to trainers later. Examples can be found in `examples/callbacks`.
 
@@ -249,7 +250,7 @@ To use callbacks, subclass the `TrainerCallback` class in `plato.callbacks.train
     **Example:**
 
     ```py
-    def train_epoch_start(self, trainer, config):
+    def on_train_epoch_start(self, trainer, config):
         logging.info("[Client #%d] Started training epoch %d.", trainer.client_id, trainer.current_epoch)
     ```
 
@@ -321,11 +322,11 @@ To use callbacks, subclass the `TrainerCallback` class in `plato.callbacks.train
 
 An instance of the `plato.trainers.tracking.RunHistory` class, called `self.run_history`, is used to store any number of performance metrics during the training process, one iterable list of values for each performance metric. By default, it stores the average loss values in each epoch.
 
-The run history in the trainer can be accessed by the client as well, using `self.trainer.run_history`.  It can also be read, updated, or reset in the hooks or callback methods. For example, in the implementation of some algorithms such as Oort, a per-step loss value needs to be stored by calling `update_metric()` in `train_step_end()`:
+The run history in the trainer can be accessed by the client as well, using `self.trainer.run_history`.  It can also be read, updated, or reset in the hooks or callback methods. For example, a trainer callback can store the loss of each step:
 
 ```py
-def train_step_end(self, config, batch=None, loss=None):
-    self.run_history.update_metric("train_loss_step", loss.cpu().detach().numpy())
+def on_train_step_end(self, trainer, config, batch=None, loss=None, **kwargs):
+    trainer.run_history.update_metric("train_loss_step", loss.item())
 ```
 
 Here is a list of all the methods available in the `RunHistory` class:

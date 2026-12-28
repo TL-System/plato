@@ -9,7 +9,8 @@ pass a client selection strategy to control which clients participate.
 
 - `AggregationStrategy`: orchestrates how client model updates are merged into the global model.
 - `ClientSelectionStrategy`: decides which clients participate in each round.
-- `ServerStrategy`: shared base class that exposes lifecycle hooks for setup/teardown.
+- `ServerStrategy`: shared base class with a `setup` hook. Plato does not call `teardown` on
+  server strategies.
 - `ServerContext`: shared state passed to every strategy so they can coordinate without tight
   coupling to the concrete server implementation.
 
@@ -50,6 +51,8 @@ and [Oort](<../examples/algorithms/6. Client Selection Algorithms.md#oort>).
 | Aggregation | `PFedGraphAggregationStrategy` | Uses client similarities to personalize the next models. |
 | Aggregation | `FedAsyncAggregationStrategy` | Staleness-aware mixing for asynchronous training. |
 | Aggregation | `FedBuffAggregationStrategy` | Averages client changes since dispatch. |
+| Aggregation | `PortAggregationStrategy` | Weights updates by sample count, staleness and similarity, as in [Port](<../examples/algorithms/3. Asynchronous Federated Learning Algorithms.md#port>). |
+| Aggregation | `DiLoCoAggregationStrategy` | Applies the average client change through an outer optimizer, as in [DiLoCo](<../examples/algorithms/1. Server Aggregation Algorithms.md#diloco>). |
 | Aggregation | `FedNovaAggregationStrategy` | Normalized FedNova variant for heterogeneous local epochs. |
 | Aggregation | `HermesAggregationStrategy` | Mask-aware aggregation used by the Hermes personalization algorithm. |
 | Aggregation | `FedAvgGanAggregationStrategy` | Generator/discriminator-aware averaging for GAN training. |
@@ -191,7 +194,7 @@ The common practice is to customize the server using subclassing for important f
 
     Override this method to implement additional tasks for initializing and configuring the trainer. Make sure that `super().init_trainer()` is called first.
 
-    **Example** (from `examples/knot/knot_server.py`):
+    **Example** (from `examples/unlearning/knot/knot_server.py`):
 
     ```py
     def init_trainer(self) -> None:
@@ -291,7 +294,7 @@ The common practice is to customize the server using subclassing for important f
 
     **Returns:** a dictionary of items to be logged.
 
-    **Example:** (from `examples/knot/knot_server`)
+    **Example:** (from `examples/unlearning/knot/knot_server.py`)
 
     ```py
     def get_logged_items(self):
@@ -313,7 +316,7 @@ The common practice is to customize the server using subclassing for important f
 !!! example "should_request_update()"
     **`def should_request_update(self, client_id, start_time, finish_time, client_staleness, report):`**
 
-    Override this method to save additional information when the server saves checkpoints at the end of each around.
+    Override this method to decide whether the server asks a client for its current model now. By default, it asks clients that are further behind than `staleness_bound` and still training at the current simulated time. The server calls this method only with [`request_update`](../configurations/server.md).
 
     `client_id` The client ID for the client to be considered.
 
