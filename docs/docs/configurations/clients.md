@@ -9,8 +9,10 @@
 
 !!! example "total_clients"
     The total number of logical clients. A separately started device owns its
-    `-i` ID, an integer from 1 to `total_clients`. Duplicate or out-of-range
-    registrations receive a reason and exit with a nonzero status.
+    `-i` ID, an integer from 1 to `total_clients`. The newest connection for
+    an ID takes over. A device that is still connected under that ID receives
+    an explanation and exits with a nonzero status without reconnecting.
+    The server also refuses out-of-range IDs.
 
 !!! example "per_round"
     The number of clients selected per round, up to `total_clients`. With

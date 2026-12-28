@@ -36,9 +36,12 @@ own data and base directory. Transfer uses the network even when
 `clients.comm_simulation` is enabled.
 
 Each device keeps its `-i` identity. Use a unique integer from 1 through
-`clients.total_clients`. A duplicate or out-of-range ID receives an explanation
-and exits with a nonzero status. The first round waits for `clients.per_round`
-registrations regardless of `trainer.max_concurrency`.
+`clients.total_clients`. The newest connection for an ID replaces the previous
+one, so a device can return before the old connection times out. If the old
+device is still connected, it receives an explanation and exits with a nonzero
+status without reconnecting. An out-of-range ID is refused with a reason and
+also exits nonzero. The first round waits for `clients.per_round` registrations
+regardless of `trainer.max_concurrency`.
 
 If a selected device leaves, the server keeps completed reports and aggregates
 once all remaining participants have reported. A device that rejoins during a

@@ -32,14 +32,17 @@ def peers(tmp_path):
     config["data"]["sampler"] = "all_inclusive"
     config["trainer"]["target_perplexity"] = 5
     toml_writer.dump(config, tmp_path / "client.toml")
+    config["clients"]["enable_reconnect"] = True
+    toml_writer.dump(config, tmp_path / "reconnect.toml")
     config["trainer"]["max_concurrency"] = 1
     toml_writer.dump(config, tmp_path / "server.toml")
     processes = []
 
-    def start(name, client_id=None, *, via=port):
+    def start(name, client_id=None, *, via=port, reconnect=False):
         log = tmp_path / f"{name}.log"
-        args = ["-c", "server.toml" if client_id is None else "client.toml"]
+        args = ["-c", "server.toml"]
         if client_id is not None:
+            args[1] = "reconnect.toml" if reconnect else "client.toml"
             args.extend(["-i", str(client_id), "-s", f"127.0.0.1:{via}"])
         env = {**os.environ, "PYTHONPATH": str(REPO)}
         env.pop("config_file", None)
@@ -81,11 +84,12 @@ def wait_for(peer, message, count=1):
 
 
 @asynccontextmanager
-async def device_link(port, *, delay=0):
-    """Relay TCP bytes and optionally hold back the first model download."""
+async def device_link(port, *, delay=0, hold=None):
+    """Delay a download or withhold the device's TCP close from the server."""
     delayed = False
+    devices = []
 
-    async def copy(reader, writer, pause=0):
+    async def copy(reader, writer, pause=0, before_close=None):
         nonlocal delayed
         try:
             while data := await reader.read(65536):
@@ -97,15 +101,19 @@ async def device_link(port, *, delay=0):
                 await writer.drain()
         except ConnectionError:
             pass
-        finally:
-            writer.close()
+        if before_close is not None:
+            await before_close.wait()
+        writer.close()
 
     async def relay(reader, writer):
         source, target = await asyncio.open_connection("127.0.0.1", port)
-        await asyncio.gather(copy(reader, target), copy(source, writer, delay))
+        devices.append(writer)
+        await asyncio.gather(
+            copy(reader, target, before_close=hold), copy(source, writer, delay)
+        )
 
     async with await asyncio.start_server(relay, "127.0.0.1", 0) as proxy:
-        yield proxy.sockets[0].getsockname()[1]
+        yield proxy.sockets[0].getsockname()[1], devices
         assert not delay or delayed
 
 
@@ -116,7 +124,7 @@ def test_slow_model_transfer_within_payload_timeout(peers):
 
     async def scenario():
         # The former ping window is 1 + 2 seconds in this harness.
-        async with device_link(port, delay=5) as via:
+        async with device_link(port, delay=5) as (via, _):
             slow = start("slow", 2, via=via)
             other = start("other", 4)
             for proc, log in [slow, other, server]:
@@ -161,18 +169,58 @@ def test_devices_keep_partitions_through_loss_and_return(peers, tmp_path):
     assert not list(tmp_path.glob("*/checkpoints/lenet5*.pkl"))
 
 
-def test_rejected_devices_receive_a_reason_and_exit(peers):
+@pytest.mark.parametrize("restart", [False, True], ids=["reconnect", "restart"])
+def test_device_replaces_half_open_connection(peers, tmp_path, restart):
+    start, port = peers
+    server = start("server")
+    wait_for(server, "Running on")
+    first, second = tmp_path / "pause-2-1", tmp_path / "pause-4-1"
+    first.touch()
+    second.touch()
+
+    async def scenario():
+        release = asyncio.Event()
+        async with device_link(port, hold=release) as (via, connections):
+            device = start("device", 2, via=via, reconnect=not restart)
+            other = start("other", 4)
+            await asyncio.to_thread(wait_for, device, "training 2 1 2")
+            if restart:
+                device[0].kill()
+                device[0].wait(timeout=5)
+                device = start("back", 2)
+            else:
+                for connection in connections:
+                    connection.transport.abort()
+            await asyncio.to_thread(wait_for, server, "replaced by a newer connection")
+            release.set()
+            assert server[1].read_text().count("New client with id #2 arrived") == 2
+            first.unlink()
+            second.unlink()
+            for proc, log in [device, other, server]:
+                assert await asyncio.to_thread(proc.wait, 15) == 0, log.read_text()
+            assert "round 1 received [(4, 4)]" in server[1].read_text()
+            assert "round 2 received [(2, 2), (4, 4)]" in server[1].read_text()
+
+    asyncio.run(scenario())
+
+
+def test_newest_device_keeps_the_id_and_out_of_range_is_refused(peers):
     start, _ = peers
     server = start("server")
     wait_for(server, "Running on")
-    start("original", 2)
+    original = start("original", 2, reconnect=True)
     wait_for(server, "New client with id #2 arrived")
     duplicate = start("duplicate", 2)
     invalid = start("invalid", 6)
-    for (proc, log), reason in [(duplicate, "already registered"), (invalid, "1 to 5")]:
+    replaced = "replaced by a newer connection with the same client id"
+    for (proc, log), reason in [(original, replaced), (invalid, "1 to 5")]:
         assert proc.wait(timeout=30) > 0, log.read_text()
         assert reason in log.read_text()
-    assert server[0].poll() is None
+    assert original[1].read_text().count("Connected to the server") == 1
+    other = start("other", 4)
+    for proc, log in [duplicate, other, server]:
+        assert proc.wait(timeout=30) == 0, log.read_text()
+    assert "training 2 4 2" in duplicate[1].read_text()
 
 
 def test_losing_all_devices_expires_an_empty_round(peers):

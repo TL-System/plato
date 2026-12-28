@@ -70,8 +70,6 @@ class ServerEvents(socketio.AsyncNamespace):
                     raise TransferError(f"Invalid {event} message.")
                 if event != "chunk" and type(args[1].get("id")) is not int:
                     raise TransferError("Expected an integer client id.")
-            if event in ("client_alive", "disconnect"):
-                return await server._run_round_action(handler, *args)
             return await handler(*args)
         except TransferError as exc:
             # disconnect() dispatches another event and must run outside the lock.
@@ -87,11 +85,20 @@ class ServerEvents(socketio.AsyncNamespace):
     async def on_disconnect(self, sid, reason=None):
         """Upon a disconnection event."""
         logging.info("[Server #%d] An existing client just disconnected.", os.getpid())
-        await self.plato_server._client_disconnected(sid)
+        server = self.plato_server
+        await server._run_round_action(server._client_disconnected, sid)
 
     async def on_client_alive(self, sid, data):
         """A new client arrived."""
-        await self.plato_server.register_client(sid, data["id"])
+        server = self.plato_server
+        replaced = await server._run_round_action(
+            server.register_client, sid, data["id"]
+        )
+        if replaced is not None:
+            # Closing the old socket dispatches another disconnect under the lock.
+            await server._reject_client(
+                replaced, "replaced by a newer connection with the same client id"
+            )
 
     async def on_client_report(self, sid, data):
         """An existing client sends a new report from local training."""
@@ -471,12 +478,13 @@ class Server:
     def _batched(self) -> bool:
         return not self._fixed_ids and hasattr(Config().trainer, "max_concurrency")
 
-    async def register_client(self, sid: str, client_id: int) -> None:
-        """Record the identity announced on this connection."""
+    async def register_client(self, sid: str, client_id: int) -> str | None:
+        """Register the connection and return any device session it replaced."""
         if sid in self.clients:
             if self.clients[sid] != client_id:
                 raise TransferError("Session is already registered to another client.")
             return
+        replaced = None
         if self._fixed_ids:
             first = 1
             last = Config().clients.total_clients
@@ -489,8 +497,15 @@ class Server:
                 raise TransferError(
                     f"Client id must be in the range {first} to {last}."
                 )
-            if client_id in self.clients.values():
-                raise TransferError(f"Client #{client_id} is already registered.")
+            replaced = next(
+                (old for old, cid in self.clients.items() if cid == client_id), None
+            )
+            if replaced is not None:
+                if not self.disable_clients:
+                    raise TransferError(f"Client #{client_id} is already registered.")
+                await self._client_disconnected(replaced)
+                if self._closing:
+                    return replaced
 
         self.clients[sid] = client_id
         logging.info("[%s] New client with id #%d arrived.", self, client_id)
@@ -498,7 +513,7 @@ class Server:
             self._device_wait.cancel()
             self._device_wait = None
             await self._select_clients(for_next_batch=True)
-            return
+            return replaced
 
         required_launched_clients = self.clients_per_round
         if self._batched:
@@ -516,6 +531,7 @@ class Server:
             self.callback_handler.call_event("on_training_will_start", self)
 
             await self._select_clients()
+        return replaced
 
     def _start_clients(
         self, as_server=False, edge_server=None, edge_client=None, trainer=None
@@ -799,11 +815,11 @@ class Server:
     def _debug(self) -> bool:
         return getattr(getattr(Config(), "general", None), "debug", True)
 
-    async def _run_round_action(self, action, *args) -> None:
+    async def _run_round_action(self, action, *args) -> Any:
         """Serialize round transitions while allowing independent uploads."""
         async with self._round_lock:
             if not self._closing:
-                await action(*args)
+                return await action(*args)
 
     async def _periodic(self, periodic_interval):
         """Runs _periodic_task() periodically on the server. The time interval between

@@ -103,6 +103,31 @@ def test_device_loss_completes_remaining_work(
     asyncio.run(scenario())
 
 
+def test_replacement_retries_an_empty_round_and_ignores_late_disconnect(temp_config):
+    async def scenario():
+        server, events = devices()
+        server.clients_per_round = 1
+        await register(events, "old", 2)
+        await server._client_report_arrived("old", 2, pickle.dumps(_report(2)))
+
+        async def disconnect(sid):
+            await events.trigger_event("disconnect", sid, "server disconnect")
+
+        server.sio.disconnect.side_effect = disconnect
+        async with asyncio.timeout(2):
+            await events.trigger_event("client_alive", "new", {"id": 2})
+        server.sio.disconnect.assert_awaited_once_with("old")
+        await disconnect("old")
+        assert server.clients == {"new": 2}
+        assert server._session_assignments == {"new": 2}
+        assert not server._inbound_transfers
+        assert server.current_round == 1
+        await _complete(server, "new", 2)
+        server._process_reports.assert_awaited_once()
+
+    asyncio.run(scenario())
+
+
 def test_empty_round_restarts_when_one_device_returns(temp_config):
     async def scenario():
         Config().clients.comm_simulation = False
