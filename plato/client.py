@@ -202,6 +202,14 @@ def _startup_task(loop, coroutine, *, stop_on_failure=True, stop_on_success=Fals
         raise cleanup_errors[0]
 
 
+def _prepare_client(client) -> None:
+    """Wait for the server's session before constructing a composable trainer."""
+    if getattr(client, "_composable_configured", False):
+        client._context.state["initial_configure"] = client.configure
+    else:
+        client.configure()
+
+
 def run(
     client_id: int,
     port: int | None,
@@ -246,7 +254,7 @@ def run(
                 client = edge_client(server=server)
 
             server.configure()
-            client.configure()
+            _prepare_client(client)
 
             logging.info("Starting an edge server as client #%d", Config().args.id)
             with _startup_task(loop, client.start_client(), stop_on_success=True):
@@ -280,7 +288,7 @@ def run(
 
                 logging.info("Starting a custom client #%d.", client_id)
 
-            client.configure()
+            _prepare_client(client)
 
             if runner is not None:
                 runner.run(client.start_client(), context=copy_context())

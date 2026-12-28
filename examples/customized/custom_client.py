@@ -258,7 +258,6 @@ def main():
         reporting_strategy=client.reporting_strategy,
         communication_strategy=client.communication_strategy,
     )
-    client.configure()
     _ensure_client_id(client)
 
     try:

@@ -14,8 +14,10 @@ import re
 import sys
 import time
 from abc import abstractmethod
+from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
+from uuid import uuid4
 
 import numpy as np
 import socketio
@@ -141,6 +143,8 @@ class Server:
         self.selected_client_id = 0
         self.current_round = 0
         self.resumed_session = False
+        if not Config().is_edge_server():
+            Config.params["session_id"] = uuid4().hex
         self.algorithm = None
         self.trainer = None
         self.accuracy = math.nan
@@ -718,6 +722,7 @@ class Server:
         server_response = self.customize_server_response(
             server_response, client_id=selected_client_id
         )
+        server_response["session_id"] = Config.params["session_id"]
 
         algorithm = self.require_algorithm()
         payload = algorithm.extract_weights()
@@ -1543,6 +1548,9 @@ class Server:
         trainer = self.require_trainer()
         trainer.save_model(filename, checkpoint_root)
         self._save_random_states(self.current_round, checkpoint_root)
+        Path(checkpoint_path(checkpoint_root, "session_id.txt")).write_text(
+            Config.params["session_id"], encoding="utf-8"
+        )
 
         # Saving the current round in the server for resuming its session later on
         with open(
@@ -1578,6 +1586,13 @@ class Server:
         )
         trainer = self.require_trainer()
         trainer.load_model(filename, checkpoint_root)
+
+        marker = Path(checkpoint_path(checkpoint_root, "session_id.txt"))
+        try:
+            Config.params["session_id"] = marker.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            logging.warning("Checkpoint has no session ID. Saving a new one.")
+            marker.write_text(Config.params["session_id"], encoding="utf-8")
 
     def _save_random_states(self, round_to_save, checkpoint_root):
         """Save NumPy state and the server's client-selection continuation state.
