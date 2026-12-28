@@ -241,6 +241,33 @@ def test_client_rejects_retired_privacy_processor_at_configuration(name):
             client.configure()
 
 
+@pytest.mark.parametrize(
+    "sender, receiver", [("Client", "Server"), ("Server", "Client")]
+)
+@pytest.mark.parametrize(
+    "name",
+    ["model_deepcopy", "model_quantize", "structured_pruning", "unstructured_pruning"],
+)
+def test_default_receiver_reads_a_payload_without_safetensors(name, sender, receiver):
+    config = build_minimal_config()
+    config[{"Client": "clients", "Server": "server"}[sender]][
+        "outbound_processors"
+    ] = [name]
+    model = torch.nn.Sequential(torch.nn.Conv2d(1, 2, 3), torch.nn.Linear(4, 4))
+    kwargs = {
+        "Client": {"trainer": SimpleNamespace(model=model), "client_id": 1},
+        "Server": {"trainer": SimpleNamespace(model=model), "server_id": 1},
+    }
+    with configure_environment(config):
+        outbound, _ = registry.get(sender, **kwargs[sender])
+        _, inbound = registry.get(receiver, **kwargs[receiver])
+        sent = outbound.process(model.state_dict())
+        received = inbound.process(sent)
+    assert received.keys() == model.state_dict().keys()
+    for key, value in received.items():
+        assert torch.equal(value, sent[key])
+
+
 @pytest.mark.parametrize("processor", [structured_pruning, unstructured_pruning])
 def test_pruning_respects_the_payload_boundary(processor):
     body, head = torch.nn.Linear(2, 2), torch.nn.Linear(2, 2)
