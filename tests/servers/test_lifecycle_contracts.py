@@ -49,14 +49,14 @@ def test_fedbuff_measures_late_updates_from_the_sent_model(temp_config, delay, m
     server.configure()
     algorithm = server.require_algorithm()
     algorithm.load_weights({"weight": torch.zeros(1, 1)})
-    server.clients = {1: {"sid": "fast"}, 2: {"sid": "slow"}}
+    server.clients = {"fast": 1, "slow": 2}
     server.comm_simulation = False
     setattr(server, "sio", SimpleNamespace(emit=AsyncMock()))
     server._send = AsyncMock()
 
     def report(call, change, samples):
         sid, sent, client_id = call.args
-        server.training_sids.remove(sid)
+        del server._session_assignments[sid]
         started = server.training_clients.pop(client_id)["starting_round"]
         return SimpleNamespace(
             client_id=client_id,
