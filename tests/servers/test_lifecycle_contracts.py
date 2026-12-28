@@ -124,6 +124,53 @@ def test_fedasync_actual_example_preserves_staleness_mixing(temp_config):
     assert result["w"].item() == pytest.approx(7.6)
 
 
+@pytest.mark.parametrize("module", ["fedasync_server", "fedasync_server_strategy"])
+@pytest.mark.parametrize(
+    ("reports", "expected"),
+    [
+        # One report, on time and one round late: the weight is 0.75 or 0.375.
+        ([(2.0, 0)], 4.0),
+        ([(2.0, 1)], 7.0),
+        # Each report is mixed into the result of the one before: 4, 4.75, 5.5625.
+        ([(2.0, 0), (6.0, 1), (8.0, 2)], 5.5625),
+    ],
+)
+def test_fedasync_mixes_in_every_report_of_a_round(
+    temp_config, monkeypatch, module, reports, expected
+):
+    example = Path(__file__).resolve().parents[2] / "examples/async/fedasync"
+    monkeypatch.syspath_prepend(str(example))
+    Config().server.update(
+        synchronous=False,
+        do_test=False,
+        mixing_hyperparameter=0.75,
+        adaptive_mixing=True,
+        # Reports that are 0, 1 and 2 rounds late get the weights 0.75, 0.375 and 0.25.
+        staleness_weighting_function=Config.node_from_dict(
+            {"type": "polynomial", "a": 1}
+        ),
+    )
+    server = importlib.import_module(module).Server(
+        model=lambda: torch.nn.Linear(1, 1, bias=False),
+        algorithm=importlib.import_module("fedasync_algorithm").Algorithm,
+    )
+    server.configure()
+    server.require_algorithm().load_weights({"weight": torch.tensor([[10.0]])})
+    server.updates = [
+        SimpleNamespace(
+            client_id=client,
+            staleness=staleness,
+            report=SimpleNamespace(num_samples=1),
+            payload={"weight": torch.tensor([[value]])},
+        )
+        for client, (value, staleness) in enumerate(reports, start=1)
+    ]
+
+    asyncio.run(server._aggregate_reports())
+
+    assert server.require_algorithm().extract_weights()["weight"].item() == expected
+
+
 def test_async_periodic_aggregation_respects_minimum_and_round_order(temp_config):
     from plato.servers import fedavg
 
