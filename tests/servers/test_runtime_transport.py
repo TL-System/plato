@@ -250,13 +250,16 @@ def test_socket_completion_round_boundaries_and_cleanup(temp_config, asynchronou
             await server._client_payload_done(sid, client_id)
             if sid == "worker":
                 server._process_reports.assert_not_awaited()
+                # Completion hooks can read the values until the round uses them.
+                assert server.reports["worker"].client_id == 7
+                assert server.client_payload["worker"] == {"w": 7}
+                assert server.client_chunks["worker"] == []
         assert [u.client_id for u in server.updates] == [7, 2]
         assert server.training_clients == {}
         assert not server._session_assignments
         assert server._inbound_transfers == {}
-        assert all(chunks == [] for chunks in server.client_chunks.values())
-        assert server.reports["worker"].client_id == 7
-        assert server.client_payload["worker"] == {"w": 7}
+        assert server.reports == server.client_chunks == server.client_payload == {}
+        assert server._buffered_inbound_bytes() == 0
         server._process_reports.assert_awaited_once()
         server.wrap_up.assert_awaited_once()
         server._select_clients.assert_awaited_once()

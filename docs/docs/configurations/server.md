@@ -78,10 +78,10 @@
     the number of updates the server can hold times
     `max_payload_bytes + max_report_bytes`, and at least 1 GiB. This number is
     `clients.per_round`, or a silo's share of it on an edge server, or
-    `algorithm.total_silos` on the central server of a cross-silo run. It doubles
-    when `synchronous = false` and `simulate_wall_time = true`.
+    `algorithm.total_silos` on the central server of a cross-silo run.
 
-    The server may need that much memory. Set this key to protect a small machine.
+    The server may need that much memory while updates wait for aggregation, and
+    releases it after each round. Set this key to protect a small machine.
     An update that does not fit is refused, which stops a run with local workers.
 
 !!! example "max_payload_bytes"
