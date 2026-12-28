@@ -82,13 +82,13 @@ under the stated conditions. They are not the results that 1.4.3 gives.
 
 | Method | What was wrong | What happens now | Who is affected |
 | --- | --- | --- | --- |
-| Ditto, APFL | All clients shared one saved personal model. The first one started from random weights. | Each client has its own. It starts from the global model that the client receives when it first takes part. This start alone raised the final accuracy in short MNIST runs (20 clients, mean of three seeds) from 50.0% to 68.3% for Ditto and from 61.2% to 68.7% for APFL. ([#417], [#504]) | Every Ditto and APFL run |
+| Ditto, APFL | All clients shared one saved personal model, and a new personal model started from random weights. | Each client has its own. It starts from the global model that the client receives when it first takes part. This start alone raised the final accuracy in short MNIST runs (20 clients, mean of three seeds) from 50.0% to 68.3% for Ditto and from 61.2% to 68.7% for APFL. ([#417], [#504]) | Every Ditto and APFL run |
 | Methods with private state, SCAFFOLD, FedSCR, MaskCrypt | A new run in the folder of an earlier run loaded that run's private state, such as personal models and Hermes masks. FedSCR did so only if the earlier server was killed. MaskCrypt did so for clients first selected in round 3 or later. | A new run starts without it, also on a device that kept running after the earlier run. ([#462], [#470], [#475]) | Repeated runs in the same folder |
 | Ditto | The personal model trained with plain SGD at a rate of 0.01 and cross entropy. `[parameters.optimizer]` was ignored. | It uses the configured optimizer and loss. ([#460]) | Every config with other values, including the shipped one |
 | APFL | The reported accuracy was that of the shared model. | It is that of the client's own mixture. ([#460]) | Every reported APFL accuracy |
 | Per-FedAvg | The temporary first step changed the optimizer's momentum. | It no longer does. ([#460]) | Runs with momentum |
 | FedPer, FedRep, LG-FedAvg | The server averaged the layers that should be private, and new clients started from that average. | New clients start from the server's initial values for these layers. ([#456]) | FedPer; sometimes FedRep and LG-FedAvg. FedBABU gave the same results. |
-| Clients in the final personalization round | Only `per_round` clients were personalized, 2 of 10 in the shipped configs. The saved final model was an average of their personalized models. | Every client is personalized, and the reported accuracy is the average over all of them, also with `server.do_test = true`. The final model is the global model of the last regular round. An asynchronous run first waits for clients that are still busy, and drops late updates from regular rounds. Regular rounds are the same as before. The round takes longer and needs more server memory. ([#484], [#488]) | Every method with a personalization round, including SimCLR, BYOL, FedEMA and Calibre |
+| Clients in the final personalization round | Only `per_round` clients were personalized, 2 of 10 in the shipped configs. The saved final model was an average of their personalized models. | Every client is personalized, and the reported accuracy is the average over all of them, also with `server.do_test = true`. It is `nan` if `clients.do_test = false`. The final model is the global model of the last regular round. An asynchronous run first waits for clients that are still busy, and drops late updates from regular rounds. Regular rounds are the same as before. The round takes longer and needs more server memory. ([#484], [#488]) | Every method with a personalization round, including SimCLR, BYOL, FedEMA and Calibre |
 | Hermes | Clients never received their personalized models, and the pruning masks were ignored when models were averaged. The check of how much was already pruned always returned zero. | Each client receives its own model, and the masks decide which weights are shared. The check finds the saved mask. ([#426]) | Every Hermes run |
 
 ### Self-supervised examples
@@ -154,8 +154,8 @@ With private training, the real privacy loss in 1.4.3 could be higher than
   number of levels, [`quantization_level`](configurations/clients.md). It no longer
   rounds tensors with fewer than two dimensions. Its messages have a new format, and
   the old one is not supported. ([#486])
-- **Split learning.** Momentum now works on the server's layers too, so its steps are
-  larger and you may need a lower learning rate. `trainer.epochs` has no effect: each batch
+- **Split learning.** Momentum now works, so the steps are larger and you may need a
+  lower learning rate. `trainer.epochs` has no effect: each batch
   is trained once. `ReduceLROnPlateau` and timm's `plateau` stop with an error. ([#496])
 - **FedEMA.** The setting `compute_scale_before_round` is gone. A config that still sets
   it runs, but the setting has no effect. ([#497])
