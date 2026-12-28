@@ -281,9 +281,11 @@ The arguments of the Adam optimizer, such as `lr`. Required with `activate = tru
 
 </Setting>
 
-**Limits.** The distillation costs time but does not change the global model, so you can turn it off
-with `activate = false`. As in the other three methods, weights that no client of the round trained
-become 0.
+**Limits.** Turn the distillation off with `activate = false`. It does not change the weights of the
+global model, only the running statistics of its batch normalization, and these then fit the random
+noise. This happens after the server has measured the accuracy, so the saved model can be less accurate
+than the results say. As in the other three methods, weights that no client of the round trained become
+0.
 
 ## Archived examples
 

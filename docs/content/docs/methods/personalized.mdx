@@ -17,7 +17,7 @@ the accuracy of the clients.
 | [LG-FedAvg](#lg-fedavg) | Private first layers, shared last layers | The inputs of the clients differ |
 | [Ditto](#ditto) | A second, private model close to the shared one | You want one setting between private and shared |
 | [APFL](#apfl) | Mix the outputs of a private and a shared model | Each client should find its own mix |
-| [FedALA](#fedala) | Learn how much of the global model to take | New clients join often, and only the start of a round may change |
+| [FedALA](#fedala) | Learn how much of the global model to take | You want to keep FedAvg and change only how a client starts a round |
 | [pFedGraph](#pfedgraph) | The server averages each client with similar clients | There are groups of similar clients |
 | [Per-FedAvg](#per-fedavg) | Train a start that adapts in a few steps | Clients can only train briefly at the end |
 | [Hermes](#hermes) | Each client keeps the channels that matter to it | You also want smaller models |

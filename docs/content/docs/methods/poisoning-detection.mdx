@@ -154,7 +154,7 @@ The attack, written exactly as in this table. Without it, there is no attack.
 
 | Value | What the attackers send |
 | --- | --- |
-| `LIE` | Their updates, moved by a small part of the standard deviation of their updates. Needs two attackers or more in a round. |
+| `LIE` | Their updates, moved by a part of the standard deviation of their updates. Needs two attackers or more in a round. |
 | `Min-Max` | Their updates, moved against the direction of training, but not farther from the others than these are from each other. |
 | `Min-Sum` | As `Min-Max`, with a limit on the sum of the distances. See the limits below. |
 | `Gassian_attack` | Their updates plus random noise with a standard deviation of 1. The name is spelled this way. |
@@ -171,7 +171,9 @@ direction of training. The name is spelled this way.
 
 </Setting>
 
-All attacks except `Fang` use only the updates of the attackers themselves.
+All attacks except `Fang` use only the updates of the attackers themselves. `Min-Max` and `Min-Sum` are
+from [Shejwalkar and Houmansadr](https://www.ndss-symposium.org/ndss-paper/manipulating-the-byzantine-optimizing-model-poisoning-attacks-and-defenses-for-federated-learning/)
+(NDSS 2021).
 
 **Differences from the papers.** In the [LIE paper](https://arxiv.org/abs/1902.06156), the size of the
 change comes from the inverse of the normal distribution. Plato uses the distribution itself, so the

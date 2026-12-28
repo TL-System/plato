@@ -55,7 +55,7 @@ without the deleted samples. Use it as the baseline to compare faster methods wi
   code="examples/unlearning/fedunlearning"
   paper="Y. Liu et al. The Right to be Forgotten in Federated Learning: An Efficient Realization with Rapid Retraining. INFOCOM 2022"
   link="https://arxiv.org/abs/2203.07320"
-  settings="server.synchronous, data.num_classes, data.random_seed, trainer.rounds"
+  settings="server.synchronous, data.random_seed, trainer.rounds"
 >
 
 ```bash
@@ -78,8 +78,13 @@ The example turns it on.
 <Setting name="server.mia_eval" type="true or false" default="false">
 
 Runs a membership inference attack: it tries to tell from the model whether a sample was in the
-training data. The example turns it on. The attack needs `data.num_classes` and
-`data.random_seed`.
+training data. The example turns it on. The attack also needs `data.random_seed`.
+
+</Setting>
+
+<Setting name="data.num_classes" type="integer" default="none">
+
+The number of classes in the data set, such as 10 for MNIST. Required with `server.mia_eval = true`.
 
 </Setting>
 
@@ -92,13 +97,13 @@ after the server has gone back, so choose a round that is trained after that.
 
 The attack compares the deleted samples with test images and prints three lines, such as
 `MIA Attacker accuracy = 0.5042`. The other two are the precision and the recall. An accuracy near
-0.5 means that the attack does no better than a guess.
+0.5 means that the attack does no better than a guess. The attack learns from the global model itself,
+not from separate shadow models.
 
 **Differences from the paper.** The paper speeds up the new training with an approximation of the
 second derivatives. The example trains again with Adam. An
 [archived example](/project/archived-examples#adahessian) has the optimizer AdaHessian, which comes
-closer to the paper. The attack uses the global model itself as its shadow model, instead of
-separate shadow models.
+closer to the paper.
 
 **Limits.** FedUnlearning refuses to start with `server.synchronous = false`. Late updates that
 were trained on deleted samples could otherwise enter the model after the rollback.
