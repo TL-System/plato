@@ -40,7 +40,6 @@ model_name = "lenet5"
 # Number of epoches for local training in each communication round
 epochs = 1
 batch_size = 32
-# Proximal loss uses Plato's legacy unsquared L2 norm, unlike paper squared L2.
 optimizer = "SGD"
 
 [algorithm]

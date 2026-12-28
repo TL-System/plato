@@ -14,25 +14,21 @@ term to the local objective function. This helps prevent client drift and improv
 convergence in heterogeneous settings.
 
 The local objective becomes:
-    h_k(w; w^t) = F_k(w) + (mu/2)||w - w^t||
+    h_k(w; w^t) = F_k(w) + (mu/2)||w - w^t||^2
 
 where:
 - F_k(w) is the standard loss function on client k's data
 - w^t is the global model at round t
 - mu is the proximal term coefficient
-
-Note: This implementation uses the L2 norm (not squared) for backward compatibility
-with the original Plato implementation, although the paper formula shows ||w - w^t||^2.
 """
 
 from collections.abc import Callable
 from math import isfinite
-from typing import Dict, Optional
 
 import torch
-import torch.nn as nn
 
 from plato.config import Config
+from plato.trainers import loss_criterion
 from plato.trainers.strategies.base import LossCriterionStrategy, TrainingContext
 
 
@@ -45,15 +41,12 @@ class FedProxLossStrategy(LossCriterionStrategy):
     particularly useful in heterogeneous federated learning settings.
 
     Mathematical formulation:
-        loss = base_loss(outputs, labels) + (mu/2) * ||w - w_global||
-
-    Note: This implementation uses the L2 norm (not squared) for backward
-    compatibility with the original Plato FedProx implementation.
+        loss = base_loss(outputs, labels) + (mu/2) * ||w - w_global||^2
 
     Args:
         mu: Proximal term penalty coefficient (default: 0.01).
             Higher values enforce stronger proximity to global model.
-        base_loss_fn: Base loss function to use. If None, uses CrossEntropyLoss.
+        base_loss_fn: Base loss function. Defaults to the configured loss.
         norm_type: Type of norm to use for proximal term ('l2' or 'l1').
 
     Attributes:
@@ -72,16 +65,13 @@ class FedProxLossStrategy(LossCriterionStrategy):
         ... )
         >>>
         >>> # With custom base loss
-        >>> import torch.nn as nn
-        >>> custom_loss = nn.CrossEntropyLoss(label_smoothing=0.1)
+        >>> custom_loss = torch.nn.CrossEntropyLoss(label_smoothing=0.1)
         >>> trainer = ComposableTrainer(
         ...     loss_strategy=FedProxLossStrategy(mu=0.1, base_loss_fn=custom_loss)
         ... )
 
     Note:
-        The global model weights are captured during setup() and remain fixed
-        throughout the local training round. They should be updated at the
-        start of each federated learning round.
+        The reference weights are captured at the start of each local round.
     """
 
     def __init__(
@@ -96,7 +86,7 @@ class FedProxLossStrategy(LossCriterionStrategy):
 
         Args:
             mu: Proximal term penalty coefficient. Typical values: 0.001 to 0.1
-            base_loss_fn: Base loss function. If None, uses CrossEntropyLoss
+            base_loss_fn: Base loss function. Defaults to the configured loss
             norm_type: Norm type for proximal term ('l2' or 'l1')
         """
         if not isfinite(mu) or mu < 0:
@@ -130,7 +120,7 @@ class FedProxLossStrategy(LossCriterionStrategy):
         """
         # Initialize base loss criterion
         if self.base_loss_fn is None:
-            self._criterion = nn.CrossEntropyLoss()
+            self._criterion = loss_criterion.get()
         else:
             self._criterion = self.base_loss_fn
 
@@ -155,7 +145,7 @@ class FedProxLossStrategy(LossCriterionStrategy):
         Compute FedProx loss: base loss + proximal term.
 
         The total loss is:
-            loss = base_loss + (mu/2) * ||w - w_global||
+            loss = base_loss + (mu/2) * ||w - w_global||^2
 
         Args:
             outputs: Model predictions (logits)
@@ -168,8 +158,6 @@ class FedProxLossStrategy(LossCriterionStrategy):
         Note:
             The proximal term is computed only for parameters that have
             gradients enabled and exist in the global_weights dictionary.
-            This implementation uses the L2 norm (not squared) to match
-            the behavior of the original Plato implementation.
         """
         # Compute base loss (e.g., cross-entropy)
         criterion = self._criterion
@@ -178,10 +166,6 @@ class FedProxLossStrategy(LossCriterionStrategy):
         base_loss = criterion(outputs, labels)
         if self.mu == 0:
             return base_loss
-
-        # Compute proximal term: (mu/2) * ||w - w_global||
-        # Note: We use L2 norm (not squared) for backward compatibility
-        differences = []
 
         model = context.model
         if model is None:
@@ -193,28 +177,15 @@ class FedProxLossStrategy(LossCriterionStrategy):
                 "FedProx global weights have not been initialised at train start."
             )
 
+        penalty = base_loss.new_zeros(())
         for name, param in model.named_parameters():
             if param.requires_grad and name in global_weights:
-                global_param = global_weights[name].to(param.device)
-
-                differences.append((param - global_param).reshape(-1))
-
-        if not differences:
-            return base_loss
-        difference = torch.cat(differences)
-
-        # Compute the actual norm and scale by mu/2
-        if self.norm_type == "l2":
-            # Take square root to get L2 norm (not squared L2 norm)
-            # vector_norm defines a finite zero subgradient at the origin.
-            proximal_term = (self.mu / 2.0) * torch.linalg.vector_norm(difference)
-        else:
-            proximal_term = self.mu * difference.abs().sum()
-
-        # Total loss
-        total_loss = base_loss + proximal_term
-
-        return total_loss
+                delta = param - global_weights[name].to(param.device)
+                if self.norm_type == "l2":
+                    penalty = penalty + delta.square().sum() / 2
+                else:
+                    penalty = penalty + delta.abs().sum()
+        return base_loss + self.mu * penalty
 
     def teardown(self, context: TrainingContext) -> None:
         """
@@ -265,7 +236,7 @@ class FedProxLossStrategyFromConfig(FedProxLossStrategy):
         Initialize FedProx loss strategy with config-based mu.
 
         Args:
-            base_loss_fn: Base loss function. If None, uses CrossEntropyLoss
+            base_loss_fn: Base loss function. Defaults to the configured loss
             norm_type: Norm type for proximal term ('l2' or 'l1')
         """
         # Read mu from config

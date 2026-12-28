@@ -23,8 +23,8 @@ def main() -> None:
         model = resnet18
     elif model_name == "vit":
         raise ValueError(
-            "The FedRolex ViT model was retired. Historical source and "
-            "restoration instructions: archives/retired/fedrolex-vit/README.md."
+            "The FedRolex ViT model was retired. "
+            "See https://platodocs.netlify.app/examples/archived/#fedrolex-vit"
         )
     else:
         raise ValueError(f"No such FedRolex model: {model_name}")

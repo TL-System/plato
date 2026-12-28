@@ -52,6 +52,7 @@ epochs = 5
 batch_size = 10
 optimizer = "SGD"
 lr_scheduler = "LambdaLR"
+global_lr_scheduler = true
 
 [algorithm]
 
@@ -59,6 +60,9 @@ lr_scheduler = "LambdaLR"
 type = "fedavg"
 
 [parameters]
+
+[parameters.model]
+num_classes = 10
 
 [parameters.optimizer]
 lr = 0.1

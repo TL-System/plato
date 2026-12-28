@@ -15,19 +15,14 @@ import os
 import pickle
 import tempfile
 from collections.abc import Iterable, Mapping, Sequence
+from contextlib import nullcontext
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, Optional, Tuple, TypeGuard, Union, cast
 
 import torch
 import torch.nn.functional as F
 import torch.utils.data
-from transformers import (
-    AutoConfig,
-    AutoTokenizer,
-    HfArgumentParser,
-    LlamaTokenizer,
-    TrainingArguments,
-)
+from transformers import AutoConfig, AutoTokenizer, HfArgumentParser, TrainingArguments
 from transformers import (
     TrainerCallback as HFTrainerCallback,
 )
@@ -115,11 +110,7 @@ class HuggingFaceCollateWrapper:
         return normalized
 
     def _pad_labels(
-        self,
-        label_rows: list[list[int]],
-        sequence_length: int,
-        *,
-        padding_side: str = "right",
+        self, label_rows: list[list[int]], sequence_length: int
     ) -> torch.Tensor:
         padded = torch.full(
             (len(label_rows), sequence_length),
@@ -129,12 +120,7 @@ class HuggingFaceCollateWrapper:
         for index, row in enumerate(label_rows):
             row_tensor = torch.tensor(row, dtype=torch.long)
             length = min(sequence_length, row_tensor.numel())
-            if length <= 0:
-                continue
-            if padding_side == "left":
-                padded[index, sequence_length - length :] = row_tensor[-length:]
-            else:
-                padded[index, :length] = row_tensor[:length]
+            padded[index, :length] = row_tensor[:length]
         return padded
 
     def __call__(
@@ -149,10 +135,11 @@ class HuggingFaceCollateWrapper:
             for example in example_list
         ]
 
-        padding_side = getattr(self.tokenizer, "padding_side", "right")
+        # A left pad would make the first real token a next-token target.
         batch = self.tokenizer.pad(
             feature_rows,
             padding=True,
+            padding_side="right",
             return_tensors="pt",
         )
 
@@ -164,11 +151,7 @@ class HuggingFaceCollateWrapper:
                 list(label) if label is not None else list(example["input_ids"])
                 for example, label in zip(example_list, labels_raw, strict=False)
             ]
-            labels = self._pad_labels(
-                normalized_rows,
-                batch["input_ids"].shape[1],
-                padding_side=padding_side,
-            )
+            labels = self._pad_labels(normalized_rows, batch["input_ids"].shape[1])
         else:
             input_ids = batch.get("input_ids")
             if input_ids is not None:
@@ -462,7 +445,7 @@ class HuggingFaceTestingStrategy(TestingStrategy):
                 loss = _resolve_hf_loss(outputs, labels)
 
                 if labels is not None:
-                    weight = labels.ne(-100).sum().item()
+                    weight = labels[:, 1:].ne(-100).sum().item()
                     if weight == 0:
                         continue
                 else:
@@ -569,15 +552,12 @@ class Trainer(ComposableTrainer):
         )
         self.config = AutoConfig.from_pretrained(model_name, **config_kwargs)
 
-        tokenizer_loader: Any = (
-            LlamaTokenizer if "llama" in tokenizer_name else AutoTokenizer
-        )
         tokenizer_kwargs = pretrained_kwargs(
             revision=identity["tokenizer_revision"],
             cache_dir=Config().params["data_path"] + "/huggingface",
         )
         tokenizer_kwargs.update(config=self.config, use_fast=True)
-        self.tokenizer: Any = tokenizer_loader.from_pretrained(
+        self.tokenizer: Any = AutoTokenizer.from_pretrained(
             tokenizer_name,
             **tokenizer_kwargs,
         )
@@ -601,8 +581,6 @@ class Trainer(ComposableTrainer):
         self.training_args.gradient_checkpointing = bool(
             getattr(Config().trainer, "gradient_checkpointing", False)
         )
-        self.training_args.bf16 = bool(getattr(Config().trainer, "bf16", False))
-        self.training_args.fp16 = bool(getattr(Config().trainer, "fp16", False))
 
         plato_callbacks_list = list(plato_callbacks)
 
@@ -798,9 +776,16 @@ class Trainer(ComposableTrainer):
             root, path = self._adapter_checkpoint_path(filename, location)
             os.makedirs(os.path.dirname(path), exist_ok=True)
             identity = artifact_identity()
-            # Export with PEFT's native API; retain Plato's single-file tree and
-            # history format for worker handoff and asynchronous snapshots.
-            with tempfile.TemporaryDirectory() as export_dir:
+            # Keep PEFT's directory only for the final server save. Workers and
+            # round snapshots still use Plato's single-file checkpoint below.
+            if filename is None and self.client_id == 0:
+                name = checkpoint_name(identity["model_name"], suffix=".adapter")
+                directory = checkpoint_path(root, name)
+                logging.info("Saving PEFT adapter to %s.", directory)
+                export = nullcontext(directory)
+            else:
+                export = tempfile.TemporaryDirectory()
+            with export as export_dir:
                 model.save_pretrained(
                     export_dir, save_embedding_layers=adapter_save_embeddings(model)
                 )

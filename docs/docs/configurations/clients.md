@@ -95,15 +95,13 @@
 !!! example "outbound_processors"
     A list of processors for the client to apply on the payload before sending it out to the server. Multiple processors are permitted.
 
-    - `outbound_feature_ndarrays` Convert PyTorch tensor features into NumPy arrays before sending to the server, for the benefit of saving a substantial amount of communication overhead if the feature dataset is large. Must be placed after `feature_unbatch`.
     - `model_deepcopy` Return a deepcopy of the state_dict to prevent changing internal parameters of the model within clients.
-    - `model_randomized_response` Activate randomized response on model parameters, must also set `algorithm.epsilon` to activate.
     - `model_quantize` Quantize model parameters.
     - `model_quantize_qsgd` Quantize model parameters with QSGD.
     - `unstructured_pruning` Process unstructured pruning on model weights. The `model_compress` processor needs to be applied after it in the configuration file or the communication overhead will not be reduced.
     - `structured_pruning` Process structured pruning on model weights. The `model_compress` processor needs to be applied after it in the configuration file or the communication overhead will not be reduced.
     - `model_compress` Compress model parameters with `Zstandard` compression algorithm. Must be placed as the last processor if applied.
-    - `model_encrypt` Encrypts the model parameters using homomorphic encryption.
+    - `model_encrypt` Encrypts model parameters using the public CKKS context at `.ckks_context/public`.
     - `mpc_model_encrypt_additive` Encrypts model parameters using additive secret sharing for MPC.
     - `mpc_model_encrypt_shamir` Encrypts model parameters using Shamir secret sharing for MPC (adds misbehaving-client detection).
 
@@ -118,7 +116,7 @@
     A list of processors for the client to apply on the payload before receiving it from the server.
 
     - `model_decompress` Decompress model parameters. Must be placed as the first processor if `model_compress` is applied on the server side.
-    - `model_decrypt` Decrypts the model parameters using homomorphic encryption.
+    - `model_decrypt` Loads the shared client secret from `.ckks_context/client` and decrypts the incoming aggregate. Only clients can enable this processor. A missing key raises an error.
 
 !!! example "participating_clients_ratio"
     Percentage of clients participating in federated training out of all clients. The value should range from 0 to 1.

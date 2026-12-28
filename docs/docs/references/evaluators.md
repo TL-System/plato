@@ -142,7 +142,7 @@ Plato's Lighteval adapter adds several integration details on top of upstream Li
   - `batch_size = 1`
   - `model_parallel = false`
   - `device = Config.device()`
-  - `dtype` inferred from `trainer.bf16` / `trainer.fp16`
+  - Lighteval selects the dtype unless you set `evaluation.dtype`
 - when `trainer.max_concurrency` spawns a subprocess for testing, Plato persists evaluator state so the parent server process still logs the structured metrics.
 
 The adapter also exposes the preset `smollm_round_fast`, used by the SmolLM2 server-side evaluation example.
@@ -159,41 +159,25 @@ for storage costs and concurrent-writer limits.
 
 ## Optional runtime qualification
 
-Provision the locked extra, test dependencies, and the exact required NLTK
-resources before running the complete optional suite:
+The core suite runs evaluator unit tests in `tests/evaluators`. To exercise
+the real Lighteval pipeline, install the locked extra and test group, download
+the two NLTK tokenizer resources, then target `tests/llm_eval` explicitly.
 
 ```bash
 uv sync --locked --python 3.14 --extra llm_eval --group test
-uv run --locked --extra llm_eval python -m nltk.downloader punkt punkt_tab
-uv run --locked --extra llm_eval --group test python -m pytest tests/llm_eval --test-profile=llm-eval -ra
+uv run --no-sync --python 3.14 python -m nltk.downloader -e punkt punkt_tab
+uv run --no-sync --python 3.14 python -m pytest tests/llm_eval -ra
 ```
 
-The strict profile requires its complete reviewed case inventory and successful
-execution, with no skips, xfails, or xpasses. Missing dependencies or resources
-fail during preflight; preflight does not download models or resources.
-`--collect-only` checks prerequisites and inventory, not runtime behavior.
-Filters such as `-k`, `-m`, and collection exclusions are incompatible with
-complete qualification. Use an explicit filesystem path without the profile
-for a focused run:
+For a focused run, use a file path and a standard pytest filter.
 
 ```bash
-uv run --locked --extra llm_eval --group test python -m pytest tests/llm_eval/test_lighteval_runtime.py -k model_config -ra
+uv run --no-sync --python 3.14 python -m pytest tests/llm_eval/test_lighteval_runtime.py -k model_config -ra
 ```
 
-Focused runs retain prerequisite and strict outcome checks but do not qualify
-the full inventory. Native MLX and Lighteval optional tests run separately;
-optional `--pyargs` selection and cross-profile targets are unsupported.
-
-For combined core and Lighteval qualification, the retained model-search tests
-also need the `test-model-search` group, which includes `test` and `ptflops`:
-
-```bash
-uv run --locked --extra llm_eval --group test-model-search python -m pytest tests --test-profile=llm-eval -ra
-```
-
-Ordinary core, `base`, `mandatory`, and `mlx-native` requests exclude `tests/llm_eval` before importing its modules.
-Existing unit tests in `tests/evaluators` remain core tests and do not establish
-actual Lighteval runtime qualification.
+Ordinary `pytest tests` excludes this directory. The weekly and manual
+[full qualification workflow](../development.md#fast-ci-and-full-qualification)
+runs it on CPU. Use a separate environment for the incompatible `ssl` extra.
 
 The real runtime regression fixtures use a tiny local GPT-2 model, local parquet
 tasks, and controlled one-token generation on CPU with Python 3.14. They exercise

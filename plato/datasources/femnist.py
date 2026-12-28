@@ -7,8 +7,8 @@ The difference between the Federated EMNIST dataset and its original counterpart
 is that this dataset is already partitioned by the client ID, using the data
 provider IDs included in the original EMNIST dataset. As a result of this
 partitioning, there are 3597 clients in total, each of which has 227.37 images
-on average (std is 88.84). For each client, 90% data samples are used for
-training, while the remaining samples are used for testing.
+on average (std is 88.84). The packaged data contains a training partition
+per client and a single held-out test set on the server.
 
 Reference:
 
@@ -67,27 +67,14 @@ class DataSource(base.DataSource):
 
     def __init__(self, client_id=0, **kwargs):
         super().__init__()
-        self.trainset = None
-        self.testset = None
 
-        root_path = os.path.join(
-            Config().params["data_path"], "FEMNIST", "packaged_data"
+        split = "test" if client_id == 0 else "train"
+        data_dir = os.path.join(
+            Config().params["data_path"], "FEMNIST", "packaged_data", split
         )
-        if client_id == 0:
-            # If we are on the federated learning server
-            data_dir = os.path.join(root_path, "test")
-            data_url = (
-                "https://iqua.ece.toronto.edu/baochun/FEMNIST/test/"
-                + str(client_id)
-                + ".zip"
-            )
-        else:
-            data_dir = os.path.join(root_path, "train")
-            data_url = (
-                "https://iqua.ece.toronto.edu/baochun/FEMNIST/train/"
-                + str(client_id)
-                + ".zip"
-            )
+        data_url = (
+            f"https://iqua.ece.toronto.edu/baochun/FEMNIST/{split}/{client_id}.zip"
+        )
 
         if not os.path.exists(os.path.join(data_dir, str(client_id))):
             logging.info(
@@ -100,32 +87,34 @@ class DataSource(base.DataSource):
             file_path=os.path.join(data_dir, str(client_id), "data.json")
         )
 
-        train_transform = (
-            kwargs["train_transform"]
-            if "train_transform" in kwargs
-            else (
-                transforms.Compose(
-                    [
-                        ReshapeListTransform((28, 28, 1)),
-                        transforms.ToPILImage(),
-                        transforms.RandomCrop(
-                            28, padding=2, padding_mode="constant", fill=1.0
-                        ),
-                        transforms.RandomResizedCrop(
-                            28, scale=(0.8, 1.2), ratio=(4.0 / 5.0, 5.0 / 4.0)
-                        ),
-                        transforms.RandomRotation(5, fill=1.0),
-                        transforms.ToTensor(),
-                        transforms.Normalize(0.9637, 0.1597),
-                    ]
-                )
+        reshape = ReshapeListTransform((28, 28, 1))
+        normalize = transforms.Normalize(0.9637, 0.1597)
+        if client_id == 0:
+            test_transform = transforms.Compose(
+                [reshape, transforms.ToTensor(), normalize]
             )
-        )
-
-        dataset = CustomDictDataset(loaded_data=loaded_data, transform=train_transform)
-
-        self.testset = dataset
-        self.trainset = dataset
+            self.testset = CustomDictDataset(
+                loaded_data, kwargs.get("test_transform", test_transform)
+            )
+        else:
+            train_transform = transforms.Compose(
+                [
+                    reshape,
+                    transforms.ToPILImage(),
+                    transforms.RandomCrop(
+                        28, padding=2, padding_mode="constant", fill=1.0
+                    ),
+                    transforms.RandomResizedCrop(
+                        28, scale=(0.8, 1.2), ratio=(4.0 / 5.0, 5.0 / 4.0)
+                    ),
+                    transforms.RandomRotation(5, fill=1.0),
+                    transforms.ToTensor(),
+                    normalize,
+                ]
+            )
+            self.trainset = CustomDictDataset(
+                loaded_data, kwargs.get("train_transform", train_transform)
+            )
 
     @staticmethod
     def read_data(file_path):
@@ -133,9 +122,3 @@ class DataSource(base.DataSource):
         with open(file_path, encoding="utf-8") as fin:
             loaded_data = json.load(fin)
         return loaded_data
-
-    def num_train_examples(self):
-        return len(self.require_trainset())
-
-    def num_test_examples(self):
-        return len(self.require_testset())

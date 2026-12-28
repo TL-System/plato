@@ -40,6 +40,3 @@ class Sampler(dirichlet.Sampler):
             self.sample_weights = np.array(
                 [1 / len(class_list) for _ in range(len(class_list))]
             )[target_list]
-
-            # Different iid clients should have a different random seed for Generator
-            self.random_seed = self.random_seed * int(client_id)

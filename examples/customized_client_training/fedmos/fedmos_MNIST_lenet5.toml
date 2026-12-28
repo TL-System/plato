@@ -65,7 +65,7 @@ model_name = "lenet5"
 
 # Aggregation algorithm
 type = "fedavg"
-a = 0.1
+a = 0.9
 mu = 0.001
 
 [parameters]
@@ -73,6 +73,4 @@ mu = 0.001
 [parameters.optimizer]
 lr = 0.03
 momentum = 0.0
-
-# learning rate is fixed as in Appendix C.2
 weight_decay = 0.0

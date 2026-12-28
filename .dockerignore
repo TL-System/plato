@@ -43,14 +43,11 @@ htmlcov
 ci-artifacts
 ci-artifacts-*
 
-# Retired source and audit/reproduction payloads do not belong in the image.
-archives
-evidence
+# Keep local source caches out of the image.
 source-cache
 source-caches
 **/source-cache
 **/source-caches
-**/reproductions
 
 # CI probes are mounted separately; all active example manifests/code stay.
 .github

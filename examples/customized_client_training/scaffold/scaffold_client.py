@@ -14,10 +14,10 @@ from plato.clients.strategies.defaults import DefaultLifecycleStrategy
 
 
 class ScaffoldLifecycleStrategy(DefaultLifecycleStrategy):
-    """The trainer strategy loads controls when configure assigns a logical ID.
+    """Use the default client lifecycle for SCAFFOLD.
 
-    It is the sole control-state owner, including exact same-client legacy file
-    migration. Inbound controls arrive after configure through the processor.
+    The trainer's update strategy manages each client's local control variate.
+    The inbound processor supplies the server's control variate.
     """
 
 

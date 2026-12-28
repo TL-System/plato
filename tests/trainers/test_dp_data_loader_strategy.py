@@ -1,14 +1,56 @@
-import importlib.util
+import logging
 
 import pytest
 import torch
 from torch.utils.data import SubsetRandomSampler, TensorDataset
 
-if importlib.util.find_spec("opacus") is None:
-    pytest.skip("base profile optional dp: opacus not installed", allow_module_level=True)
+pytest.importorskip("opacus", reason="The base environment omits differential privacy")
 
 from plato.trainers.diff_privacy import DPDataLoaderStrategy, DPOptimizerStrategy
 from plato.trainers.strategies.base import TrainingContext
+
+
+@pytest.mark.parametrize("cross_silo", [False, True])
+def test_run_budget_and_spent_epsilon_per_round(temp_config, caplog, cross_silo):
+    """Spend one budget even when this client trains in every round."""
+    from plato.trainers.diff_privacy import Trainer
+
+    torch.manual_seed(12)
+    temp_config.algorithm.update(cross_silo=cross_silo, local_rounds=4)
+    config = temp_config.trainer
+    config.update(
+        rounds=3,
+        epochs=2,
+        batch_size=4,
+        dp_epsilon=5.0,
+        dp_delta=1e-5,
+        max_physical_batch_size=2,
+    )
+    trainer = Trainer(model=torch.nn.Linear(2, 2))
+    trainer.set_client_id(7)
+    data = TensorDataset(torch.randn(16, 2), torch.arange(16) % 2)
+    spent = []
+    round_ids = [1, 2, 3, 4] * 3 if cross_silo else [1, 2, 3]
+    with caplog.at_level(logging.INFO):
+        for round_id in round_ids:
+            trainer.current_round = round_id
+            trainer.train_model(
+                {**config, "run_id": "budget"}, data, list(range(len(data)))
+            )
+            assert isinstance(trainer.optimizer_strategy, DPOptimizerStrategy)
+            engine = trainer.optimizer_strategy.privacy_engine
+            assert engine is not None
+            spent.append(engine.accountant.get_epsilon(config.dp_delta))
+
+    assert 0 < spent[0] and all(a < b for a, b in zip(spent, spent[1:]))
+    assert spent[-1] <= config.dp_epsilon
+    assert spent[-1] == pytest.approx(config.dp_epsilon, abs=0.01)
+    for round_id, epsilon in zip(round_ids, spent, strict=True):
+        assert (
+            f"[Client #7] Round {round_id} epsilon={epsilon:.6f} at "
+            f"delta={config.dp_delta} for rounds trained in this process only. "
+            "The client's total may be higher."
+        ) in caplog.messages
 
 
 def test_dp_actual_time_snapshot_writer_to_plain_urgent_reader(tmp_path):
@@ -116,10 +158,10 @@ def _collect_dataset_indices(loader):
     return sorted(collected)
 
 
-def test_dp_strategy_handles_plato_sampler_get():
-    """DP data loader should resolve Plato sampler objects into subset indices."""
+def test_dp_strategy_drops_repeated_records_from_plato_sampler(caplog):
+    """Padding must not give a record multiple chances of Poisson selection."""
     dataset = TensorDataset(torch.arange(10), torch.arange(10))
-    sampler = _FakePlatoSampler([1, 3, 5, 7])
+    sampler = _FakePlatoSampler([1, 3, 5, 7, 1, 3])
     context = TrainingContext()
 
     loader = DPDataLoaderStrategy().create_train_loader(
@@ -127,6 +169,9 @@ def test_dp_strategy_handles_plato_sampler_get():
     )
 
     assert _collect_dataset_indices(loader) == [1, 3, 5, 7]
+    assert context.state["num_samples"] == 4
+    assert len(loader) == 2
+    assert "Dropped 2 repeated indices" in caplog.text
 
 
 def test_dp_strategy_handles_torch_sampler_directly():
@@ -299,3 +344,33 @@ def test_dp_memory_splitting_matches_logical_batch_parameter_reference():
     assert results == [[True, True], [False, True, False, True]]
     for actual, expected in zip(split_model.parameters(), reference.parameters()):
         torch.testing.assert_close(actual, expected, rtol=1e-6, atol=1e-7)
+
+
+def test_cifar10_resnet18_private_step():
+    """Opacus can backpropagate through the shipped ResNet residual blocks."""
+    from pathlib import Path
+
+    from plato.config import TomlConfigLoader
+    from plato.trainers import registry
+    from tests.integration.utils import configure_environment
+
+    root = Path(__file__).resolve().parents[2]
+    path = root / "configs/CIFAR10/fedavg_resnet18_dp.toml"
+    config = TomlConfigLoader(path).load()
+    with configure_environment(config):
+        torch.manual_seed(7)
+        trainer = registry.get()
+        trainer.set_client_id(1)
+        assert isinstance(trainer.model, torch.nn.Module)
+        before = trainer.model.state_dict()["conv1.weight"].clone()
+        data = TensorDataset(torch.randn(2, 3, 32, 32), torch.tensor([1, 9]))
+
+        trainer.train_model(config["trainer"], data, range(len(data)))
+
+        assert isinstance(trainer.optimizer_strategy, DPOptimizerStrategy)
+        engine = trainer.optimizer_strategy.privacy_engine
+        assert engine is not None
+        assert sum(entry[2] for entry in engine.accountant.history) == 1
+        after = trainer.model.state_dict()["conv1.weight"]
+        assert torch.isfinite(after).all()
+        assert not torch.equal(before, after)

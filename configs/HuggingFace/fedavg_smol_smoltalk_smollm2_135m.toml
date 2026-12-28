@@ -9,6 +9,8 @@ address = "127.0.0.1"
 port = 8000
 simulate_wall_time = false
 do_test = true
+max_payload_bytes = 671088640  # 640 MiB per FP32 update
+max_buffered_bytes = 1342177280  # 1280 MiB for two updates and their reports
 checkpoint_path = "checkpoints/huggingface/fedavg"
 model_path = "models/huggingface/fedavg"
 
@@ -40,8 +42,6 @@ batch_size = 2
 gradient_accumulation_steps = 4
 optimizer = "AdamW"
 gradient_checkpointing = true
-bf16 = false
-fp16 = false
 # Keep perplexity as the trainer-local scalar metric while Lighteval adds
 # instruction-following summary metrics after each server-side evaluation.
 target_perplexity = 50

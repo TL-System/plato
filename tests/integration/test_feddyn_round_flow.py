@@ -546,7 +546,7 @@ def test_callback_and_partial_load_boundary(tmp_path, monkeypatch, mode):
         s.callback_handler.add_callback(callback)
         original = committed_state(s)
         load = s.algorithm.load_weights
-        aggregate = s.aggregate_weights
+        aggregate = s.aggregation_strategy.aggregate_weights
         if mode == "partial-load":
 
             def broken_load(weights):
@@ -559,7 +559,9 @@ def test_callback_and_partial_load_boundary(tmp_path, monkeypatch, mode):
             async def broken_aggregate(*args):
                 raise RuntimeError("Deliberate arithmetic failure")
 
-            monkeypatch.setattr(s, "aggregate_weights", broken_aggregate)
+            monkeypatch.setattr(
+                s.aggregation_strategy, "aggregate_weights", broken_aggregate
+            )
         with pytest.raises((ValueError, RuntimeError)):
             asyncio.run(s._process_reports())
         assert s._pending is None
@@ -570,7 +572,7 @@ def test_callback_and_partial_load_boundary(tmp_path, monkeypatch, mode):
         assert_state_equal(committed_state(s), original)
         s.callback_handler.callbacks.remove(callback)
         monkeypatch.setattr(s.algorithm, "load_weights", load)
-        monkeypatch.setattr(s, "aggregate_weights", aggregate)
+        monkeypatch.setattr(s.aggregation_strategy, "aggregate_weights", aggregate)
         s.updates = [valid]
         asyncio.run(s._process_reports())
         assert s.trainer.model.theta.item() == pytest.approx(1.433, abs=1e-12)

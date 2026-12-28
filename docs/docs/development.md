@@ -9,64 +9,56 @@ This framework makes extensive use of object oriented subclassing with the help 
 
 ## Fast CI and full qualification
 
-Automatic CI uses Python 3.14 and one locked mandatory development environment:
+Pull requests targeting `main` and pushes to `main` run the fast core tests,
+import-order and type checks, the strict docs and package build, and the CPU
+container checks. To reproduce the fast Python checks from the repository root,
+use the locked development environment.
 
 ```sh
 uv sync --locked --python 3.14 --no-default-groups --group dev
-uv run --no-sync --python 3.14 python -m pytest tests --test-profile=mandatory \
-    -m "not runtime and not slow" -ra --durations=20
+uv run --no-sync --python 3.14 python -m pytest tests \
+    -m "not slow and (not runtime or integration)" -ra --durations=20
 uv run --no-sync --python 3.14 ruff check . --select I
 uv run --no-sync --python 3.14 ty check --output-format concise --error-on-warning
 ```
 
-The fast core retains in-process training, ordinary integration checks, profile
-and import audits, and required DP/MPC checks. It excludes the runtime startup
-and containment partition and 35 reviewed cases that run actual spawned training
-workers or repeated subprocess training. Only those functions or their `spawn=True`
-parameters carry `slow`; the mixed tests' `spawn=False` cases remain automatic.
-Both Ruff and configured typing must pass. The project ignores ty’s
-`import-not-found` rule for optional dependencies. Check their APIs in the
-corresponding environment.
+The fast run includes a CPU socket round with two real clients. The
+`integration` marker includes it in the fast run even though the startup
+module carries `runtime`. Other runtime tests and slow training run during
+full qualification.
 
-Use **PyTorch Full Qualification** (`pytorch_qualification.yml`) from the Actions
-**Run workflow** menu before releases or when changing spawned training, startup,
-containment, or the optional CPU qualifications. The Python version input defaults
-to 3.14. Select 3.13 to check the minimum supported version. Each run uses fresh
-base and mandatory environments, the full non-runtime suite including slow cases, runtime
-startup and containment tests, retained model-search checks, and real CPU
-Lighteval qualification with their exact artifact acceptance gates. The automatic
-**Python 3.14 / supported-default** check reports fast core validation. Docs/package
-and container checks also remain automatic; superseded pull-request runs cancel.
-
-The full core partitions remain available locally without excluding `slow`:
+To run the whole core suite locally, include `test-model-search` for
+`ptflops`. This includes the `test` group with Opacus and Kazoo.
+Pytest reports a missing core dependency as an error.
 
 ```sh
-uv run --no-sync --python 3.14 python -m pytest tests --test-profile=mandatory \
-    -m "not runtime" -ra
-uv run --no-sync --python 3.14 python -m pytest tests --test-profile=mandatory \
-    -m "runtime and not retained_model_search" -ra
+uv run --locked --group test-model-search python -m pytest tests -ra
 ```
 
-Plain `pytest tests` also retains slow tests. Native Apple Silicon MLX,
-Lighteval, and other optional example modules keep their explicit profile boundaries;
-the manual PyTorch workflow does not qualify all native or optional example tasks.
+For a focused run, pass a file or directory and optionally filter with `-k`
+or `-m`. Add behavior tests near the code they exercise in `tests/`.
+Pytest discovers `test_*.py` files automatically. You can add, edit or remove
+an example or TOML config without updating a test inventory. When changing
+package dependencies, use the usual uv workspace and lockfile workflow.
+For hardware-specific cases, use `pytest.mark.skipif` with a clear reason.
 
-The preceding successful Linux qualification took about 64 minutes. Its measured
-case durations project a 6–8 minute fast automatic run, with a target of at most
-10 minutes; those estimates need a hosted run of the final commit. Fast artifacts
-contain logs, JUnit, coverage, and commit/lock/package provenance, with pytest
-temporary files outside the upload directory. Full qualification retains its
-larger staged artifacts and source ledgers.
+**PyTorch Full Qualification** runs weekly on Python 3.14. To start it
+manually, open **Actions → PyTorch Full Qualification → Run workflow** and
+choose Python 3.14 or the supported minimum, 3.13. The workflow exercises
+the base installation without optional test extras, the full core suite,
+[real Lighteval on CPU](references/evaluators.md#optional-runtime-qualification),
+[Lightly](<examples/algorithms/9. Personalized Federated Learning Algorithms based on Self-Supervised Learning.md>)
+and [image metrics](<examples/algorithms/14. Gradient Leakage Attacks and Defences.md#check-the-image-metrics>).
+It uploads logs, JUnit results and coverage. Only the base installation check
+sets `PLATO_TEST_BASE=1`, which allows the privacy tests to skip when Opacus
+is absent. CI also checks that the same environment fails ordinary collection.
 
 ## Native MLX development
 
-The Apple Silicon backend has a separate `ComposableMLXTrainer` with native
-MLX strategy interfaces and the LeNet-5/MNIST reference. Read
-[Native MLX](mlx.md) before adapting a model or hook: device streams, parameter
-trees, positional report associations, and checkpoint state have explicit
-contracts. Standard core test runs exclude native tests; use the guide's
-`tests/mlx_native --test-profile=mlx-native` command for full native qualification
-on Python 3.14 with CPU and Metal available.
+Run the [native MLX checks](mlx.md#run-native-checks) on Apple Silicon with
+CPU and Metal available. Pass `tests/mlx_native` explicitly. Ordinary core
+collection excludes both `tests/mlx_native` and `tests/llm_eval`, even when
+their dependencies are installed.
 
 ## Configuration Parameters
 
@@ -109,12 +101,9 @@ For non-i.i.d. distributions, an example sampler that is based on the Dirichlet 
 
 Plato directly uses models from PyTorch. The model registry (`models/registry.py`) returns a suitable model based on the model type and model name supplied from the configuration file.
 
-The model type specifies the repository from which the model should be retrieved, such as:
-
-- [PyTorch Hub](https://pytorch.org/hub/)
-- [HuggingFace](https://huggingface.co/)
-
-The model name is used to retrieve the corresponding model from the repository.
+Set `model_type` to `torchvision` for installed vision models or `huggingface`
+for causal language models. The factory uses `model_name` to select the model.
+The former [PyTorch Hub adapter](examples/archived.md#torch-hub) is retired.
 
 If the model type is not supplied by the configuration file, the model name is used to retrieve one of the basic models provided by Plato for benchmarking purposes. In addition to using the registry, a custom model class can be directly passed into the client and server for them to instantiate a model instance when needed.
 
@@ -139,8 +128,8 @@ metrics to the runtime CSV under the `evaluation_` prefix.
 For optional Lighteval development, keep `--extra llm_eval` on syncing runtime
 commands and provision NLTK `punkt` and `punkt_tab` explicitly. Core evaluator
 unit tests do not replace real Pipeline checks. See the
-[optional runtime qualification contract](references/evaluators.md#optional-runtime-qualification)
-for the strict profile, focused commands, and validation scope.
+[optional runtime checks](references/evaluators.md#optional-runtime-qualification)
+for setup and focused commands.
 
 For a worked example, see [Evaluators](references/evaluators.md) and the
 [Server-side Lighteval for SmolLM2](examples/case-studies/4. Server-side Lighteval for SmolLM2.md)
@@ -248,12 +237,12 @@ The example above:
 - swaps the server aggregation logic for FedNova without touching the server
   subclass itself.
 
-Most examples under `examples/` now follow this pattern—copy a nearby strategy,
-customise the hook you need, register it in a factory or config, and keep the
-rest of the stack unchanged. For aggregation strategies, prefer
-`aggregate_deltas()` when your logic operates on framework-agnostic deltas, and
-override `aggregate_weights()` only for algorithms that genuinely need direct
-weight-level aggregation.
+For custom aggregation, subclass `FedAvgAggregationStrategy` and pass it to
+`fedavg.Server(aggregation_strategy=...)`. Implement `aggregate_deltas()` to
+combine changes from the current model or `aggregate_weights()` to return the
+next model directly. Both methods receive a `ServerContext` as their last
+argument. Defining either method on the server itself raises a startup error.
+See [Migrating from Hook Overrides](references/servers.md#migrating-from-hook-overrides).
 
 ---
 

@@ -2,12 +2,14 @@
 
 import json
 import struct
+from pathlib import Path
 
 import numpy as np
 import pytest
+import torch
 from PIL import Image
 
-from plato.config import Config
+from plato.config import Config, TomlConfigLoader
 from plato.datasources import cinic10, femnist, purchase, registry, texas, tiny_imagenet
 
 
@@ -153,6 +155,12 @@ def test_tiny_imagenet_preserves_prepared_labeled_test_tree(temp_config, tmp_pat
     assert source.testset[0][1] == 0
 
 
+def test_femnist_uses_server_evaluation():
+    config = TomlConfigLoader(Path("configs/FEMNIST/FedAvg_LeNet.toml")).load()
+    assert config["server"]["do_test"]
+    assert not config["clients"]["do_test"]
+
+
 def test_prepartitioned_femnist_ids_and_counts(temp_config, tmp_path):
     Config.params["data_path"] = str(tmp_path)
     for client_id, split, count in [(0, "test", 3), (1, "train", 2), (2, "train", 4)]:
@@ -160,14 +168,22 @@ def test_prepartitioned_femnist_ids_and_counts(temp_config, tmp_path):
         folder.mkdir(parents=True)
         (folder / "data.json").write_text(
             json.dumps(
-                {"x": [[0.0] * 784 for _ in range(count)], "y": list(range(count))}
+                {"x": [[0.5] * 784 for _ in range(count)], "y": list(range(count))}
             )
         )
         source = femnist.DataSource(client_id=client_id, train_transform=lambda x: x)
-        assert source.trainset is not None
-        assert source.testset is not None
-        assert source.num_train_examples() == source.num_test_examples() == count
-        assert source.trainset[0][1] == 0
+        if client_id == 0:
+            assert source.num_test_examples() == count
+            expected = torch.full((1, 28, 28), (0.5 - 0.9637) / 0.1597)
+            for _ in range(2):
+                torch.testing.assert_close(source.get_test_set()[0][0], expected)
+            with pytest.raises(RuntimeError, match="Training dataset"):
+                source.get_train_set()
+        else:
+            assert source.num_train_examples() == count
+            assert source.get_train_set()[0][1] == 0
+            with pytest.raises(RuntimeError, match="Test dataset"):
+                source.get_test_set()
 
 
 def test_torchvision_alias_selection_with_real_local_idx_files(temp_config, tmp_path):

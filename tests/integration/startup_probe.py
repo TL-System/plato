@@ -431,8 +431,7 @@ def main():
     finally:
         for loop in set(LOOPS):
             emit("loop_after", closed=loop.is_closed())
-            # Fresh 3.13's policy loop is conservatively borrowed by the runtime.
-            # Release it only after recording ownership, in the test subprocess.
+            # Record ownership before the probe releases any borrowed loop.
             if not loop.is_closed():
                 loop.run_until_complete(loop.shutdown_asyncgens())
                 loop.close()

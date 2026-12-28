@@ -93,7 +93,7 @@ type = "fedavg"
 [parameters]
 
 [parameters.model]
-num_classes = 47
+num_classes = 10
 
 [parameters.optimizer]
 lr = 0.01

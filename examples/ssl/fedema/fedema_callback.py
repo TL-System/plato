@@ -1,24 +1,26 @@
-"""
-The ClientCallback used by FedEMA to add on the FedEMA processor.
-"""
+"""Keep FedEMA's last trained model for each logical client."""
 
 import fedema_processor
 
 from plato.callbacks.client import ClientCallback
+from plato.callbacks.server import ClientModelHistory
+from plato.serialization.safetensor import serialize_tree
 
 
 class FedEMACallback(ClientCallback):
-    """
-    A client callback that dynamically compute the divergence between the received model
-    and the local model.
-    """
+    """Share local snapshots across workers for the lifetime of this run."""
 
-    def on_inbound_received(self, client, inbound_processor):
-        """
-        Insert an GlobalLocalDivergenceProcessor to the list of inbound processors.
-        """
-        extract_payload_processor = fedema_processor.GlobalLocalDivergenceProcessor(
-            trainer=client.trainer,
-            name="GlobalLocalDivergenceProcessor",
+    def __init__(self) -> None:
+        self.history = ClientModelHistory()
+
+    def on_inbound_received(self, client, inbound_processor) -> None:
+        inbound_processor.processors.append(
+            fedema_processor.GlobalLocalDivergenceProcessor(
+                client.client_id, self.history.path_for(client.client_id)
+            )
         )
-        inbound_processor.processors.append(extract_payload_processor)
+
+    def on_outbound_ready(self, client, report, outbound_processor) -> None:
+        self.history.path_for(client.client_id).write_bytes(
+            serialize_tree(client.trainer.model.state_dict())
+        )

@@ -30,6 +30,14 @@ class Server(base.Server):
         aggregation_strategy=None,
         client_selection_strategy=None,
     ):
+        for hook in ("aggregate_weights", "aggregate_deltas"):
+            if callable(getattr(type(self), hook, None)):
+                raise TypeError(
+                    f"{type(self).__name__}.{hook} is no longer a server hook. "
+                    f"Implement {hook} on a FedAvgAggregationStrategy subclass "
+                    "and pass it as aggregation_strategy=... instead."
+                )
+
         super().__init__(
             callbacks=callbacks, client_selection_strategy=client_selection_strategy
         )
@@ -184,33 +192,19 @@ class Server(base.Server):
                     "reordered the original client association."
                 )
 
-    async def aggregate_deltas(self, updates, deltas_received):
-        """Aggregate weight updates from the clients using federated averaging.
+    async def _process_reports(self) -> None:
+        """Aggregate a round, evaluate it and notify callbacks."""
+        await self._aggregate_reports()
+        self._evaluate_model()
+        self.clients_processed()
+        self.callback_handler.call_event("on_clients_processed", self)
 
-        This method now delegates to the aggregation_strategy for extensibility.
-        Subclasses can still override this method for backward compatibility.
-        """
-        self._validate_aggregation_inputs(updates, deltas_received)
-        # Delegate to aggregation strategy
-        self.context.updates = updates
-        self.context.current_round = self.current_round
-
-        avg_update = await self.aggregation_strategy.aggregate_deltas(
-            updates, deltas_received, self.context
-        )
-
-        # Update total_samples for compatibility
-        self.total_samples = sum(update.report.num_samples for update in updates)
-
-        return avg_update
-
-    async def _process_reports(self):
-        """Process the client reports by aggregating their weights."""
+    async def _aggregate_reports(self) -> None:
+        """Validate client reports and dispatch to the configured strategy."""
         weights_received = [update.payload for update in self.updates]
-        algorithm = self.require_algorithm()
+        validator = getattr(self.algorithm, "validate_weights", None)
         baseline_weights = (
-            algorithm.extract_weights()
-            if callable(getattr(algorithm, "validate_weights", None)) else None
+            self.require_algorithm().extract_weights() if callable(validator) else None
         )
         self._validate_aggregation_inputs(
             self.updates, weights_received, baseline_weights
@@ -232,6 +226,7 @@ class Server(base.Server):
             )
 
         # Notify client selection strategy about received reports
+        self.context.server = self
         self.context.updates = self.updates
         self.context.current_round = self.current_round
         self.client_selection_strategy.on_reports_received(self.updates, self.context)
@@ -259,73 +254,46 @@ class Server(base.Server):
                         f"from original client {client_id}."
                     )
 
-        # Extract the current model weights as the baseline
+        algorithm = self.require_algorithm()
         if baseline_weights is None:
             baseline_weights = algorithm.extract_weights()
 
-        # Check if we should aggregate weights directly or use deltas
-        # Try strategy's aggregate_weights first, fall back to aggregate_deltas
-        strategy_weights = None
-        if self._should_prefer_weight_aggregation():
-            strategy_weights = await self.aggregation_strategy.aggregate_weights(
-                self.updates, baseline_weights, weights_received, self.context
-            )
-
-        aggregate_weights_fn = getattr(self, "aggregate_weights", None)
-
-        if strategy_weights is not None:
-            # Strategy provided weight aggregation
-            logging.info(
-                "[Server #%d] Aggregating model weights directly rather than weight deltas.",
-                os.getpid(),
-            )
-            updated_weights = strategy_weights
-            # Loads the new model weights
-            algorithm.load_weights(updated_weights)
-        elif callable(aggregate_weights_fn):
-            # Backward compatibility: subclass overrode aggregate_weights
-            logging.info(
-                "[Server #%d] Aggregating model weights directly rather than weight deltas.",
-                os.getpid(),
-            )
-            updated_weights = await aggregate_weights_fn(
-                self.updates, baseline_weights, weights_received
-            )
-            # Loads the new model weights
-            algorithm.load_weights(updated_weights)
-        else:
-            # Use delta aggregation (default path)
-            # Computes the weight deltas by comparing the weights received with
-            # the current global model weights
+        strategy = self.aggregation_strategy
+        updated_weights = await strategy.aggregate_weights(
+            self.updates, baseline_weights, weights_received, self.context
+        )
+        if updated_weights is None:
             deltas_received = algorithm.compute_weight_deltas(
                 baseline_weights, weights_received
             )
-            # Runs a framework-agnostic server aggregation algorithm, such as
-            # the federated averaging algorithm
-            logging.info("[Server #%d] Aggregating model weight deltas.", os.getpid())
-            deltas = await self.aggregate_deltas(self.updates, deltas_received)
-            # Updates the existing model weights from the provided deltas
+            self._validate_aggregation_inputs(
+                self.updates, deltas_received, baseline_weights
+            )
+            deltas = await strategy.aggregate_deltas(
+                self.updates, deltas_received, self.context
+            )
             updated_weights = algorithm.update_weights(deltas)
-            # Loads the new model weights
-            algorithm.load_weights(updated_weights)
 
-        # The model weights have already been aggregated, now calls the
-        # corresponding hook and callback
+        algorithm.load_weights(updated_weights)
+        self.total_samples = sum(update.report.num_samples for update in self.updates)
         self.weights_aggregated(self.updates)
         self.callback_handler.call_event("on_weights_aggregated", self, self.updates)
 
-        # Testing the global model accuracy
-        if hasattr(Config().server, "do_test") and not Config().server.do_test:
-            # Compute the average accuracy from client reports
+    def _evaluate_model(self) -> None:
+        """Use client reports when server-side testing is disabled."""
+        if not getattr(Config().server, "do_test", True):
             self.accuracy, self.accuracy_std = self.get_accuracy_mean_std(self.updates)
             logging.info(
                 "[%s] Average client accuracy: %.2f%%.", self, 100 * self.accuracy
             )
-        else:
-            # Testing the updated model directly at the server
-            logging.info("[%s] Started model testing.", self)
-            trainer = self.require_trainer()
-            self.accuracy = trainer.test(self.testset, self.testset_sampler)
+            return
+        self._test_global_model()
+
+    def _test_global_model(self) -> None:
+        """Test the updated model on the server's test set."""
+        logging.info("[%s] Started model testing.", self)
+        trainer = self.require_trainer()
+        self.accuracy = trainer.test(self.testset, self.testset_sampler)
 
         if hasattr(Config().trainer, "target_perplexity"):
             logging.info(
@@ -339,23 +307,6 @@ class Server(base.Server):
                     f"[{self}] Global model accuracy: {100 * self.accuracy:.2f}%\n"
                 )
             )
-
-        self.clients_processed()
-        self.callback_handler.call_event("on_clients_processed", self)
-
-    def _should_prefer_weight_aggregation(self) -> bool:
-        """Return whether the strategy should use direct weight aggregation."""
-        strategy_cls = type(self.aggregation_strategy)
-        aggregate_weights_impl = getattr(strategy_cls, "aggregate_weights", None)
-        aggregate_deltas_impl = getattr(strategy_cls, "aggregate_deltas", None)
-
-        if aggregate_weights_impl is None:
-            return False
-
-        return not (
-            aggregate_weights_impl is FedAvgAggregationStrategy.aggregate_weights
-            and aggregate_deltas_impl is not FedAvgAggregationStrategy.aggregate_deltas
-        )
 
     def clients_processed(self) -> None:
         """Additional work to be performed after client reports have been processed."""

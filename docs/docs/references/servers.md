@@ -2,9 +2,8 @@
 
 ## Strategy-Based Server Architecture
 
-Plato servers now support strategy-based composition for the two most common customization points:
-client selection and update aggregation. Instead of subclassing the server and overriding hooks, you
-can pass strategy objects that implement lightweight interfaces.
+FedAvg and cross-silo servers use strategies for aggregation. You can also
+pass a client selection strategy to control which clients participate.
 
 ### Overview
 
@@ -40,6 +39,9 @@ to its default implementation.
 | Strategy type | Class | Highlights |
 | --- | --- | --- |
 | Aggregation | `FedAvgAggregationStrategy` | Sample-weighted FedAvg implementation. |
+| Aggregation | `FedAvgDeltaPayloadStrategy` | Adds the mean of client-supplied deltas to the current model (FedSCR and FedSaw). |
+| Aggregation | `SplitLearningAggregationStrategy` | Trains on features and merges only the client's layers before the cut. |
+| Aggregation | `PFedGraphAggregationStrategy` | Uses client similarities to personalize the next models. |
 | Aggregation | `FedAsyncAggregationStrategy` | Staleness-aware mixing for asynchronous training. |
 | Aggregation | `FedBuffAggregationStrategy` | Simple asynchronous aggregation strategy without using weights. |
 | Aggregation | `FedNovaAggregationStrategy` | Normalized FedNova variant for heterogeneous local epochs. |
@@ -49,6 +51,11 @@ to its default implementation.
 | Client selection | `RandomSelectionStrategy` | Uniform random selection (default). |
 | Client selection | `SplitLearningSequentialSelectionStrategy` | Sequentially serves one client at a time for split learning. |
 | Client selection | `PersonalizedRatioSelectionStrategy` | Limits participation by ratio before a personalization phase. |
+
+FedAvg weights each model update by its reported `num_samples`. Counts must be
+finite and nonnegative. An individual client can report zero, but FedAvg raises
+`ValueError` if the total across model updates is zero. Feature reports do not
+contribute to that total.
 
 ### Implementing Custom Strategies
 
@@ -113,18 +120,8 @@ class StragglerAwareSelection(ClientSelectionStrategy):
         return selected
 ```
 
-Key tips:
-
-- Strategies receive a `ServerContext` instance on every call; use it to read or share runtime state.
-- Override `aggregate_deltas()` for delta-based customization and
-  `aggregate_weights()` only when your strategy truly needs to aggregate model
-  weights directly.
-- The composable FedAvg server prefers a strategy's custom
-  `aggregate_weights()` implementation when one is provided, but it will still
-  route through `aggregate_deltas()` when the strategy only customizes delta
-  aggregation.
-- Client selection strategies can optionally implement `on_clients_selected()` and
-  `on_reports_received()` hooks when additional bookkeeping is required.
+Client selection strategies can implement `on_clients_selected()` and
+`on_reports_received()` to keep track of participation.
 
 ### Strategy Interfaces
 
@@ -140,11 +137,29 @@ Refer to the source docstrings for the complete interface.
 
 ### Migrating from Hook Overrides
 
-The hook-based approach, as documented in the next section, continues to work for advanced scenarios. We recommend the strategy pattern for new projects because it keeps responsibilities modular and testable. When migrating:
+Defining `aggregate_deltas` or `aggregate_weights` on a FedAvg server subclass
+raises `TypeError` at startup. Move the method to a `FedAvgAggregationStrategy`
+subclass and pass an instance as `aggregation_strategy` to the server constructor.
+Use the new `context` argument to access the trainer, algorithm or server.
+Overrides of `_should_prefer_weight_aggregation` no longer have any effect.
 
-1. Identify the overridden hook (for example, `choose_clients`) and map it to the corresponding strategy (`ClientSelectionStrategy.select_clients`).
-2. Move helper attributes into the strategy's internal state or the shared `context.state`.
-3. Register the strategy in your server factory or experiment script.
+- Implement `async def aggregate_deltas(self, updates, deltas_received, context)`
+  to combine differences from the current model. The server applies the result
+  to that model.
+- Implement `async def aggregate_weights(self, updates, baseline_weights, weights_received, context)`
+  to return the complete next model. This method takes precedence when the
+  strategy defines both methods. Returning `None` requests delta aggregation.
+- If clients already send deltas, use `FedAvgDeltaPayloadStrategy`. Subtracting
+  the baseline a second time would discard the previous round's model.
+
+For example, FedSCR selects its strategy with the equivalent of this code.
+
+```py
+from plato.servers import fedavg
+from plato.servers.strategies.aggregation import FedAvgDeltaPayloadStrategy
+
+server = fedavg.Server(aggregation_strategy=FedAvgDeltaPayloadStrategy())
+```
 
 ## Customizing Servers using Subclassing
 
@@ -216,26 +231,6 @@ The common practice is to customize the server using subclassing for important f
         self.control_variates_received = [weight[1] for weight in weights_received]
         return [weight[0] for weight in weights_received]
     ```
-
-!!! example "aggregate_deltas()"
-    **`async def aggregate_deltas(self, updates, deltas_received)`**
-
-    In most cases, it is more convenient to aggregate the model deltas from the clients, because this can be performed in a framework-agnostic fashion. Override this method to aggregate the deltas received. This method is needed if `aggregate_weights()` (below) is not defined.
-
-    `updates` the client updates received at the server.
-
-    `deltas_received` the weight deltas received from the clients.
-
-!!! example "aggregate_weights()"
-    **`async def aggregate_weights(self, updates, baseline_weights, weights_received)`**
-
-    Sometimes it is more convenient to aggregate the received model weights directly to the global model. In this case, override this method to aggregate the weights received directly to baseline weights. This method is optional. In the composable FedAvg server, return a weight dictionary to bypass delta aggregation, or return `None` to fall back to `aggregate_deltas()`. Refer to `examples/fedasync/fedasync_server.py` for an example.
-
-    `updates` the client updates received at the server.
-
-    `baseline_weights` the current weights in the global model.
-
-    `weights_received` the weights received from the clients.
 
 !!! example "weights_aggregated()"
     **`def weights_aggregated(self, updates)`**

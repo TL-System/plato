@@ -43,7 +43,7 @@ class SmokeChatTokenizer:
             tokens.append(99)
         return tokens
 
-    def pad(self, features, padding=True, return_tensors=None):
+    def pad(self, features, padding=True, return_tensors=None, padding_side=None):
         max_len = max(len(feature["input_ids"]) for feature in features)
         batch = {"input_ids": [], "attention_mask": []}
         for feature in features:
@@ -211,6 +211,14 @@ def test_smollm_smoltalk_config_smoke(monkeypatch, tmp_path):
 
         server = server_mod.Server()
         server.configure()
+
+        # The serialized FP32 update measures 621.21 MiB, including tied weights.
+        update_bytes = 622 * 1024**2
+        limits = server.transport_limits
+        assert limits.max_payload_bytes >= update_bytes
+        assert limits.max_buffered_bytes >= config.clients.per_round * (
+            update_bytes + limits.max_report_bytes
+        )
 
         trainer = server.trainer
         assert trainer is not None

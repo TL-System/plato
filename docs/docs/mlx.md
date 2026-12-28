@@ -123,9 +123,10 @@ Parameter extraction produces owned NumPy snapshots. Trees may contain nested
 dictionaries, lists, tuples, array leaves, and `None`. MLX FedAvg checks the
 whole tree's container types, keys, sequence lengths, and array shapes before
 arithmetic or model restoration. Reports and payloads must have matching counts,
-and sample weights must be finite and nonnegative. Zero total weight preserves
-the existing no-update behavior. Floating aggregation follows client sample
-counts, with result dtypes aligned to the reference tree.
+and sample weights must be finite and nonnegative. FedAvg raises `ValueError`
+if the total sample count of the model updates is zero. Individual zero-weight
+reports are allowed. Floating aggregation follows client sample counts, with
+result dtypes aligned to the reference tree.
 
 Server hooks have a **positional contract**: a replacement weight tree at index
 `i` must still correspond to the report and logical client at index `i`.
@@ -147,64 +148,28 @@ and mixed-framework weight conversion are outside this support scope.
 
 ## Run native checks
 
-Install the native extra and the mandatory test dependencies:
+Use an Apple Silicon Mac with working CPU and Metal devices. Install the MLX
+extra and test group, then pass the native directory explicitly.
 
 ```bash
-uv sync --python 3.14 --extra mlx --group test
-uv run --extra mlx --group test python -m pytest tests/mlx_native --test-profile=mlx-native -ra
+uv sync --locked --python 3.14 --extra mlx --group test
+uv run --no-sync --python 3.14 python -m pytest tests/mlx_native -ra
 ```
 
-This strict command requires the complete native case inventory and a successful
-run with no native skips, xfails, or xpasses. Prerequisites include macOS arm64,
-matching installed `mlx` and `mlx-metal` versions, and working CPU and Metal
-arithmetic. Missing prerequisites fail instead of silently skipping tests.
-The profile also requires the `dp`, `mpc`, and `rl` dependencies supplied by the
-`test` group. `--collect-only` checks prerequisites and the inventory but does
-not qualify runtime behavior.
-
-For combined core and native qualification, use `test-model-search`. This group
-includes `test` and supplies `ptflops` for the retained model-search tests:
+For a focused run, pass a file and a normal pytest filter.
 
 ```bash
-uv run --extra mlx --group test-model-search python -m pytest tests --test-profile=mlx-native -ra
+uv run --no-sync --python 3.14 python -m pytest tests/mlx_native/test_phase3_controls.py -k clipping -ra
 ```
 
-For a focused debugging run, specify a native filesystem path and omit the
-profile:
+Ordinary `pytest tests` leaves the native directory out of collection, even
+with MLX installed. The Linux CI workflows cannot exercise Metal. Run the
+full native directory locally after changing MLX behavior. Collection alone
+does not exercise either device.
+
+To run the [core suite](development.md#fast-ci-and-full-qualification) as
+well, install `test-model-search` and pass both paths.
 
 ```bash
-uv run --extra mlx --group test python -m pytest tests/mlx_native/test_phase3_controls.py -k clipping -ra
+uv run --locked --extra mlx --group test-model-search python -m pytest tests tests/mlx_native -ra
 ```
-
-Focused native runs retain the native prerequisite and no-skip checks but do
-not establish complete qualification. They do not independently require the
-mandatory extras. The strict profile rejects filters such as `-k`, `-m`,
-`--deselect`, `--ignore`, and `--ignore-glob`; native `--pyargs` selection is
-unsupported. Native paths are incompatible with `base` and `mandatory`
-profiles.
-
-Ordinary `pytest tests`, configured test-root collection, and the `base` and
-`mandatory` profiles cover the core suite and exclude `tests/mlx_native` before
-import. Installing MLX does not opt those commands into native testing. A core
-pass therefore does not establish MLX qualification. Native validation results
-apply to their recorded source and environment; rerun the strict command after
-runtime changes.
-
-For the full core suite, including retained model-search tests, use:
-
-```bash
-uv run --group test-model-search python -m pytest tests --test-profile=mandatory -ra
-```
-
-To run only the retained model-search checks:
-
-```bash
-uv run --group test-model-search python -m pytest tests/integration/test_retained_model_search.py --test-profile=mandatory -m retained_model_search -ra
-```
-
-Historical timing receipts measure their recorded source revisions and bounded
-workloads. Later validation and import-loading changes mean those wall times
-do not measure the current checkout. They establish neither a general MLX
-speedup nor a performance threshold for ordinary pytest runs. Archived research
-snapshots likewise require their external historical setup and are not current
-MLX support targets.

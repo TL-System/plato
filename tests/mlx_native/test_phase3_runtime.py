@@ -46,18 +46,17 @@ def server_for(trainer, kind):
         def clients_processed(self) -> None:
             return None
 
-    class Legacy(FixtureServer):
-        async def aggregate_weights(self, updates, baseline, weights):
-            self.context.state["arithmetic_called"] = True
-            return await FedAvgAggregationStrategy().aggregate_weights(
-                updates, baseline, weights, self.context
-            )
+    class MigratedWeights(ObservedWeights):
+        async def aggregate_deltas(self, updates, deltas_received, context):
+            raise AssertionError("The migrated strategy must aggregate weights.")
 
-    server = (Legacy if kind == "legacy" else FixtureServer)(
-        aggregation_strategy=DeltaOnly()
-        if kind in ("delta", "legacy")
-        else ObservedWeights()
-    )
+    # The legacy cases exercise a former server override moved to a strategy.
+    strategies = {
+        "direct": ObservedWeights,
+        "delta": DeltaOnly,
+        "legacy": MigratedWeights,
+    }
+    server = FixtureServer(aggregation_strategy=strategies[kind]())
     server.trainer = trainer
     server.algorithm = Algorithm(trainer)
     server.context.trainer = trainer

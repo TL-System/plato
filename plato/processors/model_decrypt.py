@@ -18,7 +18,9 @@ class Processor(model.Processor):
     def __init__(self, **kwargs) -> None:
         super().__init__(**kwargs)
 
-        self.context = homo_enc.get_ckks_context()
+        if self.server_id is not None or self.client_id is None:
+            raise ValueError("Only clients can use the model_decrypt processor.")
+        self.context = homo_enc.get_ckks_context(private=True)
         trainer = getattr(self, "trainer", None)
         if trainer is None or getattr(trainer, "model", None) is None:
             raise RuntimeError(

@@ -1,168 +1,119 @@
 # Archived research examples
 
-Archived examples preserve source, configuration, and provenance for historical
-study. Their commands require a separate historical checkout and environment;
-they are outside current runtime support. Read the per-family README before
-attempting restoration. Original documents inside an archive retain their old
-wording, including paths and commands that are no longer active.
+Follow a family name to its source at the
+[`retired-sources-2026-12` tag](https://github.com/TL-System/plato/tree/retired-sources-2026-12).
+The last active commit is the parent of the change that removed the code.
+A revision in parentheses identifies an earlier source snapshot. Use a
+separate checkout of that revision to read the original paths and runbooks.
+Historical commands may need older dependencies, external checkpoints and
+datasets.
 
-## Retired integrations and model-search variants
+| Family and tagged source | What it did and why it was retired | Current alternative | Last active commit (snapshot) |
+| --- | --- | --- | --- |
+| <a id="nanochat"></a>[Nanochat][nanochat] | Text training used a separate tokenizer, model stack and CORE evaluator. Plato consolidated text fine-tuning on Transformers and PEFT. | [Qwen3 Federated LoRA](<case-studies/6. Qwen3 Federated LoRA.md>) uses different artifacts. | [`9ee92c52`][text] |
+| <a id="lerobot"></a>[LeRobot / SmolVLA][lerobot] | Robotics policy training required conflicting dependencies and unpinned model and dataset revisions. | No maintained robotics replacement. | [`9ee92c52`][text] |
+| <a id="legacy-vit"></a>[Legacy ViT factory][legacy-vit] | The DeepViT, T2T-ViT, SwinV2 and LeViT adapter relied on external code and could load weights even with `pretrained=false`. | Use installed Torchvision models where suitable. | [`6311960c`][last-search] ([`477f2f1b`][search]) |
+| <a id="fedtp"></a>[FedTP][fedtp] | A server hypernetwork personalized attention. Both recipes depended on the retired ViT factory. | None. | [`6311960c`][last-search] ([`477f2f1b`][search]) |
+| <a id="fedrlnas"></a>[FedRLNAS][fedrlnas] | Federated architecture search on MNIST duplicated a DARTS implementation that assumed CUDA and legacy tensor APIs. | None. | [`6311960c`][last-search] ([`477f2f1b`][search]) |
+| <a id="pfedrlnas"></a>[pFedRLNAS / PerFedRLNAS][pfedrlnas] | Personalized architecture search tied MobileNetV3 to vendored NASViT internals and duplicated the CUDA-dependent DARTS code. | None. | [`6311960c`][last-search] ([`477f2f1b`][search]) |
+| <a id="anycostfl-vit"></a>[AnyCostFL ViT][anycostfl-vit] | The local transformer was a separate model implementation. Maintenance focused on the variable-width ResNet. | AnyCostFL `example_ResNet.toml`. | [`6311960c`][last-search] ([`477f2f1b`][search]) |
+| <a id="fedrolex-vit"></a>[FedRolex ViT][fedrolex-vit] | The rolling submodel experiment had its own transformer branch. Maintenance focused on ResNet. | FedRolex `example_ResNet.toml`. | [`6311960c`][last-search] ([`477f2f1b`][search]) |
+| <a id="heterofl-mobilenetv3"></a>[HeteroFL MobileNetV3][heterofl-mobilenetv3] | This custom heterogeneous model lacked a dedicated training recipe. | HeteroFL `heterofl_resnet18_dynamic.toml`. | [`6311960c`][last-search] ([`477f2f1b`][search]) |
+| <a id="fei"></a>[FEI][fei] | The RL experiment computed state correlations that disagreed with the published gradient definitions. | None. | [`e81248da`][last-fei] ([`3d4e08b2`][fei-source]) |
+| <a id="rl-utils"></a>[Server-side RL utilities][rl-utils] (`rl` extra) | This old, separate interface used DDPG, SAC or TD3 to weight client updates on the server. It relied on a retired aggregation hook and did not train policies on clients. | For custom weights, use an [aggregation strategy](../references/servers.md#migrating-from-hook-overrides). For standalone RL, use [Gymnasium](https://gymnasium.farama.org/) environments with [Stable-Baselines3](https://stable-baselines3.readthedocs.io/en/master/guide/algos.html). | [`4e5d6ec4`][last-rl-utils] ([`ebbfaf60`][rl-snapshot]) |
+| <a id="adahessian"></a>[AdaHessian unlearning][adahessian] | A single second-order retraining recipe required a separate optimizer dependency. | [Adam retraining](<algorithms/4. Federated Unlearning.md>) uses a different optimizer. | [`c1359992`][recipes] |
+| <a id="modality-samplers"></a>[Modality-mask samplers][modality-samplers] | These samplers returned modality names where training loaders expect dataset indices. | Use a data partition sampler for indices. | [`c1359992`][recipes] |
+| <a id="torch-hub"></a>[PyTorch Hub adapter][torch-hub] | The vision factory fetched unpinned model code over the network. | Use `model_type = "torchvision"` with the installed package. | [`c1359992`][recipes] |
+| <a id="bert-shakespeare"></a>[BERT Shakespeare][bert-shakespeare] | The next-token recipe used bidirectional BERT, so earlier logits could depend on future tokens. | [Qwen3 Federated LoRA](<case-studies/6. Qwen3 Federated LoRA.md>) uses local text. | [`c1359992`][recipes] |
+| <a id="cifar10-wideresnet"></a>[CIFAR-10 Wide ResNet][cifar10-wideresnet] | This FedAvg run selected `wideresnet`, which had no registered factory. | `configs/CIFAR10/fedavg_resnet18.toml`. | [`c87563a4`][last-wide-resnet] |
+| <a id="cifar10-test-enhance"></a>[CIFAR-10 ResNet-18 test settings][cifar10-test-enhance] | This copy of the FedAvg recipe changed only clients per round, concurrency and a debug setting. | `configs/CIFAR10/fedavg_resnet18.toml`. | [`4e5d6ec4`][last-configs] ([`ebbfaf60`][config-snapshot]) |
+| <a id="tinyimagenet-alexnet"></a>[TinyImageNet AlexNet][tinyimagenet-alexnet] | This FedAvg recipe differed from the ShuffleNet run only in the choice of model. | `configs/TinyImageNet/fedavg_shufflenet.toml`. | [`4e5d6ec4`][last-configs] ([`ebbfaf60`][config-snapshot]) |
+| <a id="tinyimagenet-googlenet"></a>[TinyImageNet GoogLeNet][tinyimagenet-googlenet] | The training loss expected a single tensor. GoogLeNet also returned auxiliary predictions. | `configs/TinyImageNet/fedavg_shufflenet.toml`. | [`4e5d6ec4`][last-configs] ([`ebbfaf60`][config-snapshot]) |
+| <a id="tinyimagenet-inceptionv3"></a>[TinyImageNet Inception v3][tinyimagenet-inceptionv3] | Inception returned auxiliary predictions that the FedAvg training loss could not use. | `configs/TinyImageNet/fedavg_shufflenet.toml`. | [`4e5d6ec4`][last-configs] ([`ebbfaf60`][config-snapshot]) |
+| <a id="tinyimagenet-squeezenet"></a>[TinyImageNet SqueezeNet][tinyimagenet-squeezenet] | This FedAvg recipe duplicated the ShuffleNet setup with a different model. | `configs/TinyImageNet/fedavg_shufflenet.toml`. | [`4e5d6ec4`][last-configs] ([`ebbfaf60`][config-snapshot]) |
+| <a id="purchase100-general"></a>[Purchase100 general MLP][purchase100-general] | The `plato_multilayer` preset rebuilt the standard Purchase100 classifier. | `configs/Purchase100/fedavg_multilayer.toml`. | [`4e5d6ec4`][last-configs] |
+| <a id="purchase100-custom"></a>[Purchase100 custom MLP][purchase100-custom] | This recipe specified the same hidden layers and activations as the standard classifier by hand. | `configs/Purchase100/fedavg_multilayer.toml`. | [`4e5d6ec4`][last-configs] |
+| <a id="shakespeare-distilgpt2"></a>[Shakespeare DistilGPT-2][shakespeare-distilgpt2] | This language model used `tiny_shakespeare`, which required a dataset script the loader no longer runs. | [Qwen3 Federated LoRA](<case-studies/6. Qwen3 Federated LoRA.md>) uses local text. | [`4e5d6ec4`][last-configs] |
+| <a id="wikitext2-gpt2"></a>[WikiText-2 GPT-2][wikitext2-gpt2] | The dataset loader rejected the unqualified `wikitext` name. Full GPT-2 updates also exceeded the socket message limit. | [SmolLM2 fine-tuning](<case-studies/4. Server-side Lighteval for SmolLM2.md>) uses a different dataset. | [`4e5d6ec4`][last-configs] |
+| <a id="older-split-llm-recipes"></a>[Llama 2 and OPT split learning][older-split-llm-recipes] | The WikiText-2 split recipes for Llama 2 7B and OPT 350M were consolidated around GPT-2. | `split_learning_wikitext2_gpt2.toml`. | [`c1359992`][recipes] |
+| <a id="legacy-datalib"></a>[Multimodal dataset utilities][legacy-datalib] | No active datasource called the audio, video or annotation helpers. The REFER filters also returned incorrect IDs. | None. | [`6bb27818`][last-data] ([`fda60bec`][utilities]) |
+| <a id="legacy-rl-env"></a>[Legacy Gym adapter][legacy-rl-env] | The unused environment returned the old four-value step result and could wait forever at the episode limit. | No direct Gymnasium replacement. | [`939d93cc`][last-gym] ([`fda60bec`][utilities]) |
+| <a id="model-randomized-response"></a>[Model randomized response][model-randomized-response] | `model_randomized_response` replaced each weight with a randomized 0 or 1. The privacy cost grew with the number of weights, so the configured epsilon did not cover the whole update. | No local privacy replacement. The [DP-SGD trainer](../configurations/trainer.md) protects individual training examples. | [`96a63446`][last-privacy-processors] |
+| <a id="unary-encoding"></a>[Unary encoding][unary-encoding] | This helper converted weights to bits and randomized them independently. Only the retired model processor used it. | None. | [`96a63446`][last-privacy-processors] |
+| <a id="feature-additive-noise"></a>[Feature noise][feature-additive-noise] | `feature_additive_noise` added noise without limiting how much one example could change the features. It passed labels through unchanged and reported privacy protection even with zero noise. | No replacement for local privacy of feature messages. | [`96a63446`][last-privacy-processors] |
+| <a id="feature-processor"></a>[Feature processor base][feature-processor] | This class applied a function to feature and label pairs. Only the retired noise processor used it. | For custom processing, see [client payload strategies](../references/clients.md#strategy-extension-points). | [`96a63446`][last-privacy-processors] |
 
-| Family | Preserved scope |
-| --- | --- |
-| [Legacy ViT factory](https://github.com/TL-System/plato/tree/main/archives/retired/legacy-vit) | The former `plato.models.vit` factory and four ViT configs, including DeepViT, T2T-ViT, SwinV2, and LeViT. |
-| [FedTP](https://github.com/TL-System/plato/tree/main/archives/retired/fedtp) | The complete FedTP experiment, including the server hypernetwork, algorithm, and both ViT/T2T-ViT configs. |
-| [pFedRLNAS / PerFedRLNAS](https://github.com/TL-System/plato/tree/main/archives/retired/pfedrlnas) | All NASViT, MobileNetV3, and DARTS modes, their shared configs, and vendored NASViT support. |
-| [FedRLNAS](https://github.com/TL-System/plato/tree/main/archives/retired/fedrlnas) | The FedRLNAS experiment, its MNIST config, and its DARTS search-space code. |
-| [AnyCostFL local ViT](https://github.com/TL-System/plato/tree/main/archives/retired/anycostfl-vit) | The local `vit.py` implementation and `example_ViT.toml`; shared runtime files are copied only as historical context. |
-| [FedRolex local ViT](https://github.com/TL-System/plato/tree/main/archives/retired/fedrolex-vit) | The local `vit.py` implementation and `example_ViT.toml`; shared runtime files are copied only as historical context. |
-| [HeteroFL custom MobileNetV3](https://github.com/TL-System/plato/tree/main/archives/retired/heterofl-mobilenetv3) | The custom `mobilenetv3.py` branch; shared runtime files and the ResNet config are copied only as historical context. |
-| [Nanochat](https://github.com/TL-System/plato/tree/main/archives/retired/nanochat) | Original integration, runbook, and pinned upstream source snapshot. |
-| [LeRobot / SmolVLA](https://github.com/TL-System/plato/tree/main/archives/retired/lerobot) | Original robotics integration and runbook; upstream policy/data revisions were not pinned. |
+The [model-search guide](<algorithms/10. Algorithms based on Neural Architecture Search and Model Search.md>)
+covers the maintained ResNet variants. Generic Torchvision and Hugging Face
+factories remain available. The Hugging Face factory serves causal language
+models.
 
-The [repository archive index](https://github.com/TL-System/plato/blob/main/archives/retired/README.md)
-links manifests, immutable source identities, historical restoration notes, and
-license provenance. Files marked `copied_context` explain a retired branch;
-they do not retire every current implementation with the same filename.
+## Upstream source snapshots
 
-The active [model-search examples](<algorithms/10. Algorithms based on Neural Architecture Search and Model Search.md>)
-retain AnyCostFL, FedRolex, and HeteroFL ResNet paths plus the separate SysHeteroFL
-ResNet example. The legacy `model_type = "vit"` factory is retired, while generic
-Hugging Face and Torchvision families remain separate. The current Hugging Face
-causal-LM factory is not an image-classification ViT replacement.
+The old checkout referenced upstream repositories as submodules. The tag also
+preserves their source tarballs for [DViT][dvit-tar], [T2T-ViT][t2tvit-tar]
+and [Nanochat][nanochat-tar]. See the [third-party notices][notices] for
+license terms, attribution and revision information.
 
-[Qwen3 Federated LoRA](<case-studies/6. Qwen3 Federated LoRA.md>) is the maintained
-text-model reference. Its pinned base model and tokenizer do not make Nanochat
-artifacts interchangeable, and it does not replace robotics policy training.
-For Apple Silicon workloads, consult the separate [native MLX guide](../mlx.md).
+## Earlier examples
 
-## Earlier historical examples and utilities
+[Norm bounding][norm], [FjORD][fjord], [FL-MAML][fl-maml] and [CS-MAML][cs-maml]
+are historical examples under `examples/outdated/`. They use older aggregation,
+model or trainer interfaces. CS-MAML also imports its sibling FL-MAML code.
+For new extensions, start with the [client guide](../references/clients.md).
 
-The four experiments below remain in `examples/outdated/`. Their 20 source and
-configuration files are listed individually so that an entrypoint, helper module
-or model definition is not mistaken for an independently supported example.
-The notes describe inspected source, not successful execution on current Python
-3.14 dependencies. These files do not pin a complete working historical
-environment; dependency versions and the matching Plato checkout must be
-established separately before attempting a restoration.
-
-### Norm bounding
-
-The server uses NumPy to calculate update norms and overrides FedAvg's
-`aggregate_deltas` hook. Its config selects Torchvision MNIST, LeNet-5 and SGD.
-The supplied threshold is 5, but omitting it leaves `None` in the denominator;
-threshold validation would need attention. Tensor-to-NumPy conversion also
-assumes tensors can be converted directly, so device handling needs explicit
-checks. The loop sums clipped updates without sample weighting or a final
-average. A restoration must check that aggregation rule against the cited
-research before changing it. The override hook still exists in current Plato;
-that alone does not qualify this implementation.
-
-| Preserved file | Role |
-| --- | --- |
-| [norm_bounding.py](https://github.com/TL-System/plato/blob/main/examples/outdated/norm_bounding/norm_bounding.py) | Experiment entrypoint. |
-| [norm_bounding_MNIST_lenet5.toml](https://github.com/TL-System/plato/blob/main/examples/outdated/norm_bounding/norm_bounding_MNIST_lenet5.toml) | MNIST/LeNet-5 configuration; threshold set to 5. |
-| [norm_bounding_server.py](https://github.com/TL-System/plato/blob/main/examples/outdated/norm_bounding/norm_bounding_server.py) | Update norm calculation and clipped-update aggregation. |
-
-### FjORD
-
-The entrypoint imports both local model modules before selecting one. The
-preserved code uses PyTorch, NumPy, `ptflops` for complexity measurement and
-`einops` in its local ViT; even the ResNet entrypoint imports that ViT module.
-This is not evidence of a dependency on the separately retired legacy ViT
-factory. The supplied config selects CIFAR-10/ResNet-18 with stochastic width
-selection and resource limits disabled.
-
-Restoration work would need to check model-factory/trainer interactions, subnet
-slicing, the distillation loss and aggregation of partially covered parameters.
-The optional resource-limit branch computes FLOPs but compares model size with
-both configured limits, which needs separate review. Existing client strategy
-code does not establish that these training and aggregation paths work together.
-The local ViT branch needs its own scope and validation; it is not covered by the
-ResNet planning estimate below.
-
-| Preserved file | Role |
-| --- | --- |
-| [fjord.py](https://github.com/TL-System/plato/blob/main/examples/outdated/model_search/fjord/fjord.py) | Entrypoint selecting a local ResNet or ViT model. |
-| [fjord_algorithm.py](https://github.com/TL-System/plato/blob/main/examples/outdated/model_search/fjord/fjord_algorithm.py) | Width selection, parameter slicing and aggregation. |
-| [fjord_client.py](https://github.com/TL-System/plato/blob/main/examples/outdated/model_search/fjord/fjord_client.py) | Client lifecycle handling for the server-selected width. |
-| [fjord_resnet18_dynamic.toml](https://github.com/TL-System/plato/blob/main/examples/outdated/model_search/fjord/fjord_resnet18_dynamic.toml) | CIFAR-10/ResNet-18 configuration; resource limits disabled. |
-| [fjord_server.py](https://github.com/TL-System/plato/blob/main/examples/outdated/model_search/fjord/fjord_server.py) | Per-client width responses and aggregation dispatch. |
-| [fjord_trainer.py](https://github.com/TL-System/plato/blob/main/examples/outdated/model_search/fjord/fjord_trainer.py) | Server model construction and client subnet training. |
-| [resnet.py](https://github.com/TL-System/plato/blob/main/examples/outdated/model_search/fjord/resnet.py) | Local variable-width ResNet model definitions. |
-| [vit.py](https://github.com/TL-System/plato/blob/main/examples/outdated/model_search/fjord/vit.py) | Local variable-width ViT model definition. |
-
-### FL-MAML
-
-This experiment uses PyTorch/NumPy, Torchvision MNIST and a custom trainer with
-separate inner and outer SGD optimizers, personalized testing and checkpoint
-paths. Several concrete source inconsistencies block a straightforward run:
-the trainer reads momentum and weight decay from `Config().trainer`, while the
-supplied config puts them under `parameters.optimizer`; scheduler branches use
-undefined `optimizers` and `lr_scheduler` names; and the two
-`training_per_stage` calls omit an argument required by its signature.
-
-Fixing those interfaces would not establish MAML correctness. The connection
-between the copied inner-stage model and outer-stage gradients needs a numerical
-reference checked against the cited algorithm. Personalization isolation,
-report handling and checkpoint behavior also need end-to-end validation.
-
-| Preserved file | Role |
-| --- | --- |
-| [fl_maml.py](https://github.com/TL-System/plato/blob/main/examples/outdated/fl_maml/fl_maml.py) | Experiment entrypoint wiring client, server and trainer. |
-| [fl_maml_MNIST_lenet5.toml](https://github.com/TL-System/plato/blob/main/examples/outdated/fl_maml/fl_maml_MNIST_lenet5.toml) | MNIST/LeNet-5 configuration and meta learning rate. |
-| [fl_maml_client.py](https://github.com/TL-System/plato/blob/main/examples/outdated/fl_maml/fl_maml_client.py) | Personalization request handling and accuracy reporting. |
-| [fl_maml_server.py](https://github.com/TL-System/plato/blob/main/examples/outdated/fl_maml/fl_maml_server.py) | Training/personalization round and report coordination. |
-| [fl_maml_trainer.py](https://github.com/TL-System/plato/blob/main/examples/outdated/fl_maml/fl_maml_trainer.py) | Two-stage training, personalization and testing loops. |
-
-### CS-MAML
-
-This experiment reuses the sibling FL-MAML client and trainer through
-`sys.path.append("../fl_maml/")`, making the import dependent on the working
-directory. It adds central/edge coordination, personalization events and
-accuracy reports on top of the same MNIST/PyTorch stack. It therefore inherits
-the FL-MAML trainer blockers above.
-
-The entrypoint's four positional `server.run` arguments still match the current
-method signature; they are not, by themselves, a demonstrated API failure.
-Restoration would nevertheless need a real central/edge round to check model
-and trainer construction, report representation, event completion and
-personalization before claiming cross-silo compatibility.
-
-| Preserved file | Role |
-| --- | --- |
-| [cs_maml.py](https://github.com/TL-System/plato/blob/main/examples/outdated/cs_maml/cs_maml.py) | Cross-silo entrypoint importing sibling FL-MAML modules. |
-| [cs_maml_MNIST_lenet5.toml](https://github.com/TL-System/plato/blob/main/examples/outdated/cs_maml/cs_maml_MNIST_lenet5.toml) | MNIST/LeNet-5 configuration with one edge silo. |
-| [cs_maml_edge.py](https://github.com/TL-System/plato/blob/main/examples/outdated/cs_maml/cs_maml_edge.py) | Edge-client personalization strategy and event waiting. |
-| [cs_maml_server.py](https://github.com/TL-System/plato/blob/main/examples/outdated/cs_maml/cs_maml_server.py) | Central/edge round, report and personalization coordination. |
-
-### Restoration planning estimates
-
-These are preliminary estimates in focused implementation/review sessions for
-bounded local regression fixtures. They are not commitments or promises of a
-working restoration. Recovering an appropriate dependency environment, resolving
-research semantics, obtaining external assets and reproducing paper-scale
-results can require additional work.
-
-| Experiment | Planning estimate | Work needed before claiming a restored example |
-| --- | --- | --- |
-| Norm bounding | 1–2 sessions | Threshold handling, a reference for the clipping/aggregation rule, and numerical/device regressions. |
-| FjORD ResNet | 3–5 sessions | Width selection, real subnet training and aggregation checks; local ViT restoration is separate. |
-| FL-MAML | 3–5 sessions | Trainer/config repairs, a two-stage gradient reference, personalization isolation and checkpoint qualification. |
-| CS-MAML | 2–3 additional sessions after FL-MAML | A real central/edge numerical round, personalization reporting and lifecycle checks. |
-
-### Other preserved utilities
-
-[Multimodal dataset utilities](https://github.com/TL-System/plato/tree/main/archives/legacy_datalib)
-and the [legacy Gym adapter](https://github.com/TL-System/plato/tree/main/archives/legacy_rl_env)
-remain preserved utilities with their original limitations. They are separate
-from the four experiment inventories above; individual modules are not
-maintained experiment entrypoints. Consult their archive READMEs for original
-locations, dependencies and known limitations.
-
-These are research references, not recommended current strategy templates.
-Start new client extensions from the active examples in the
-[client reference](../references/clients.md). Preserved lockfiles and captured
-source hashes establish provenance, not successful execution on current
-Python 3.14 dependencies. External datasets, checkpoints, and toolchains may
-need separate historical versions; unknown upstream revisions remain unknown.
+[nanochat]: https://github.com/TL-System/plato/tree/retired-sources-2026-12/archives/retired/nanochat/original
+[lerobot]: https://github.com/TL-System/plato/tree/retired-sources-2026-12/archives/retired/lerobot/original
+[legacy-vit]: https://github.com/TL-System/plato/tree/retired-sources-2026-12/archives/retired/legacy-vit/original
+[fedtp]: https://github.com/TL-System/plato/tree/retired-sources-2026-12/archives/retired/fedtp/original/examples/model_search/fedtp
+[fedrlnas]: https://github.com/TL-System/plato/tree/retired-sources-2026-12/archives/retired/fedrlnas/original/examples/model_search/fedrlnas
+[pfedrlnas]: https://github.com/TL-System/plato/tree/retired-sources-2026-12/archives/retired/pfedrlnas/original/examples/model_search/pfedrlnas
+[anycostfl-vit]: https://github.com/TL-System/plato/tree/retired-sources-2026-12/archives/retired/anycostfl-vit/original/examples/model_search/anycostfl
+[fedrolex-vit]: https://github.com/TL-System/plato/tree/retired-sources-2026-12/archives/retired/fedrolex-vit/original/examples/model_search/fedrolex
+[heterofl-mobilenetv3]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/archives/retired/heterofl-mobilenetv3/original/examples/model_search/heterofl/mobilenetv3.py
+[fei]: https://github.com/TL-System/plato/tree/retired-sources-2026-12/archives/retired/fei/original/examples/reinforcement_learning/fei
+[rl-utils]: https://github.com/TL-System/plato/tree/retired-sources-2026-12/plato/utils/reinforcement_learning
+[adahessian]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/archives/retired/adahessian/original/examples/unlearning/fedunlearning/fedunlearning_adahessian_MNIST_lenet5.toml
+[modality-samplers]: https://github.com/TL-System/plato/tree/retired-sources-2026-12/archives/retired/modality-samplers/original/plato/samplers
+[torch-hub]: https://github.com/TL-System/plato/tree/retired-sources-2026-12/archives/retired/torch-hub/original
+[bert-shakespeare]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/archives/retired/bert-shakespeare/original/configs/HuggingFace/fedavg_shakespeare_bert.toml
+[cifar10-wideresnet]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/configs/CIFAR10/fedavg_wideresnet.toml
+[cifar10-test-enhance]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/configs/CIFAR10/test_enhance_resnet18.toml
+[tinyimagenet-alexnet]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/configs/TinyImageNet/fedavg_alexnet.toml
+[tinyimagenet-googlenet]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/configs/TinyImageNet/fedavg_googlenet.toml
+[tinyimagenet-inceptionv3]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/configs/TinyImageNet/fedavg_inceptionv3.toml
+[tinyimagenet-squeezenet]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/configs/TinyImageNet/fedavg_squeezenet.toml
+[purchase100-general]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/configs/Purchase100/fedavg_general_mlp.toml
+[purchase100-custom]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/configs/Purchase100/fedavg_customized_multilayer.toml
+[shakespeare-distilgpt2]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/configs/HuggingFace/fedavg_shakespeare_distilgpt2.toml
+[wikitext2-gpt2]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/configs/HuggingFace/fedavg_wikitext2_gpt2.toml
+[older-split-llm-recipes]: https://github.com/TL-System/plato/tree/retired-sources-2026-12/archives/retired/older-split-llm-recipes/original/examples/split_learning/llm_split_learning
+[legacy-datalib]: https://github.com/TL-System/plato/tree/retired-sources-2026-12/archives/legacy_datalib
+[legacy-rl-env]: https://github.com/TL-System/plato/tree/retired-sources-2026-12/archives/legacy_rl_env
+[model-randomized-response]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/plato/processors/model_randomized_response.py
+[unary-encoding]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/plato/utils/unary_encoding.py
+[feature-additive-noise]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/plato/processors/feature_additive_noise.py
+[feature-processor]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/plato/processors/feature.py
+[dvit-tar]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/archives/retired/legacy-vit/dvit-upstream-1ccb152cea43fcbc3cd517a45c12c65734f8ace3.tar.gz
+[t2tvit-tar]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/archives/retired/legacy-vit/t2tvit-upstream-0f63dc9558f4d192de926504dbddfa1b3f5db6ca.tar.gz
+[nanochat-tar]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/archives/retired/nanochat/upstream-c75fe54aa7c1fa881701c246f9427bcbe4eee5a4.tar.gz
+[notices]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/docs/third_party.md
+[norm]: https://github.com/TL-System/plato/tree/retired-sources-2026-12/examples/outdated/norm_bounding
+[fjord]: https://github.com/TL-System/plato/tree/retired-sources-2026-12/examples/outdated/model_search/fjord
+[fl-maml]: https://github.com/TL-System/plato/tree/retired-sources-2026-12/examples/outdated/fl_maml
+[cs-maml]: https://github.com/TL-System/plato/tree/retired-sources-2026-12/examples/outdated/cs_maml
+[text]: https://github.com/TL-System/plato/commit/9ee92c52307cd3ecdce0c7416708c504bdb52137
+[last-search]: https://github.com/TL-System/plato/commit/6311960cdd00955d4777e269ebee460be591065e
+[search]: https://github.com/TL-System/plato/commit/477f2f1bb52a1b5a58c1f9f2d30f640039f83a8e
+[last-fei]: https://github.com/TL-System/plato/commit/e81248dae1844fb5bc66a8d880c9a17b485606ac
+[fei-source]: https://github.com/TL-System/plato/commit/3d4e08b26972e114d87ef39795e01f4dfa554b94
+[last-rl-utils]: https://github.com/TL-System/plato/commit/4e5d6ec4484707ab317d326f9f344ef767cb5148
+[rl-snapshot]: https://github.com/TL-System/plato/commit/ebbfaf6043ac1e165d6358a3cd4c79cd0884b190
+[recipes]: https://github.com/TL-System/plato/commit/c1359992f70533c0f2a47d30742f9b14295da882
+[last-wide-resnet]: https://github.com/TL-System/plato/commit/c87563a4d4dd8c9b36f90b3bb5414aa1198a3aec
+[last-configs]: https://github.com/TL-System/plato/commit/4e5d6ec4484707ab317d326f9f344ef767cb5148
+[config-snapshot]: https://github.com/TL-System/plato/commit/ebbfaf6043ac1e165d6358a3cd4c79cd0884b190
+[last-data]: https://github.com/TL-System/plato/commit/6bb27818f8d7fface0277947ae47aca1dfd67196
+[last-gym]: https://github.com/TL-System/plato/commit/939d93cc289c0fb12a1c4084a1bc3dd72df293a7
+[utilities]: https://github.com/TL-System/plato/commit/fda60becedfa6236c11d415b87a868b52789a41e
+[last-privacy-processors]: https://github.com/TL-System/plato/commit/96a634460b21cd4f14fe2abe9beaa66d193c16e9

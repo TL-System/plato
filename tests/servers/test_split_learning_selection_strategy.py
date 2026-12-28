@@ -1,10 +1,16 @@
 """Tests for the split learning client selection strategy."""
 
+import asyncio
 import random
+from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
+import torch
+from torch import nn
 
+from plato.config import Config
 from plato.servers.strategies.base import ServerContext
 from plato.servers.strategies.client_selection import (
     SplitLearningSequentialSelectionStrategy,
@@ -84,3 +90,82 @@ def test_split_learning_rejects_multiple_clients():
 
     with pytest.raises(AssertionError):
         strategy.select_clients([1, 2], 2, context)
+
+
+@pytest.mark.parametrize("curious", [False, True])
+def test_split_server_keeps_trained_layers_tests_and_advances(
+    temp_config, fake_datasource_cls, monkeypatch, curious
+):
+    if curious:
+        directory = (
+            Path(__file__).resolve().parents[2]
+            / "examples/split_learning/llm_split_learning"
+        )
+        monkeypatch.syspath_prepend(str(directory))
+        from split_learning_server_attack import CuriousServer as Server
+
+        Config().parameters.attack = SimpleNamespace(interval=1)
+    else:
+        from plato.servers.split_learning import Server
+
+    Config().clients.per_round = 1
+    Config().server.do_test = False
+    Config().trainer.type = Config().algorithm.type = "split_learning"
+
+    class SplitModel(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.front = nn.Linear(1, 1, bias=False)
+            self.back = nn.Linear(1, 1, bias=False)
+            self.layers = ["front", "back"]
+            self.cut_layer = "back"
+
+    server = Server(model=SplitModel, datasource=fake_datasource_cls)
+    server.configure()
+    first = server.choose_clients([1, 2], 1)
+    algorithm = server.require_algorithm()
+    test = Mock(return_value=0.75)
+    monkeypatch.setattr(server.require_trainer(), "test", test)
+    if curious:
+        monkeypatch.setattr(server, "attack", Mock())
+
+    def train(features, sampler):
+        assert sampler.num_samples() == 2
+        algorithm.load_weights({"back.weight": torch.tensor([[8.0]])})
+
+    monkeypatch.setattr(algorithm, "train", train)
+
+    def receive(kind, payload):
+        server.current_round += 1
+        report = SimpleNamespace(
+            type=kind,
+            num_samples=2,
+            accuracy=0,
+            processing_time=0,
+            training_time=0,
+            comm_time=0,
+        )
+        server.updates = [
+            SimpleNamespace(client_id=first[0], report=report, payload=payload)
+        ]
+        asyncio.run(server._process_reports())
+
+    features = [(torch.ones(2, 1), torch.zeros(2))]
+    receive("features", features)
+    assert server.phase == "gradient"
+    assert server.choose_clients([1, 2], 1) == first
+    test.assert_not_called()
+
+    receive(
+        "weights",
+        {"front.weight": torch.tensor([[3.0]]), "back.weight": torch.tensor([[-1.0]])},
+    )
+    weights = algorithm.extract_weights()
+    assert weights["front.weight"].item() == 3
+    assert weights["back.weight"].item() == 8
+    test.assert_called_once_with(server.testset, server.testset_sampler)
+    assert server.accuracy == 0.75
+    assert server.customize_server_payload(None) == (None, "prompt")
+    assert server.choose_clients([1, 2], 1) != first
+    if curious:
+        server.attack.assert_called_once_with(features)

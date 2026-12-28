@@ -4,11 +4,11 @@
     - `fedavg` a Federated Averaging (FedAvg) server.
     - `fedavg_cross_silo` a Federated Averaging server that handles cross-silo federated learning by interacting with edge servers rather than with clients directly. When this server is used, `algorithm.type` must be `fedavg`.
     - `fedavg_gan` a Federated Averaging server that handles Generative Adversarial Networks (GANs).
-    - `fedavg_he` a Federated Averaging server that handles model updates after homomorphic encryption. When this server is used, the clients need to enable inbound processor `model_decrypt` to decrypt the global model from server, and outbound processor `model_encrypt` to encrypt the model updates.
+    - `fedavg_he` aggregates encrypted model updates with the public CKKS context. Set `server.do_test = false`, `clients.do_test = true` and enable the client processors `model_decrypt` (inbound) and `model_encrypt` (outbound). Follow the [key setup instructions](../examples/algorithms/2. Secure Aggregation with Homomorphic Encryption.md) before starting.
     - `fedavg_personalized` a Federated Averaging server that supports all-purpose personalized federated learning by controlling when and which group of clients are to perform local personalization.
     - `fedavg_mpc_additive` a Federated Averaging server that reconstructs additive MPC shares before aggregation. Requires clients of type `mpc` with the `mpc_model_encrypt_additive` processor.
     - `fedavg_mpc_shamir` a Federated Averaging server that reconstructs Shamir MPC shares before aggregation. Requires clients of type `mpc` with the `mpc_model_encrypt_shamir` processor.
-    - `split_learning` a Split Learning server that supports training different kinds of models in split learning framework. When this server is used, the `clients.per_round` in the configuration should be set to 1. Users should define the rules for updating models weights before cut from the clients to the server in the callback function `on_update_weights_before_cut`, depending on the specific model they use.
+    - `split_learning` trains the server layers on one client's features at a time. Set `clients.per_round = 1`. When the client sends weights, the server uses `update_weights_before_cut` to merge the front layers, tests the assembled model and advances to the next client.
     - `fedavg_personalized` a personalized federated learning server that starts from a number of regular rounds of federated learning. In these regular rounds, only a subset of the total clients can be selected to perform the local update (the ratio of which is a configuration setting). After all regular rounds are completed, it starts a final round of personalization, where a selected subset of clients perform local training using their local dataset.
     - `pfedgraph` a personalized federated learning server that aggregates models using an inferred collaboration graph and sends per-client aggregated weights.
 
@@ -71,7 +71,21 @@
     either default.
 
 !!! example "synchronous"
-    Whether training session should operate in synchronous (`true`) or asynchronous (`false`) mode.
+    Training is synchronous by default. Set `synchronous = false` under `[server]`
+    for asynchronous training, as in `configs/EMNIST/fedavg_async_lenet5.toml`.
+
+!!! example "detector_type"
+    Only `examples/detector` reads this setting. Set `detector_type = "AsyncFilter"`
+    to filter updates before aggregation.
+
+!!! example "max_buffered_bytes"
+    Limits the total size of buffered incoming reports and payloads to
+    `1073741824` bytes (1 GiB) by default. The server buffer must hold all updates
+    waiting for aggregation plus any transfers still in progress.
+
+!!! example "max_payload_bytes"
+    Limits one incoming serialized payload across all its parts and chunks to
+    `536870912` bytes (512 MiB) by default.
 
 !!! example "periodic_interval"
     The time interval for a server operating in asynchronous mode to aggregate received updates. Any positive integer could be used for `periodic_interval`.

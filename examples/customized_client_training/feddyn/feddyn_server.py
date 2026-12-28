@@ -9,6 +9,7 @@ import tempfile
 import uuid
 from collections import OrderedDict
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -17,6 +18,8 @@ import torch
 from plato.callbacks.handler import CallbackHandler
 from plato.config import Config
 from plato.servers import fedavg
+from plato.servers.strategies.aggregation import FedAvgAggregationStrategy
+from plato.servers.strategies.base import ServerContext
 from plato.trainers.strategies.algorithms.feddyn_strategy import (
     effective_alpha,
     model_schema,
@@ -41,6 +44,53 @@ class _Callbacks(CallbackHandler):
         self.guard(event, *args, **kwargs)
 
 
+class FedDynAggregationStrategy(FedAvgAggregationStrategy):
+    """Stage the corrected cloud model and client histories for one round."""
+
+    async def aggregate_weights(
+        self,
+        updates: list[SimpleNamespace],
+        baseline_weights: dict,
+        weights_received: list[Any],
+        context: ServerContext,
+    ) -> dict:
+        server = context.server
+        if server is None:
+            raise RuntimeError("FedDyn requires a server context.")
+        # Validate the actual callback-returned payloads and reports before any
+        # history arithmetic; counts never enter either model mean.
+        batch = server._validate_batch(updates, weights_received)
+        histories = copy.deepcopy(server.histories)
+        counts = dict(server.observed_counts)
+        model = server._model()
+        q = trainable_reference(model)
+        for i, y, m in batch:
+            x = server.dispatches[i]["baseline"]
+            histories[i] = validate_tensors(
+                {k: h + y[k] - x[k] for k, h in histories[i].items()}, q, "next history"
+            )
+            counts[i] = m["num_samples"]
+        n = server.settings["population"]
+        corrected = copy.deepcopy(server.dispatches[batch[0][0]]["baseline"])
+        for k in q:
+            corrected[k] = (
+                sum(y[k] for _, y, _ in batch) / len(batch)
+                + sum(histories[i][k] for i in range(1, n + 1)) / n
+            )
+        corrected = validate_endpoint(
+            model, corrected, server.dispatches[batch[0][0]]["baseline"], server.schema
+        )
+        server._pending = dict(
+            histories=histories,
+            counts=counts,
+            model=corrected,
+            tokens={m["dispatch_token"] for _, _, m in batch},
+            round=server.current_round,
+        )
+        server._pending_seal = copy.deepcopy(server._pending)
+        return copy.deepcopy(corrected)
+
+
 class Server(fedavg.Server):
     """Commit mean(selected endpoints)+mean(all population histories).
 
@@ -51,7 +101,9 @@ class Server(fedavg.Server):
 
     def __init__(self, *args, **kwargs):
         self.settings: dict[str, Any] = settings_from_config()
-        super().__init__(*args, **kwargs)
+        super().__init__(
+            *args, aggregation_strategy=FedDynAggregationStrategy(), **kwargs
+        )
         self.run_id = uuid.uuid4().hex
         self.committed_round: int = 0
         self.histories: dict[int, dict[str, torch.Tensor]] = {}
@@ -270,43 +322,6 @@ class Server(fedavg.Server):
         self._pending = None
         self._validate_batch(self.updates, weights_received)
         return copy.deepcopy(weights_received)
-
-    def _should_prefer_weight_aggregation(self):
-        return False
-
-    async def aggregate_weights(self, updates, baseline_weights, weights_received):
-        # Validate the actual callback-returned payloads and reports before any
-        # history arithmetic; counts never enter either model mean.
-        batch = self._validate_batch(updates, weights_received)
-        histories = copy.deepcopy(self.histories)
-        counts = dict(self.observed_counts)
-        model = self._model()
-        q = trainable_reference(model)
-        for i, y, m in batch:
-            x = self.dispatches[i]["baseline"]
-            histories[i] = validate_tensors(
-                {k: h + y[k] - x[k] for k, h in histories[i].items()}, q, "next history"
-            )
-            counts[i] = m["num_samples"]
-        n = self.settings["population"]
-        corrected = copy.deepcopy(self.dispatches[batch[0][0]]["baseline"])
-        for k in q:
-            corrected[k] = (
-                sum(y[k] for _, y, _ in batch) / len(batch)
-                + sum(histories[i][k] for i in range(1, n + 1)) / n
-            )
-        corrected = validate_endpoint(
-            model, corrected, self.dispatches[batch[0][0]]["baseline"], self.schema
-        )
-        self._pending = dict(
-            histories=histories,
-            counts=counts,
-            model=corrected,
-            tokens={m["dispatch_token"] for _, _, m in batch},
-            round=self.current_round,
-        )
-        self._pending_seal = copy.deepcopy(self._pending)
-        return copy.deepcopy(corrected)
 
     def weights_aggregated(self, updates):
         if self._pending is None or not same_state(self._pending, self._pending_seal):

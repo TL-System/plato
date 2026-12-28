@@ -44,8 +44,8 @@ def test_pfedgraph_aggregation_updates_client_models():
     ]
 
     updates = [
-        SimpleNamespace(client_id=0, report=SimpleNamespace(num_samples=1)),
         SimpleNamespace(client_id=1, report=SimpleNamespace(num_samples=1)),
+        SimpleNamespace(client_id=2, report=SimpleNamespace(num_samples=1)),
     ]
 
     strategy.setup(context)
@@ -53,9 +53,36 @@ def test_pfedgraph_aggregation_updates_client_models():
         strategy.aggregate_weights(updates, baseline_weights, weights_received, context)
     )
 
-    assert context.server.client_models
+    assert set(context.server.client_models) == {1, 2}
     for client_weights in context.server.client_models.values():
         assert torch.isclose(client_weights["w"], torch.tensor([1.5]), atol=1e-6)
 
     assert global_weights is not None
     assert torch.isclose(global_weights["w"], torch.tensor([1.5]), atol=1e-6)
+
+
+def test_pfedgraph_averages_integer_buffers_in_client_and_global_models():
+    strategy = PFedGraphAggregationStrategy()
+    context = ServerContext()
+    context.server = DummyServer(total_clients=3)
+    strategy.setup(context)
+    updates = [
+        SimpleNamespace(client_id=i, report=SimpleNamespace(num_samples=1))
+        for i in (2, 1)
+    ]
+
+    def state(value):
+        return {
+            "weight": torch.tensor([float(value)]),
+            "bn.num_batches_tracked": torch.tensor(value),
+        }
+
+    result = asyncio.run(
+        strategy.aggregate_weights(updates, state(0), [state(2), state(5)], context)
+    )
+    assert result is not None
+    for model in [result, *context.server.client_models.values()]:
+        torch.testing.assert_close(model["weight"], torch.tensor([3.5]))
+        torch.testing.assert_close(model["bn.num_batches_tracked"], torch.tensor(4))
+    assert strategy.graph_matrix is not None
+    torch.testing.assert_close(strategy.graph_matrix[0], torch.tensor([0.5, 0.5, 0.0]))

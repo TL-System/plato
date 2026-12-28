@@ -2,6 +2,7 @@
 
 import copy
 import math
+from pathlib import Path
 
 import pytest
 import torch
@@ -9,9 +10,14 @@ from timm.scheduler.cosine_lr import CosineLRScheduler
 from torch.utils.data import TensorDataset
 
 from plato.callbacks.trainer import TrainerCallback
+from plato.config import TomlConfigLoader
 from plato.trainers.basic import TrainerWithTimmScheduler
 from plato.trainers.composable import ComposableTrainer
+from plato.trainers.strategies.algorithms.feddyn_strategy import FedDynLossStrategy
 from plato.trainers.strategies.algorithms.fedprox_strategy import FedProxLossStrategy
+from plato.trainers.strategies.algorithms.pfedgraph_strategy import (
+    PFedGraphLossStrategy,
+)
 from plato.trainers.strategies.base import TrainingContext
 from plato.trainers.strategies.loss_criterion import (
     CompositeLossStrategy,
@@ -119,6 +125,25 @@ def test_accumulation_run_epoch_and_exception_cleanup(tmp_path):
         assert recorder.updates[-4:] == [(1, 1), (1, 2), (2, 1), (2, 2)]
 
 
+@pytest.mark.parametrize(
+    "strategy_cls", [FedProxLossStrategy, PFedGraphLossStrategy, FedDynLossStrategy]
+)
+def test_algorithm_task_loss_uses_config_unless_overridden(temp_config, strategy_cls):
+    temp_config.trainer.loss_criterion = "MSELoss"
+    temp_config.parameters.loss_criterion = temp_config.node_from_dict(
+        {"reduction": "sum"}
+    )
+    context = TrainingContext()
+    context.model = torch.nn.Linear(2, 2)
+    outputs = torch.tensor([[2.0, 3.0]], requires_grad=True)
+    labels = torch.tensor([[1.0, 0.0]])
+    for override, expected in [(None, 10.0), (torch.nn.L1Loss(), 2.0)]:
+        strategy = strategy_cls(base_loss_fn=override)
+        strategy.setup(context)
+        loss = strategy.compute_loss(outputs, labels, context)
+        assert loss.item() == pytest.approx(expected)
+
+
 @pytest.mark.parametrize("mu,norm", [(0.0, "l2"), (0.1, "l2"), (0.1, "l1")])
 def test_fedprox_origin_and_nonzero_analytical_gradient(mu, norm):
     model = torch.nn.Linear(2, 1, bias=False).double()
@@ -140,8 +165,8 @@ def test_fedprox_origin_and_nonzero_analytical_gradient(mu, norm):
     base_grad = torch.autograd.grad(base, model.weight)[0]
     total = strategy.compute_loss(model(x), y, context)
     delta = torch.tensor([[3.0, 4.0]], dtype=torch.double)
-    expected_penalty = mu * 2.5 if norm == "l2" else mu * 7
-    expected_grad = mu / 2 * delta / 5 if norm == "l2" else mu * delta.sign()
+    expected_penalty = mu * 25 / 2 if norm == "l2" else mu * 7
+    expected_grad = mu * delta if norm == "l2" else mu * delta.sign()
     assert (total - base).item() == pytest.approx(expected_penalty)
     torch.testing.assert_close(
         torch.autograd.grad(total, model.weight)[0], base_grad + expected_grad
@@ -210,7 +235,7 @@ def test_timm_real_lr_sequence_epochs_rounds_and_accumulation(
             epoch_steps.append(epoch)
             super().step(epoch, metric)
 
-    def factory(optimizer, iterations_per_epoch):
+    def factory(optimizer, **kwargs):
         return RecordingCosine(optimizer, t_initial=100, lr_min=0.0, t_in_epochs=False)
 
     monkeypatch.setattr(lr_schedulers, "get", factory)
@@ -247,11 +272,21 @@ def test_timm_real_lr_sequence_epochs_rounds_and_accumulation(
             ]
 
 
+def test_shipped_cifar10_fedavg_trainers_build():
+    from plato.trainers import registry
+
+    for path in sorted(Path("configs/CIFAR10").glob("fedavg_*.toml")):
+        config = TomlConfigLoader(path).load()
+        if config["trainer"]["type"] == "basic":
+            with configure_environment(config), torch.device("meta"):
+                model = registry.get().model
+                assert model(torch.zeros(2, 3, 32, 32)).size(0) == 2, path
+
+
 def test_real_fedprox_reference_config_activates_proximal_training(
     tmp_path, monkeypatch
 ):
     import sys
-    from pathlib import Path
 
     from plato.config import Config
     from plato.trainers import registry
@@ -323,6 +358,74 @@ def test_validation_wrapper_retains_accumulation_and_checks_tail_gradients():
     assert model.weight.item() == pytest.approx(0.64)
     strategy.on_train_end(context)
     assert model.weight.grad is None
+
+
+def test_fedmos_mnist_settings_learn_both_classes_in_alternating_batches(monkeypatch):
+    example = Path("examples/customized_client_training/fedmos")
+    monkeypatch.syspath_prepend(str(example))
+    from fedmos_trainer import Trainer
+
+    config = TomlConfigLoader(example / "fedmos_MNIST_lenet5.toml").load()
+    with configure_environment(config) as cfg:
+        # Two equally frequent classes in separate batches expose a persistent
+        # bias toward the first batch when the correction decays too slowly.
+        labels = torch.arange(2).repeat_interleave(cfg.trainer.batch_size)
+        inputs = torch.nn.functional.one_hot(labels).float() * 0.5
+        data = TensorDataset(inputs, labels)
+        model = torch.nn.Linear(2, 2)
+        with torch.no_grad():
+            model.weight.zero_()
+            model.bias.zero_()
+        trainer = Trainer(model=model)
+        trainer.train_model(
+            {**cfg.trainer, "run_id": "fedmos"},
+            data,
+            torch.utils.data.SequentialSampler(data),
+        )
+        assert torch.equal(model(inputs).argmax(1), labels)
+
+
+def test_fedmos_evaluates_previous_weights_on_current_batch_each_round(temp_config):
+    from plato.trainers.strategies.algorithms.fedmos_strategy import (
+        FedMosOptimizerStrategy,
+        FedMosStepStrategy,
+        FedMosUpdateStrategy,
+    )
+
+    model = torch.nn.Linear(1, 1, bias=False).double()
+    data = TensorDataset(
+        torch.tensor([[1.0], [2.0], [1.0]], dtype=torch.double),
+        torch.tensor([[0.0], [1.0], [-1.0]], dtype=torch.double),
+    )
+    estimates = []
+
+    class RecordMomentum(TrainerCallback):
+        def on_train_step_end(self, trainer, config, batch, loss, **kwargs):
+            estimates.append(
+                trainer.optimizer.state[model.weight]["momentum_buffer"].item()
+            )
+
+    trainer = ComposableTrainer(
+        model=model,
+        callbacks=[RecordMomentum()],
+        loss_strategy=MSELossStrategy(),
+        optimizer_strategy=FedMosOptimizerStrategy(lr=0.1, a=0.25, mu=0.0),
+        model_update_strategy=FedMosUpdateStrategy(),
+        training_step_strategy=FedMosStepStrategy(),
+    )
+    for round_id in (1, 2):
+        trainer.current_round = round_id
+        with torch.no_grad():
+            model.weight.fill_(1)
+        trainer.train_model(
+            {"epochs": 1, "batch_size": 1, "run_id": "fedmos"},
+            data,
+            torch.utils.data.SequentialSampler(data),
+        )
+        # At step two g(0.8, B2) = 2.4 and g(1, B2) = 4, so d = 0.9.
+        # At step three the previous weight must have advanced to 0.8.
+        assert estimates[-3:] == pytest.approx([2.0, 0.9, 1.395])
+        assert model.weight.item() == pytest.approx(0.5705)
 
 
 def test_fedmos_distinct_same_shape_parameters_keep_corresponding_global_reference():
@@ -473,7 +576,7 @@ def test_lgfedavg_two_real_updates_dispatch_timm_between_passes(tmp_path, monkey
     monkeypatch.setattr(
         lr_schedulers,
         "get",
-        lambda optimizer, iterations_per_epoch: RecordCosine(
+        lambda optimizer, **kwargs: RecordCosine(
             optimizer, t_initial=100, t_in_epochs=False
         ),
     )

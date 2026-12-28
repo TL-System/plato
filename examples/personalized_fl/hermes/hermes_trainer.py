@@ -10,7 +10,6 @@ import os
 import pickle
 
 import hermes_pruning as pruning
-import torch
 from torch.nn.utils import prune
 
 from plato.callbacks.trainer import TrainerCallback
@@ -79,17 +78,14 @@ class HermesPruningCallback(TrainerCallback):
                 "[Client #%d] Conducting structured pruning.", trainer.client_id
             )
 
-            if self.pruning_target - self.pruned_amount < self.pruning_rate:
-                self.pruning_rate = (self.pruning_target - self.pruned_amount) / 100
+            remaining = self.pruning_target - self.pruned_amount
+            if remaining < self.pruning_rate:
                 self.mask = pruning.structured_pruning(
-                    trainer.model, self.pruning_rate, adjust_rate=self.pruned_amount
+                    trainer.model, remaining / 100, adjust_rate=self.pruned_amount
                 )
             else:
-                self.pruning_rate = (self.pruning_rate) / (100 - self.pruned_amount)
-                self.mask = pruning.structured_pruning(
-                    trainer.model,
-                    self.pruning_rate,
-                )
+                rate = self.pruning_rate / (100 - self.pruned_amount)
+                self.mask = pruning.structured_pruning(trainer.model, rate)
 
             self._save_mask(trainer, self.mask)
             self.need_prune = True
@@ -100,8 +96,8 @@ class HermesPruningCallback(TrainerCallback):
     def on_train_run_end(self, trainer, config, **kwargs):
         """Make pruning permanent if it was conducted."""
         if self.need_prune or self.pruned_amount > 0:
-            for __, layer in trainer.model.named_parameters():
-                if isinstance(layer, (torch.nn.Conv2d, torch.nn.Linear)):
+            for layer in trainer.model.modules():
+                if hasattr(layer, "weight_mask"):
                     prune.remove(layer, "weight")
 
             self.pruned_amount = pruning.compute_pruned_amount(

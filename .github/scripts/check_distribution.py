@@ -105,11 +105,9 @@ def sha256(path: Path) -> str:
 
 
 def forbidden_payload(name: str) -> bool:
-    """Identify generated, archived, cache and environment payloads."""
+    """Identify generated files, caches and local environments."""
     parts = PurePosixPath(name).parts
     excluded = {
-        "archives",
-        "reproductions",
         "__pycache__",
         ".git",
         ".cache",

@@ -9,19 +9,13 @@ IEEE INFOCOM 2023.
 Paper: https://ieeexplore.ieee.org/document/10228957
 Source code: https://github.com/Distributed-Learning-Networking-Group/FedMoS
 
-Description:
-FedMos addresses client drift by using a double momentum mechanism:
-1. Local momentum: Standard momentum in the optimizer
-2. Global momentum: Momentum towards the global model
-
-The optimizer maintains both momentums and combines them to stabilize training.
-The key innovation is the adaptive momentum that balances local updates with
-global model proximity.
+The client estimates its update direction from two gradients on the same
+minibatch (Eq. 3). Server momentum and adaptive selection are separate.
 """
 
 import copy
 from collections.abc import Callable
-from typing import Any, Optional, cast, overload
+from typing import Any, overload
 
 import torch
 import torch.nn as nn
@@ -37,33 +31,7 @@ from plato.trainers.strategies.base import (
 
 
 class FedMosOptimizer(Optimizer):
-    """
-    FedMos optimizer with double momentum.
-
-    This optimizer implements the FedMos update rule with both local momentum
-    (tracking gradient differences) and global momentum towards the initial model.
-
-    The local momentum uses the formula:
-        d_t = g_t + (1 - a) * (d_{t-1} - g_{t-1})
-
-    This tracks gradient changes rather than standard momentum, which helps
-    mitigate client drift in federated learning.
-
-    Args:
-        params: Model parameters to optimize
-        lr: Learning rate
-        a: Local momentum coefficient (default: 0.9). Higher values give more
-           weight to recent gradient changes.
-        mu: Global momentum coefficient (default: 0.9). Controls pull towards
-            the global model.
-        weight_decay: Weight decay coefficient (default: 0)
-
-    Attributes:
-        lr: Learning rate
-        a: Local momentum coefficient
-        mu: Global momentum coefficient
-        weight_decay: Weight decay coefficient
-    """
+    """FedMoS client optimizer with a local gradient estimator and proximal pull."""
 
     def __init__(
         self,
@@ -80,7 +48,7 @@ class FedMosOptimizer(Optimizer):
             params: Iterable of parameters to optimize
             lr: Learning rate
             a: Local momentum coefficient
-            mu: Global momentum coefficient
+            mu: Proximal coefficient
             weight_decay: Weight decay coefficient
         """
         if lr < 0.0:
@@ -88,64 +56,29 @@ class FedMosOptimizer(Optimizer):
         if a < 0.0 or a > 1.0:
             raise ValueError(f"Invalid local momentum value: {a}")
         if mu < 0.0 or mu > 1.0:
-            raise ValueError(f"Invalid global momentum value: {mu}")
+            raise ValueError(f"Invalid proximal coefficient: {mu}")
         if weight_decay < 0.0:
             raise ValueError(f"Invalid weight_decay value: {weight_decay}")
 
         defaults = dict(lr=lr, a=a, mu=mu, weight_decay=weight_decay)
         super().__init__(params, defaults)
 
-        # Initialize state for momentum
+    @torch.no_grad()
+    def update_momentum(
+        self, previous_gradients: dict[torch.Tensor, torch.Tensor | None] | None = None
+    ) -> None:
+        """Apply Eq. (3) using the previous weights' gradient on this batch."""
         for group in self.param_groups:
-            for p in group["params"]:
-                state = self.state[p]
-                state["momentum_buffer"] = torch.zeros_like(p.data)
-                state["grad_prev"] = torch.zeros_like(p.data)
-
-    def update_momentum(self):
-        """
-        Update local momentum buffers using FedMos formula.
-
-        This should be called after backward() but before step().
-        It updates the momentum buffer using the gradient difference formula:
-        d_t = g_t + (1 - a) * (d_{t-1} - g_{t-1})
-        """
-        for group in self.param_groups:
-            a = group["a"]
-
             for p in group["params"]:
                 if p.grad is None:
                     continue
-
                 state = self.state[p]
-                grad_current = p.grad.data
-
-                # Get state variables
-                momentum_buffer = state["momentum_buffer"]
-                grad_prev = state["grad_prev"]
-
-                # Ensure buffers are on the same device as the parameter
-                if momentum_buffer.device != p.device:
-                    momentum_buffer = momentum_buffer.to(p.device)
-                    state["momentum_buffer"] = momentum_buffer
-                if grad_prev.device != p.device:
-                    grad_prev = grad_prev.to(p.device)
-                    state["grad_prev"] = grad_prev
-
-                # FedMos momentum update: d_t = g_t + (1 - a) * (d_{t-1} - g_{t-1})
-                # Rewritten as: d_t = g_t + (1-a)*d_{t-1} - (1-a)*g_{t-1}
-                #
-                # To compute this in-place:
-                # 1. temp = d_{t-1} - g_{t-1}  (gradient momentum difference)
-                # 2. d_t = g_t + (1-a) * temp
-
-                grad_momentum_diff = momentum_buffer - grad_prev
-                momentum_buffer.copy_(grad_current).add_(
-                    grad_momentum_diff, alpha=(1 - a)
-                )
-
-                # Store current gradient for next iteration
-                grad_prev.copy_(grad_current)
+                previous = previous_gradients.get(p) if previous_gradients else None
+                if previous is None or "momentum_buffer" not in state:
+                    state["momentum_buffer"] = p.grad.clone()
+                else:
+                    momentum = state["momentum_buffer"]
+                    momentum.sub_(previous).mul_(1 - group["a"]).add_(p.grad)
 
     @overload
     def step(self, closure: Callable[[], float]) -> float: ...
@@ -178,7 +111,9 @@ class FedMosOptimizer(Optimizer):
         global_references = {}
         if global_model_params is not None:
             local_parameters = [
-                parameter for group in self.param_groups for parameter in group["params"]
+                parameter
+                for group in self.param_groups
+                for parameter in group["params"]
             ]
             global_parameters = list(global_model_params.parameters())
             if len(local_parameters) != len(global_parameters):
@@ -198,78 +133,18 @@ class FedMosOptimizer(Optimizer):
                 if p.grad is None:
                     continue
 
-                state = self.state[p]
-
-                # Get momentum buffer and ensure it's on the same device as the parameter
-                momentum_buffer = state["momentum_buffer"]
-                if momentum_buffer.device != p.device:
-                    momentum_buffer = momentum_buffer.to(p.device)
-                    state["momentum_buffer"] = momentum_buffer
-
-                # Get corresponding global parameter
+                if weight_decay:
+                    p.mul_(1 - lr * weight_decay)
+                p.add_(self.state[p]["momentum_buffer"], alpha=-lr)
                 if global_model_params is not None:
-                    # Parameters follow the same model order used to create
-                    # this optimizer. Repeated shapes are distinct parameters.
-                    global_param = global_references[p]
-
-                    if global_param is not None:
-                        # FedMos update: w = w - lr * m + mu * (w_global - w)
-                        # This can be rewritten as: w = w - lr * m + mu * w_global - mu * w
-                        # = (1 - mu) * w - lr * m + mu * w_global
-
-                        # Apply weight decay if specified
-                        if weight_decay != 0:
-                            p.data.mul_(1 - lr * weight_decay)
-
-                        # Apply momentum
-                        p.data.add_(momentum_buffer, alpha=-lr)
-
-                        # Apply global momentum: w += mu * (w_global - w)
-                        p.data.add_(global_param.data.to(p.device) - p.data, alpha=mu)
-                    else:
-                        # Fallback: standard momentum update
-                        if weight_decay != 0:
-                            p.data.mul_(1 - lr * weight_decay)
-                        p.data.add_(momentum_buffer, alpha=-lr)
-                else:
-                    # No global model: standard momentum update
-                    if weight_decay != 0:
-                        p.data.mul_(1 - lr * weight_decay)
-                    p.data.add_(momentum_buffer, alpha=-lr)
+                    reference = global_references[p].to(p.device)
+                    p.add_(reference - p, alpha=mu)
 
         return loss
 
 
 class FedMosOptimizerStrategy(OptimizerStrategy):
-    """
-    FedMos optimizer strategy for composable trainer.
-
-    This strategy creates a FedMos optimizer with double momentum.
-    It should be used together with FedMosUpdateStrategy to maintain
-    the global model reference.
-
-    Args:
-        lr: Learning rate (default: 0.01)
-        a: Local momentum coefficient (default: 0.9)
-        mu: Global momentum coefficient (default: 0.9)
-        weight_decay: Weight decay coefficient (default: 0)
-
-    Example:
-        >>> from plato.trainers.composable import ComposableTrainer
-        >>> from plato.trainers.strategies.algorithms import (
-        ...     FedMosOptimizerStrategy,
-        ...     FedMosUpdateStrategy
-        ... )
-        >>>
-        >>> trainer = ComposableTrainer(
-        ...     optimizer_strategy=FedMosOptimizerStrategy(lr=0.01, a=0.9, mu=0.9),
-        ...     model_update_strategy=FedMosUpdateStrategy()
-        ... )
-
-    Note:
-        This strategy should be used together with FedMosUpdateStrategy which
-        handles the global model state management.
-    """
+    """Build the client optimizer for FedMosStepStrategy and FedMosUpdateStrategy."""
 
     def __init__(
         self,
@@ -284,7 +159,7 @@ class FedMosOptimizerStrategy(OptimizerStrategy):
         Args:
             lr: Learning rate
             a: Local momentum coefficient
-            mu: Global momentum coefficient
+            mu: Proximal coefficient
             weight_decay: Weight decay coefficient
         """
         self.lr = lr
@@ -311,43 +186,9 @@ class FedMosOptimizerStrategy(OptimizerStrategy):
             weight_decay=self.weight_decay,
         )
 
-    def on_optimizer_step(self, optimizer: Optimizer, context: TrainingContext) -> None:
-        """
-        Hook called after optimizer.step().
-
-        This is where we can add any post-step processing if needed.
-
-        Args:
-            optimizer: The optimizer that just stepped
-            context: Training context
-        """
-        pass
-
 
 class FedMosUpdateStrategy(ModelUpdateStrategy):
-    """
-    FedMos model update strategy for state management.
-
-    This strategy manages the FedMos-specific state:
-    - Saves global model at start of training
-    - Provides global model reference to optimizer
-    - Calls optimizer.update_momentum() before each step
-
-    Example:
-        >>> from plato.trainers.composable import ComposableTrainer
-        >>> from plato.trainers.strategies.algorithms import (
-        ...     FedMosOptimizerStrategy,
-        ...     FedMosUpdateStrategy
-        ... )
-        >>>
-        >>> trainer = ComposableTrainer(
-        ...     optimizer_strategy=FedMosOptimizerStrategy(lr=0.01, a=0.9, mu=0.9),
-        ...     model_update_strategy=FedMosUpdateStrategy()
-        ... )
-
-    Note:
-        This strategy should be used together with FedMosOptimizerStrategy.
-    """
+    """Save the broadcast model for the local proximal pull."""
 
     def __init__(self):
         """Initialize FedMos update strategy."""
@@ -369,19 +210,6 @@ class FedMosUpdateStrategy(ModelUpdateStrategy):
 
         # Store in context for potential use by other strategies
         context.state["fedmos_global_model"] = self.global_model
-
-    def before_step(self, context: TrainingContext) -> None:
-        """
-        Update momentum before optimizer step.
-
-        This calls update_momentum() on the FedMos optimizer if it exists.
-
-        Args:
-            context: Training context
-        """
-        # The optimizer should be available in context if needed
-        # For now, we rely on the training loop to call update_momentum()
-        pass
 
     def on_train_end(self, context: TrainingContext) -> None:
         """
@@ -406,39 +234,7 @@ class FedMosUpdateStrategy(ModelUpdateStrategy):
 
 
 class FedMosOptimizerStrategyFromConfig(FedMosOptimizerStrategy):
-    """
-    FedMos optimizer strategy that reads configuration from Config.
-
-    This variant automatically reads hyperparameters from the configuration
-    file, making it easier to use in existing Plato workflows.
-
-    Configuration:
-        The strategy looks for:
-        - Config().algorithm.a (local momentum, default: 0.9)
-        - Config().algorithm.mu (global momentum, default: 0.9)
-        - Config().parameters.optimizer.lr (learning rate, default: 0.01)
-        - Config().parameters.optimizer.weight_decay (default: 0)
-
-    Example:
-        >>> # In config file:
-        >>> # algorithm:
-        >>> #   a: 0.9
-        >>> #   mu: 0.9
-        >>> # parameters:
-        >>> #   optimizer:
-        >>> #     lr: 0.01
-        >>>
-        >>> from plato.trainers.composable import ComposableTrainer
-        >>> from plato.trainers.strategies.algorithms import (
-        ...     FedMosOptimizerStrategyFromConfig,
-        ...     FedMosUpdateStrategy
-        ... )
-        >>>
-        >>> trainer = ComposableTrainer(
-        ...     optimizer_strategy=FedMosOptimizerStrategyFromConfig(),
-        ...     model_update_strategy=FedMosUpdateStrategy()
-        ... )
-    """
+    """Read a and mu from algorithm, and lr and weight decay from the optimizer."""
 
     def __init__(self):
         """Initialize FedMos optimizer strategy from config."""
@@ -468,47 +264,17 @@ class FedMosOptimizerStrategyFromConfig(FedMosOptimizerStrategy):
 
 
 class FedMosStepStrategy(TrainingStepStrategy):
-    """
-    FedMos training step strategy that calls update_momentum() before step().
-
-    This strategy implements the FedMos training step which requires calling
-    update_momentum() on the optimizer after backward() but before step().
-
-    The training flow is:
-    1. Zero gradients
-    2. Forward pass
-    3. Compute loss
-    4. Backward pass
-    5. **Call optimizer.update_momentum()** (FedMos-specific)
-    6. Optimizer step with global model
-
-    Args:
-        create_graph: Whether to create computation graph for higher-order derivatives
-        retain_graph: Whether to retain the computation graph
-
-    Example:
-        >>> from plato.trainers.composable import ComposableTrainer
-        >>> from plato.trainers.strategies.algorithms import (
-        ...     FedMosOptimizerStrategyFromConfig,
-        ...     FedMosUpdateStrategy,
-        ...     FedMosStepStrategy
-        ... )
-        >>>
-        >>> trainer = ComposableTrainer(
-        ...     optimizer_strategy=FedMosOptimizerStrategyFromConfig(),
-        ...     model_update_strategy=FedMosUpdateStrategy(),
-        ...     training_step_strategy=FedMosStepStrategy()
-        ... )
-
-    Note:
-        This strategy should be used together with FedMosOptimizerStrategy and
-        FedMosUpdateStrategy to ensure proper FedMos training behavior.
-    """
+    """Estimate the local direction with a minibatch first step (Sec. III.C.2)."""
 
     def __init__(self, create_graph: bool = False, retain_graph: bool = False):
         """Initialize FedMos training step parameters."""
         self.create_graph = create_graph
         self.retain_graph = retain_graph
+        self._previous_model: nn.Module | None = None
+
+    def on_train_end(self, context: TrainingContext) -> None:
+        """Start the next local run without a previous iterate."""
+        self._previous_model = None
 
     def training_step(
         self,
@@ -519,47 +285,31 @@ class FedMosStepStrategy(TrainingStepStrategy):
         loss_criterion: Callable[[torch.Tensor, torch.Tensor], torch.Tensor],
         context: TrainingContext,
     ) -> torch.Tensor:
-        """
-        Perform FedMos training step with momentum update.
-
-        Args:
-            model: The neural network model
-            optimizer: The FedMos optimizer
-            examples: Input batch
-            labels: Target labels
-            loss_criterion: Loss computation function
-            context: Training context with state
-
-        Returns:
-            The computed loss
-        """
-        # Zero gradients
+        """Evaluate both iterates on the current batch before updating weights."""
+        if not isinstance(optimizer, FedMosOptimizer):
+            raise TypeError("FedMosStepStrategy requires a FedMosOptimizer.")
         optimizer.zero_grad()
-
-        # Forward pass
-        outputs = model(examples)
-
-        # Compute loss
-        loss = loss_criterion(outputs, labels)
-
-        # Backward pass
+        loss = loss_criterion(model(examples), labels)
         loss.backward(create_graph=self.create_graph, retain_graph=self.retain_graph)
 
-        # FedMos-specific: Update momentum before step
-        update_momentum = getattr(optimizer, "update_momentum", None)
-        if callable(update_momentum):
-            update_momentum()
-
-        # Optimizer step - pass global model if available
-        global_model = context.state.get("fedmos_global_model")
-        step_fn = getattr(optimizer, "step")
-        step_callable = cast(Callable[..., Any], step_fn)
-        if global_model is not None:
-            try:
-                step_callable(global_model_params=global_model)
-            except TypeError:
-                step_callable()
+        # A separate model keeps the second backward pass and any running
+        # statistics out of the model being trained.
+        previous = self._previous_model
+        if previous is None:
+            optimizer.update_momentum()
+            self._previous_model = copy.deepcopy(model)
         else:
-            step_callable()
+            previous.zero_grad(set_to_none=True)
+            loss_criterion(previous(examples), labels).backward()
+            optimizer.update_momentum(
+                {
+                    current: old.grad
+                    for current, old in zip(
+                        model.parameters(), previous.parameters(), strict=True
+                    )
+                }
+            )
+            previous.load_state_dict(model.state_dict())
 
+        optimizer.step(global_model_params=context.state.get("fedmos_global_model"))
         return loss

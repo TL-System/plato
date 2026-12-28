@@ -12,6 +12,7 @@ from fedsaw_algorithm import Algorithm as FedSawAlgorithm
 
 from plato.config import Config
 from plato.servers import fedavg_cs
+from plato.servers.strategies.aggregation import FedAvgDeltaPayloadStrategy
 
 
 class Server(fedavg_cs.Server):
@@ -19,7 +20,12 @@ class Server(fedavg_cs.Server):
 
     def __init__(self, model=None, algorithm=None, trainer=None):
         selected_algorithm = algorithm or FedSawAlgorithm
-        super().__init__(model=model, algorithm=selected_algorithm, trainer=trainer)
+        super().__init__(
+            model=model,
+            algorithm=selected_algorithm,
+            trainer=trainer,
+            aggregation_strategy=FedAvgDeltaPayloadStrategy(),
+        )
 
         # The central server uses a list to store each edge server's clients' pruning amount
         self.pruning_amount_list: dict[int, float] | None = None
@@ -53,14 +59,6 @@ class Server(fedavg_cs.Server):
             server_response["pruning_amount"] = self.edge_pruning_amount
 
         return server_response
-
-    # pylint: disable=unused-argument
-    async def aggregate_weights(self, updates, baseline_weights, weights_received):
-        """Aggregates the reported weight updates from the selected clients."""
-        deltas = await self.aggregate_deltas(updates, weights_received)
-        algorithm = self.require_algorithm()
-        updated_weights = algorithm.update_weights(deltas)
-        return updated_weights
 
     def update_pruning_amount_list(self):
         """Updates the list of each institution's clients' pruning_amount."""

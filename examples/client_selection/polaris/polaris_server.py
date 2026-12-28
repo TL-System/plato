@@ -3,8 +3,10 @@ Polaris: asynchronous client selection via geometric programming.
 
 Reference:
 
-L. Yang, W. Wang, and V. Smith, "Polaris: Efficient Federated Learning via
-Intelligent Client Selection," 2020.
+Y. Kang and B. Li, "Polaris: Accelerating Asynchronous Federated Learning with
+Client Selection," IEEE Transactions on Cloud Computing, 12(2), 446-458, 2024.
+
+https://iqua.ece.toronto.edu/papers/ykang-tcc24.pdf
 """
 
 from polaris_aggregation_strategy import PolarisAggregationStrategy

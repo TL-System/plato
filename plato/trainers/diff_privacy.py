@@ -9,11 +9,13 @@ import copy
 import logging
 import time
 from collections.abc import Callable, Iterable
-from typing import Any, Optional
+from functools import lru_cache
+from typing import Any
 
 import torch
 import torch.nn as nn
 from opacus import GradSampleModule
+from opacus.accountants.utils import get_noise_multiplier
 from opacus.optimizers import DPOptimizer
 from opacus.privacy_engine import PrivacyEngine
 from opacus.utils.batch_memory_manager import BatchMemoryManager
@@ -30,7 +32,11 @@ from plato.trainers.strategies.base import (
     TrainingContext,
     TrainingStepStrategy,
 )
+from plato.trainers.strategies.lr_scheduler import create_scheduler
 from plato.utils.checkpoint_paths import checkpoint_name
+
+# The noise search depends only on public training parameters, not client state.
+_noise_multiplier = lru_cache()(get_noise_multiplier)
 
 
 class DifferentialPrivacyCallback(TrainerCallback):
@@ -128,16 +134,20 @@ class DPDataLoaderStrategy(DataLoaderStrategy):
         """
         indices = self._extract_subset_indices(trainset, sampler)
 
-        # Create a Subset only when indices can be resolved.
         if indices is not None:
-            trainset_subset = Subset(trainset, indices)
-        else:
-            trainset_subset = trainset
+            # Opacus samples each entry independently, including padded copies.
+            distinct = list(dict.fromkeys(indices))
+            dropped = len(indices) - len(distinct)
+            if dropped:
+                logging.warning(
+                    "[Client #%s] Dropped %d repeated indices from the DP partition.",
+                    context.client_id,
+                    dropped,
+                )
+            trainset = Subset(trainset, distinct)
 
-        # Create DataLoader without sampler - Opacus will recreate it with poisson sampling
-        return DataLoader(
-            dataset=trainset_subset, shuffle=False, batch_size=batch_size, sampler=None
-        )
+        context.state["num_samples"] = len(trainset)
+        return DataLoader(trainset, batch_size=batch_size)
 
 
 class DPOptimizerStrategy(OptimizerStrategy):
@@ -194,7 +204,10 @@ class DPOptimizerStrategy(OptimizerStrategy):
         target_epsilon = config.get("dp_epsilon", self.target_epsilon)
         target_delta = config.get("dp_delta", self.target_delta)
         max_grad_norm = config.get("dp_max_grad_norm", self.max_grad_norm)
-        epochs = config.get("epochs", 1)
+        total_epochs = config["epochs"] * config["rounds"]
+        algorithm = Config().algorithm
+        if algorithm.get("cross_silo"):
+            total_epochs *= algorithm.local_rounds
 
         # Get train loader from context
         train_loader = context.state.get("train_loader")
@@ -210,21 +223,25 @@ class DPOptimizerStrategy(OptimizerStrategy):
         if self.privacy_engine is None:
             self.privacy_engine = PrivacyEngine(accountant="rdp", secure_mode=False)
 
-        # Make model, optimizer, and data loader private
-        private_result = self.privacy_engine.make_private_with_epsilon(
+        # Budget for every round using Opacus' logical Poisson sampling rate.
+        batches = len(train_loader)
+        noise_multiplier = _noise_multiplier(
+            target_epsilon=target_epsilon,
+            target_delta=target_delta,
+            sample_rate=1 / batches,
+            steps=batches * total_epochs,
+            accountant=self.privacy_engine.accountant.mechanism(),
+        )
+        private_result = self.privacy_engine.make_private(
             module=model,
             optimizer=optimizer,
             data_loader=train_loader,
-            target_epsilon=target_epsilon,
-            target_delta=target_delta,
-            epochs=epochs,
+            noise_multiplier=noise_multiplier,
             max_grad_norm=max_grad_norm,
         )
 
         if not isinstance(private_result, (list, tuple)) or len(private_result) < 3:
-            raise RuntimeError(
-                "PrivacyEngine.make_private_with_epsilon returned an unexpected result."
-            )
+            raise RuntimeError("Unexpected result from PrivacyEngine.make_private.")
 
         private_model, private_optimizer, private_train_loader = private_result[:3]
         if not isinstance(private_model, nn.Module):
@@ -244,9 +261,8 @@ class DPOptimizerStrategy(OptimizerStrategy):
 class DPAccountingStateStrategy(ModelUpdateStrategy):
     """Return Opacus accounting from successful workers to their logical client.
 
-    This preserves the library ledger in memory across runs and reassignment.
-    Calibration remains per run; this is not a global privacy-budget promise or
-    a durable ledger for interrupted child processes or application restarts.
+    Each client process keeps its own history for each logical client.
+    Reassignment to another process or a restart can leave that history incomplete.
     """
 
     def __init__(self, optimizer_strategy: DPOptimizerStrategy):
@@ -257,6 +273,21 @@ class DPAccountingStateStrategy(ModelUpdateStrategy):
     @property
     def requires_worker_state(self) -> bool:
         return True
+
+    def on_train_end(self, context: TrainingContext) -> None:
+        """Report this process's sample-level spend for the logical client."""
+        engine = self.optimizer_strategy.privacy_engine
+        if engine is None:
+            raise RuntimeError("DP worker has no privacy accountant.")
+        delta = context.config.get("dp_delta", self.optimizer_strategy.target_delta)
+        logging.info(
+            "[Client #%s] Round %s epsilon=%.6f at delta=%s for rounds "
+            "trained in this process only. The client's total may be higher.",
+            context.client_id,
+            context.current_round,
+            engine.get_epsilon(delta),
+            delta,
+        )
 
     def get_worker_state(self, context: TrainingContext) -> Any:
         engine = self.optimizer_strategy.privacy_engine
@@ -422,11 +453,7 @@ class Trainer(ComposableTrainer):
             self.model_state_dict = previous_state
 
     def train_model(self, config, trainset, sampler, **kwargs):
-        """Train with reusable Opacus hooks and exception-safe unwrapping.
-
-        The accountant is retained across these runs. Epsilon calibration is
-        per run, as in Opacus; this is not a global federated privacy budget.
-        """
+        """Train one round with run-wide noise calibration and reusable hooks."""
         try:
             return self._train_model_private(config, trainset, sampler, **kwargs)
         finally:
@@ -470,29 +497,6 @@ class Trainer(ComposableTrainer):
 
         # Store train_loader in context
         self.context.state["train_loader"] = self.train_loader
-        sampled_size = 0
-
-        if sampler is not None and hasattr(sampler, "num_samples"):
-            try:
-                sampled_size = sampler.num_samples()
-            except TypeError:
-                sampled_size = 0
-
-        if sampled_size == 0 and self.train_loader is not None:
-            loader_sampler = getattr(self.train_loader, "sampler", None)
-            if loader_sampler is not None and hasattr(loader_sampler, "__len__"):
-                try:
-                    sampled_size = len(loader_sampler)
-                except TypeError:
-                    sampled_size = 0
-
-        if sampled_size == 0 and trainset is not None and hasattr(trainset, "__len__"):
-            try:
-                sampled_size = len(trainset)
-            except TypeError:
-                sampled_size = 0
-
-        self.context.state["num_samples"] = sampled_size
 
         # Create optimizer using strategy (wraps with PrivacyEngine)
         # This also updates train_loader with poisson sampling
@@ -512,8 +516,8 @@ class Trainer(ComposableTrainer):
         model = self.context.model
 
         # Create LR scheduler using strategy
-        self.lr_scheduler = self.lr_scheduler_strategy.create_scheduler(
-            self.optimizer, self.context
+        self.lr_scheduler = create_scheduler(
+            self.lr_scheduler_strategy, self.optimizer, self.context
         )
 
         # Move model to device
