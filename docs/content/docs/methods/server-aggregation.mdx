@@ -119,8 +119,8 @@ uv run examples/server_aggregation/fednova/fednova.py -c examples/server_aggrega
 
 </MethodInfo>
 
-The example trains LeNet-5 on MNIST with three clients until the accuracy is 95%, for at most 100 rounds. The log
-shows the number of epochs of each client, such as `[Client #1] Training with NN epochs.`
+The example trains LeNet-5 on MNIST with three clients until the accuracy is 95%, for at most 100 rounds. The clients
+train for 6, 9 and 2 epochs, and the log shows this, such as `[Client #1] Training with 6 epochs.`
 
 <Setting name="algorithm.pattern" type="text" values="uniform_random, constant" default="constant">
 
@@ -246,8 +246,8 @@ The server then trains on images that also measure its accuracy.
 
 </Callout>
 
-The log shows the time that the server needs for its training as `feddf_server_distillation_time`. This time is part of
-the simulated time.
+The time that the server needs for its training is part of the simulated time. To write it to the results file, add
+`feddf_server_distillation_time` to [`results.types`](/configuration/results#types).
 
 **Differences from the paper.** In the paper, the clients send their models, and the server computes the predictions. In
 Plato, the clients compute them and send only the predictions. The server therefore starts its training from the global
