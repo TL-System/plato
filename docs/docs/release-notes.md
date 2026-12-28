@@ -80,7 +80,7 @@ under the stated conditions. They are not the results that 1.4.3 gives.
 | APFL | The reported accuracy was that of the shared model. | It is that of the client's own mixture. ([#460]) | Every reported APFL accuracy |
 | Per-FedAvg | The temporary first step changed the optimizer's momentum. | It no longer does. ([#460]) | Runs with momentum |
 | FedPer, FedRep, LG-FedAvg | The server averaged the layers that should be private, and new clients started from that average. | New clients start from the server's initial values for these layers. ([#456]) | FedPer; sometimes FedRep and LG-FedAvg. FedBABU gave the same results. |
-| Clients in the final personalization round | Only `per_round` clients were personalized, 2 of 10 in the shipped configs. | Every client is, and the reported accuracy is the average over all of them. The last saved model averages the uploads of all clients, which changes it for FedAvg with fine-tuning, Per-FedAvg, Ditto, APFL, LG-FedAvg and Hermes. In FedPer, FedRep and FedBABU, only its batch-norm statistics change. Regular rounds are the same as before. The round takes longer and needs more server memory. | Every method with a personalization round, including SimCLR, BYOL, FedEMA and Calibre |
+| Clients in the final personalization round | Only `per_round` clients were personalized, 2 of 10 in the shipped configs. | Every client is, and the reported accuracy is the average over all of them. The last saved model averages the uploads of all clients, which changes it for FedAvg with fine-tuning, Per-FedAvg, Ditto, APFL, LG-FedAvg and Hermes. In FedPer, FedRep and FedBABU, only its batch-norm statistics change. Regular rounds are the same as before. The round takes longer and needs more server memory. ([#484]) | Every method with a personalization round, including SimCLR, BYOL, FedEMA and Calibre |
 | Hermes | Clients never received their personalized models, and the pruning masks were ignored when models were averaged. The check of how much was already pruned always returned zero. | Each client receives its own model, and the masks decide which weights are shared. The check finds the saved mask. ([#426]) | Every Hermes run |
 
 ### Self-supervised examples
@@ -286,4 +286,5 @@ alternatives. Most old config names stop with a message that points there.
 [#476]: https://github.com/TL-System/plato/pull/476
 [#479]: https://github.com/TL-System/plato/pull/479
 [#482]: https://github.com/TL-System/plato/pull/482
+[#484]: https://github.com/TL-System/plato/pull/484
 [14ce22af]: https://github.com/TL-System/plato/commit/14ce22af

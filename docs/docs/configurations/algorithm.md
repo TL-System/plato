@@ -38,7 +38,7 @@
         The share of all clients, from 0 to 1, that the personalized server can
         select in regular rounds. In a simulation, these are the clients with the
         lowest numbers. It never keeps fewer than `clients.per_round`. In the
-        final personalization round, it can select any client. Set this under
+        final personalization round, it selects every client. Set this under
         `[algorithm.personalization]`.
 
         Default value: `1.0`
