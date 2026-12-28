@@ -199,10 +199,14 @@ def test_peft_cpu_payload_snapshot_and_adapter_epoch_snapshot_are_independent(tm
                     parameter.add_(0.1)
         assert tensor_digest(payload) == payload_before
         active_before = tensor_digest(algorithm.extract_weights())
-        snapshot = trainer.obtain_model_at_time(1, 2.0)
-        assert tensor_digest(algorithm.extract_weights(snapshot)) == payload_before
-        assert tensor_digest(algorithm.extract_weights()) == active_before
-        assert frozen_digest(snapshot) == frozen_digest(trainer.model) == base_before
+        # A request at time 0 comes before the first epoch has ended.
+        for requested_time in (2.0, 0.0):
+            snapshot = trainer.obtain_model_at_time(1, requested_time)
+            assert tensor_digest(algorithm.extract_weights(snapshot)) == payload_before
+            assert tensor_digest(algorithm.extract_weights()) == active_before
+            assert (
+                frozen_digest(snapshot) == frozen_digest(trainer.model) == base_before
+            )
 
 
 def _expanded_tokenizer_config(tmp_path):
