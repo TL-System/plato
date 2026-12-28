@@ -28,6 +28,18 @@ def test_shipped_lora_configs_select_sockets_only_in_clients(path):
         assert Server().comm_simulation is False
 
 
+def test_missing_algorithm_type_is_named_in_the_error(tmp_path):
+    config = reference_config(create_tiny_qwen3(tmp_path / "model"))
+    del config["parameters"]["lora"], config["algorithm"]["type"]
+    config["server"]["type"] = "fedavg"
+    with configure_environment(config, runtime_root=tmp_path):
+        from plato.servers import registry
+
+        server = registry.get()
+        with pytest.raises(ValueError, match="Algorithm type must be specified"):
+            server.configure()
+
+
 def test_fedavg_lora_requires_adapter_parameters(tmp_path):
     from plato.models.huggingface import Model
 
