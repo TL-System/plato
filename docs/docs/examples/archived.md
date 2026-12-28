@@ -1,12 +1,12 @@
 # Archived research examples
 
 Follow a family name to its source at the
-[`retired-sources-2026-12` tag](https://github.com/TL-System/plato/tree/retired-sources-2026-12/archives).
+[`retired-sources-2026-12` tag](https://github.com/TL-System/plato/tree/retired-sources-2026-12).
 The last active commit is the parent of the change that removed the code.
-Where the archive captured the same source earlier, the revision in parentheses
-identifies that snapshot. Use a separate checkout of the source revision to
-read the original paths and runbooks. Historical commands may need older
-dependencies, external checkpoints and datasets.
+A revision in parentheses identifies an earlier source snapshot. Use a
+separate checkout of that revision to read the original paths and runbooks.
+Historical commands may need older dependencies, external checkpoints and
+datasets.
 
 | Family and tagged source | What it did and why it was retired | Current alternative | Last active commit (snapshot) |
 | --- | --- | --- | --- |
@@ -23,7 +23,17 @@ dependencies, external checkpoints and datasets.
 | <a id="adahessian"></a>[AdaHessian unlearning][adahessian] | A single second-order retraining recipe required a separate optimizer dependency. | [Adam retraining](<algorithms/4. Federated Unlearning.md>) uses a different optimizer. | [`c1359992`][recipes] |
 | <a id="modality-samplers"></a>[Modality-mask samplers][modality-samplers] | These samplers returned modality names where training loaders expect dataset indices. | Use a data partition sampler for indices. | [`c1359992`][recipes] |
 | <a id="torch-hub"></a>[PyTorch Hub adapter][torch-hub] | The vision factory fetched unpinned model code over the network. | Use `model_type = "torchvision"` with the installed package. | [`c1359992`][recipes] |
-| <a id="bert-shakespeare"></a>[BERT Shakespeare][bert-shakespeare] | The next-token recipe used bidirectional BERT, so earlier logits could depend on future tokens. | `fedavg_shakespeare_distilgpt2.toml`. | [`c1359992`][recipes] |
+| <a id="bert-shakespeare"></a>[BERT Shakespeare][bert-shakespeare] | The next-token recipe used bidirectional BERT, so earlier logits could depend on future tokens. | [Qwen3 Federated LoRA](<case-studies/6. Qwen3 Federated LoRA.md>) uses local text. | [`c1359992`][recipes] |
+| <a id="cifar10-wideresnet"></a>[CIFAR-10 Wide ResNet][cifar10-wideresnet] | This FedAvg run selected `wideresnet`, which had no registered factory. | `configs/CIFAR10/fedavg_resnet18.toml`. | [`c87563a4`][last-wide-resnet] |
+| <a id="cifar10-test-enhance"></a>[CIFAR-10 ResNet-18 test settings][cifar10-test-enhance] | This copy of the FedAvg recipe changed only clients per round, concurrency and a debug setting. | `configs/CIFAR10/fedavg_resnet18.toml`. | [`4e5d6ec4`][last-configs] ([`ebbfaf60`][config-snapshot]) |
+| <a id="tinyimagenet-alexnet"></a>[TinyImageNet AlexNet][tinyimagenet-alexnet] | This FedAvg recipe differed from the ShuffleNet run only in the choice of model. | `configs/TinyImageNet/fedavg_shufflenet.toml`. | [`4e5d6ec4`][last-configs] ([`ebbfaf60`][config-snapshot]) |
+| <a id="tinyimagenet-googlenet"></a>[TinyImageNet GoogLeNet][tinyimagenet-googlenet] | The training loss expected a single tensor. GoogLeNet also returned auxiliary predictions. | `configs/TinyImageNet/fedavg_shufflenet.toml`. | [`4e5d6ec4`][last-configs] ([`ebbfaf60`][config-snapshot]) |
+| <a id="tinyimagenet-inceptionv3"></a>[TinyImageNet Inception v3][tinyimagenet-inceptionv3] | Inception returned auxiliary predictions that the FedAvg training loss could not use. | `configs/TinyImageNet/fedavg_shufflenet.toml`. | [`4e5d6ec4`][last-configs] ([`ebbfaf60`][config-snapshot]) |
+| <a id="tinyimagenet-squeezenet"></a>[TinyImageNet SqueezeNet][tinyimagenet-squeezenet] | This FedAvg recipe duplicated the ShuffleNet setup with a different model. | `configs/TinyImageNet/fedavg_shufflenet.toml`. | [`4e5d6ec4`][last-configs] ([`ebbfaf60`][config-snapshot]) |
+| <a id="purchase100-general"></a>[Purchase100 general MLP][purchase100-general] | The `plato_multilayer` preset rebuilt the standard Purchase100 classifier. | `configs/Purchase100/fedavg_multilayer.toml`. | [`4e5d6ec4`][last-configs] |
+| <a id="purchase100-custom"></a>[Purchase100 custom MLP][purchase100-custom] | This recipe specified the same hidden layers and activations as the standard classifier by hand. | `configs/Purchase100/fedavg_multilayer.toml`. | [`4e5d6ec4`][last-configs] |
+| <a id="shakespeare-distilgpt2"></a>[Shakespeare DistilGPT-2][shakespeare-distilgpt2] | This language model used `tiny_shakespeare`, which required a dataset script the loader no longer runs. | [Qwen3 Federated LoRA](<case-studies/6. Qwen3 Federated LoRA.md>) uses local text. | [`4e5d6ec4`][last-configs] |
+| <a id="wikitext2-gpt2"></a>[WikiText-2 GPT-2][wikitext2-gpt2] | The dataset loader rejected the unqualified `wikitext` name. Full GPT-2 updates also exceeded the socket message limit. | [SmolLM2 fine-tuning](<case-studies/4. Server-side Lighteval for SmolLM2.md>) uses a different dataset. | [`4e5d6ec4`][last-configs] |
 | <a id="older-split-llm-recipes"></a>[Llama 2 and OPT split learning][older-split-llm-recipes] | The WikiText-2 split recipes for Llama 2 7B and OPT 350M were consolidated around GPT-2. | `split_learning_wikitext2_gpt2.toml`. | [`c1359992`][recipes] |
 | <a id="legacy-datalib"></a>[Multimodal dataset utilities][legacy-datalib] | No active datasource called the audio, video or annotation helpers. The REFER filters also returned incorrect IDs. | None. | [`6bb27818`][last-data] ([`fda60bec`][utilities]) |
 | <a id="legacy-rl-env"></a>[Legacy Gym adapter][legacy-rl-env] | The unused environment returned the old four-value step result and could wait forever at the episode limit. | No direct Gymnasium replacement. | [`939d93cc`][last-gym] ([`fda60bec`][utilities]) |
@@ -61,6 +71,16 @@ For new extensions, start with the [client guide](../references/clients.md).
 [modality-samplers]: https://github.com/TL-System/plato/tree/retired-sources-2026-12/archives/retired/modality-samplers/original/plato/samplers
 [torch-hub]: https://github.com/TL-System/plato/tree/retired-sources-2026-12/archives/retired/torch-hub/original
 [bert-shakespeare]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/archives/retired/bert-shakespeare/original/configs/HuggingFace/fedavg_shakespeare_bert.toml
+[cifar10-wideresnet]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/configs/CIFAR10/fedavg_wideresnet.toml
+[cifar10-test-enhance]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/configs/CIFAR10/test_enhance_resnet18.toml
+[tinyimagenet-alexnet]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/configs/TinyImageNet/fedavg_alexnet.toml
+[tinyimagenet-googlenet]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/configs/TinyImageNet/fedavg_googlenet.toml
+[tinyimagenet-inceptionv3]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/configs/TinyImageNet/fedavg_inceptionv3.toml
+[tinyimagenet-squeezenet]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/configs/TinyImageNet/fedavg_squeezenet.toml
+[purchase100-general]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/configs/Purchase100/fedavg_general_mlp.toml
+[purchase100-custom]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/configs/Purchase100/fedavg_customized_multilayer.toml
+[shakespeare-distilgpt2]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/configs/HuggingFace/fedavg_shakespeare_distilgpt2.toml
+[wikitext2-gpt2]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/configs/HuggingFace/fedavg_wikitext2_gpt2.toml
 [older-split-llm-recipes]: https://github.com/TL-System/plato/tree/retired-sources-2026-12/archives/retired/older-split-llm-recipes/original/examples/split_learning/llm_split_learning
 [legacy-datalib]: https://github.com/TL-System/plato/tree/retired-sources-2026-12/archives/legacy_datalib
 [legacy-rl-env]: https://github.com/TL-System/plato/tree/retired-sources-2026-12/archives/legacy_rl_env
@@ -78,6 +98,9 @@ For new extensions, start with the [client guide](../references/clients.md).
 [last-fei]: https://github.com/TL-System/plato/commit/e81248dae1844fb5bc66a8d880c9a17b485606ac
 [fei-source]: https://github.com/TL-System/plato/commit/3d4e08b26972e114d87ef39795e01f4dfa554b94
 [recipes]: https://github.com/TL-System/plato/commit/c1359992f70533c0f2a47d30742f9b14295da882
+[last-wide-resnet]: https://github.com/TL-System/plato/commit/c87563a4d4dd8c9b36f90b3bb5414aa1198a3aec
+[last-configs]: https://github.com/TL-System/plato/commit/4e5d6ec4484707ab317d326f9f344ef767cb5148
+[config-snapshot]: https://github.com/TL-System/plato/commit/ebbfaf6043ac1e165d6358a3cd4c79cd0884b190
 [last-data]: https://github.com/TL-System/plato/commit/6bb27818f8d7fface0277947ae47aca1dfd67196
 [last-gym]: https://github.com/TL-System/plato/commit/939d93cc289c0fb12a1c4084a1bc3dd72df293a7
 [utilities]: https://github.com/TL-System/plato/commit/fda60becedfa6236c11d415b87a868b52789a41e
