@@ -51,8 +51,6 @@ def run(root):
 
 
 if __name__ == "__main__":
-    from tests.integration.feddyn_partition_worker import run as guarded_run
-
     root, output = map(Path, sys.argv[1:3])
     root.mkdir(parents=True, exist_ok=True)
-    output.write_text(json.dumps(guarded_run(root), indent=2))
+    output.write_text(json.dumps(run(root), indent=2))

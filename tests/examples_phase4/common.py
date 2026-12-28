@@ -22,7 +22,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Generator, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, TypedDict, cast
@@ -359,7 +359,7 @@ def _replace(data: dict, path: str, value: object) -> dict:
 
 
 @contextmanager
-def configured_case(spec: Mapping[str, object], directory: Path) -> Iterator[Config]:
+def configured_case(spec: Mapping[str, object], directory: Path) -> Generator[Config]:
     """Load the real include graph, apply exact overlays, and isolate Config."""
     import numpy as np
     import torch
@@ -406,8 +406,8 @@ def configured_case(spec: Mapping[str, object], directory: Path) -> Iterator[Con
     )
     initial = cast(_Snapshot, source_snapshot(REPO, explicit))
     try:
-        if sys.version_info[:2] != (3, 13):
-            raise RuntimeError("Phase4 workers require Python 3.13")
+        if sys.version_info[:2] not in {(3, 13), (3, 14)}:
+            raise RuntimeError("Phase4 workers require Python 3.13 or 3.14")
         for name in _strings(spec.get("required_distributions", [])):
             importlib.metadata.version(name)
         resolved = ObservedLoader(source).load()

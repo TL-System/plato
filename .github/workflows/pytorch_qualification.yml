@@ -4,16 +4,24 @@ permissions:
 
 on:
   workflow_dispatch:
+    inputs:
+      python_version:
+        description: Python version
+        type: choice
+        required: true
+        default: "3.14"
+        options: ["3.14", "3.13"]
 
 jobs:
   PyTorch-Tests:
-    name: Python 3.13 / full qualification
+    name: Python ${{ inputs.python_version }} / full qualification
     runs-on: ubuntu-24.04
     timeout-minutes: 110
     defaults:
       run:
         shell: zsh -lc ". {0}"
     env:
+      PYTHON_VERSION: ${{ inputs.python_version }}
       CUDA_VISIBLE_DEVICES: ""
       OMP_NUM_THREADS: "1"
       MKL_NUM_THREADS: "1"
@@ -35,14 +43,15 @@ jobs:
           subprocess.run(["sudo", "apt-get", "install", "-y", "zsh"], check=True)
 
       - name: Set up Python
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: 3.13
+          python-version: ${{ inputs.python_version }}
+          check-latest: true
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "0.12.22"
+          version: "0.14.0"
 
       - name: Record provenance and check lock
         timeout-minutes: 2
@@ -54,7 +63,7 @@ jobs:
           sha256sum uv.lock > ci-artifacts/lock.txt
           python --version > ci-artifacts/python.txt
           uv --version > ci-artifacts/uv.txt
-          uv lock --check
+          uv lock --check --python "$PYTHON_VERSION"
 
       - name: Sync fresh base profile
         timeout-minutes: 10
@@ -62,7 +71,7 @@ jobs:
           UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/plato-base
         run: |
           set -eu
-          uv sync --locked --python 3.13 --no-default-groups --group test-base
+          uv sync --locked --python "$PYTHON_VERSION" --no-default-groups --group test-base
           uv pip freeze --python "$UV_PROJECT_ENVIRONMENT/bin/python" > ci-artifacts/base-packages.txt
 
       - name: Base collection, suite and missing-extra probe
@@ -73,9 +82,9 @@ jobs:
           HF_DATASETS_OFFLINE: "1"
         run: |
           set -eu
-          uv run --no-sync --python 3.13 python -m pytest tests --collect-only --test-profile=base -m "not runtime" -ra > ci-artifacts/base-collection.log 2>&1
-          uv run --no-sync --python 3.13 python -m pytest tests --test-profile=base -m "not runtime" -ra --basetemp=ci-artifacts/base-tmp --junitxml=ci-artifacts/base.xml > ci-artifacts/base.log 2>&1
-          if uv run --no-sync --python 3.13 python -m pytest tests --collect-only --test-profile=mandatory > ci-artifacts/missing-extra.log 2>&1; then
+          uv run --no-sync --python "$PYTHON_VERSION" python -m pytest tests --collect-only --test-profile=base -m "not runtime" -ra > ci-artifacts/base-collection.log 2>&1
+          uv run --no-sync --python "$PYTHON_VERSION" python -m pytest tests --test-profile=base -m "not runtime" -ra --basetemp=ci-artifacts/base-tmp --junitxml=ci-artifacts/base.xml > ci-artifacts/base.log 2>&1
+          if uv run --no-sync --python "$PYTHON_VERSION" python -m pytest tests --collect-only --test-profile=mandatory > ci-artifacts/missing-extra.log 2>&1; then
             exit 1
           fi
           python - <<'PY'
@@ -88,7 +97,7 @@ jobs:
         timeout-minutes: 10
         run: |
           set -eu
-          uv sync --locked --python 3.13 --no-default-groups --group dev
+          uv sync --locked --python "$PYTHON_VERSION" --no-default-groups --group dev
           uv pip freeze --python "$UV_PROJECT_ENVIRONMENT/bin/python" > ci-artifacts/mandatory-packages.txt
 
       - name: Mandatory initialized core suite
@@ -98,7 +107,7 @@ jobs:
           HF_DATASETS_OFFLINE: "1"
         run: |
           set -eu
-          uv run --no-sync --python 3.13 python -m pytest tests --test-profile=mandatory -m "not runtime" -ra --basetemp=ci-artifacts/mandatory-tmp --junitxml=ci-artifacts/mandatory.xml --cov=plato --cov-report=term --cov-report=json:ci-artifacts/coverage.json > ci-artifacts/mandatory.log 2>&1
+          uv run --no-sync --python "$PYTHON_VERSION" python -m pytest tests --test-profile=mandatory -m "not runtime" -ra --basetemp=ci-artifacts/mandatory-tmp --junitxml=ci-artifacts/mandatory.xml --cov=plato --cov-report=term --cov-report=json:ci-artifacts/coverage.json > ci-artifacts/mandatory.log 2>&1
 
       - name: Fresh startup, real CPU socket round and failure containment
         timeout-minutes: 16
@@ -107,7 +116,7 @@ jobs:
           HF_DATASETS_OFFLINE: "1"
         run: |
           set -eu
-          uv run --no-sync --python 3.13 python -m pytest tests --test-profile=mandatory -m "runtime and not retained_model_search" -ra --basetemp=ci-artifacts/runtime-tmp --junitxml=ci-artifacts/runtime.xml > ci-artifacts/runtime.log 2>&1
+          uv run --no-sync --python "$PYTHON_VERSION" python -m pytest tests --test-profile=mandatory -m "runtime and not retained_model_search" -ra --basetemp=ci-artifacts/runtime-tmp --junitxml=ci-artifacts/runtime.xml > ci-artifacts/runtime.log 2>&1
 
       - name: Retained model-search qualification
         timeout-minutes: 25
@@ -117,11 +126,11 @@ jobs:
           HF_DATASETS_OFFLINE: "1"
         run: |
           set -eu
-          uv sync --locked --python 3.13 --no-default-groups --group test-model-search
+          uv sync --locked --python "$PYTHON_VERSION" --no-default-groups --group test-model-search
           uv pip freeze --python "$UV_PROJECT_ENVIRONMENT/bin/python" > ci-artifacts/model-search-packages.txt
-          uv run --no-sync --python 3.13 python -c "import ptflops, opacus, kazoo, gymnasium" > ci-artifacts/model-search-prerequisites.log 2>&1
-          uv run --no-sync --python 3.13 python -m pytest tests/integration/test_retained_model_search.py --collect-only -q --test-profile=mandatory -m retained_model_search > ci-artifacts/model-search-collection.log 2>&1
-          uv run --no-sync --python 3.13 python -m pytest tests/integration/test_retained_model_search.py --test-profile=mandatory -m retained_model_search -ra --basetemp=ci-artifacts/model-search-tmp --junitxml=ci-artifacts/model-search.xml > ci-artifacts/model-search.log 2>&1
+          uv run --no-sync --python "$PYTHON_VERSION" python -c "import ptflops, opacus, kazoo, gymnasium" > ci-artifacts/model-search-prerequisites.log 2>&1
+          uv run --no-sync --python "$PYTHON_VERSION" python -m pytest tests/integration/test_retained_model_search.py --collect-only -q --test-profile=mandatory -m retained_model_search > ci-artifacts/model-search-collection.log 2>&1
+          uv run --no-sync --python "$PYTHON_VERSION" python -m pytest tests/integration/test_retained_model_search.py --test-profile=mandatory -m retained_model_search -ra --basetemp=ci-artifacts/model-search-tmp --junitxml=ci-artifacts/model-search.xml > ci-artifacts/model-search.log 2>&1
           python - <<'PY'
           import json
           import re
@@ -237,8 +246,8 @@ jobs:
           TOKENIZERS_PARALLELISM: "false"
         run: |
           set -eu
-          uv sync --locked --python 3.13 --no-default-groups --group dev --extra llm_eval
-          uv run --no-sync --python 3.13 python - <<'PY'
+          uv sync --locked --python "$PYTHON_VERSION" --no-default-groups --group dev --extra llm_eval
+          uv run --no-sync --python "$PYTHON_VERSION" python - <<'PY'
           import json
           import os
           import sys
@@ -251,7 +260,8 @@ jobs:
               executable = Path(os.path.abspath(sys.executable))
               assert Path(sys.prefix).resolve() == expected, (sys.prefix, configured)
               assert Path(sys.exec_prefix).resolve() == expected, (sys.exec_prefix, configured)
-              assert sys.version_info[:2] == (3, 13), sys.version
+              version = f"{sys.version_info.major}.{sys.version_info.minor}"
+              assert version == os.environ["PYTHON_VERSION"], sys.version
               assert sys.prefix != sys.base_prefix, "A separate venv is required."
               # Preserve lexical executable ownership: venv binaries can be symlinks.
               assert executable.parent.resolve() == expected / "bin", executable
@@ -271,7 +281,7 @@ jobs:
           Path("ci-artifacts/llm-eval-interpreter.json").write_text(json.dumps(interpreter_identity(), indent=2) + "\n")
           PY
           uv pip freeze --python "$UV_PROJECT_ENVIRONMENT/bin/python" > ci-artifacts/llm-eval-packages.txt
-          uv run --no-sync --python 3.13 python - <<'PY'
+          uv run --no-sync --python "$PYTHON_VERSION" python - <<'PY'
           import json
           import os
           import sys
@@ -284,7 +294,8 @@ jobs:
               executable = Path(os.path.abspath(sys.executable))
               assert Path(sys.prefix).resolve() == expected, (sys.prefix, configured)
               assert Path(sys.exec_prefix).resolve() == expected, (sys.exec_prefix, configured)
-              assert sys.version_info[:2] == (3, 13), sys.version
+              version = f"{sys.version_info.major}.{sys.version_info.minor}"
+              assert version == os.environ["PYTHON_VERSION"], sys.version
               assert sys.prefix != sys.base_prefix, "A separate venv is required."
               # Preserve lexical executable ownership: venv binaries can be symlinks.
               assert executable.parent.resolve() == expected / "bin", executable
@@ -352,8 +363,8 @@ jobs:
           Path("ci-artifacts/llm-eval-source-ledger.json").write_text(json.dumps(source, indent=2) + "\n")
           PY
           export HF_HUB_OFFLINE=1 HF_DATASETS_OFFLINE=1
-          uv run --no-sync --python 3.13 python -m pytest tests/llm_eval --test-profile=llm-eval --collect-only -q > ci-artifacts/llm-eval-collection.log 2>&1
-          uv run --no-sync --python 3.13 python - > ci-artifacts/llm-eval.log <<'PY'
+          uv run --no-sync --python "$PYTHON_VERSION" python -m pytest tests/llm_eval --test-profile=llm-eval --collect-only -q > ci-artifacts/llm-eval-collection.log 2>&1
+          uv run --no-sync --python "$PYTHON_VERSION" python - > ci-artifacts/llm-eval.log <<'PY'
           import json
           import os
           import sys
@@ -366,7 +377,8 @@ jobs:
               executable = Path(os.path.abspath(sys.executable))
               assert Path(sys.prefix).resolve() == expected, (sys.prefix, configured)
               assert Path(sys.exec_prefix).resolve() == expected, (sys.exec_prefix, configured)
-              assert sys.version_info[:2] == (3, 13), sys.version
+              version = f"{sys.version_info.major}.{sys.version_info.minor}"
+              assert version == os.environ["PYTHON_VERSION"], sys.version
               assert sys.prefix != sys.base_prefix, "A separate venv is required."
               # Preserve lexical executable ownership: venv binaries can be symlinks.
               assert executable.parent.resolve() == expected / "bin", executable
@@ -385,8 +397,8 @@ jobs:
 
           print(json.dumps(checked_identity()))
           PY
-          uv run --no-sync --python 3.13 python -m pytest tests/llm_eval --test-profile=llm-eval -ra -o junit_family=legacy --basetemp=ci-artifacts/llm-eval-tmp --junitxml=ci-artifacts/llm-eval.xml >> ci-artifacts/llm-eval.log 2>&1
-          uv run --no-sync --python 3.13 python - > ci-artifacts/llm-eval-ty.log <<'PY'
+          uv run --no-sync --python "$PYTHON_VERSION" python -m pytest tests/llm_eval --test-profile=llm-eval -ra -o junit_family=legacy --basetemp=ci-artifacts/llm-eval-tmp --junitxml=ci-artifacts/llm-eval.xml >> ci-artifacts/llm-eval.log 2>&1
+          uv run --no-sync --python "$PYTHON_VERSION" python - > ci-artifacts/llm-eval-ty.log <<'PY'
           import json
           import os
           import sys
@@ -399,7 +411,8 @@ jobs:
               executable = Path(os.path.abspath(sys.executable))
               assert Path(sys.prefix).resolve() == expected, (sys.prefix, configured)
               assert Path(sys.exec_prefix).resolve() == expected, (sys.exec_prefix, configured)
-              assert sys.version_info[:2] == (3, 13), sys.version
+              version = f"{sys.version_info.major}.{sys.version_info.minor}"
+              assert version == os.environ["PYTHON_VERSION"], sys.version
               assert sys.prefix != sys.base_prefix, "A separate venv is required."
               # Preserve lexical executable ownership: venv binaries can be symlinks.
               assert executable.parent.resolve() == expected / "bin", executable
@@ -418,8 +431,8 @@ jobs:
 
           print(json.dumps(checked_identity()))
           PY
-          uv run --no-sync --python 3.13 ty check tests/conftest.py tests/test_llm_eval_profile_contract.py tests/llm_eval/__init__.py tests/llm_eval/helpers.py tests/llm_eval/test_lighteval_runtime.py plato/evaluators/lighteval.py plato/evaluators/lighteval_tasks.py tests/evaluators/test_lighteval.py tests/evaluators/test_lighteval_materialization.py --error-on-warning --output-format concise >> ci-artifacts/llm-eval-ty.log 2>&1
-          uv run --no-sync --python 3.13 python - <<'PY'
+          uv run --no-sync --python "$PYTHON_VERSION" ty check tests/conftest.py tests/test_llm_eval_profile_contract.py tests/llm_eval/__init__.py tests/llm_eval/helpers.py tests/llm_eval/test_lighteval_runtime.py plato/evaluators/lighteval.py plato/evaluators/lighteval_tasks.py tests/evaluators/test_lighteval.py tests/evaluators/test_lighteval_materialization.py --error-on-warning --output-format concise >> ci-artifacts/llm-eval-ty.log 2>&1
+          uv run --no-sync --python "$PYTHON_VERSION" python - <<'PY'
           import json
           import os
           import sys
@@ -432,7 +445,8 @@ jobs:
               executable = Path(os.path.abspath(sys.executable))
               assert Path(sys.prefix).resolve() == expected, (sys.prefix, configured)
               assert Path(sys.exec_prefix).resolve() == expected, (sys.exec_prefix, configured)
-              assert sys.version_info[:2] == (3, 13), sys.version
+              version = f"{sys.version_info.major}.{sys.version_info.minor}"
+              assert version == os.environ["PYTHON_VERSION"], sys.version
               assert sys.prefix != sys.base_prefix, "A separate venv is required."
               # Preserve lexical executable ownership: venv binaries can be symlinks.
               assert executable.parent.resolve() == expected / "bin", executable
@@ -540,10 +554,10 @@ jobs:
         timeout-minutes: 3
         run: |
           set -euo pipefail
-          uv run --no-sync --python 3.13 ruff check . --select I | tee ci-artifacts/ruff.log
-          uv run --no-sync --python 3.13 ty --version > ci-artifacts/ty-version.txt
-          uv run --no-sync --python 3.13 ty check --output-format concise --error-on-warning | tee ci-artifacts/ty.log
-          uv run --no-sync --python 3.13 ty check .github/scripts/stage_ci_artifacts.py --output-format concise --error-on-warning > ci-artifacts/ty-stager.log 2>&1
+          uv run --no-sync --python "$PYTHON_VERSION" ruff check . --select I | tee ci-artifacts/ruff.log
+          uv run --no-sync --python "$PYTHON_VERSION" ty --version > ci-artifacts/ty-version.txt
+          uv run --no-sync --python "$PYTHON_VERSION" ty check --output-format concise --error-on-warning | tee ci-artifacts/ty.log
+          uv run --no-sync --python "$PYTHON_VERSION" ty check .github/scripts/stage_ci_artifacts.py --output-format concise --error-on-warning > ci-artifacts/ty-stager.log 2>&1
 
       - name: Stage qualification outputs without pytest aliases
         if: always()
@@ -560,9 +574,9 @@ jobs:
 
       - name: Upload qualification outputs
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: pytorch-3.13-${{ github.run_attempt }}
+          name: pytorch-${{ inputs.python_version }}-${{ github.run_attempt }}
           path: ci-artifacts-upload/
           retention-days: 14
           if-no-files-found: warn

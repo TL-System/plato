@@ -179,6 +179,34 @@ def test_async_recurrent_policy_accepts_variable_client_sequences(
     assert all(np.isfinite(loss) for loss in losses)
 
 
+@pytest.mark.parametrize("synchronous", [True, False])
+def test_recurrent_inference_matches_training_for_batch_size_one(
+    rl_config, monkeypatch, synchronous
+):
+    monkeypatch.setattr(Config, "server", SimpleNamespace(synchronous=synchronous))
+    torch.manual_seed(17)
+    rl_config.recurrent_actor = True
+    policy = td3.Policy(4, 3)
+    assert isinstance(policy.critic, td3.RNNCritic)
+    state = torch.randn(1, 2, 4)
+    hidden = policy.get_initial_states()
+    action, memory = policy.actor(state, hidden)
+    values = policy.critic(state, action, hidden, hidden)
+    enabled = torch.backends.mkldnn.enabled
+    with torch.no_grad():
+        actual, actual_memory = policy.actor(state, hidden)
+        torch.testing.assert_close(actual, action)
+        torch.testing.assert_close(actual_memory, memory)
+        torch.testing.assert_close(policy.critic(state, actual, hidden, hidden), values)
+        torch.testing.assert_close(policy.critic.Q1(state, actual, hidden), values[0])
+    assert torch.backends.mkldnn.enabled == enabled
+    sum(values).sum().backward()
+    gradient = policy.actor.l1.weight_ih_l0.grad
+    assert isinstance(gradient, torch.Tensor)
+    assert torch.isfinite(gradient).all()
+    assert torch.count_nonzero(gradient) > 0
+
+
 def test_td3_target_actions_use_every_transition(rl_config, monkeypatch):
     torch.manual_seed(17)
     rl_config.policy_noise = 0

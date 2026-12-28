@@ -2,6 +2,7 @@
 
 import importlib.abc
 import importlib.metadata
+import importlib.util
 import json
 import platform
 import sys
@@ -27,12 +28,18 @@ def main() -> int:
                         and Path(frame.f_code.co_filename).name == "conftest.py"
                     ):
                         preflight = True
+                    # Only these upstream find_spec calls check for an optional
+                    # package. An actual import still trips the sentinel.
                     if (
                         fullname == "mlx"
-                        and frame.f_code.co_name == "_is_package_available"
-                        and frame.f_locals.get("return_version") is False
-                        and Path(frame.f_code.co_filename).parts[-3:]
-                        == ("transformers", "utils", "import_utils.py")
+                        and frame.f_code is importlib.util.find_spec.__code__
+                        and frame.f_back is not None
+                        and frame.f_back.f_globals.get("__name__")
+                        in {
+                            "transformers.utils.import_utils",
+                            "kernels._internals.compat",
+                        }
+                        and not frame.f_back.f_locals.get("return_version", False)
                     ):
                         upstream_presence = True
                     frame = frame.f_back

@@ -4,7 +4,10 @@
 Plato's core runtime lives in `plato/`. Key submodules include `algorithms/` (federated strategies), `clients/` plus `client.py` (orchestration logic), `servers/` (coordination), `trainers/` (model/optimizer loops), and supporting layers in `datasources/`, `samplers/`, `processors/`, and `utils/`. Scenario definitions sit under `configs/<dataset>/` as TOML, while reproducible research case studies live in `examples/` with their own workspace entries described in `pyproject.toml`. Shared documentation is under `docs/`, and automated checks are centralized in `tests/`.
 
 ## Build, Test, and Development Commands
-- `uv sync --locked --python 3.13` provisions dependencies declared in `pyproject.toml` and `uv.lock`.
+Python 3.14 is the default. To check the supported minimum, pass
+`--python 3.13` to both `uv sync` and `uv run`.
+
+- `uv sync --locked --python 3.14` provisions dependencies declared in `pyproject.toml` and `uv.lock`.
 - `source .venv/bin/activate` to activate the Python virtual environment after `uv sync`.
 - `uv run --locked python plato.py --config configs/MNIST/fedavg_lenet5.toml` launches a reference experiment; swap in different config paths as needed.
 - `uv run --locked --group test-model-search python -m pytest tests --test-profile=mandatory -ra` runs the mandatory core suite, including retained model-search tests.

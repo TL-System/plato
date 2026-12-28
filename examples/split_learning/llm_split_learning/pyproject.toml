@@ -5,9 +5,9 @@ description = "Add your description here"
 requires-python = ">=3.13"
 dependencies = [
     "plato-learn>=1.4.3",
-    "peft>=0.21.2",
-    "scikit-learn>=1.9.1",
-    "nltk>=3.10.3"
+    "peft>=0.22.0",
+    "scikit-learn>=1.10.0",
+    "nltk>=3.10.4"
 ]
 
 [tool.uv.sources]
