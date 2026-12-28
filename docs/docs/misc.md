@@ -35,30 +35,27 @@ In contrast, if server asynchronous mode is activated (`server:synchronous` set 
 
 ## Running unit tests
 
-Tests are in `tests/`. From the repository root, provision Python 3.14 and run focused learning-rate scheduler coverage:
+From the repository root, run a focused file or the full core suite with
+the locked test dependencies.
 
 ```bash
 uv sync --locked --python 3.14 --group test-model-search
-uv run --locked --group test-model-search python -m pytest tests/trainers/test_lr_scheduler_registry.py -ra
+uv run --no-sync python -m pytest tests/trainers/test_lr_scheduler_registry.py -ra
+uv run --no-sync python -m pytest tests -ra
 ```
 
-For the mandatory core suite, including retained model-search tests, use:
+Pytest discovers new tests automatically. Examples and TOML configurations
+need no test registration. To run [native MLX](mlx.md#run-native-checks) or
+[Lighteval](references/evaluators.md#optional-runtime-qualification), install
+the relevant extra and pass the test directory explicitly.
 
-```bash
-uv run --locked --group test-model-search python -m pytest tests --test-profile=mandatory -ra
-```
+## Continuous integration
 
-Ordinary `pytest tests` and this mandatory command exclude native MLX,
-Lighteval runtime, and Phase 4 example qualification directories. Follow the
-separate [native MLX checks](mlx.md#run-native-checks),
-[Lighteval runtime qualification](references/evaluators.md#optional-runtime-qualification),
-and the repository's `tests/examples_phase4/cases.json` inventory and
-`tests/conftest.py` policy for those checks.
-A core pass does not establish example-family or optional-backend qualification.
-
-## Running Continuous Integration tests as GitHub actions
-
-Continuous Integration (CI) tests have been set up for PyTorch in `.github/workflows/`, and will be activated on every push and Pull Request. To run these tests manually, visit the `Actions` tab at GitHub, select the job, and then click `Run workflow`.
+Pull requests targeting `main` and pushes to `main` run the fast tests,
+including a two-client CPU socket round. **PyTorch Full Qualification** runs
+weekly and can also be started from **Actions → Run workflow**. See the
+[developer guide](development.md#fast-ci-and-full-qualification) for the
+commands, Python versions and optional workloads.
 
 ## Setting up Zed for Formatting and Linting
 

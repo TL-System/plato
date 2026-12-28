@@ -180,4 +180,4 @@ Run the locked type checker against the core package:
 uv run --locked --group dev ty check plato
 ```
 
-See [Development](development.md) for the test profiles and contribution checks.
+See [Development](development.md) for test commands and contribution checks.
