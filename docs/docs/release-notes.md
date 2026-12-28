@@ -52,7 +52,7 @@ under the stated conditions. They are not the results that 1.4.3 gives.
 | --- | --- | --- | --- |
 | FedSCR | The server used the average of the clients' weight changes as if it were the complete model. | The changes are added to the server's model. ([#426]) | Every FedSCR run. These results are not a FedAvg baseline. |
 | FedAsync, Port | Their own aggregation was never called. FedAsync ran as plain FedAvg. Port stopped with an error. | Each method runs its own aggregation. ([14ce22af], [#426]) | FedAsync started with `fedasync.py`, and every Port run |
-| Polaris, Calibre | Their own server code for updates was skipped. Calibre's server averaged updates as in plain FedAvg. Polaris averages like FedAvg, but its client selection never saw how large the updates were. | It is used. ([#408]) | Every run of these methods |
+| Polaris, Calibre | Their own server code for updates was skipped. Calibre's server averaged updates as in plain FedAvg. Polaris averages like FedAvg, but its client selection never saw how large the updates were. | It is used. Calibre now averages updates weighted by samples and divergence. ([#408], [#485]) | Every run of these methods |
 | FedBuff | A late update was measured against the current model, which cancelled the progress made since the client started. | It is measured against the model that the client received. In one asynchronous MNIST run with one seed and four rounds, accuracy went from 18.6% to 26.4%. ([#444]) | Runs with late updates |
 | `server.request_update = true` | When the server asked a late client for its model, the client could not load it, and the run did not continue. | The client sends the model it had at the requested time, or the one after its first epoch. ([#466], [#472]) | Runs in which the server asks a late client. Such a run had no results past that point. The FedBuff and Port configs for CIFAR-10 turn this setting on. |
 | Models with one tensor for the input embedding and the output layer, such as GPT-2 | The tensor was sent twice, and methods that compare whole updates counted it twice. | It is sent and counted once. A GPT-2 update shrinks from 622 to 475 MiB. FedAvg gives the same results. ([#465]) | Knot, FedAdp, Tempo and the detector example with such models |
@@ -287,4 +287,5 @@ alternatives. Most old config names stop with a message that points there.
 [#479]: https://github.com/TL-System/plato/pull/479
 [#482]: https://github.com/TL-System/plato/pull/482
 [#484]: https://github.com/TL-System/plato/pull/484
+[#485]: https://github.com/TL-System/plato/pull/485
 [14ce22af]: https://github.com/TL-System/plato/commit/14ce22af
