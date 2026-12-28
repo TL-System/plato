@@ -130,15 +130,9 @@ class FedAsyncAggregationStrategy(AggregationStrategy):
         weights_received: list[dict],
         context: ServerContext,
     ) -> dict:
-        """Aggregate weights directly with staleness-aware mixing."""
+        """Mix in the clients' weights one after another, each by its staleness."""
         if not updates:
             return baseline_weights
-
-        client_staleness = getattr(updates[0], "staleness", 0)
-        mixing = self.mixing_hyperparam
-
-        if self.adaptive_mixing:
-            mixing *= self._staleness_function(client_staleness)
 
         algorithm = getattr(context, "algorithm", None)
         if algorithm is None or not hasattr(algorithm, "aggregate_weights"):
@@ -148,9 +142,16 @@ class FedAsyncAggregationStrategy(AggregationStrategy):
 
         algorithm = cast(Any, algorithm)
 
-        return await algorithm.aggregate_weights(
-            baseline_weights, weights_received, mixing=mixing
-        )
+        weights = baseline_weights
+        for update, received in zip(updates, weights_received, strict=True):
+            mixing = self.mixing_hyperparam
+            if self.adaptive_mixing:
+                mixing *= self._staleness_function(getattr(update, "staleness", 0))
+            weights = await algorithm.aggregate_weights(
+                weights, [received], mixing=mixing
+            )
+
+        return weights
 
     def _staleness_function(self, staleness: int) -> float:
         """Calculate staleness weighting factor."""
