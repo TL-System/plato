@@ -78,7 +78,7 @@ class PolarisSelectionStrategy(ClientSelectionStrategy):
 
         assert clients_count <= len(clients_pool)
 
-        polaris_state = context.state.setdefault("polaris", {})
+        polaris_state = context.state["polaris"]
         self.local_gradient_bounds = polaris_state.get("local_gradient_bounds")
         self.local_stalenesses = polaris_state.get("local_stalenesses")
         self.aggregation_weights = polaris_state.get("aggregation_weights")
@@ -112,15 +112,9 @@ class PolarisSelectionStrategy(ClientSelectionStrategy):
         if not updates:
             return
 
-        polaris_state = context.state.setdefault("polaris", {})
-        self.local_stalenesses = polaris_state.setdefault(
-            "local_stalenesses",
-            np.full(self.total_clients, 0.01, dtype=float),
-        )
-        self.aggregation_weights = polaris_state.setdefault(
-            "aggregation_weights",
-            np.full(self.total_clients, 1.0 / max(1, self.total_clients), dtype=float),
-        )
+        polaris_state = context.state["polaris"]
+        self.local_stalenesses = polaris_state["local_stalenesses"]
+        self.aggregation_weights = polaris_state["aggregation_weights"]
 
         total_samples = sum(update.report.num_samples for update in updates)
         for update in updates:

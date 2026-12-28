@@ -43,10 +43,6 @@ polaris_beta = 1.0
 polaris_staleness_weight = 1.0
 polaris_alpha = 10.0
 
-# The initial values for clients that have not reported yet
-polaris_initial_gradient_bound = 0.5
-polaris_initial_staleness = 0.01
-
 checkpoint_path = "results/FEMNIST/test/checkpoint"
 model_path = "results/FEMNIST/test/model"
 

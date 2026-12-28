@@ -20,16 +20,9 @@ from plato.servers.strategies.base import ServerContext
 class PolarisAggregationStrategy(FedAvgAggregationStrategy):
     """Aggregate deltas while tracking gradient bounds for Polaris."""
 
-    def __init__(
-        self,
-        alpha: float = 10.0,
-        initial_gradient_bound: float = 0.5,
-        initial_staleness: float = 0.01,
-    ):
+    def __init__(self, alpha: float = 10.0):
         super().__init__()
         self.alpha = alpha
-        self.initial_gradient_bound = initial_gradient_bound
-        self.initial_staleness = initial_staleness
         self.total_clients = 0
         self.squared_deltas_current_round: np.ndarray | None = None
         self.unexplored_clients: set[int] | None = None
@@ -41,20 +34,8 @@ class PolarisAggregationStrategy(FedAvgAggregationStrategy):
         self.squared_deltas_current_round = np.zeros(self.total_clients)
         self.unexplored_clients = set(range(self.total_clients))
 
-        polaris_state = context.state.setdefault("polaris", {})
-        polaris_state.setdefault(
-            "local_gradient_bounds",
-            np.full(self.total_clients, self.initial_gradient_bound, dtype=float),
-        )
-        polaris_state.setdefault(
-            "local_stalenesses",
-            np.full(self.total_clients, self.initial_staleness, dtype=float),
-        )
-        polaris_state.setdefault(
-            "aggregation_weights",
-            np.full(self.total_clients, 1.0 / max(1, self.total_clients), dtype=float),
-        )
-        polaris_state.setdefault(
+        # The selection strategy is set up first and creates this state.
+        context.state["polaris"].setdefault(
             "squared_deltas_current_round",
             np.zeros(self.total_clients, dtype=float),
         )
@@ -70,7 +51,7 @@ class PolarisAggregationStrategy(FedAvgAggregationStrategy):
         if not updates or not deltas_received:
             return avg_update
 
-        polaris_state = context.state.setdefault("polaris", {})
+        polaris_state = context.state["polaris"]
         local_gradient_bounds = polaris_state["local_gradient_bounds"]
 
         self.squared_deltas_current_round = np.zeros(self.total_clients)
