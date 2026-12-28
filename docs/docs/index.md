@@ -9,6 +9,7 @@ Welcome to *Plato*, a software framework to facilitate scalable, reproducible, a
 
     - **[Installation](install.md)** - Installing Plato and setting up your development environment
     - **[Quick Start](quickstart.md)** - Getting started with Plato
+    - **[Native MLX](mlx.md)** - Training LeNet-5 with MLX on Apple Silicon
 
 ## Examples
 
@@ -75,6 +76,7 @@ Welcome to *Plato*, a software framework to facilitate scalable, reproducible, a
 
     - **[Developer's Guide](development.md)** - Contribute to Plato development
     - **[Deployment Guide](deployment.md)** - Deploy Plato in production environments
+    - **[Digital Research Alliance of Canada](ccdb.md)** - Prepare Slurm jobs on an Alliance cluster
 
 ## Additional Resources
 

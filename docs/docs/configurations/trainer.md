@@ -15,10 +15,12 @@ below describe the PyTorch path unless stated otherwise. See
       The protected unit is one training example. This gives neither local
       differential privacy for a client's message nor a client-level guarantee.
       See `configs/CIFAR10/fedavg_resnet18_dp.toml` for a ResNet-18 example.
+      It needs Opacus: add `--extra dp` to both `uv sync` and `uv run`.
     - `HuggingFace` a trainer for Hugging Face causal language models and tokenizers.
     - `split_learning` a trainer that supports the split learning framework.
     - `self_supervised_learning` a trainer that supports personalized federated learning based on self supervised learning.
     - `gan` a trainer for Generative Adversarial Networks (GANs).
+    - `fedprox` a trainer that adds the FedProx proximal term to the loss.
     - `pfedgraph` a trainer used by the pFedGraph personalized federated learning algorithm.
 
     !!! note "Framework shortcut"
@@ -76,10 +78,10 @@ below describe the PyTorch path unless stated otherwise. See
     `round` could be any positive integer.
 
 !!! example "max_concurrency"
-    The maximum number of clients (of each edge server in cross-silo training) running concurrently on each available GPU. If this is not defined, no new processes are spawned for training.
+    The maximum number of clients (of each edge server in cross-silo training) running concurrently on each available GPU. If this is not defined, all clients of a round train at the same time. Set it when they do not fit in memory together.
 
     !!! note "Note"
-        Plato will automatically use all available GPUs to maximize the concurrency of training, launching the same number of clients on every GPU. If `max_concurrency` is 7 and 3 GPUs are available, 21 client processes will be launched for concurrent training.
+        Plato will automatically use all available GPUs to maximize the concurrency of training, launching the same number of clients on every GPU. If `max_concurrency` is 7 and 3 GPUs are available, up to 21 clients train at the same time.
 
 !!! example "target_accuracy"
     The target accuracy of the global model. The run ends after the first round that
@@ -130,7 +132,7 @@ below describe the PyTorch path unless stated otherwise. See
 !!! example "gradient_accumulation_steps"
     The number of mini-batches to accumulate before applying an optimizer step.
 
-    This is commonly used by the `HuggingFace` trainer to keep memory usage manageable when fine-tuning larger language models.
+    Only the `HuggingFace` trainer and the FedDyn example use this setting. Other trainers ignore it.
 
     The `HuggingFace` trainer averages over all target tokens in the accumulated mini-batches. A step therefore has the same gradient as one large batch with the same rows, up to rounding and random layers such as dropout. If none of these mini-batches has a target token, the step changes no weights and its logged loss is `nan`.
 
@@ -172,6 +174,10 @@ below describe the PyTorch path unless stated otherwise. See
     - `ExponentialLR`
     - `CyclicLR`
     - `CosineAnnealingWarmRestarts`
+
+    To combine schedulers, list them after `ChainedScheduler`, which applies all
+    of them in every epoch, or after `SequentialLR`, which applies one after the
+    other.
 
     For two epochs of linear warmup before cosine decay, set
     `lr_scheduler = "SequentialLR,LinearLR,CosineAnnealingLR"` and
@@ -338,6 +344,10 @@ below describe the PyTorch path unless stated otherwise. See
     For LoRA with `gradient_accumulation_steps = 1` and a base model that ships
     16-bit weights, set `model_dtype = "float32"`. With OPT-125M in 16-bit, the
     adapter gradients were about 16% off.
+
+!!! example "random_seed"
+    Seeds model setup and local training for Hugging Face models. Other PyTorch
+    trainers ignore it.
 
 !!! example "model_seed / training_seed (MLX)"
     Optional seeds for native model construction and local training respectively.

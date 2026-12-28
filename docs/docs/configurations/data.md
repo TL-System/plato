@@ -1,13 +1,23 @@
-!!! example "dataset"
+!!! example "datasource"
     The training and test datasets. The following options are available:
 
     - `HuggingFace`: including all datasets from Hugging Face (requires `dataset_name`)
     - `Torchvision`: including torchvision datasets such as MNIST, FashionMNIST, EMNIST, CIFAR10, CIFAR100, CelebA, or STL10 (requires `dataset_name`)
+    - `LoRA`: a Hugging Face text dataset prepared for LoRA fine-tuning (requires `dataset_name`)
     - `CINIC10`
     - `FEMNIST`: Federated EMNIST
     - `TinyImageNet`
     - `Purchase`
     - `Texas`
+
+    `MNIST`, `FashionMNIST`, `EMNIST`, `CIFAR10`, `CIFAR100`, `CelebA` and
+    `STL10` are short names for `Torchvision` with that `dataset_name`.
+
+!!! note "FEMNIST settings"
+    Each client has its own data file. Set `reload_data = true`, so that a worker
+    loads the right file when it takes over another client. Without it, the worker
+    keeps training on the first client's images. Set `sampler = "all_inclusive"`,
+    so that each client uses its whole file.
 
 !!! note "FEMNIST evaluation"
     The packaged dataset has a training partition per client and one held-out
@@ -17,19 +27,41 @@
     random crops and rotations. The server reshapes and normalizes the held-out images.
     Use Plato 1.4.3 to reproduce older scores on augmented training data.
 
+!!! example "Hugging Face text datasets"
+    These settings apply to `HuggingFace` and `LoRA`:
+
+    - `text_field`: the column with the text. Default value: `"text"`
+    - `train_split` and `validation_split`: the names of the splits. Default
+      values: `"train"` and `"validation"`
+    - `dataset_config`: the configuration of a dataset that has several.
+    - `dataset_revision`: a revision of the dataset, such as a commit SHA.
+    - `[data.data_files]`: local files for each split, as in the
+      [Qwen3 case study](<../examples/case-studies/6. Qwen3 Federated LoRA.md>).
+
+    For `HuggingFace`, the default `preprocessing_mode = "corpus_lm"` joins the
+    texts and cuts them into blocks of `block_size` tokens (default `128`, at most
+    `1024`). `preprocessing_num_proc` is the number of processes that do this
+    (default `4`).
+
+    For `LoRA`, each text is cut off after `max_length` tokens (default `128`), and
+    `shuffle_seed` (default `42`) sets the order of the texts.
+
 !!! example "Hugging Face chat fine-tuning"
     Set `preprocessing_mode = "chat_sft"` to read conversations from
     `messages_field` (default `"messages"`). Plato caches the raw splits and
     tokenizes each conversation when a client or evaluator requests its row.
     Repeated reads tokenize the row again. `max_seq_length` keeps the most
-    recent tokens and their matching labels.
+    recent tokens and their matching labels. By default, it is the tokenizer's
+    limit, but at most 1024.
 
     The default `label_strategy = "assistant_only"` masks user and system
-    turns with `-100`. To locate each assistant turn, Plato checks that the
+    turns with `-100`. `"full_sequence"` trains on every token. To locate each assistant turn, Plato checks that the
     tokens before and through that turn match the start of the full conversation.
     A template may add one closing end-of-sequence token to each rendering.
     If it rewrites earlier turns, Plato names the tokenizer in an error and
     stops processing that batch.
+
+    `pack_sequences = true` is not supported in this mode.
 
 !!! tip "Torchvision configuration"
     When using the `Torchvision` datasource, specify `dataset_name` to choose the
@@ -48,8 +80,9 @@
       supported by the selected dataset).
     - For EMNIST, the balanced split is assumed by default; override
       `dataset_kwargs = { split = "<variant>" }` to select a different subset.
-    - For CelebA, attributes and identities are enabled by default; adjust
-      `dataset_kwargs.target_type` when a different combination is required.
+    - For CelebA, attributes and identities are enabled by default. To choose
+      one of them, set `attr = true` or `identity = true` under
+      `[data.celeba_targets]`. `celeba_img_size` is the image size (default `64`).
 
     !!! example "Sample Torchvision block"
         ```toml
@@ -58,26 +91,22 @@
         dataset_name = "MNIST"
         download = true
 
-        dataset_kwargs = { root = "datasets" }
         train_kwargs = { train = true }
         test_kwargs = { train = false }
         ```
 
 !!! example "data_path"
-    Where the dataset is located.
+    Where the dataset is located, relative to the base path.
 
     Default value: `<base_path>/data`
 
     !!! note "Note"
-        For the `CINIC10` dataset, the default is `<base_path>/data/CINIC-10`
+        For `CINIC10`, set `data_path = "data/CINIC-10"` if the files are in that
+        folder. For `TinyImageNet`, Plato also looks in the subfolder
+        `tiny-imagenet-200`.
 
-        For the `TinyImageNet` dataset, the default is `<base_path>/data/tiny-imagenet-200`
-
-!!! example "train_path"
-    Where the training dataset is located.
-
-!!! example "test_path"
-    Where the test dataset is located.
+!!! example "download_url"
+    Another address for the archive of `CINIC10` or `TinyImageNet`.
 
 !!! example "sampler"
     How to divide the entire dataset to the clients. The following options are available:
@@ -90,7 +119,7 @@
 
             Default value: `1`
 
-    - `orthogonal` Each institution's clients have data of different classes. Could have *institution_class_ids* and *label_distribution* attributes
+    - `orthogonal` Each institution's clients have data of different classes. Could have *institution_class_ids* and *label_distribution* attributes. Institutions take clients in turn: with two silos, clients 1, 3 and 5 belong to the first institution. This does not match the edge servers, which take consecutive clients.
 
         !!! example "institution_class_ids"
             If the sampler is `orthogonal`, the indices of classes of local data of each institution's clients can be specified. e.g., `0, 1; 2, 3` (the first institution's clients only have data of class #0 and #1; the second institution's clients only have data of class #2 and #3).
@@ -103,10 +132,37 @@
     - `mixed` Some data are iid, while others are non-iid. Must have *non_iid_clients* attributes
 
         !!! example "non_iid_clients"
-            If the sampler is `mixed`, the indices of clients whose datasets are non-i.i.d. need to be specified. Other clients' datasets are i.i.d.
+            If the sampler is `mixed`, give the IDs of the clients whose datasets are non-i.i.d. as a string, such as `"1, 4"`. An integer `N` means clients 1 to `N`. Other clients' datasets are i.i.d.
+
+    - `all_inclusive` Each client uses all samples of its data source, as for `FEMNIST`.
+
+    - `label_quantity_noniid` Each client gets samples of `per_client_classes_size` classes, which is required. Clients with the same class share its samples equally. See `configs/EMNIST/fedavg_lenet5_label_noniid.toml`.
+
+    - `mixed_label_quantity_noniid` Like `label_quantity_noniid`, but some clients get the same classes. See `configs/EMNIST/fedavg_lenet5_mixed_label_noniid.toml`.
+
+        !!! example "Required settings"
+            - `per_client_classes_size`: the number of classes of each client.
+            - `anchor_classes`: the list of classes that some clients have in common. It must have `per_client_classes_size` entries.
+            - `keep_anchor_classes_size`: how many of these classes the other clients can get too.
+            - `consistent_clients_size`: the number of clients with the anchor classes, chosen at random. To choose them yourself, set `consistent_clients` to a list instead. It counts from 0, so `[0, 1]` means clients 1 and 2.
+
+    - `sample_quantity_noniid` The number of samples differs between clients, and `partition_size` is not used.
+
+        !!! example "Settings"
+            - `min_partition_size`: the smallest number of samples of a client. It is required.
+            - `client_quantity_concentration`: a smaller value makes the clients' sizes differ more. Default value: `1.0`
+
+    - `distribution_noniid` Both the number of samples and the label mix differ between clients, and `partition_size` is not used. See `configs/MNIST/mnist_distribution_noniid.toml`.
+
+        !!! example "Settings"
+            - `client_quantity_concentration`: a smaller value makes the clients' sizes differ more. Default value: `1.0`
+            - `label_concentration`: a smaller value makes the clients' label mixes differ more. Default value: `1.0`
+            - `min_partition_size`: the smallest number of samples of a client. Default value: `100`
 
 !!! example "testset_sampler"
     How the test dataset is sampled when clients test locally. Any sampler type is valid.
+
+    With `iid`, `noniid`, `mixed` and `orthogonal`, each client's test set has `partition_size` samples. Except with `iid`, which repeats samples if it needs more, `partition_size` must not be larger than the test dataset. With `orthogonal`, it must not be larger than the number of test samples in the client's classes.
 
     !!! note "Note"
         Without this parameter, the test dataset on either the client or the server is the entire test dataset of the datasource.
@@ -125,6 +181,18 @@
 
 !!! example "partition_size"
     The number of samples in each client's dataset.
+
+!!! example "partition_distribution"
+    Varies `partition_size` between clients with the samplers `noniid` and `mixed`. With `distribution = "uniform"`, `partition_size` is multiplied by a random number between `low` and `high`:
+
+    ```toml
+    [data.partition_distribution]
+    distribution = "uniform"
+    low = 0.4
+    high = 1.0
+    ```
+
+    With `distribution = "normal"`, the random number has the mean `mean` and the standard deviation `high`. A size that is not positive or is larger than the dataset stops the run.
 
 !!! example "testset_size"
     The number of samples in the server's test dataset when server-side evaluation is conducted.

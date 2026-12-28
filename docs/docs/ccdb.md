@@ -13,9 +13,7 @@ and resource instructions for your allocation.
 
 Current module availability, Plato package/wheel and CUDA compatibility, offline
 assets, allocation policy, and actual cluster execution have not been verified
-for this template. Direct retrieval of those official pages during this refresh
-returned BotStopper Access Denied; this guide does not infer a current site-wide
-installation procedure or compute-node networking policy from them.
+for this template.
 
 Use your existing [CCDB account](https://ccdb.computecanada.ca/) and an approved
 project or scratch location. Replace every angle-bracket placeholder before

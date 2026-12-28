@@ -12,9 +12,9 @@ uv run --locked python plato.py --config configs/MNIST/fedavg_lenet5.toml --cpu
 
 The following command-line parameters are supported:
 
-- `-c`: the path to the configuration file to be used. The default is `config.toml` in the project's home directory.
+- `-c`: the path to the configuration file to be used. The default is `config.toml` in the current directory.
 
-- `-b`: the base path, to be used to contain all models, datasets, checkpoints, and results (defaults to `./runtime`).
+- `-b`: the base path, to be used to contain all models, datasets, checkpoints, and results (defaults to `./runtime`). It takes precedence over `base_path` in the `[general]` section.
 
 - `-r` (`--resume`) resumes an interrupted synchronous training session.
   If the run has already finished, the server says so and exits with status zero
@@ -22,14 +22,23 @@ The following command-line parameters are supported:
   `trainer.target_accuracy` or `trainer.target_perplexity` has finished too. Change
   the target to continue it.
   Restart FedUnlearning and Knot without this flag because their checkpoints
-  omit client selection and rollback history.
+  omit client selection and rollback history. Encrypted runs (`fedavg_he`)
+  cannot be resumed.
 
-- `--cpu`: use the CPU as the device only.
+- `-u` (`--cpu`): use the CPU as the device only.
+
+- `-m` (`--mps`): train PyTorch models on the GPU of a Mac.
+
+- `-l` (`--log`): the level of the log messages, such as `debug` or `warning`. The default is `info`.
+
+- `-i`, `-p` and `-s`: the client ID, the server's port and the server's address (`host:port`), for processes that you [start separately](deployment.md#start-a-server-and-separate-devices).
 
 For this MNIST reference, the datasource downloads the dataset on first use
 and reuses it under the selected base path. Other datasets and pretrained models
 may require separate files or access; follow the selected example's instructions.
-Omit `--cpu` to let the configured trainer select an available device.
+
+Without `--cpu`, Plato uses a CUDA GPU if there is one, and otherwise the CPU.
+On a Mac, add `--mps` to train on the GPU. [Native MLX](mlx.md) uses it by default.
 
 _Plato_ uses the TOML format for its configuration files to manage runtime configuration parameters. Example configuration files have been provided in the `configs/` directory.
 
