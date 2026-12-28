@@ -57,8 +57,7 @@ def knot_server(module):
     return server
 
 
-@pytest.mark.parametrize("optimized", [False, True])
-def test_knot_aggregates_first_two_rounds(knot_module, optimized):
+def configured_knot_server(knot_module, optimized=False):
     algorithm = load_module(
         "knot_algorithm", EXAMPLES / "unlearning/knot/knot_algorithm.py"
     )
@@ -73,24 +72,43 @@ def test_knot_aggregates_first_two_rounds(knot_module, optimized):
     if not optimized:
         server.clusters = {1: 0, 2: 1}
     server.configure()
+    # Exercise best-model selection without fetching a test dataset.
+    Config().server.do_test = True
     server.training_will_start()
+    return server
+
+
+def knot_payload(server, client_id):
+    server.selected_client_id = client_id
+    payload = server.customize_server_payload(server.algorithm.extract_weights())
+    return payload["weight"].item()
+
+
+def knot_update(client_id, value, staleness=0, samples=1):
+    return SimpleNamespace(
+        client_id=client_id,
+        staleness=staleness,
+        report=SimpleNamespace(num_samples=samples, training_time=client_id),
+        payload={"weight": torch.tensor([[value]])},
+    )
+
+
+@pytest.mark.parametrize("optimized", [False, True])
+def test_knot_aggregates_first_two_rounds(knot_module, optimized):
+    server = configured_knot_server(knot_module, optimized)
+    initial = server.algorithm.extract_weights()["weight"].item()
     server.current_round = 1
+    assert [knot_payload(server, i) for i in (1, 2)] == [initial, initial]
     server.clients_selected([1, 2])
-    server.updates = [
-        SimpleNamespace(
-            client_id=client_id,
-            report=SimpleNamespace(num_samples=1, training_time=client_id),
-            payload={"weight": torch.tensor([[value]])},
-        )
-        for client_id, value in [(1, 3.0), (2, 7.0)]
-    ]
+    server.updates = [knot_update(1, 3.0), knot_update(2, 7.0)]
     asyncio.run(server._aggregate_reports())
-    assert [
-        server.algorithm.extract_weights(client_id=i)["weight"].item() for i in (1, 2)
-    ] == pytest.approx([5, 5] if optimized else [3, 7])
     server.clients_processed()
+    server.save_to_checkpoint()
 
     server.current_round = 2
+    assert [knot_payload(server, i) for i in (1, 2)] == pytest.approx(
+        [5, 5] if optimized else [3, 7]
+    )
     server.clients_selected([1, 2])
     knot_module.solver.solve = lambda *_: [[0, 1], [1, 0]]
     asyncio.run(server._aggregate_reports())
@@ -101,6 +119,48 @@ def test_knot_aggregates_first_two_rounds(knot_module, optimized):
         assert server.round_first_selected == {}
     else:
         assert server.rollback_round == {0: 0}
+    server.current_round = 3
+    assert [knot_payload(server, i) for i in (1, 2)] == pytest.approx(
+        [initial, initial] if optimized else [initial, 7]
+    )
+
+
+def test_knot_untrained_cluster_keeps_initial_weights(knot_module):
+    server = configured_knot_server(knot_module)
+    server.current_round = 1
+    initial = knot_payload(server, 1)
+    server.updates = [knot_update(1, 3.0)]
+    asyncio.run(server._aggregate_reports())
+    assert server.algorithm.extract_weights()["weight"].item() == pytest.approx(3)
+    server.save_to_checkpoint()
+    server.current_round = 2
+    assert knot_payload(server, 2) == initial
+
+
+@pytest.mark.parametrize("rollback", [False, True])
+def test_knot_late_update_uses_sent_model_unless_rolled_back(knot_module, rollback):
+    server = configured_knot_server(knot_module)
+    server.clusters[2] = 0
+    Config().clients.data_deletion_round = 1 if rollback else 4
+    server.current_round = 1
+    first = knot_payload(server, 1)
+    late = knot_payload(server, 2)
+    server.clients_selected([1, 2])
+    server.updates = [knot_update(1, first + 3)]
+    asyncio.run(server._aggregate_reports())
+    server.clients_processed()
+    server.save_to_checkpoint()
+
+    server.current_round = 2
+    current = knot_payload(server, 1)
+    server.updates = [
+        knot_update(1, current + 2),
+        knot_update(2, late + 6, staleness=1, samples=3),
+    ]
+    asyncio.run(server._aggregate_reports())
+    # The late delta contributes 3/4 of the weight unless it predates rollback.
+    result = server.algorithm.extract_weights(client_id=1)["weight"].item()
+    assert result == pytest.approx(first + (2 if rollback else 8))
 
 
 def test_knot_stops_at_round_limit_without_retraining(knot_module, monkeypatch):

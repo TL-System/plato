@@ -68,38 +68,32 @@ class KnotAggregationStrategy(FedAvgAggregationStrategy):
             return baseline_weights
 
         clustered_updates = {}
+        clustered_deltas = {}
         data_deletion_round = Config().clients.data_deletion_round
 
         for client_update in updates:
             client_id = client_update.client_id
             cluster_id = server.clusters[client_id]
-
-            include_update = True
-            if server.clustered_retraining[cluster_id]:
-                include_update = (
-                    abs(client_update.staleness)
-                    <= server.current_round - data_deletion_round - 1
-                )
-
-            if not include_update:
+            sent_weights = server._sent_weights.pop(client_id)
+            started = server.current_round - client_update.staleness
+            if (
+                server.clustered_retraining[cluster_id]
+                and started <= data_deletion_round
+            ):
                 continue
 
             clustered_updates.setdefault(cluster_id, []).append(client_update)
+            clustered_deltas.setdefault(cluster_id, []).extend(
+                server.algorithm.compute_weight_deltas(
+                    sent_weights, [client_update.payload]
+                )
+            )
 
         server.clustered_updates = clustered_updates
 
         for cluster_id, cluster_updates in clustered_updates.items():
-            if not cluster_updates:
-                continue
-
-            cluster_weights = [update.payload for update in cluster_updates]
-            deltas_received = server.algorithm.compute_weight_deltas(
-                baseline_weights,
-                cluster_weights,
-                cluster_id=cluster_id,
-            )
             deltas = await self.aggregate_deltas(
-                cluster_updates, deltas_received, context
+                cluster_updates, clustered_deltas[cluster_id], context
             )
             updated_weights = server.algorithm.update_weights(
                 deltas, cluster_id=cluster_id
@@ -111,18 +105,7 @@ class KnotAggregationStrategy(FedAvgAggregationStrategy):
 
 
 class Server(fedunlearning_server.Server):
-    """
-    A federated unlearning server that implements the federated unlearning clustering algorithm.
-
-    The work pipeline of the server is as follows:
-
-    1. The server divides the total number of clients randomly into a number of clusters.
-    2. The clients carry out the training normally.
-    3. Model updates from the clients will be aggregated according to the clustering assignments.
-    4. Send the model corresponding to each cluster to its corresponding clients.
-    5. Perform global aggregation (aggregate from all clusters) after convergence or when the
-       target round has reached.
-    """
+    """Train and roll back clusters independently after client assignment."""
 
     def __init__(self, model=None, datasource=None, algorithm=None, trainer=None):
         super().__init__(
@@ -166,6 +149,9 @@ class Server(fedunlearning_server.Server):
         # A dictionary that maps cluster IDs to the updates belonging to each cluster
         self.clustered_updates = {}
 
+        # A late client may return after its cluster has advanced.
+        self._sent_weights: dict[int, dict] = {}
+
         # A pre-trained server model generated before the unlearning, for cos similarity
         self.pretrained_server_model = None
 
@@ -183,11 +169,28 @@ class Server(fedunlearning_server.Server):
         self._clustering_clients()
 
     def init_trainer(self) -> None:
-        """Load the trainer and initialize the dictionary that maps cluster IDs to client IDs."""
+        """Give every cluster an independent copy of the initial model."""
         super().init_trainer()
 
         algorithm = self._require_algorithm()
         algorithm.init_clusters(self.clusters)
+        model = self._require_trainer().model
+        algorithm.models = {
+            cluster_id: copy.deepcopy(model) for cluster_id in range(self.num_clusters)
+        }
+
+    def customize_server_payload(self, payload: dict) -> dict:
+        """Send the selected client's cluster model after shared optimization."""
+        if self.initialize_optimization:
+            return payload
+
+        algorithm = self._require_algorithm()
+        client_id = self.selected_client_id
+        model = algorithm.models[self.clusters[client_id]]
+        # Extract via FedAvg so later in-place model loads cannot change this snapshot.
+        weights = algorithm.extract_weights(model=model)
+        self._sent_weights[client_id] = weights
+        return weights
 
     def _require_algorithm(self) -> Any:
         if self.algorithm is None:
@@ -234,13 +237,15 @@ class Server(fedunlearning_server.Server):
 
     def weights_aggregated(self, updates):
         """Method called after the updated weights have been aggregated."""
+        if self.initialize_optimization:
+            return
+
         algorithm = self._require_algorithm()
         trainer = self._require_trainer()
         # Testing the updated clustered model directly at the server
         if (
             hasattr(Config().server, "do_clustered_test")
             and Config().server.do_clustered_test
-            and not self.initialize_optimization
         ):
             # First, obtain the set of cluster IDs that have been aggregated
             updated_cluster_ids = set()
@@ -511,13 +516,7 @@ class Server(fedunlearning_server.Server):
 
         logging.info("[Server #%d] Loading a model from %s.", os.getpid(), model_path)
 
-        algorithm = self._require_algorithm()
-        trainer = self._require_trainer()
-        if cluster_id in algorithm.models:
-            model = algorithm.models[cluster_id]
-        else:
-            model = trainer.model
-
+        model = self._require_algorithm().models[cluster_id]
         model.load_state_dict(torch.load(model_path), strict=True)
 
     def _save_model(self, cluster_id, filename=None, location=None):
@@ -536,12 +535,7 @@ class Server(fedunlearning_server.Server):
         else:
             model_path = f"{model_path}/{model_name}.pth"
 
-        algorithm = self._require_algorithm()
-        trainer = self._require_trainer()
-        if cluster_id in algorithm.models:
-            model = algorithm.models[cluster_id]
-        else:
-            model = trainer.model
+        model = self._require_algorithm().models[cluster_id]
         torch.save(model.state_dict(), model_path)
 
         logging.info("[Server #%d] Model saved to %s.", os.getpid(), model_path)

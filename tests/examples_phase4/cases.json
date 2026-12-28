@@ -7,7 +7,7 @@
     "harness_design_sha256": "0b01acff4e03d725f239af1fcc8d6f778fb1817ce69cb313f947391fcd14d502",
     "harness_review_sha256": "e97e3149a52639c9d13c7507d2e946eec50e1b0c775675255579ad25bc8b62f0"
   },
-  "path_map_sha256": "ab5b8ddbf2bc62dfa081a52f89d223df1fbfc70064f4ceb523c11bfa9867c66b",
+  "path_map_sha256": "785d330bd2d7d4ba84ad0d93fa9f7135de061007f1816de8c0bb9e2c2215a2b6",
   "config_bindings_sha256": "eb9c21afc4a9b9b8d9047e8c8e4eeac7802bbe0104a8b56faf2377d15ddfae39",
   "source_inventory": [
     {
@@ -3459,7 +3459,7 @@
     },
     {
       "path": "examples/unlearning/knot/knot_server.py",
-      "sha256": "5a332605bf740fd37feb36bd9b8b22a780678f0b94e5ca118ec0fea8f50d7385",
+      "sha256": "5f7796be41fac677e1a7e6b56ba0863db6b1b0dd48336f460d5e616850fcc26c",
       "family": "knot",
       "owner": "P4-unlearning",
       "consumer_owner": "P4-unlearning",
