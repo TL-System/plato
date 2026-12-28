@@ -9,7 +9,7 @@ import pickle
 from collections import OrderedDict
 from typing import Any, List, Optional
 
-from plato.config import Config
+from plato.algorithms.private_state import private_state_path
 from plato.processors import base
 
 
@@ -25,14 +25,7 @@ class SendMaskProcessor(base.Processor):
         self.client_id = client_id
 
     def process(self, data: OrderedDict[Any, Any]) -> List[Any]:
-        model_name = (
-            Config().trainer.model_name
-            if hasattr(Config().trainer, "model_name")
-            else "custom"
-        )
-        model_path = Config().params["model_path"]
-
-        mask_filename = f"{model_path}/{model_name}_client{self.client_id}_mask.pth"
+        mask_filename = private_state_path("hermes", self.client_id, "mask")
         client_mask: Optional[OrderedDict[Any, Any]] = None
         if os.path.exists(mask_filename):
             with open(mask_filename, "rb") as payload_file:

@@ -23,6 +23,7 @@ from collections.abc import Callable
 
 import torch
 
+from plato.algorithms.private_state import private_state_path
 from plato.callbacks.trainer import TrainerCallback
 from plato.config import Config
 from plato.models import registry as models_registry
@@ -39,7 +40,6 @@ from plato.trainers.strategies.base import (
     TrainingContext,
     TrainingStepStrategy,
 )
-from plato.utils.checkpoint_paths import checkpoint_name, checkpoint_path
 
 
 class SSLSamples(UserList):
@@ -334,26 +334,22 @@ class SSLLocalStateStrategy(ModelUpdateStrategy):
         self.local_layers = local_layers
         self._initial_state = copy.deepcopy(local_layers.state_dict())
 
-    def _state_path(self, context: TrainingContext) -> str:
-        return checkpoint_path(
-            Config.params["model_path"], checkpoint_name(
-                Config().trainer.model_name, context.client_id, "ssl_local_layers",
-                suffix=".safetensors",
-            ),
+    def setup(self, context: TrainingContext) -> None:
+        """Resolve the path here: training processes have no session ID."""
+        self._state_path = private_state_path(
+            "ssl", context.client_id, "local_layers", suffix=".safetensors"
         )
 
     def on_client_id_changed(self, context: TrainingContext) -> None:
+        self.setup(context)
         self.local_layers.load_state_dict(self._initial_state, strict=True)
-        path = self._state_path(context)
-        if os.path.isfile(path):
-            with open(path, "rb") as checkpoint:
+        if os.path.isfile(self._state_path):
+            with open(self._state_path, "rb") as checkpoint:
                 self.load_worker_state(deserialize_tree(checkpoint.read()), context)
         self.local_layers.zero_grad(set_to_none=True)
 
     def on_train_end(self, context: TrainingContext) -> None:
-        path = self._state_path(context)
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "wb") as checkpoint:
+        with open(self._state_path, "wb") as checkpoint:
             checkpoint.write(serialize_tree(self.get_worker_state(context)))
 
     @property

@@ -9,8 +9,6 @@ import numpy as np
 import torch
 from torch.nn.utils import prune
 
-from plato.config import Config
-
 
 def make_init_mask(model: torch.nn.Module) -> list[np.ndarray]:
     """Keep every weight in the same order used for structured pruning."""
@@ -21,17 +19,13 @@ def make_init_mask(model: torch.nn.Module) -> list[np.ndarray]:
     ]
 
 
-def compute_pruned_amount(model, client_id):
+def compute_pruned_amount(model, mask_path):
     """
     Computes the pruned percentage
     :param model: a pytorch model
+    :param mask_path: the client's saved mask, which exists once it has pruned
     :return pruned percentage, number of remaining weights:
     """
-    model_name = Config().trainer.model_name
-    model_path = Config().params["model_path"]
-
-    mask_path = f"{model_path}/{model_name}_client{client_id}_mask.pth"
-
     if not os.path.exists(mask_path):
         return 0
 
