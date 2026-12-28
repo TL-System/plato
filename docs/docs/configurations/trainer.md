@@ -91,8 +91,6 @@ below describe the PyTorch path unless stated otherwise. See
     replaces `epochs`: training stops in the middle of an epoch or goes through
     the data again as needed. With gradient accumulation, only updates count,
     not mini-batches.
-    LG-FedAvg takes two steps per mini-batch, so an odd number stops with an
-    error there.
 
     Each round reads the client's data in a new order. Without this setting,
     every round uses the same order.
@@ -102,7 +100,8 @@ below describe the PyTorch path unless stated otherwise. See
     With `global_lr_scheduler = true`, round `r` begins at
     `(r - 1) × local_steps_per_round`.
 
-    A final personalization round still trains for its number of epochs.
+    This setting requires the server type `fedavg`, `fedavg_lora` or `diloco`.
+    It does not work with `clients.sleep_simulation` or the FedNova example.
 
 !!! example "preserve_optimizer_state"
     Whether a client continues with the optimizer state of its last round, such
@@ -111,9 +110,10 @@ below describe the PyTorch path unless stated otherwise. See
     about twice as large as the trained parameters. The learning rate still
     comes from the configuration and the schedule.
 
-    The trainers `diff_privacy`, `gan`, `mlx`, `self_supervised_learning` and
-    `split_learning` refuse this setting and `local_steps_per_round`. So do the
-    Calibre and gradient leakage examples.
+    This setting requires the same server types as `local_steps_per_round`. The
+    trainers `diff_privacy`, `gan`, `mlx`, `self_supervised_learning` and
+    `split_learning` refuse both settings. So do the Calibre and gradient leakage
+    examples.
 
     Default value: `false`
 

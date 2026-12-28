@@ -417,7 +417,8 @@ class ComposableTrainer(base.Trainer):
         """Continue with the optimizer state this client saved after its last round."""
         if not os.path.exists(path):
             if self.current_round > 1:
-                logging.warning(
+                # Also normal for a client that was not selected earlier.
+                logging.info(
                     "[Client #%d] Found no optimizer state before round %d. "
                     "Starting with a new one.",
                     self.client_id,
@@ -938,14 +939,11 @@ class ComposableTrainer(base.Trainer):
         """
         config = Config().trainer._asdict()
         config["run_id"] = Config().params["run_id"]
-        personalizing = self.current_round > config.get("rounds", self.current_round)
-        if personalizing:
-            # The final personalization trains for its own number of epochs.
-            config.pop("local_steps_per_round", None)
         if config.get("local_steps_per_round"):
-            # The steps decide, but some trainers read this setting.
+            # The steps decide, but some trainers read this setting. The training
+            # loop replaces it once it knows the number of updates per epoch.
             config.setdefault("epochs", 1)
-        if config.get("preserve_optimizer_state") and not personalizing:
+        if config.get("preserve_optimizer_state"):
             # Training processes have no session ID, so resolve the path here.
             config["optimizer_state_path"] = private_state_path(
                 "optimizer", self.client_id, "state"

@@ -1,6 +1,9 @@
 """Local training by optimizer steps, and optimizer state between rounds."""
 
+import importlib
+import logging
 import math
+from pathlib import Path
 
 import pytest
 import torch
@@ -12,6 +15,8 @@ from plato.trainers.composable import ComposableTrainer
 from plato.trainers.strategies import GradientAccumulationStepStrategy
 from plato.trainers.strategies.algorithms import LGFedAvgStepStrategy
 from plato.trainers.strategies.base import OptimizerStrategy
+
+OPTIONS = [{"local_steps_per_round": 2}, {"preserve_optimizer_state": True}]
 
 
 class RecordedAdamW(OptimizerStrategy):
@@ -98,13 +103,6 @@ def test_two_steps_per_batch_cannot_take_an_odd_number(settings):
     trainer.model = torch.nn.Sequential(torch.nn.Linear(3, 3), torch.nn.Linear(3, 2))
     with pytest.raises(ValueError, match="cannot take exactly"):
         trainer.train(RecordedData(), list(range(8)))
-
-
-def test_personalization_round_trains_for_epochs(settings):
-    settings.update(epochs=2, preserve_optimizer_state=True)
-    trainer = make_trainer(current_round=4)
-    trainer.train(RecordedData(), list(range(8)))
-    assert optimizer_steps(trainer) == {8}
 
 
 @pytest.mark.parametrize("preserve", [True, False])
@@ -202,6 +200,7 @@ def test_optimizer_state_follows_the_client_across_processes(settings):
 
 def test_missing_and_repeated_rounds_are_reported(settings, caplog):
     settings.preserve_optimizer_state = True
+    caplog.set_level(logging.INFO)
     make_trainer(2).train(RecordedData(), list(range(8)))
     assert "Found no optimizer state before round 2" in caplog.text
     make_trainer(2).train(RecordedData(), list(range(8)))
@@ -225,9 +224,7 @@ def test_refuse_invalid_number_of_steps(settings, steps):
         ("mlx", "ComposableMLXTrainer"),
     ],
 )
-@pytest.mark.parametrize(
-    "option", [{"local_steps_per_round": 2}, {"preserve_optimizer_state": True}]
-)
+@pytest.mark.parametrize("option", OPTIONS)
 def test_trainers_that_ignore_local_steps_refuse_them(
     temp_config, module, name, option
 ):
@@ -239,3 +236,40 @@ def test_trainers_that_ignore_local_steps_refuse_them(
     trainer = object.__new__(trainer_class)
     with pytest.raises(ValueError, match="does not support"):
         trainer._check_local_steps()
+
+
+@pytest.mark.parametrize("option", OPTIONS)
+@pytest.mark.parametrize("section", ["server", "algorithm"])
+@pytest.mark.parametrize(
+    "server_type",
+    ["fedavg_personalized", "fedavg_cross_silo", "fedavg_gan", "split_learning"],
+)
+def test_other_server_types_are_refused(temp_config, server_type, section, option):
+    Config().trainer.update(option)
+    getattr(Config(), section).type = server_type
+    with pytest.raises(ValueError, match=f"server type {server_type} does not support"):
+        make_trainer()
+
+
+def test_sleep_simulation_is_refused(settings):
+    Config().clients.sleep_simulation = True
+    with pytest.raises(ValueError, match="sleep_simulation does not support"):
+        make_trainer()
+
+
+@pytest.mark.parametrize("option", OPTIONS)
+@pytest.mark.parametrize("server_type", ["fedavg", "fedavg_lora", "diloco"])
+def test_supported_server_types_start(temp_config, server_type, option):
+    Config().trainer.update(option)
+    # The server type decides, not the algorithm type.
+    Config().algorithm.type = "fedavg_personalized"
+    Config().server.type = server_type
+    make_trainer()
+
+
+def test_fednova_refuses_local_steps(settings, monkeypatch):
+    root = Path(__file__).parents[2]
+    monkeypatch.syspath_prepend(root / "examples/server_aggregation/fednova")
+    server = importlib.import_module("fednova_server").Server
+    with pytest.raises(ValueError, match="FedNova does not support"):
+        server()

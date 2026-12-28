@@ -25,7 +25,7 @@ class Trainer(ABC):
         self.model: Any | None = None
 
     def _check_local_steps(self) -> None:
-        """Reject local-step settings that this trainer would ignore."""
+        """Reject local-step settings that this session would not follow."""
         config = Config().trainer
         steps = getattr(config, "local_steps_per_round", None)
         if steps is not None and (type(steps) is not int or steps < 1):
@@ -33,12 +33,23 @@ class Trainer(ABC):
                 "trainer.local_steps_per_round must be a positive integer, "
                 f"got {steps!r}."
             )
-        if not self.supports_local_steps and (
-            steps is not None or getattr(config, "preserve_optimizer_state", False)
-        ):
+        if steps is None and not getattr(config, "preserve_optimizer_state", False):
+            return
+        server_type = getattr(Config().server, "type", None) or Config().algorithm.type
+        unsupported = None
+        if server_type not in ("fedavg", "fedavg_lora", "diloco"):
+            unsupported = f"The server type {server_type}"
+        elif not self.supports_local_steps:
+            unsupported = f"{type(self).__module__}.{type(self).__name__}"
+        if unsupported:
             raise ValueError(
-                f"{type(self).__module__}.{type(self).__name__} does not support "
-                "trainer.local_steps_per_round or trainer.preserve_optimizer_state."
+                f"{unsupported} does not support trainer.local_steps_per_round or "
+                "trainer.preserve_optimizer_state."
+            )
+        if steps and getattr(Config().clients, "sleep_simulation", False):
+            raise ValueError(
+                "clients.sleep_simulation does not support "
+                "trainer.local_steps_per_round. It computes training times from epochs."
             )
 
     def __getattr__(self, name: str) -> Any:
