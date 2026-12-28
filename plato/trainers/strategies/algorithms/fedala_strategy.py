@@ -34,6 +34,7 @@ import torch.nn as nn
 import torch.utils.data
 
 from plato.config import Config
+from plato.trainers import loss_criterion
 from plato.trainers.strategies.base import ModelUpdateStrategy, TrainingContext
 from plato.utils.checkpoint_paths import checkpoint_name, checkpoint_path
 
@@ -61,7 +62,7 @@ class FedALAUpdateStrategy(ModelUpdateStrategy):
         num_pre_loss: Number of recent losses used for convergence check
             (default: 10).
         loss_fn: Loss function used for ALA weight learning. If None, uses
-            CrossEntropyLoss.
+            the configured trainer loss criterion.
         save_state: Persist local model and ALA weights to disk (default: True).
     """
 
@@ -103,7 +104,7 @@ class FedALAUpdateStrategy(ModelUpdateStrategy):
         self.max_ala_epochs = (
             int(max_ala_epochs) if max_ala_epochs is not None else None
         )
-        self.loss_fn = loss_fn or nn.CrossEntropyLoss()
+        self.loss_fn = loss_fn if loss_fn is not None else loss_criterion.get()
         self.save_state = save_state
 
         self.weights: list[torch.Tensor] | None = None

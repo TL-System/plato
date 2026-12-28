@@ -40,7 +40,7 @@ import torch.nn as nn
 
 from plato.config import Config
 from plato.models import registry as models_registry
-from plato.trainers import tracking
+from plato.trainers import loss_criterion, optimizers, tracking
 from plato.trainers.strategies.base import ModelUpdateStrategy, TrainingContext
 from plato.utils.checkpoint_paths import checkpoint_name, checkpoint_path
 
@@ -212,8 +212,8 @@ class DittoUpdateStrategy(ModelUpdateStrategy):
         """
         Train personalized model after global model training completes.
 
-        This implements Algorithm 1 from the Ditto paper, optimizing:
-            v_{k+1} = v_k - η∇F_k(v_k) - ηλ(v_k - w^t)
+        After the optimizer steps to v_step, pull those weights toward the
+        broadcast model w^t using v_{k+1} = v_step - ηλ(v_step - w^t).
 
         Args:
             context: Training context
@@ -242,30 +242,17 @@ class DittoUpdateStrategy(ModelUpdateStrategy):
                 "Ditto initial global weights have not been captured at train start."
             )
 
-        # Create optimizer for personalized model
-        lr = (
-            Config().trainer.lr
-            if hasattr(Config(), "trainer") and hasattr(Config().trainer, "lr")
-            else 0.01
-        )
-        personalized_optimizer = torch.optim.SGD(personalized_model.parameters(), lr=lr)
-
-        # Create learning rate scheduler
-        personalized_scheduler = torch.optim.lr_scheduler.StepLR(
-            personalized_optimizer, step_size=1, gamma=1.0
-        )
+        personalized_model.to(context.device)
+        personalized_model.train()
+        personalized_optimizer = optimizers.get(personalized_model)
 
         # Get loss criterion from context
         loss_criterion_fn = context.state.get("loss_criterion")
         if loss_criterion_fn is None:
-            loss_criterion_fn = nn.CrossEntropyLoss()
+            loss_criterion_fn = loss_criterion.get()
 
         # Loss tracker
         epoch_loss_meter = tracking.LossTracker()
-
-        # Move personalized model to device and set to training mode
-        personalized_model.to(context.device)
-        personalized_model.train()
 
         # Train personalized model for specified epochs
         for epoch in range(1, self.personalization_epochs + 1):
@@ -294,16 +281,12 @@ class DittoUpdateStrategy(ModelUpdateStrategy):
                 with torch.no_grad():
                     for v_name, v_param in personalized_model.named_parameters():
                         w_global = initial_global_weights[v_name].to(context.device)
-                        # Regularization: v -= ηλ(v - w^t)
-                        v_param.data = v_param.data - current_lr * self.ditto_lambda * (
-                            v_param.data - w_global
+                        v_param.add_(
+                            w_global - v_param, alpha=current_lr * self.ditto_lambda
                         )
 
                 # Update loss tracker
                 epoch_loss_meter.update(loss, labels.size(0))
-
-            # Step the scheduler
-            personalized_scheduler.step()
 
             logging.info(
                 "[Client #%d] Ditto Personalization Epoch: [%d/%d]\tLoss: %.6f",
@@ -335,25 +318,6 @@ class DittoUpdateStrategy(ModelUpdateStrategy):
                 context.client_id,
                 str(e),
             )
-
-        # Check if we're in final personalization round
-        total_rounds = (
-            Config().trainer.rounds
-            if hasattr(Config(), "trainer") and hasattr(Config().trainer, "rounds")
-            else 100
-        )
-
-        if context.current_round > total_rounds:
-            # In final personalization round, use personalized model for inference
-            logging.info(
-                "[Client #%d] Using personalized model for final evaluation.",
-                context.client_id,
-            )
-            # Copy personalized model weights to main model
-            model = context.model
-            if model is None:
-                raise ValueError("Training context must provide a model for Ditto.")
-            model.load_state_dict(personalized_model.state_dict())
 
     @property
     def requires_worker_state(self) -> bool:

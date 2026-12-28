@@ -41,6 +41,9 @@ class Images:
         ("fedrep", {"linear"}),
         ("fedbabu", {"linear"}),
         ("lgfedavg", BODY),
+        # These two train a separate private model instead of private layers.
+        ("ditto", set()),
+        ("apfl", set()),
     ],
 )
 def test_client_never_sends_private_layers(
@@ -57,7 +60,7 @@ def test_client_never_sends_private_layers(
     trainer = importlib.import_module(f"{method}_trainer").Trainer
 
     async def participate(client, current_round, weights):
-        """Train through the client's own handlers and return its model and events."""
+        """Train through the client's own handlers; return its state and events."""
         core, uploads = client._composable, [AsyncMock(), AsyncMock()]
         sio = SimpleNamespace(sid="session", emit=uploads[0])
         client.sio = core.context.sio = sio
@@ -68,7 +71,9 @@ def test_client_never_sends_private_layers(
         core.context.trainer.obtain_model_at_time = lambda *_: client.trainer.model
         await core.on_request_update({"client_id": 1, "time": 0})
         events = [[call.args for call in emit.await_args_list] for emit in uploads]
-        return client.trainer.model.state_dict(), events
+        update = client.trainer.model_update_strategy
+        personal = getattr(update, "personalized_model", None)
+        return (personal or client.trainer.model).state_dict(), events
 
     with configure_environment(config, runtime_root=tmp_path):
         baseline = registry.get().state_dict()
@@ -78,7 +83,7 @@ def test_client_never_sends_private_layers(
             state, uploads = asyncio.run(participate(client, current_round, baseline))
             trained = [
                 state[key].numpy().tobytes()
-                for key in private
+                for key in private or baseline
                 if state[key].numel() > 1 and not state[key].equal(baseline[key])
             ]
             # FedBABU trains its head only in the final round.

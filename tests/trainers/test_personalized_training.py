@@ -1,0 +1,151 @@
+"""Personalized inference and update rules on small, deterministic models."""
+
+import copy
+from pathlib import Path
+
+import pytest
+import torch
+from torch.utils.data import DataLoader, TensorDataset
+
+from plato.algorithms.fedavg_personalized import Algorithm
+from plato.models import registry
+from plato.trainers.strategies.algorithms import (
+    DittoUpdateStrategy,
+    FedALAUpdateStrategy,
+)
+from plato.trainers.strategies.base import TrainingContext
+from tests.integration.utils import build_minimal_config, configure_environment
+
+EXAMPLES = Path(__file__).resolve().parents[2] / "examples/personalized_fl"
+
+
+def classifier(*, shared=False):
+    model = torch.nn.Linear(1, 2)
+    with torch.no_grad():
+        model.weight.zero_()
+        model.bias.copy_(torch.tensor([2.0, 0.0] if shared else [0.0, 1.0]))
+    return model
+
+
+def test_apfl_tests_mixed_predictions_with_current_alpha(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(EXAMPLES / "apfl"))
+    import apfl_trainer
+
+    monkeypatch.setattr(registry, "get", classifier)
+    with configure_environment(build_minimal_config(), runtime_root=tmp_path):
+        model = classifier(shared=True)
+        trainer = apfl_trainer.Trainer(model=model)
+        trainer.set_client_id(1)
+        dataset = TensorDataset(torch.ones(2, 1), torch.ones(2, dtype=torch.long))
+        assert trainer.test(dataset) == 0.0
+        trainer.model_update_strategy.on_train_start(trainer.context)
+        for alpha, accuracy in [(0.6, 0.0), (0.8, 1.0)]:
+            trainer.context.state["apfl_alpha"] = alpha
+            assert trainer.test(dataset) == accuracy
+            assert trainer.model is model
+        torch.testing.assert_close(model.bias, torch.tensor([2.0, 0.0]))
+
+
+def test_ditto_final_test_uses_private_model_but_uploads_global(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(EXAMPLES / "ditto"))
+    import ditto_trainer
+
+    monkeypatch.setattr(registry, "get", classifier)
+    config = build_minimal_config(rounds=1)
+    with configure_environment(config, runtime_root=tmp_path):
+        model = classifier(shared=True)
+        trainer = ditto_trainer.Trainer(model=model)
+        trainer.set_client_id(1)
+        trainer.current_round = 2
+        dataset = TensorDataset(torch.ones(2, 1), torch.ones(2, dtype=torch.long))
+        trainer.train_model(config["trainer"], dataset, [0, 1])
+        algorithm = Algorithm(trainer)
+        algorithm.set_client_id(1)
+        assert trainer.test(dataset) == 1.0
+        assert trainer.model is model
+        assert algorithm.extract_weights()["bias"].argmax().item() == 0
+
+
+def test_ditto_uses_configured_optimizer_for_personal_steps(tmp_path):
+    config = build_minimal_config()
+    config["trainer"]["optimizer"] = "Adam"
+    config["parameters"]["optimizer"] = {"lr": 0.2, "weight_decay": 0.03}
+    with configure_environment(config, runtime_root=tmp_path):
+        context = TrainingContext()
+        context.model, context.client_id = classifier(), 1
+        update = DittoUpdateStrategy(
+            ditto_lambda=0, model_fn=classifier, personalization_epochs=2
+        )
+        update.setup(context)
+        update.on_train_start(context)
+        batch = torch.ones(1, 1), torch.tensor([0])
+        context.state["train_loader"] = [batch]
+        update.on_train_end(context)
+        reference = classifier()
+        optimizer = torch.optim.Adam(reference.parameters(), lr=0.2, weight_decay=0.03)
+        for _ in range(2):
+            optimizer.zero_grad()
+            torch.nn.functional.cross_entropy(reference(batch[0]), batch[1]).backward()
+            optimizer.step()
+        assert update.personalized_model is not None
+        torch.testing.assert_close(
+            update.personalized_model.state_dict(), reference.state_dict()
+        )
+
+
+@pytest.mark.parametrize("family", ["ditto", "fedala"])
+def test_personal_training_honors_configured_loss(tmp_path, family):
+    config = build_minimal_config()
+    config["trainer"]["loss_criterion"] = "MSELoss"
+    with configure_environment(config, runtime_root=tmp_path):
+        model = torch.nn.Linear(1, 1, bias=False)
+        with torch.no_grad():
+            model.weight.fill_(1)
+        context = TrainingContext()
+        context.model, context.client_id, context.current_epoch = model, 1, 1
+        data = TensorDataset(torch.ones(2, 1), torch.zeros(2, 1))
+        context.state["train_loader"] = DataLoader(data, batch_size=2)
+        if family == "ditto":
+            ditto = DittoUpdateStrategy(
+                model_fn=lambda: copy.deepcopy(model), personalization_epochs=1
+            )
+            ditto.setup(context)
+            ditto.on_train_start(context)
+            ditto.on_train_end(context)
+            assert isinstance(ditto.personalized_model, torch.nn.Linear)
+            assert ditto.personalized_model.weight.item() < 1.0
+        else:
+            ala = FedALAUpdateStrategy(
+                eta=0.2, rand_percent=100, batch_size=2, max_ala_epochs=1
+            )
+            ala.on_train_start(context)
+            ala.local_model_state = {"weight": torch.zeros(1, 1)}
+            ala.before_step(context)
+            assert model.weight.item() == pytest.approx(0.6)
+
+
+def test_perfedavg_momentum_contains_only_meta_gradients(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(EXAMPLES / "perfedavg"))
+    from perfedavg_trainer import PerFedAvgTrainingStepStrategy
+
+    config = build_minimal_config()
+    config["algorithm"].update(alpha=0.2, beta=0.1)
+    with configure_environment(config, runtime_root=tmp_path):
+        model = torch.nn.Linear(1, 1, bias=False)
+        with torch.no_grad():
+            model.weight.fill_(1)
+        optimizer = torch.optim.SGD(model.parameters(), lr=0.3, momentum=0.9)
+        context = TrainingContext()
+        context.current_round = 1
+        x = torch.ones(1, 1)
+        context.state["train_loader"] = [(x, x)]
+        step = PerFedAvgTrainingStepStrategy()
+        weight, momentum = 1.0, 0.0
+        for _ in range(2):
+            step.training_step(
+                model, optimizer, x, x * 0, torch.nn.functional.mse_loss, context
+            )
+            adapted = weight - 0.2 * (2 * weight)
+            momentum = 0.9 * momentum + 2 * (adapted - 1)
+            weight -= 0.1 * momentum
+            assert model.weight.item() == pytest.approx(weight)
