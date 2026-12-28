@@ -16,6 +16,8 @@ classes. This observation was also mentioned in the paper:
 "Self-supervised Learning is More Robust to Dataset Imbalance." (accepted by NeurIPS21)
 """
 
+import copy
+
 import torch
 
 from plato.servers import fedavg_personalized as personalized_server
@@ -23,28 +25,26 @@ from plato.servers.strategies.aggregation import fedavg as fedavg_strategy
 
 
 class CalibreAggregationStrategy(fedavg_strategy.FedAvgAggregationStrategy):
-    """Aggregation strategy that re-weights deltas using divergence scores."""
+    """Aggregation strategy that weights updates by samples and divergence."""
 
     async def aggregate_deltas(self, updates, deltas_received, context):
-        server = context.server
-        divergence_rates = getattr(server, "divergence_rates_received", None)
+        divergence_rates = getattr(context.server, "divergence_rates_received", None)
 
         if divergence_rates is None or len(divergence_rates) == 0:
             return await super().aggregate_deltas(updates, deltas_received, context)
 
-        total_divergence = torch.sum(divergence_rates)
-        if total_divergence.item() == 0:
-            return await super().aggregate_deltas(updates, deltas_received, context)
+        # FedAvg divides by the sum of these weights, so they must include the
+        # divergence. Scaling the updates themselves would shorten the step.
+        weighted_updates = []
+        for update, rate in zip(updates, divergence_rates, strict=True):
+            update = copy.copy(update)
+            update.report = copy.copy(update.report)
+            update.report.num_samples *= rate.item()
+            weighted_updates.append(update)
 
-        weighted_deltas = []
-        for i, update in enumerate(deltas_received):
-            rate_ratio = (divergence_rates[i] / total_divergence).item()
-            weighted_update = {
-                name: delta * rate_ratio for name, delta in update.items()
-            }
-            weighted_deltas.append(weighted_update)
-
-        return await super().aggregate_deltas(updates, weighted_deltas, context)
+        return await super().aggregate_deltas(
+            weighted_updates, deltas_received, context
+        )
 
 
 class Server(personalized_server.Server):
