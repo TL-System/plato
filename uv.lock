@@ -24,7 +24,6 @@ members = [
     "gradient-leakage-attacks",
     "heterofl",
     "knot",
-    "llm-split-learning",
     "pisces",
     "plato-learn",
     "polaris",
@@ -2260,25 +2259,6 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/eb/8a/96f4a7347bf753e2b383d4b6234ad3a913549015472884c85ff3705b6663/linkify_it_py-2.2.3.tar.gz", hash = "sha256:a0b0f5a80780d0898e414976c3f1aebba64247f2cdcefaa3f9565a8e1af7a767", size = 39782, upload-time = "2026-12-19T07:01:38.234Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/fe/e2/e26daa8172ea1ca04bb6e1f54985f3089b5b1a565de84a0a1b7e28a91c3d/linkify_it_py-2.2.3-py3-none-any.whl", hash = "sha256:6f559c39c0a40dcb935f3b1e98c7ee6c82d9f1fe6da4d17bdc7be6276b1a647f", size = 23805, upload-time = "2026-12-19T07:01:37.207Z" },
-]
-
-[[package]]
-name = "llm-split-learning"
-version = "0.1.0"
-source = { virtual = "examples/split_learning/llm_split_learning" }
-dependencies = [
-    { name = "nltk" },
-    { name = "peft" },
-    { name = "plato-learn" },
-    { name = "scikit-learn" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "nltk", specifier = ">=3.10.4" },
-    { name = "peft", specifier = ">=0.22.0" },
-    { name = "plato-learn", editable = "." },
-    { name = "scikit-learn", specifier = ">=1.10.0" },
 ]
 
 [[package]]

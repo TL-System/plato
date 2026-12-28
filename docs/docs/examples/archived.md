@@ -39,7 +39,7 @@ datasets.
 | <a id="purchase100-custom"></a>[Purchase100 custom MLP][purchase100-custom] | This recipe specified the same hidden layers and activations as the standard classifier by hand. | `configs/Purchase100/fedavg_multilayer.toml`. | [`4e5d6ec4`][last-configs] |
 | <a id="shakespeare-distilgpt2"></a>[Shakespeare DistilGPT-2][shakespeare-distilgpt2] | This language model used `tiny_shakespeare`, which required a dataset script the loader no longer runs. | [Qwen3 Federated LoRA](<case-studies/6. Qwen3 Federated LoRA.md>) uses local text. | [`4e5d6ec4`][last-configs] |
 | <a id="wikitext2-gpt2"></a>[WikiText-2 GPT-2][wikitext2-gpt2] | The dataset loader rejected the unqualified `wikitext` name. Full GPT-2 updates also exceeded the socket message limit. | [SmolLM2 fine-tuning](<case-studies/4. Server-side Lighteval for SmolLM2.md>) uses a different dataset. | [`4e5d6ec4`][last-configs] |
-| <a id="older-split-llm-recipes"></a>[Llama 2 and OPT split learning][older-split-llm-recipes] | The WikiText-2 split recipes for Llama 2 7B and OPT 350M were consolidated around GPT-2. | `split_learning_wikitext2_gpt2.toml`. | [`c1359992`][recipes] |
+| <a id="older-split-llm-recipes"></a>[Llama 2 and OPT split learning][older-split-llm-recipes] | These WikiText-2 recipes were consolidated into the [GPT-2 example](#split-learning-gpt2), now also archived. | [CIFAR-10 split learning](<algorithms/7. Split Learning Algorithms.md#split-learning>) for the protocol. | [`c1359992`][recipes] |
 | <a id="legacy-datalib"></a>[Multimodal dataset utilities][legacy-datalib] | No active datasource called the audio, video or annotation helpers. The REFER filters also returned incorrect IDs. | None. | [`6bb27818`][last-data] ([`fda60bec`][utilities]) |
 | <a id="legacy-rl-env"></a>[Legacy Gym adapter][legacy-rl-env] | The unused environment returned the old four-value step result and could wait forever at the episode limit. | No direct Gymnasium replacement. | [`939d93cc`][last-gym] ([`fda60bec`][utilities]) |
 | <a id="model-randomized-response"></a>[Model randomized response][model-randomized-response] | `model_randomized_response` replaced each weight with a randomized 0 or 1. The privacy cost grew with the number of weights, so the configured epsilon did not cover the whole update. | No local privacy replacement. The [DP-SGD trainer](../configurations/trainer.md) protects individual training examples. | [`96a63446`][last-privacy-processors] |
@@ -61,10 +61,18 @@ license terms, attribution and revision information.
 
 ## Earlier examples
 
-[Norm bounding][norm], [FjORD][fjord], [FL-MAML][fl-maml] and [CS-MAML][cs-maml]
-are historical examples under `examples/outdated/`. They use older aggregation,
-model or trainer interfaces. CS-MAML also imports its sibling FL-MAML code.
-For new extensions, start with the [client guide](../references/clients.md).
+| Family and tagged source | What it did and why it was retired | Current alternative | Last active commit (snapshot) |
+| --- | --- | --- | --- |
+| <a id="cs-maml"></a>[CS-MAML][cs-maml] ([config][cs-maml-config]) | Its cross-silo meta-learning client depended on FL-MAML and the removed `edge.Report` interface. | [Tempo](<algorithms/11. Three-layer Federated Learning Algorithms.md#tempo>) for cross-silo training. | [`0e2fb30c`][last-examples] |
+| <a id="fl-maml"></a>[FL-MAML][fl-maml] ([config][fl-maml-config]) | The meta-learning trainer could not accept the callbacks the client passes at startup. | [Per-FedAvg](<algorithms/8. Personalized Federated Learning Algorithms.md#per-fedavg>) for personalization. | [`0e2fb30c`][last-examples] |
+| <a id="fjord"></a>[FjORD][fjord] ([config][fjord-config]) | This variable-width model used an undeclared `einops` dependency and the retired PyTorch Hub factory. | [HeteroFL](<algorithms/10. Algorithms based on Neural Architecture Search and Model Search.md#heterofl>) for variable-width ResNets. | [`0e2fb30c`][last-examples] |
+| <a id="norm-bounding"></a>[Norm bounding][norm] ([config][norm-bounding-config]) | The server clipped client updates by norm but summed them without averaging. Its aggregation hook is obsolete. | The [custom aggregation guide](../references/servers.md#implementing-custom-strategies) shows coordinate-wise clipping with weighted averaging. | [`0e2fb30c`][last-examples] |
+| <a id="server-strategies"></a>[Server strategies demo][server-strategies] | The script constructed servers and printed the selected strategies without starting training. | [Server quick start](../references/servers.md#quick-start). | [`0e2fb30c`][last-examples] |
+| <a id="split-learning-gpt2"></a>[GPT-2 split learning][split-learning-gpt2] ([full][split-learning-gpt2-full], [LoRA][split-learning-gpt2-lora], [attack][split-learning-gpt2-attack]) | The full, LoRA and attack recipes used an unqualified WikiText dataset name. The data pipeline also interleaved tokens from different rows. | [CIFAR-10 split learning](<algorithms/7. Split Learning Algorithms.md#split-learning>) for the protocol. No direct split-LLM replacement. | [`0e2fb30c`][last-examples] ([`ebbfaf60`][examples-source]) |
+| <a id="sub-fedavg"></a>[Sub-FedAvg][sub-fedavg] ([config][sub-fedavg-config]) | The personalized pruning example reset its mask each round and used ordinary FedAvg for aggregation. | [FedSCR](<algorithms/13. Model Pruning Algorithms.md#fedscr>) for pruning updates. | [`0e2fb30c`][last-examples] |
+| <a id="subcs"></a>[SubCS][subcs] ([config][subcs-config]) | The three-layer version of Sub-FedAvg shared the same mask reset and used standard cross-silo averaging. | [Tempo](<algorithms/11. Three-layer Federated Learning Algorithms.md#tempo>) for three-layer training. | [`0e2fb30c`][last-examples] |
+| <a id="attack-adaptive"></a>[Attack-adaptive aggregation][attack-adaptive] ([config][attack-adaptive-config]) | This learned aggregator used random attention weights unless the user provided a separately trained checkpoint. | [AsyncFilter](<algorithms/12. Poisoning Detection Algorithms.md#asyncfilter>) for asynchronous poisoning detection. | [`0e2fb30c`][last-examples] |
+| <a id="fedsaw"></a>[FedSaw][fedsaw] ([config][fedsaw-config]) | This cross-silo example pruned client and edge updates. Plato consolidated its three-layer examples around Tempo. | [Tempo](<algorithms/11. Three-layer Federated Learning Algorithms.md#tempo>) for cross-silo training and [FedSCR](<algorithms/13. Model Pruning Algorithms.md#fedscr>) for pruning. | [`0e2fb30c`][last-examples] ([`ebbfaf60`][examples-source]) |
 
 [nanochat]: https://github.com/TL-System/plato/tree/retired-sources-2026-12/archives/retired/nanochat/original
 [lerobot]: https://github.com/TL-System/plato/tree/retired-sources-2026-12/archives/retired/lerobot/original
@@ -116,6 +124,25 @@ For new extensions, start with the [client guide](../references/clients.md).
 [fjord]: https://github.com/TL-System/plato/tree/retired-sources-2026-12/examples/outdated/model_search/fjord
 [fl-maml]: https://github.com/TL-System/plato/tree/retired-sources-2026-12/examples/outdated/fl_maml
 [cs-maml]: https://github.com/TL-System/plato/tree/retired-sources-2026-12/examples/outdated/cs_maml
+[cs-maml-config]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/examples/outdated/cs_maml/cs_maml_MNIST_lenet5.toml
+[fl-maml-config]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/examples/outdated/fl_maml/fl_maml_MNIST_lenet5.toml
+[fjord-config]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/examples/outdated/model_search/fjord/fjord_resnet18_dynamic.toml
+[norm-bounding-config]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/examples/outdated/norm_bounding/norm_bounding_MNIST_lenet5.toml
+[server-strategies]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/examples/basic/server_strategies.py
+[split-learning-gpt2]: https://github.com/TL-System/plato/tree/retired-sources-2026-12/examples/split_learning/llm_split_learning
+[split-learning-gpt2-full]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/examples/split_learning/llm_split_learning/split_learning_wikitext2_gpt2.toml
+[split-learning-gpt2-lora]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/examples/split_learning/llm_split_learning/split_learning_wikitext2_gpt2_lora.toml
+[split-learning-gpt2-attack]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/examples/split_learning/llm_split_learning/split_learning_wikitext2_gpt2_attack.toml
+[sub-fedavg]: https://github.com/TL-System/plato/tree/retired-sources-2026-12/examples/model_pruning/sub_fedavg
+[sub-fedavg-config]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/examples/model_pruning/sub_fedavg/subfedavg_MNIST_lenet5.toml
+[subcs]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/examples/model_pruning/sub_fedavg/subcs.py
+[subcs-config]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/examples/model_pruning/sub_fedavg/subcs_MNIST_lenet5.toml
+[attack-adaptive]: https://github.com/TL-System/plato/tree/retired-sources-2026-12/examples/server_aggregation/attack_adaptive
+[attack-adaptive-config]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/examples/server_aggregation/attack_adaptive/attack_adaptive_MNIST_lenet5.toml
+[fedsaw]: https://github.com/TL-System/plato/tree/retired-sources-2026-12/examples/three_layer_fl/fedsaw
+[fedsaw-config]: https://github.com/TL-System/plato/blob/retired-sources-2026-12/examples/three_layer_fl/fedsaw/fedsaw_MNIST_lenet5.toml
+[last-examples]: https://github.com/TL-System/plato/commit/0e2fb30cca0a44866e2b3e5dd5bfda16936b1817
+[examples-source]: https://github.com/TL-System/plato/commit/ebbfaf6043ac1e165d6358a3cd4c79cd0884b190
 [text]: https://github.com/TL-System/plato/commit/9ee92c52307cd3ecdce0c7416708c504bdb52137
 [last-search]: https://github.com/TL-System/plato/commit/6311960cdd00955d4777e269ebee460be591065e
 [search]: https://github.com/TL-System/plato/commit/477f2f1bb52a1b5a58c1f9f2d30f640039f83a8e

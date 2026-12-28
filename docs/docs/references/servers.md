@@ -18,28 +18,34 @@ own components.
 
 ### Quick Start
 
+This example sets the two default strategies explicitly. Save it as
+`server.py` and run `uv run --locked server.py -c configs/MNIST/fedavg_lenet5.toml`
+from the repository root.
+
 ```py
 from plato.servers import fedavg
-from plato.servers.strategies.aggregation import FedNovaAggregationStrategy
-from plato.servers.strategies.client_selection import OortSelectionStrategy
+from plato.servers.strategies.aggregation import FedAvgAggregationStrategy
+from plato.servers.strategies.client_selection import RandomSelectionStrategy
 
-server = fedavg.Server(
-    aggregation_strategy=FedNovaAggregationStrategy(),
-    client_selection_strategy=OortSelectionStrategy(exploration_factor=0.3),
-)
-
-server.run()
+if __name__ == "__main__":
+    server = fedavg.Server(
+        aggregation_strategy=FedAvgAggregationStrategy(),
+        client_selection_strategy=RandomSelectionStrategy(),
+    )
+    server.run()
 ```
 
-If you only need to customize one side, pass the other strategy as `None` and the server falls back
-to its default implementation.
+You can supply either strategy on its own. For examples that pair a custom
+strategy with a client report, see
+[FedNova](<../examples/algorithms/1. Server Aggregation Algorithms.md#fednova>)
+and [Oort](<../examples/algorithms/6. Client Selection Algorithms.md#oort>).
 
 ### Built-in Strategies
 
 | Strategy type | Class | Highlights |
 | --- | --- | --- |
 | Aggregation | `FedAvgAggregationStrategy` | Sample-weighted FedAvg implementation. |
-| Aggregation | `FedAvgDeltaPayloadStrategy` | Adds the mean of client-supplied deltas to the current model (FedSCR and FedSaw). |
+| Aggregation | `FedAvgDeltaPayloadStrategy` | Adds the sample-weighted mean of client deltas to the current model, as in [FedSCR](<../examples/algorithms/13. Model Pruning Algorithms.md#fedscr>). |
 | Aggregation | `SplitLearningAggregationStrategy` | Trains on features and merges only the client's layers before the cut. |
 | Aggregation | `PFedGraphAggregationStrategy` | Uses client similarities to personalize the next models. |
 | Aggregation | `FedAsyncAggregationStrategy` | Staleness-aware mixing for asynchronous training. |

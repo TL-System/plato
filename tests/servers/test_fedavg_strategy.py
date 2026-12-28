@@ -256,17 +256,13 @@ def test_removed_server_hooks_fail_at_startup(temp_config, method):
         legacy()
 
 
-@pytest.mark.parametrize("example", ["model_pruning/fedscr", "three_layer_fl/fedsaw"])
-def test_client_supplied_deltas_are_added_to_the_baseline(
-    temp_config, monkeypatch, example
-):
+def test_client_supplied_deltas_are_added_to_the_baseline(temp_config, monkeypatch):
     from plato.config import Config
 
-    directory = Path(__file__).resolve().parents[2] / "examples" / example
+    directory = Path(__file__).resolve().parents[2] / "examples/model_pruning/fedscr"
     monkeypatch.syspath_prepend(str(directory))
-    module = importlib.import_module(f"{directory.name}_server")
+    module = importlib.import_module("fedscr_server")
     Config().server.do_test = False
-    Config().algorithm.local_rounds = 1
     server = module.Server(model=lambda: torch.nn.Linear(1, 1, bias=False))
     server.configure()
     server.trainer.use_adaptive = False
