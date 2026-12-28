@@ -1,4 +1,4 @@
-"""
+r"""
 Example demonstrating the ComposableTrainer with strategy composition.
 
 This example shows how to use the new composable trainer architecture
@@ -10,9 +10,12 @@ The example demonstrates:
 2. Customizing individual strategies
 3. Combining multiple custom strategies
 4. Creating custom strategies
+5. Using mixed precision when CUDA is available
 
-Run this example:
-    uv run composable_trainer_example.py
+Run all five demonstrations from the repository root.
+
+    uv run --locked python examples/composable_trainer/composable_trainer.py \
+        -c configs/MNIST/fedavg_lenet5.toml --cpu
 """
 
 from typing import Optional
