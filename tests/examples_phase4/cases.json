@@ -7,7 +7,7 @@
     "harness_design_sha256": "0b01acff4e03d725f239af1fcc8d6f778fb1817ce69cb313f947391fcd14d502",
     "harness_review_sha256": "e97e3149a52639c9d13c7507d2e946eec50e1b0c775675255579ad25bc8b62f0"
   },
-  "path_map_sha256": "26054bad994ef8c185ebb183d15063a08fb0bf9478c810f493da33d1d762f158",
+  "path_map_sha256": "4e3167fc42201f4a83fa98848bb31b4f1fcc5a3e3f2d05ae84d02bb525cec118",
   "config_bindings_sha256": "f971652a65e18bcf06ed5fcebf4de798f5352028b124b999bc13102b9671f02c",
   "source_inventory": [
     {
@@ -948,7 +948,7 @@
     },
     {
       "path": "examples/customized_client_training/fedmos/fedmos_MNIST_lenet5.toml",
-      "sha256": "194256ba194d6acc3e2f2c442c99d55a7b3850d5808f94e65e79540f47004433",
+      "sha256": "4e21491e7b387d96a63dc51417492a8b9334bb302c008080eb510fb644f93bdf",
       "family": "fedmos",
       "owner": "P4-aggregation",
       "consumer_owner": "P4-aggregation",

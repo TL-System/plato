@@ -360,6 +360,31 @@ def test_validation_wrapper_retains_accumulation_and_checks_tail_gradients():
     assert model.weight.grad is None
 
 
+def test_fedmos_mnist_settings_learn_both_classes_in_alternating_batches(monkeypatch):
+    example = Path("examples/customized_client_training/fedmos")
+    monkeypatch.syspath_prepend(str(example))
+    from fedmos_trainer import Trainer
+
+    config = TomlConfigLoader(example / "fedmos_MNIST_lenet5.toml").load()
+    with configure_environment(config) as cfg:
+        # Two equally frequent classes in separate batches expose a persistent
+        # bias toward the first batch when the correction decays too slowly.
+        labels = torch.arange(2).repeat_interleave(cfg.trainer.batch_size)
+        inputs = torch.nn.functional.one_hot(labels).float() * 0.5
+        data = TensorDataset(inputs, labels)
+        model = torch.nn.Linear(2, 2)
+        with torch.no_grad():
+            model.weight.zero_()
+            model.bias.zero_()
+        trainer = Trainer(model=model)
+        trainer.train_model(
+            {**cfg.trainer, "run_id": "fedmos"},
+            data,
+            torch.utils.data.SequentialSampler(data),
+        )
+        assert torch.equal(model(inputs).argmax(1), labels)
+
+
 def test_fedmos_evaluates_previous_weights_on_current_batch_each_round(temp_config):
     from plato.trainers.strategies.algorithms.fedmos_strategy import (
         FedMosOptimizerStrategy,
