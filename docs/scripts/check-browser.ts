@@ -33,7 +33,7 @@ const SHOTS: Record<string, string> = {
   server: 'configuration/server/',
   asynchronous: 'methods/asynchronous/',
   math: 'methods/client-training/',
-  table: 'extend/servers/',
+  table: 'configuration/data/',
 };
 
 const problems: string[] = [];
@@ -191,19 +191,19 @@ async function use(context: BrowserContext, name: string, phone: boolean) {
   await page.goBack();
   await at(base, 'back');
 
-  await open('Extend Plato', 'Custom servers');
-  await at(`${base}extend/servers/`, 'the menu');
-  await page.locator('article a[href$="configuration/server/#staleness_bound"]').first().click();
-  await at(`${base}configuration/server/#staleness_bound`, 'a link in the text');
+  await open('Configuration', 'clients');
+  await at(`${base}configuration/clients/`, 'the menu');
+  await page.locator('article a[href$="configuration/server/#simulate_wall_time"]').first().click();
+  await at(`${base}configuration/server/#simulate_wall_time`, 'a link in the text');
   await page.waitForTimeout(300);
-  expect(await inView('staleness_bound'), 'the page is not at the anchor');
+  expect(await inView('simulate_wall_time'), 'the page is not at the anchor');
   await page.reload();
   await settle(page);
-  expect(await inView('staleness_bound'), 'reload loses the anchor');
+  expect(await inView('simulate_wall_time'), 'reload loses the anchor');
 
-  await page.goto(`${home}extend/servers#client-selection`);
-  await at(`${base}extend/servers/#client-selection`, 'a deep link');
-  expect(await inView('client-selection'), 'the anchor of a deep link is not in view');
+  await page.goto(`${home}configuration/data#test-data`);
+  await at(`${base}configuration/data/#test-data`, 'a deep link');
+  expect(await inView('test-data'), 'the anchor of a deep link is not in view');
 
   const search = async (words: string, result: string, path: string) => {
     if (phone)
