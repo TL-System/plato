@@ -9,14 +9,14 @@ This framework makes extensive use of object oriented subclassing with the help 
 
 ## Fast CI and full qualification
 
-Automatic CI uses Python 3.13 and one locked mandatory development environment:
+Automatic CI uses Python 3.14 and one locked mandatory development environment:
 
 ```sh
-uv sync --locked --python 3.13 --no-default-groups --group dev
-uv run --no-sync --python 3.13 python -m pytest tests --test-profile=mandatory \
+uv sync --locked --python 3.14 --no-default-groups --group dev
+uv run --no-sync --python 3.14 python -m pytest tests --test-profile=mandatory \
     -m "not runtime and not slow" -ra --durations=20
-uv run --no-sync --python 3.13 ruff check . --select I
-uv run --no-sync --python 3.13 ty check --output-format concise --error-on-warning
+uv run --no-sync --python 3.14 ruff check . --select I
+uv run --no-sync --python 3.14 ty check --output-format concise --error-on-warning
 ```
 
 The fast core retains in-process training, ordinary integration checks, profile
@@ -24,24 +24,26 @@ and import audits, and required DP/MPC checks. It excludes the runtime startup
 and containment partition and 35 reviewed cases that run actual spawned training
 workers or repeated subprocess training. Only those functions or their `spawn=True`
 parameters carry `slow`; the mixed tests' `spawn=False` cases remain automatic.
-Both Ruff and configured typing must pass. Typing retains the inherited optional
-unresolved-import policy; this does not certify every optional package API.
+Both Ruff and configured typing must pass. The project ignores ty’s
+`import-not-found` rule for optional dependencies. Check their APIs in the
+corresponding environment.
 
 Use **PyTorch Full Qualification** (`pytorch_qualification.yml`) from the Actions
 **Run workflow** menu before releases or when changing spawned training, startup,
-containment, or the optional CPU qualifications. It preserves fresh base and
-mandatory environments, the full non-runtime suite including slow cases, runtime
+containment, or the optional CPU qualifications. The Python version input defaults
+to 3.14. Select 3.13 to check the minimum supported version. Each run uses fresh
+base and mandatory environments, the full non-runtime suite including slow cases, runtime
 startup and containment tests, retained model-search checks, and real CPU
 Lighteval qualification with their exact artifact acceptance gates. The automatic
-**Python 3.13 / supported-default** check reports fast core validation. Docs/package
+**Python 3.14 / supported-default** check reports fast core validation. Docs/package
 and container checks also remain automatic; superseded pull-request runs cancel.
 
 The full core partitions remain available locally without excluding `slow`:
 
 ```sh
-uv run --no-sync --python 3.13 python -m pytest tests --test-profile=mandatory \
+uv run --no-sync --python 3.14 python -m pytest tests --test-profile=mandatory \
     -m "not runtime" -ra
-uv run --no-sync --python 3.13 python -m pytest tests --test-profile=mandatory \
+uv run --no-sync --python 3.14 python -m pytest tests --test-profile=mandatory \
     -m "runtime and not retained_model_search" -ra
 ```
 
@@ -64,7 +66,7 @@ MLX strategy interfaces and the LeNet-5/MNIST reference. Read
 trees, positional report associations, and checkpoint state have explicit
 contracts. Standard core test runs exclude native tests; use the guide's
 `tests/mlx_native --test-profile=mlx-native` command for full native qualification
-on Python 3.13 with CPU and Metal available.
+on Python 3.14 with CPU and Metal available.
 
 ## Configuration Parameters
 

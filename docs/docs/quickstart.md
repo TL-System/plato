@@ -2,11 +2,11 @@
 
 ## Running Plato Directly Using `uv`
 
-From the repository root, provision the locked Python 3.13 environment and run
+From the repository root, provision the locked Python 3.14 environment and run
 a reference workload on the CPU:
 
 ```bash
-uv sync --locked --python 3.13
+uv sync --locked --python 3.14
 uv run --locked python plato.py --config configs/MNIST/fedavg_lenet5.toml --cpu
 ```
 
@@ -45,7 +45,7 @@ type = "lighteval"
 install the optional evaluator stack first:
 
 ```bash
-uv sync --locked --python 3.13 --extra llm_eval
+uv sync --locked --python 3.14 --extra llm_eval
 uv run --locked --extra llm_eval python -m nltk.downloader punkt punkt_tab
 ```
 
@@ -80,10 +80,10 @@ and pretrained-model qualification.
 
 ## Using MLX as a Backend
 
-Run the native LeNet-5/MNIST FedAvg reference on Apple Silicon with Python 3.13:
+Run the native LeNet-5/MNIST FedAvg reference on Apple Silicon with Python 3.14:
 
 ```bash
-uv sync --python 3.13 --extra mlx
+uv sync --python 3.14 --extra mlx
 uv run --extra mlx python plato.py --config configs/MNIST/fedavg_lenet5_mlx.toml
 ```
 
@@ -95,8 +95,9 @@ explicit native qualification command.
 
 ## Running Plato in a Docker Container
 
-The supplied development image uses Ubuntu 24.04, CUDA 13.0.3 and managed Python
-3.13. It installs the locked base runtime dependencies into `/opt/plato/.venv`,
+The development image uses Ubuntu 24.04, CUDA 13.2.1 and managed Python 3.14.
+PyTorch installs its locked CUDA 13.2.2 runtime dependencies and cuDNN from
+Python wheels. The image installs the base runtime into `/opt/plato/.venv`,
 with Python itself under `/opt/plato/python`. Both locations sit outside the
 checkout mount at `/root/plato`, so mounting your source does not hide the
 container's interpreter or environment. Optional extras and development tools
@@ -131,7 +132,7 @@ Build from the checkout you intend to mount. If its dependency lock changes,
 rebuild the image or run a locked sync inside the container before using it:
 
 ```bash
-uv sync --locked --python 3.13 --no-default-groups
+uv sync --locked --python 3.14 --no-default-groups
 ```
 
 For an optional workload, add its compatible extra to the sync and subsequent

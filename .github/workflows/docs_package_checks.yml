@@ -42,14 +42,15 @@ jobs:
           subprocess.run(["sudo", "apt-get", "install", "-y", "zsh"], check=True)
 
       - name: Set up Python
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.13"
+          python-version: "3.14"
+          check-latest: true
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "0.12.22"
+          version: "0.14.0"
 
       - name: Record docs provenance and validate build configuration
         run: |
@@ -67,7 +68,7 @@ jobs:
           assert configuration["build"]["base"] == "."
           assert configuration["build"]["publish"] == "docs/site"
           assert configuration["build"]["command"] == "./docs/build.sh"
-          assert configuration["build"]["environment"]["PYTHON_VERSION"] == "3.13"
+          assert configuration["build"]["environment"]["PYTHON_VERSION"] == "3.14"
           PY
 
       - name: Build strict docs and verify locked requirements parity
@@ -80,7 +81,7 @@ jobs:
 
       - name: Upload docs and package evidence
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: docs-package-${{ github.sha }}
           path: ci-artifacts

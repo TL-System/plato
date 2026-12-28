@@ -42,7 +42,7 @@ The four experiments below remain in `examples/outdated/`. Their 20 source and
 configuration files are listed individually so that an entrypoint, helper module
 or model definition is not mistaken for an independently supported example.
 The notes describe inspected source, not successful execution on current Python
-3.13 dependencies. These files do not pin a complete working historical
+3.14 dependencies. These files do not pin a complete working historical
 environment; dependency versions and the matching Plato checkout must be
 established separately before attempting a restoration.
 
@@ -164,5 +164,5 @@ These are research references, not recommended current strategy templates.
 Start new client extensions from the active examples in the
 [client reference](../references/clients.md). Preserved lockfiles and captured
 source hashes establish provenance, not successful execution on current
-Python 3.13 dependencies. External datasets, checkpoints, and toolchains may
+Python 3.14 dependencies. External datasets, checkpoints, and toolchains may
 need separate historical versions; unknown upstream revisions remain unknown.

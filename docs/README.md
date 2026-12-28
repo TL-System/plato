@@ -1,18 +1,18 @@
 # Building and previewing the documentation
 
-Run commands from the repository root with Python 3.13 and uv available.
+Run commands from the repository root with Python 3.14 and uv available.
 The [installation guide](docs/install.md#building-the-documentation) describes
 the locked docs environment and its configurable paths.
 
 Build the static website:
 
 ```bash
-PLATO_DOCS_PYTHON="$(uv python find 3.13)" ./docs/build.sh
+PLATO_DOCS_PYTHON="$(uv python find 3.14)" ./docs/build.sh
 ```
 
 The build script provisions `.venv-docs` from the root lockfile, checks dependency
 parity, and runs MkDocs in strict mode. The HTML output is in `docs/site`.
-It provisions `.venv-docs-bootstrap` only if uv 0.12.22 is not already available.
+It provisions `.venv-docs-bootstrap` only if uv 0.14.0 is not already available.
 
 After a successful build, preview edits with the provisioned docs interpreter:
 

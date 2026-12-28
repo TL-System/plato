@@ -163,7 +163,7 @@ Provision the locked extra, test dependencies, and the exact required NLTK
 resources before running the complete optional suite:
 
 ```bash
-uv sync --locked --python 3.13 --extra llm_eval --group test
+uv sync --locked --python 3.14 --extra llm_eval --group test
 uv run --locked --extra llm_eval python -m nltk.downloader punkt punkt_tab
 uv run --locked --extra llm_eval --group test python -m pytest tests/llm_eval --test-profile=llm-eval -ra
 ```
@@ -196,7 +196,7 @@ Existing unit tests in `tests/evaluators` remain core tests and do not establish
 actual Lighteval runtime qualification.
 
 The real runtime regression fixtures use a tiny local GPT-2 model, local parquet
-tasks, and controlled one-token generation on CPU with Python 3.13. They exercise
+tasks, and controlled one-token generation on CPU with Python 3.14. They exercise
 the actual registry, runner, Pipeline, metrics, cache freshness, and cleanup.
 Their scores demonstrate regression behavior, not public benchmark accuracy,
 performance, downloaded Hub-model quality, GPU, or distributed qualification.

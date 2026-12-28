@@ -324,3 +324,24 @@ def test_impossible_shamir_coefficient_pool_is_bounded_before_persistence(tmp_pa
         pytest.fail("Public Shamir process entered but exceeded 12-second deadline")
     assert result.returncode == 0, result.stdout + result.stderr
     assert "Rejected before persistence" in result.stdout
+
+
+@pytest.mark.parametrize("scheme", ["additive", "shamir"])
+def test_mnist_mpc_client_payload_decodes_on_server(tmp_path, scheme):
+    from pathlib import Path
+
+    from plato.config import TomlConfigLoader
+    from plato.processors import registry
+    from tests.integration.utils import configure_environment
+
+    path = Path(__file__).parents[2] / f"configs/MNIST/fedavg_lenet5_mpc_{scheme}.toml"
+    config = TomlConfigLoader(path).load()
+    with configure_environment(config, runtime_root=tmp_path):
+        store = RoundInfoStore(storage_dir=str(tmp_path))
+        store.initialise_round(1, [1, 2, 3])
+        store.record_client_samples(1, 2, round_number=1)
+        outbound, _ = registry.get("Client", client_id=1, round_store=store)
+        _, inbound = registry.get("Server")
+        encoded = outbound.process({"w": torch.tensor([0.5])})
+        decoded = inbound.process(encoded)
+        assert torch.isfinite(decoded["w"]).all()

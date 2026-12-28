@@ -84,6 +84,10 @@
     - `mpc_model_encrypt_additive` Encrypts model parameters using additive secret sharing for MPC.
     - `mpc_model_encrypt_shamir` Encrypts model parameters using Shamir secret sharing for MPC (adds misbehaving-client detection).
 
+    When the last processor is an MPC encryption step, Plato appends
+    `safetensor_encode` unless already configured. The default server decoder
+    expects these bytes.
+
 !!! example "mpc_debug_artifacts"
     When set to `true`, raw and encrypted client payloads are dumped to `mpc_data/` for inspection. Defaults to `false`.
 

@@ -809,8 +809,8 @@ class Server(fedunlearning_server.Server):
                 ]
             )
 
-        training_time_np_matrix = numpy.matrix(training_anchor_distances)
-        similarity_np_matrix = numpy.matrix(similarity_anchor_distances)
+        training_time_np_matrix = numpy.asarray(training_anchor_distances)
+        similarity_np_matrix = numpy.asarray(similarity_anchor_distances)
 
         # Use scaler to tune the weight of training time and similarity on opt problem.
         # The range of original training time is 0 - 30, similarity is 0 - 1.
@@ -821,10 +821,6 @@ class Server(fedunlearning_server.Server):
 
         training_time_matrix = training_time_np_matrix * training_time_scaler
         similarity_matrix = similarity_np_matrix * similarity_scaler
-
-        # Transfer numpy.matrix to cvxopt.matrix for indexing.
-        training_time_matrix = matrix(training_time_matrix)
-        similarity_matrix = matrix(similarity_matrix)
 
         l2_list = []
 

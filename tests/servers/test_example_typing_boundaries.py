@@ -4,6 +4,7 @@ import asyncio
 import importlib.util
 import sys
 import tomllib
+from collections import OrderedDict
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from unittest.mock import AsyncMock
@@ -26,6 +27,22 @@ def load_module(name, path):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def test_patched_module_keeps_torch_parameter_iteration(monkeypatch):
+    monkeypatch.setattr(torch.backends.cudnn, "benchmark", False)
+    modules = load_module(
+        "dlg_modules", EXAMPLES / "gradient_leakage_attacks/utils/modules.py"
+    )
+    layer = torch.nn.Linear(2, 1)
+    model = modules.PatchedModule(layer)
+    assert list(model.parameters()) == list(layer.parameters())
+    inputs = torch.ones(1, 2)
+    external = OrderedDict(
+        (name, torch.zeros_like(p)) for name, p in model.parameter_dict.items()
+    )
+    torch.testing.assert_close(model(inputs, external), torch.zeros(1, 1))
+    torch.testing.assert_close(model(inputs), layer(inputs))
 
 
 @pytest.fixture
@@ -224,6 +241,7 @@ def test_knot_rejects_empty_population_and_zero_clusters(knot_module):
         server._convert_to_solver({1: 1.0, 2: 2.0})
 
 
+@pytest.mark.filterwarnings("error::PendingDeprecationWarning")
 def test_knot_numeric_conversion_preserves_distance_matrix(knot_module):
     server = knot_server(knot_module)
     actual = server._convert_to_solver({1: np.float64(1), 2: np.float64(3)})

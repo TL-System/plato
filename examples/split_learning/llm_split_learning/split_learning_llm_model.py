@@ -2,13 +2,14 @@
 Obtain LLM models from HuggingFace, specifically designed for split learning.
 """
 
-from typing import Any, Union, cast
+from typing import Union, cast
 
 import torch
 from peft import LoraConfig, get_peft_model
 from transformers import AutoConfig, AutoModelForCausalLM
 
 from plato.config import Config
+from plato.utils.huggingface import pretrained_kwargs
 
 
 def get_lora_model(model):
@@ -41,28 +42,22 @@ class BaseModel(torch.nn.Module):
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
         self.model_name = Config().trainer.model_name
-        use_auth_token = None
-        if hasattr(Config().parameters, "huggingface_token"):
-            use_auth_token = Config().parameters.huggingface_token
-        config_kwargs = {
-            "cache_dir": None,
-            "revision": "main",
-            "use_auth_token": use_auth_token,
-        }
-
-        self.config = AutoConfig.from_pretrained(self.model_name, **config_kwargs)
-
-        base_model = AutoModelForCausalLM.from_pretrained(
-            self.model_name,
-            config=self.config,
-            cache_dir=Config().params["model_path"] + "/huggingface",
-            token=use_auth_token,
+        self.config = AutoConfig.from_pretrained(
+            self.model_name, **pretrained_kwargs(revision="main", cache_dir=None)
         )
-        base_model_for_loss = cast(Any, base_model)
-        if hasattr(base_model_for_loss, "loss_type"):
-            base_model_for_loss.loss_type = "ForCausalLM"
-        self.base_model = base_model
+        self.base_model = self._load_model()
         self.cut_layer = Config().parameters.model.cut_layer
+
+    def _load_model(self):
+        kwargs = pretrained_kwargs(
+            revision="main", cache_dir=Config().params["model_path"] + "/huggingface"
+        )
+        model = AutoModelForCausalLM.from_pretrained(
+            self.model_name, config=self.config, use_kernels=False, **kwargs
+        )
+        if hasattr(model, "loss_type"):
+            model.loss_type = "ForCausalLM"
+        return model
 
     def get_input_embeddings(self):
         """
@@ -135,15 +130,7 @@ class ServerModel(BaseModel):
         # The first copy of the model is the whole model which is used for test.
         # The second copy of the model only contains the layers on the server
         # used for training.
-        server_model = AutoModelForCausalLM.from_pretrained(
-            self.model_name,
-            config=self.config,
-            cache_dir=Config().params["model_path"] + "/huggingface",
-        )
-        server_model_for_loss = cast(Any, server_model)
-        if hasattr(server_model_for_loss, "loss_type"):
-            server_model_for_loss.loss_type = "ForCausalLM"
-        self.server_model = server_model
+        self.server_model = self._load_model()
         transformer_module = get_module(
             self.base_model,
             Config().parameters.model.transformer_module_name.split("."),

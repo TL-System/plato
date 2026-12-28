@@ -8,7 +8,7 @@ to implement SMoG-specific functionality (momentum updates and memory bank manag
 import os
 
 import torch
-from lightly.loss.memory_bank import MemoryBankModule
+from lightly.models.modules.memory_bank import MemoryBankModule
 from lightly.models.utils import update_momentum
 from lightly.utils.scheduler import cosine_schedule
 
@@ -45,7 +45,10 @@ class SMoGCallback(TrainerCallback):
             else 300
         )
         self.memory_bank = MemoryBankModule(
-            size=self.reset_interval * Config().trainer.batch_size
+            size=(
+                self.reset_interval * Config().trainer.batch_size,
+                Config().trainer.projection_out_dim,
+            )
         )
 
     def on_train_run_start(self, trainer, config, **kwargs):

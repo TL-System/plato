@@ -170,6 +170,19 @@ class TD3Critic(nn.Module):
         return q1
 
 
+def _run_lstm(layer: nn.LSTM, inputs, hidden):
+    layer.flatten_parameters()
+    if not torch.is_grad_enabled() and layer.weight_ih_l0.is_cpu:
+        batch_size = (
+            inputs.size(0) if torch.is_tensor(inputs) else inputs.batch_sizes[0]
+        )
+        if batch_size == 1:
+            # PyTorch 2.16's oneDNN LSTM fails on single-sample Arm CPU inference.
+            with torch.backends.mkldnn.flags(enabled=False, allow_tf32=None):
+                return layer(inputs, hidden)
+    return layer(inputs, hidden)
+
+
 class RNNActor(nn.Module):
     def __init__(self, state_dim, action_dim, hidden_size, max_action):
         super().__init__()
@@ -189,8 +202,7 @@ class RNNActor(nn.Module):
             state = pack_padded_sequence(
                 padded, lengths=lens, batch_first=True, enforce_sorted=False
             )
-        self.l1.flatten_parameters()
-        a, h = self.l1(state, hidden)
+        a, h = _run_lstm(self.l1, state, hidden)
 
         # mini-batch update
         if hasattr(Config().server, "synchronous") and not Config().server.synchronous:
@@ -245,10 +257,8 @@ class RNNCritic(nn.Module):
             sa = pack_padded_sequence(
                 sa, lengths=lens, batch_first=True, enforce_sorted=False
             )
-        self.l1.flatten_parameters()
-        self.l4.flatten_parameters()
-        q1, hidden1 = self.l1(sa, hidden1)
-        q2, hidden2 = self.l4(sa, hidden2)
+        q1, _ = _run_lstm(self.l1, sa, hidden1)
+        q2, _ = _run_lstm(self.l4, sa, hidden2)
 
         if hasattr(Config().server, "synchronous") and not Config().server.synchronous:
             q1, _ = pad_packed_sequence(
@@ -282,8 +292,7 @@ class RNNCritic(nn.Module):
             sa = pack_padded_sequence(
                 sa, lengths=lens, batch_first=True, enforce_sorted=False
             )
-        self.l1.flatten_parameters()
-        q1, hidden1 = self.l1(sa, hidden1)
+        q1, _ = _run_lstm(self.l1, sa, hidden1)
 
         if hasattr(Config().server, "synchronous") and not Config().server.synchronous:
             q1, _ = pad_packed_sequence(

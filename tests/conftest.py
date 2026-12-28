@@ -193,10 +193,11 @@ def _eval_prerequisites() -> None:
         nltk = importlib.import_module("nltk")
         importlib.import_module("langdetect")
         for name, specifier in (
-            ("lighteval", "==0.13.0"),
-            ("langdetect", ">=1.0.9,<2"),
-            ("xxhash", ">=3.8.1,<4"),
-            ("nltk", "==3.10.3"),
+            ("lighteval", ">=0.13.0"),
+            ("huggingface-hub", ">=1.33.0,<2"),
+            ("langdetect", ">=1.0.9"),
+            ("xxhash", ">=3.8.2,<4"),
+            ("nltk", "==3.10.4"),
         ):
             version = importlib.metadata.version(name)
             if version not in SpecifierSet(specifier):

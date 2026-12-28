@@ -37,16 +37,7 @@ class PatchedModule(torch.nn.Module):
         """Init with network."""
         super().__init__()
         self.net = net
-        self._parameters_dict: ParameterDict = OrderedDict(net.named_parameters())
-
-    @property
-    def parameters(self) -> ParameterDict:
-        """External parameters tracked for patched updates."""
-        return self._parameters_dict
-
-    @parameters.setter
-    def parameters(self, value: ParameterDict) -> None:
-        self._parameters_dict = value
+        self.parameter_dict: ParameterDict = OrderedDict(net.named_parameters())
 
     def forward(
         self, inputs: torch.Tensor, parameters: ParameterDict | None = None
