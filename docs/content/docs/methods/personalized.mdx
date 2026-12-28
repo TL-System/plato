@@ -1,6 +1,549 @@
 ---
 title: "Personalized learning"
-description: "Methods that give each client a model of its own."
+description: "Train a model for each client instead of one model for all."
 ---
 
-{/* to be written */}
+When the clients have very different data, one global model can be good on average and bad for
+many of them. With the methods on this page, each client gets a model that fits its own data
+and still learns from the others. After this page, you can choose a method, run it, and read
+the accuracy of the clients.
+
+| Method | Idea | When to use it |
+| --- | --- | --- |
+| [FedAvg with fine-tuning](#fedavg-with-fine-tuning) | Train with FedAvg, then continue on each client | You need a baseline |
+| [FedPer](#fedper) | Private last layers, all layers train together | You want the simplest split of the model |
+| [FedRep](#fedrep) | Private last layers, trained in turn with the rest | The clients have different classes but similar images |
+| [FedBABU](#fedbabu) | The last layers train only at the end | You want to study what the shared layers learn |
+| [LG-FedAvg](#lg-fedavg) | Private first layers, shared last layers | The inputs of the clients differ |
+| [Ditto](#ditto) | A second, private model close to the shared one | You want one setting between private and shared |
+| [APFL](#apfl) | Mix the outputs of a private and a shared model | Each client should find its own mix |
+| [FedALA](#fedala) | Learn how much of the global model to take | New clients join often, and only the start of a round may change |
+| [pFedGraph](#pfedgraph) | The server averages each client with similar clients | There are groups of similar clients |
+| [Per-FedAvg](#per-fedavg) | Train a start that adapts in a few steps | Clients can only train briefly at the end |
+| [Hermes](#hermes) | Each client keeps the channels that matter to it | You also want smaller models |
+
+The self-supervised methods on [the next page](/methods/self-supervised) personalize too, but
+they learn their shared layers without labels.
+
+## The final round
+
+FedALA and pFedGraph have no final round: they give each client its own model in every round. The
+other methods on this page use `algorithm.type = "fedavg_personalized"` and add one round after
+`trainer.rounds`. In this round, the server selects every client once, also those that no
+earlier round selected. Each client makes its own model and tests it.
+
+The server reports the average accuracy of all clients, as `Average client accuracy` in its
+log and in the last line of the [results file](/configuration/results). It reports this also
+with `server.do_test = true`. `trainer.target_accuracy` does not end the regular rounds early.
+
+- The final round does not change the global model. The model that the server saves is that of
+  the last regular round.
+- A client that takes part for the first time starts from the last global model. Its private
+  layers start from the server's initial values.
+- A simulation trains the clients one after the other, with the usual number of processes. With
+  clients on [separate machines](/guides/separate-machines), every connected client takes part.
+- With asynchronous training, the server first waits for the clients that are still training,
+  and drops their updates.
+- The server holds the updates of all clients in memory until the round ends. One update of
+  ResNet-18 has 43 MB, so 100 clients need at least 4.3 GB.
+
+To keep some clients out of the regular rounds and see how new clients do, set
+[`algorithm.personalization.participating_client_ratio`](/configuration/algorithm#personalization.participating_client_ratio).
+
+## Shared and private layers
+
+FedPer, FedRep, FedBABU and LG-FedAvg divide the model into shared and private layers. Their
+config files name both:
+
+```toml title="fedrep_CIFAR10_resnet18.toml"
+[algorithm]
+type = "fedavg_personalized"
+global_layer_names = ["conv1", "bn1", "layer1", "layer2", "layer3", "layer4"]
+local_layer_names = ["linear"]
+```
+
+`local_layer_names` decides what stays on the client, and `global_layer_names` decides what
+trains when. [The algorithm settings](/configuration/algorithm#local_layer_names) explain how
+the names are matched. When you change the model, change both lists. Plato checks the names in
+`local_layer_names` only. A layer that is in neither list is sent to the server and always
+trains, and there is no message.
+
+## What the client keeps
+
+Private layers never leave the client: they are missing from every update, also in the final
+round. The server averages the other layers. It keeps its own initial values for the missing
+ones, so that it can send a full model to a new client. A client that returns puts its saved
+layers over the model that it receives.
+
+Each client saves its private state in `<model_path>/private/<session ID>/<method>/`:
+
+| Method | Private state |
+| --- | --- |
+| FedPer, FedRep, FedBABU, LG-FedAvg | The private layers |
+| Ditto | The private model |
+| APFL | The private model and the mixing weight |
+| FedALA | The last local model and the mixing weights |
+| Hermes | The pruning masks |
+| [SCAFFOLD](/methods/client-training#scaffold) | The client's correction |
+| [FedSCR](/methods/pruning#fedscr) | The changes that were left out |
+| [MaskCrypt](/methods/homomorphic-encryption#maskcrypt) | An estimate of the weights that the server has seen |
+| [SimCLR, BYOL, FedEMA](/methods/self-supervised) | The classifiers of the final round |
+| Any method with [`trainer.preserve_optimizer_state`](/configuration/trainer#preserve_optimizer_state) | The state of the optimizer |
+
+Every new run has a new [session ID](/configuration/server) and starts without private state,
+even in the same folder. To continue a run, keep the server's checkpoints and the model folder
+of each client, and start the server with `--resume`. When you do not need to continue a run,
+you can delete its folder `private/<session ID>/`.
+
+Private layers do not work with [homomorphic encryption](/methods/homomorphic-encryption),
+which needs the full model from every client.
+
+## FedAvg with fine-tuning
+
+The clients train one global model with FedAvg. In the final round, each client continues to
+train it on its own data. Use this as the baseline for the other methods. There is no paper to
+cite for it, and it has no settings of its own.
+
+<MethodInfo
+  code="examples/personalized_fl/fedavg_finetune"
+  settings="algorithm.type, algorithm.personalization.participating_client_ratio"
+>
+
+```bash
+uv run examples/personalized_fl/fedavg_finetune/fedavg_finetune.py -c examples/personalized_fl/configs/fedavg_finetune_CIFAR10_resnet18.toml
+```
+
+</MethodInfo>
+
+This config file and those of the methods below train ResNet-18 on CIFAR-10 for five rounds,
+with two of ten clients in each round and five epochs. Only FedALA and pFedGraph use another
+model and data set.
+
+## FedPer
+
+The clients share the first layers and keep the last layers. In regular rounds, each client
+trains all layers together. In the final round, the shared layers are frozen and only the
+private layers train.
+
+<MethodInfo
+  code="examples/personalized_fl/fedper"
+  paper="M. G. Arivazhagan et al. Federated Learning with Personalization Layers. arXiv 2019"
+  link="https://arxiv.org/abs/1912.00818"
+  settings="algorithm.global_layer_names, algorithm.local_layer_names"
+>
+
+```bash
+uv run examples/personalized_fl/fedper/fedper.py -c examples/personalized_fl/configs/fedper_CIFAR10_resnet18.toml
+```
+
+</MethodInfo>
+
+**Limits.** FedPer needs `global_layer_names`, but it also starts without
+`local_layer_names`. Then the clients send all layers, and nothing is private.
+
+## FedRep
+
+FedRep learns a shared representation and a private head. In a regular round, each client
+first trains only its private layers and then only the shared layers. In the final round, only
+the private layers train. Use it when the clients have different labels but a common structure
+in their inputs.
+
+<MethodInfo
+  code="examples/personalized_fl/fedrep"
+  paper="L. Collins et al. Exploiting Shared Representations for Personalized Federated Learning. ICML 2021"
+  link="http://proceedings.mlr.press/v139/collins21a/collins21a.pdf"
+  settings="algorithm.global_layer_names, algorithm.local_layer_names, algorithm.personalization.epochs, trainer.epochs"
+>
+
+```bash
+uv run examples/personalized_fl/fedrep/fedrep.py -c examples/personalized_fl/configs/fedrep_CIFAR10_resnet18.toml
+```
+
+</MethodInfo>
+
+<Setting name="algorithm.local_epochs" type="integer" default="1">
+
+The number of epochs at the start of a regular round that train only the private layers. The
+remaining epochs of `trainer.epochs` train only the shared layers, so `trainer.epochs` must be
+larger than this value. Otherwise, the shared layers never train.
+
+</Setting>
+
+For another number of epochs in the final round, set `algorithm.personalization.epochs`.
+
+**Differences from the paper.** The example trains the private layers for one epoch and the
+shared layers for four. The paper trains the private layers for ten epochs and the shared
+layers for one or five. To follow the paper, set `local_epochs = 10` and `trainer.epochs = 11`
+or `15`.
+
+## FedBABU
+
+FedBABU keeps the private last layers frozen at their initial values in all regular rounds, so
+the clients train only the shared layers. In the final round, each client trains only its last
+layers. Use it to separate what the shared layers learn from what the last layers learn.
+
+<MethodInfo
+  code="examples/personalized_fl/fedbabu"
+  paper="J. Oh et al. FedBABU: Towards Enhanced Representation for Federated Image Classification. ICLR 2022"
+  link="https://openreview.net/forum?id=HuaYQfggn5u"
+  settings="algorithm.global_layer_names, algorithm.local_layer_names"
+>
+
+```bash
+uv run examples/personalized_fl/fedbabu/fedbabu.py -c examples/personalized_fl/configs/fedbabu_CIFAR10_resnet18.toml
+```
+
+</MethodInfo>
+
+## LG-FedAvg
+
+LG-FedAvg is the reverse of FedPer: in the example, the clients keep the first layers of
+ResNet-18 and share only the last layer. Each batch makes two steps of the optimizer, one for
+the private layers and one for the shared layers. The updates are small, because most of the
+model stays on the client.
+
+<MethodInfo
+  code="examples/personalized_fl/lgfedavg"
+  paper="P. P. Liang et al. Think Locally, Act Globally: Federated Learning with Local and Global Representations. NeurIPS Workshop 2019"
+  link="https://arxiv.org/abs/2001.01523"
+  settings="algorithm.global_layer_names, algorithm.local_layer_names"
+>
+
+```bash
+uv run examples/personalized_fl/lgfedavg/lgfedavg.py -c examples/personalized_fl/configs/lgfedavg_CIFAR10_resnet18.toml
+```
+
+</MethodInfo>
+
+<Setting name="algorithm.train_local_first" type="true or false" default="true">
+
+With `true`, each batch trains the private layers before the shared layers. With `false`, the
+shared layers are first.
+
+</Setting>
+
+**Differences from the paper.** The paper computes the output of the model once for each batch.
+Plato computes it again before the second step, so the second step already sees the new private
+layers, and a batch takes longer.
+
+## Ditto
+
+Each client trains two models: the shared model, as in FedAvg, and a private model. After each
+step, the private model moves a little toward the shared weights that the client received at the
+start of the round. Use it when you want one setting that goes from separate training to one
+shared model.
+
+<MethodInfo
+  code="examples/personalized_fl/ditto"
+  paper="T. Li et al. Ditto: Fair and Robust Federated Learning Through Personalization. ICML 2021"
+  link="https://proceedings.mlr.press/v139/li21h.html"
+  settings="trainer.epochs, trainer.optimizer, trainer.loss_criterion, parameters.optimizer"
+>
+
+```bash
+uv run examples/personalized_fl/ditto/ditto.py -c examples/personalized_fl/configs/ditto_CIFAR10_resnet18.toml
+```
+
+</MethodInfo>
+
+<Setting name="algorithm.ditto_lambda" type="number, 0 or larger" default="0.1">
+
+How strongly the private model is held close to the shared weights. Each private step removes
+the learning rate times this value of the difference. With 0, the private model trains on its
+own. The example uses 1.0.
+
+</Setting>
+
+<Setting name="algorithm.personalization_epochs" type="integer" default="same as `trainer.epochs`">
+
+The number of epochs that the private model trains in each round, in addition to the epochs of
+the shared model.
+
+</Setting>
+
+In regular rounds, the reported accuracy is that of the trained shared model. In the final
+round, it is that of the private model.
+
+**Differences from the paper.** The paper does not say where the private model starts. In Plato,
+it starts from the model that the client receives when it first takes part. In the authors' code,
+it starts from the initial model of the run. Results can differ for clients that take part late.
+
+**Limits.** The optimizer of the private model starts new in every round, and the learning rate
+schedule does not change it.
+
+## APFL
+
+Each client trains the shared model $w$ and a private model $v$. For an input $x$, it uses the
+mixed output $\alpha\,v(x) + (1 - \alpha)\,w(x)$, both to train the private model and to test. The
+server only receives the shared model. Use it when the clients differ in how much they profit
+from the others, because each client can learn its own $\alpha$.
+
+<MethodInfo
+  code="examples/personalized_fl/apfl"
+  paper="Y. Deng et al. Adaptive Personalized Federated Learning. arXiv 2020"
+  link="https://arxiv.org/abs/2003.13461"
+  settings="trainer.optimizer, parameters.optimizer"
+>
+
+```bash
+uv run examples/personalized_fl/apfl/apfl.py -c examples/personalized_fl/configs/apfl_CIFAR10_resnet18.toml
+```
+
+</MethodInfo>
+
+<Setting name="algorithm.alpha" type="number from 0 to 1" default="0.5">
+
+The first value of $\alpha$. With 1, a client uses only its private model. The example uses 0.75.
+
+</Setting>
+
+<Setting name="algorithm.adaptive_alpha" type="true or false" default="true">
+
+Each client changes its $\alpha$ once in every round, with the first batch and the learning rate
+of the shared model. A small penalty pulls $\alpha$ toward 0. With `false`, $\alpha$ stays at its
+first value.
+
+</Setting>
+
+The private model starts as a copy of the model that the client receives when it first takes
+part.
+
+**Differences from the paper.** The start of the private model follows the paper's rule for new
+clients (Section 7, equation 17). The authors' code copies the initial model of the run instead.
+
+**Limits.** The private model has its own optimizer, and the learning rate schedule does not
+change it.
+
+## FedALA
+
+Before each local training, a client mixes the new global model with its own last model. It
+learns the mixing weights on a part of its data, one weight for each number in the chosen layers.
+Then it trains the mixed model as in FedAvg. Use it when you want to change only the start of a
+round.
+
+<MethodInfo
+  code="examples/personalized_fl/fedala"
+  paper="J. Zhang et al. FedALA: Adaptive Local Aggregation for Personalized Federated Learning. AAAI 2023"
+  link="https://arxiv.org/abs/2212.01197"
+  settings="clients.do_test, trainer.loss_criterion"
+>
+
+```bash
+uv run examples/personalized_fl/fedala/fedala.py -c examples/personalized_fl/configs/fedala_MNIST_lenet5.toml
+```
+
+</MethodInfo>
+
+The example trains LeNet-5 on MNIST, with 10 of 1,000 clients in each round. The server reports
+the accuracy of the global model, not that of the clients. For the clients' accuracy, set
+`clients.do_test = true` and `server.do_test = false`.
+
+<Setting name="algorithm.layer_idx" type="integer" default="0">
+
+How many parameter tensors to mix, counted from the end of the model. The others come from the
+global model. With 0, all are mixed. The example uses 2, the weight and the bias of the last
+layer, as in the paper.
+
+</Setting>
+
+<Setting name="algorithm.rand_percent" type="number, percent" default="80">
+
+The share of the client's samples that it uses to learn the mixing weights.
+
+</Setting>
+
+<Setting name="algorithm.eta" type="number" default="1.0">
+
+The learning rate of the mixing weights.
+
+</Setting>
+
+<Setting name="algorithm.ala_batch_size" type="integer" default="same as `trainer.batch_size`">
+
+The batch size for learning the mixing weights.
+
+</Setting>
+
+<Setting name="algorithm.max_ala_epochs" type="integer" default="20">
+
+The most epochs for learning the mixing weights when a client mixes for the first time. Later, it
+uses one epoch.
+
+</Setting>
+
+<Setting name="algorithm.num_pre_loss" type="integer" default="10">
+
+How many of the last losses the client looks at to end the first mixing early.
+
+</Setting>
+
+<Setting name="algorithm.threshold" type="number" default="0.1">
+
+The first mixing ends when the standard deviation of the last `num_pre_loss` losses is below this
+value.
+
+</Setting>
+
+A client that takes part for the first time has no model of its own and starts from the global
+model. The running statistics of batch normalization come from the client's own last model.
+
+## pFedGraph
+
+The server compares the clients by how their models moved, and builds a graph of who should learn
+from whom. Each client gets its own average, in which similar clients and clients with many samples
+count more. Use it when you expect groups of similar clients.
+
+pFedGraph is part of Plato itself and has no example folder. Copy a FedAvg config file and change
+three lines in the copy.
+
+```bash
+cp configs/MNIST/fedavg_lenet5.toml configs/MNIST/pfedgraph_lenet5.toml
+```
+
+```toml title="Changes in configs/MNIST/pfedgraph_lenet5.toml"
+[server]
+type = "pfedgraph"     # add this line
+
+[trainer]
+type = "pfedgraph"     # instead of "basic"
+
+[algorithm]
+type = "pfedgraph"     # instead of "fedavg"
+```
+
+<MethodInfo
+  code="plato/servers/pfedgraph.py"
+  paper="R. Ye et al. Personalized Federated Learning with Inferred Collaboration Graphs. ICML 2023"
+  link="https://proceedings.mlr.press/v202/ye23b.html"
+  settings="server.type, trainer.type, algorithm.type"
+>
+
+```bash
+uv run plato.py -c configs/MNIST/pfedgraph_lenet5.toml
+```
+
+</MethodInfo>
+
+`server.type` alone turns on the graph. The other two lines add a term to the loss of the clients
+that keeps each client close to the model that it received.
+
+<Setting name="algorithm.pfedgraph_alpha" type="number above 0" default="0.8">
+
+A larger value makes the similarity count less, so that the average comes closer to that of FedAvg.
+
+</Setting>
+
+<Setting name="algorithm.pfedgraph_lambda" type="number" default="0.01">
+
+The weight of the extra term in the loss of the clients, with `trainer.type = "pfedgraph"`.
+
+</Setting>
+
+<Setting name="algorithm.pfedgraph_similarity_metric" type="text" default="all" values="all, fc">
+
+Which layers the server compares. `fc` takes only the layers with `fc` in their name. If there is
+no such layer, the server compares all.
+
+</Setting>
+
+<Setting name="algorithm.pfedgraph_similarity_layers" type="list of names" default="none">
+
+Compares only the layers whose names contain one of these texts. It replaces
+`pfedgraph_similarity_metric`.
+
+</Setting>
+
+The similarity is the cosine between the movements of two clients, measured from the initial model
+of the run. The server compares only the clients of one round with each other. The global model that
+the server tests and saves is the average of the personal models of the round, weighted by the
+number of samples. A client gets this global model on its first visit, and its own personal model
+from the round of its last visit on later ones.
+
+## Per-FedAvg
+
+Per-FedAvg trains a start from which each client can adapt in a few steps. Each training step uses
+two batches: a trial step with the first batch, and then the gradient at the trial weights with the
+second. This gradient changes the weights from before the trial step. Use it when clients can only
+train briefly in the final round.
+
+<MethodInfo
+  code="examples/personalized_fl/perfedavg"
+  paper="A. Fallah et al. Personalized Federated Learning with Theoretical Guarantees: A Model-Agnostic Meta-Learning Approach. NeurIPS 2020"
+  link="https://proceedings.neurips.cc/paper/2020/hash/24389bfe4fe2eba8bf9aa9203a44cdad-Abstract.html"
+  settings="trainer.optimizer, parameters.optimizer"
+>
+
+```bash
+uv run examples/personalized_fl/perfedavg/perfedavg.py -c examples/personalized_fl/configs/perfedavg_CIFAR10_resnet18.toml
+```
+
+</MethodInfo>
+
+<Setting name="algorithm.alpha" type="number" required>
+
+The size of the trial step. The example uses 0.01.
+
+</Setting>
+
+<Setting name="algorithm.beta" type="number" required>
+
+The learning rate of the real step. In regular rounds, it replaces `lr` of the optimizer. The
+example uses 0.001.
+
+</Setting>
+
+In the final round, each client trains in the normal way with the optimizer's own `lr`.
+
+**Differences from the paper.** Plato leaves out the second derivatives. This is the version
+that the paper calls Per-FedAvg (FO).
+
+**Limits.** A learning rate schedule has no effect in regular rounds, because `beta` replaces the
+learning rate.
+
+## Hermes
+
+Each client prunes the channels with the smallest weights once its model is accurate enough. It
+sends its model and a mask of what it kept. The server averages a weight only if every client of
+the round kept it. Otherwise, each client keeps its own value. Biases and other parameters without a
+mask are averaged as in FedAvg.
+
+<MethodInfo
+  code="examples/personalized_fl/hermes"
+  paper="A. Li et al. Hermes: An Efficient Federated Learning Framework for Heterogeneous Mobile Clients. MobiCom 2021"
+  link="https://doi.org/10.1145/3447993.3483278"
+  settings="clients.do_test, clients.per_round"
+>
+
+```bash
+uv run examples/personalized_fl/hermes/hermes.py -c examples/personalized_fl/configs/hermes_CIFAR10_resnet18.toml
+```
+
+</MethodInfo>
+
+At the start of a round, each client tests the model that it received and then decides whether to
+prune.
+
+<Setting name="clients.pruning_amount" type="number from 0 to 1" required>
+
+The share of the model to prune at a time. The example uses 0.2.
+
+</Setting>
+
+<Setting name="clients.pruning_target" type="number from 0 to 1" required>
+
+The share of the model at which a client stops pruning. The example uses 0.5.
+
+</Setting>
+
+<Setting name="clients.accuracy_threshold" type="number from 0 to 1" default="0.5">
+
+A client prunes only if its test accuracy is at least this high. The example uses 0.6.
+
+</Setting>
+
+The server stores the model of each client and sends it back when it selects the client again. In
+the final round, every client tests, prunes and trains once more, as in a regular round.
+
+**Limits.** The test before pruning uses the whole test set, not the client's part of it. Hermes
+also prunes the output layer. With a target of 0.5, about half of the classes lose all their weights
+and keep only their bias.
