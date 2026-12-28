@@ -23,7 +23,7 @@ target_accuracy = 0.95
 
 <Setting name="rounds" type="integer" required>
 
-The largest number of rounds. The server `fedavg_personalized` adds one personal round after them.
+The largest number of rounds. The server `fedavg_personalized` adds one final round after them.
 
 </Setting>
 
@@ -51,7 +51,7 @@ With this setting, every training and test runs in a new process. Starting it ta
 
 <Setting name="target_accuracy" type="number from 0 to 1" default="none">
 
-The run ends after the first round in which the accuracy reaches this value. A run with a personal round ignores it in the regular rounds.
+The run ends after the first round in which the accuracy reaches this value. A run with a final round ignores it in the regular rounds.
 
 </Setting>
 
@@ -206,7 +206,7 @@ The schedule. Its arguments are in [`[parameters.learning_rate]`](/configuration
 Whether the schedule runs over the whole training. With `false`, it starts again in every round and has `epochs` epochs. With `true`, it has `rounds × epochs` epochs, and round `r` starts at epoch `(r - 1) × epochs`, even if the client missed earlier rounds or the run was resumed.
 
 - The length of a cosine schedule and of a timm schedule follows from this. A `T_max` that you set takes precedence.
-- The personal round starts its own schedule at epoch 0.
+- The final round starts its own schedule at epoch 0.
 - With `local_steps_per_round`, read "steps" for "epochs".
 - In [split learning](/methods/split-learning/), a turn of a client takes the place of a round.
 - `ReduceLROnPlateau` and timm's `plateau` need `false`. They follow the training loss of each epoch, and a client does not know the losses of other rounds. Plato refuses `true`.
@@ -293,7 +293,7 @@ The number format of the weights.
 - **Full fine-tuning** always uses `float32`, so that small updates are not rounded away. Leave the setting out. Plato refuses another value.
 - **With [`[parameters.lora]`](/configuration/parameters#lora)**, the frozen base model can use 16 bits. Without the setting, it has the format of the checkpoint. If LoRA leaves some of the base weights trainable, for example with `modules_to_save`, Plato logs a warning and uses `float32` for the whole model.
 
-If the base model has 16-bit weights and `gradient_accumulation_steps` is 1, set `float32`: gradients in 16 bits are less exact.
+If the base model has 16-bit weights and `gradient_accumulation_steps` is 1, set `float32`: gradients in 16 bits are less exact. With OPT-125M, those of LoRA were about 16% off.
 
 </Setting>
 
@@ -327,7 +327,7 @@ The largest norm of the gradient. A larger gradient is scaled down. The number m
 
 ## Differential privacy
 
-The trainer `diff_privacy` runs DP-SGD on each client with the library Opacus: it draws random samples, limits the gradient of each sample and adds noise. What it protects is **one training sample**. It gives no guarantee for a whole client, and it does not protect the message of a client from the server.
+The trainer `diff_privacy` runs DP-SGD on each client with the library Opacus: it draws random samples, limits the gradient of each sample and adds noise. What it protects is **one training sample**. It gives no guarantee for a whole client, and it does not protect the message of a client from the server. The guarantee covers the weights. The training loss, the number of samples and the accuracy of a client's test go to the server without noise, so do not publish them as private.
 
 It needs Opacus:
 
@@ -335,6 +335,8 @@ It needs Opacus:
 uv sync --extra dp
 uv run --extra dp plato.py -c configs/CIFAR10/fedavg_resnet18_dp.toml
 ```
+
+Opacus does not support batch normalization. Plato replaces these layers by group normalization, so `resnet_18` is not the same model as with `basic`.
 
 <Setting name="dp_epsilon" type="number" default="10.0">
 
@@ -351,7 +353,7 @@ The log shows what a client has spent in all rounds so far. This number is corre
 
 <Setting name="dp_delta" type="number" default="1e-5">
 
-The delta that belongs to `dp_epsilon`.
+The delta that belongs to `dp_epsilon`. Choose it smaller than 1 divided by the number of samples of a client.
 
 </Setting>
 

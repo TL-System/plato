@@ -53,8 +53,8 @@ Durations such as `step_size`, `total_iters` and `T_max` count epochs. These nam
 | Argument | Schedule | Meaning |
 | --- | --- | --- |
 | `milestone_steps` | `MultiStepLR`, `LambdaLR` | The epochs after which the rate is multiplied by `gamma`, as text: `"80ep,120ep"` or `"80, 120"`. |
-| `gamma` | `MultiStepLR`, `LambdaLR` | The factor. |
-| `warmup_steps` | `LambdaLR` | The rate rises from 0 to its full value in this many epochs, such as `"3ep"`. |
+| `gamma` | `MultiStepLR`, `LambdaLR` | The factor. `LambdaLR` requires it with `milestone_steps`; `MultiStepLR` uses 0.1 without it. |
+| `warmup_steps` | `LambdaLR` | The rate rises from 0 to its full value in this many epochs, such as `"3ep"`. The first epoch has rate 0 and changes nothing. With `epochs = 1`, set `global_lr_scheduler = true`, or no round trains. |
 
 - `CosineAnnealingLR` uses only `T_max` and `eta_min`. The default of `T_max` is the length of the schedule.
 - For timm, `sched` is required. Its `multistep` takes a list, such as `decay_milestones = [80, 120]`, with the same meaning.
@@ -77,7 +77,7 @@ The arguments of `LoraConfig` in the library PEFT, such as `r`, `lora_alpha` and
 
 <Setting name="personalization" type="table of arguments" default="none">
 
-The arguments for the personal round of the trainer `self_supervised_learning`. It has the tables `model`, `optimizer`, `learning_rate` and `loss_criterion`, which belong to the names in [`[algorithm.personalization]`](/configuration/algorithm#personalization). The model needs `num_classes`. An example is `examples/ssl/configs/resnet18_pers_params.toml`.
+The arguments for the final round of the trainer `self_supervised_learning`. It has the tables `model`, `optimizer`, `learning_rate` and `loss_criterion`, which belong to the names in [`[algorithm.personalization]`](/configuration/algorithm#personalization). The model needs `num_classes`. An example is `examples/ssl/configs/resnet18_pers_params.toml`.
 
 </Setting>
 

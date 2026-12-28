@@ -27,11 +27,11 @@ In a simulation, a local worker process plays one client after another. With [`s
 
 <Setting name="per_round" type="integer" required>
 
-The number of clients that the server selects in each round. It must not be larger than `total_clients`: Plato does not check this, and the server then waits in the first round without an error.
+The number of clients that the server selects in each round. It must be from 1 to `total_clients`. With another value, the run stops at startup with an error.
 
 With `server.disable_clients = true`, the first round waits until this many devices are connected. Later rounds can use fewer after a device is lost.
 
-The server `split_learning` needs the value 1. The server `diloco` needs `per_round` equal to `total_clients`. The last round of the server `fedavg_personalized` selects every client, whatever this setting says.
+The server `split_learning` needs the value 1. The server `diloco` needs `per_round` equal to `total_clients`. The final round of the server `fedavg_personalized` selects every client, whatever this setting says.
 
 </Setting>
 
@@ -44,7 +44,7 @@ The kind of client. If `algorithm.type` is not the name of a client, as with `fe
 | `simple` | Trains the global model on its data and sends the result. |
 | `fedavg_personalized` | Keeps the layers in [`algorithm.local_layer_names`](/configuration/algorithm#local_layer_names) on the client and shares the others. |
 | `pfedgraph` | Trains with the similarity term of [pFedGraph](/methods/personalized#pfedgraph). |
-| `self_supervised_learning` | Also prepares labeled data for the last, personal round of [self-supervised learning](/methods/self-supervised/). |
+| `self_supervised_learning` | Also prepares labeled data for the final round of [self-supervised learning](/methods/self-supervised/). |
 | `split_learning` | Trains the first layers of a model in [split learning](/methods/split-learning/). Set `do_test = false`; the server tests the model. |
 
 The value can also be the full path of your own class, such as `my_package.my_module.MyClient`. See [Write a client](/extend/clients/).
@@ -67,7 +67,7 @@ The data set `FEMNIST` and the client `split_learning` refuse `true`.
 
 With `do_test = true`, clients test only in rounds that are a multiple of this number. Without it, they test in every round. In cross-silo training, the rounds of the edge server count.
 
-In the other rounds they report `nan`, which cannot reach a target accuracy or perplexity. The last round of a run is tested only if it is a multiple, except for the personal round of the server `fedavg_personalized`, which is always tested.
+In the other rounds they report `nan`, which cannot reach a target accuracy or perplexity. The last round of a run is tested only if it is a multiple, except for the final round of the server `fedavg_personalized`, which is always tested.
 
 </Setting>
 
@@ -168,7 +168,7 @@ The longest delay. Larger values from the distribution are cut to this number.
 
 <Setting name="random_seed" type="integer" default="1">
 
-The seed for the delays. It has no other effect. The seed for [selecting clients](/configuration/server#random_seed) and the seed for [dividing the data](/configuration/data#random_seed) are separate settings.
+The seed for the delays. [FedALA](/methods/personalized#fedala) also uses it, to choose samples. The seed for [selecting clients](/configuration/server#random_seed) and the seed for [dividing the data](/configuration/data#random_seed) are separate settings.
 
 </Setting>
 

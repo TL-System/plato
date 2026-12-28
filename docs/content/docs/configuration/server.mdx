@@ -23,7 +23,7 @@ The kind of server, which decides how the updates of the clients become the next
 | Value | Server |
 | --- | --- |
 | `fedavg` | Averages the updates, weighted by the number of samples. `fedavg_lora` is another name for it. |
-| `fedavg_personalized` | Runs the regular rounds, then one personal round. See below. |
+| `fedavg_personalized` | Runs the regular rounds, then one final round. See below. |
 | `fedavg_cross_silo` | Works with edge servers instead of clients. It needs [`algorithm.cross_silo`](/configuration/algorithm#cross_silo). Set `algorithm.type` too, normally to `"fedavg"`. |
 | `diloco` | Uses the average change as a gradient for a second optimizer. It needs [`trainer.local_steps_per_round`](/configuration/trainer#local_steps_per_round), all clients in every round and synchronous mode. See [DiLoCo](/methods/server-aggregation#diloco). |
 | `fedavg_he` | Averages encrypted updates. It needs `server.do_test = false`, `clients.do_test = true` and the processors for encryption. See [Homomorphic encryption](/methods/homomorphic-encryption/). |
@@ -31,7 +31,7 @@ The kind of server, which decides how the updates of the clients become the next
 | `pfedgraph` | Sends each client its own average, based on which clients are similar. See [pFedGraph](/methods/personalized#pfedgraph). |
 | `fedavg_gan` | Averages the two networks of a generative adversarial network. See [`network_to_sync`](#network_to_sync). |
 
-**The personal round.** After [`trainer.rounds`](/configuration/trainer#rounds) regular rounds, the server `fedavg_personalized` selects every client once more, and each trains on its own data. This round does not change the global model.
+**The final round.** After [`trainer.rounds`](/configuration/trainer#rounds) regular rounds, the server `fedavg_personalized` selects every client once, and each trains on its own data. This round does not change the global model.
 
 - An asynchronous run also waits for every client in this round. Before it starts, the server waits until no client is busy with a regular round. Updates of regular rounds that are not aggregated by then are dropped.
 - There is no time limit. A client that loses its connection is not waited for. With [`general.debug`](/configuration/general#debug)`= true`, a lost local worker stops the run, as in every round.
@@ -79,7 +79,7 @@ Whether the server tests the global model after each round. The result is the ac
 
 - With `false`, the accuracy in the results file is the average of the clients that tested, and it is `nan` if none did.
 - In cross-silo training, the central server tests only if you set `true`.
-- In the personal round of `fedavg_personalized`, the server tests and logs the global model, but `accuracy` in the results file is the average of the clients. It is `nan` with `clients.do_test = false`.
+- In the final round of `fedavg_personalized`, the server tests and logs the global model, but `accuracy` in the results file is the average of the clients. It is `nan` with `clients.do_test = false`.
 - The server `split_learning` also tests after each client's turn with `false`, but then ignores [`trainer.target_accuracy`](/configuration/trainer#target_accuracy).
 
 [Benchmarks for language models](/configuration/evaluation/) run after this test, so they need `true`.
@@ -111,6 +111,8 @@ uv run plato.py -c my-run.toml -r
 The run continues after the last finished round and writes a new results file. If all rounds are done, Plato logs a warning and stops. Raise `trainer.rounds` to continue. Encrypted runs cannot be resumed.
 
 Two runs with the same model and the same folder overwrite each other's checkpoints.
+
+Each new run has a random session ID. It is the name of the run's folder in `private` in the model folder. The file `session_id.txt` in the checkpoint folder has it, and a resumed run keeps it. It is not secret.
 
 </Setting>
 
@@ -266,7 +268,7 @@ The largest size of one model or update on its way over the network. The default
 
 <Setting name="max_buffered_bytes" type="number of bytes" default="enough for all updates of a round, at least `1073741824`">
 
-The memory for updates that wait for aggregation. By default it is the number of updates in a round times (`max_payload_bytes` + `max_report_bytes`), and at least 1 GiB. The number of updates is `clients.per_round`, a silo's share of it on an edge server, `algorithm.total_silos` on a central server, and `clients.total_clients` in the personal round.
+The memory for updates that wait for aggregation. By default it is the number of updates in a round times (`max_payload_bytes` + `max_report_bytes`), and at least 1 GiB. The number of updates is `clients.per_round`, a silo's share of it on an edge server, `algorithm.total_silos` on a central server, and `clients.total_clients` in the final round.
 
 Set it to protect a small machine. An update that does not fit is refused, which stops a run with local workers.
 

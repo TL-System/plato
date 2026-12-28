@@ -113,21 +113,21 @@ The layers that the clients share, for the training of FedPer, FedRep, LG-FedAvg
 
 <Setting name="personalization" type="table">
 
-The clients that take part, and the personal round after the regular rounds.
+The clients that take part, and the final round after the regular rounds.
 
 <Setting name="participating_client_ratio" type="number from 0 to 1" default="1.0">
 
-The share of all clients that the server `fedavg_personalized` can select in the regular rounds. The others see the global model for the first time in the personal round. In a simulation, those with the lowest numbers take part. There are never fewer than `clients.per_round`.
+The share of all clients that the server `fedavg_personalized` can select in the regular rounds. The others see the global model for the first time in the final round. In a simulation, those with the lowest numbers take part. There are never fewer than `clients.per_round`.
 
 </Setting>
 
 <Setting name="epochs" type="integer" default="same as `trainer.epochs`">
 
-The number of epochs in the personal round, for FedPer and FedRep. The trainer `self_supervised_learning` requires it.
+The number of epochs in the final round, for FedRep. FedPer and the other personalized methods ignore it and use `trainer.epochs`. The trainer `self_supervised_learning` requires it.
 
 </Setting>
 
-The trainer `self_supervised_learning` requires all of the following settings. In its personal round, every client trains a small classifier on the features of the shared encoder. The arguments are in [`[parameters.personalization]`](/configuration/parameters#personalization), and an example is `examples/ssl/configs/ssl_personalization.toml`.
+The trainer `self_supervised_learning` requires all of the following settings. In its final round, every client trains a small classifier on the features of the shared encoder. The arguments are in [`[parameters.personalization]`](/configuration/parameters#personalization), and an example is `examples/ssl/configs/ssl_personalization.toml`.
 
 <Setting name="model_name" type="text" default="none">
 

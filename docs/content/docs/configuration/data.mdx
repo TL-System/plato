@@ -86,7 +86,7 @@ How the training samples are divided among the clients.
 | `distribution_noniid` | Its own number of samples and its own label mix. | |
 | `all_inclusive` | All samples of its data source. | |
 
-With `iid`, `label_quantity_noniid`, `mixed_label_quantity_noniid` and `sample_quantity_noniid`, a sample belongs to one client at most. With `noniid`, `mixed`, `orthogonal` and `distribution_noniid`, each client draws on its own, so two clients can have the same sample.
+With `iid`, `label_quantity_noniid` and `mixed_label_quantity_noniid`, a sample belongs to one client at most, unless `iid` needs more samples than there are. With `sample_quantity_noniid`, two clients can have the same sample if small sizes are raised to `min_partition_size` and all clients together then need more samples than there are. Plato does not report this. With `noniid`, `mixed`, `orthogonal` and `distribution_noniid`, each client draws on its own, so two clients can have the same sample.
 
 </Setting>
 
@@ -258,6 +258,20 @@ dataset_kwargs = { split = "letters" }
 
 `EMNIST` uses the split `balanced` if you do not choose one.
 
+Some classes have no separate test data, such as `ImageFolder`, `EuroSAT` and `Caltech101`: they have neither the argument `train` nor `split`. Plato then uses **the same data for training and for tests**, without a message. Divide it yourself. With the same seed, these two parts of the 27,000 images of `EuroSAT` have no image in common:
+
+```toml
+[data.train_subset]
+size = 20000
+seed = 1
+
+[data.test_subset]
+start = 20000
+seed = 1
+```
+
+For `ImageFolder` with two folders, set `root` in `train_kwargs` and in `test_kwargs`.
+
 <Setting name="dataset_kwargs" type="table of arguments" default="none">
 
 Named arguments for the training, test and unlabeled data.
@@ -314,13 +328,13 @@ The name of the argument that chooses the part of the data set.
 
 <Setting name="train_split" type="text or true/false" default="none">
 
-The value of this argument for the training data. If the argument is true or false, `"train"` and `"test"` are also understood. Without it, Plato chooses the training part. For text from Hugging Face, this is the [name of the split](#text-from-hugging-face), and the default is `train`.
+The value of this argument for the training data. If the argument is true or false, `"train"` and `"test"` are also understood. Without it, Plato chooses the training part, if the class has parts. For text from Hugging Face, this is the [name of the split](#text-from-hugging-face), and the default is `train`.
 
 </Setting>
 
 <Setting name="test_split" type="text or true/false" default="none">
 
-The value for the test data. Without it, Plato chooses the test part.
+The value for the test data. Without it, Plato chooses the test part, if the class has parts.
 
 </Setting>
 
@@ -455,7 +469,7 @@ How `HuggingFace` prepares the text. `format` is another name for this setting.
 
 <Setting name="validation_split" type="text" default="validation">
 
-The name of the split for tests. `HuggingFace` uses the split `test` if this one does not exist. The training split is `train_split`, with the default `train`.
+The name of the split for tests. If you do not set it and the data set has no split `validation`, `HuggingFace` uses `test`. The training split is `train_split`, with the default `train`.
 
 </Setting>
 
