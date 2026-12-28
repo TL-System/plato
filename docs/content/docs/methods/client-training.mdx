@@ -247,7 +247,8 @@ another machine keeps its own earlier models.
 also scales the features to length 1 before it compares them. The server averages the models by the number of
 samples, as in FedAvg.
 
-**Limits.** ResNets with 50 or more layers do not work, because their features have another size.
+**Limits.** ResNets with 50 or more layers do not work, because their features have another size. MOON also does not work with a model that
+shares one tensor between two layers, such as GPT-2.
 
 ## FedMoS
 

@@ -84,7 +84,8 @@ next one. The training always runs in the client's and the server's own process,
 the client has its next turn, it continues with the layers that it has trained so far, or with untrained layers if its program was started again. If no other
 client is connected, the server waits for `server.device_wait_timeout` seconds and then stops.
 
-**Checkpoints.** The server saves a checkpoint at the end of each turn and in the last round. `--resume` continues after the last turn that ended. If the first turn has not ended, there is
+**Checkpoints.** The server saves a checkpoint at the end of each turn and in the last round. It keeps all of them: in the example, one has 45 MB, and all 50,000 rounds
+write about 22 GB. `--resume` continues after the last turn that ended. If the first turn has not ended, there is
 nothing to resume. The checkpoints do not contain the clients' own layers: clients that also start again, such as those on the same machine, begin with untrained layers.
 
 **Limits.** Of the models in Plato, only `resnet_18`, `resnet_34`, `resnet_50`, `resnet_101` and `resnet_152` can be split. The schedules `ReduceLROnPlateau` and timm's `plateau` do not work, because the
