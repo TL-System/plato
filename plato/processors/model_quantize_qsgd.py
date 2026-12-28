@@ -43,6 +43,7 @@ class Processor(model.Processor):
     def __init__(self, quantization_level: int = 64, **kwargs) -> None:
         super().__init__(**kwargs)
         self.quantization_level = check_level(quantization_level)
+        self.generator: torch.Generator | None = None
 
     def _process_layer(self, layer: torch.Tensor) -> Any:
         """Quantizes each individual layer of the model with QSGD."""
@@ -56,9 +57,12 @@ class Processor(model.Processor):
         values = values / (scale or 1.0) * (self.quantization_level - 1)
 
         # A generator of its own leaves PyTorch's global random numbers to training.
-        generator = torch.Generator().manual_seed(random.getrandbits(32))
+        # Seed it once: client selection sets `random` back in every round. Seed it
+        # here: the server applies `random_seed` after it builds its processors.
+        if self.generator is None:
+            self.generator = torch.Generator().manual_seed(random.getrandbits(32))
         codes = values.floor()
-        codes += torch.rand(values.shape, generator=generator) < values - codes
+        codes += torch.rand(values.shape, generator=self.generator) < values - codes
         codes = codes.to(torch.int8).flatten()
 
         if self.quantization_level <= 8:

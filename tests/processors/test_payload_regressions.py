@@ -65,14 +65,24 @@ def test_qsgd_is_right_on_average_within_one_step(level):
 
 def test_qsgd_draws_from_python_and_not_from_torch():
     state = {"a": torch.randn(20, 30), "b": torch.randn(5, 5)}
-    encoder = model_quantize_qsgd.Processor(client_id=1)
     before = torch.get_rng_state()
+    encoded = []
+    for seed in (17, 17, 18):
+        # The server builds its processors before it applies `random_seed`.
+        encoder = model_quantize_qsgd.Processor(client_id=1)
+        random.seed(seed)
+        encoded.append(encoder.process(state))
+    assert encoded[0] == encoded[1] != encoded[2]
+    assert torch.equal(torch.get_rng_state(), before)
+
+
+def test_qsgd_patterns_do_not_repeat_when_client_selection_resets_random():
+    state = {"w": torch.randn(20, 30)}
+    encoder = model_quantize_qsgd.Processor(server_id=1)
     random.seed(17)
     first = encoder.process(state)
-    other = encoder.process(state)
     random.seed(17)
-    assert encoder.process(state) == first != other
-    assert torch.equal(torch.get_rng_state(), before)
+    assert encoder.process(state) != first
 
 
 @pytest.mark.parametrize("level", [2, 8, 16, 64, 128])

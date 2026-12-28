@@ -112,7 +112,7 @@
     - `model_decrypt` Loads the shared client secret from `.ckks_context/client` and decrypts the incoming aggregate. Only clients can enable this processor. A missing key raises an error.
 
 !!! example "quantization_level"
-    The number of levels that `model_quantize_qsgd` rounds the size of a value to, from 2 to 128. Any other value stops the run at startup. Fewer levels give smaller uploads and larger rounding errors. With 8 levels or fewer, two values share one byte, about an eighth of the size of 32-bit values. With more levels, each value takes one byte.
+    The number of levels that `model_quantize_qsgd` rounds the size of a value to, from 2 to 128. Any other value stops the server at startup, and a device that you start yourself when it is first selected. Fewer levels give smaller uploads and larger rounding errors. With 8 levels or fewer, two values share one byte, about an eighth of the size of 32-bit values. With more levels, each value takes one byte.
 
     Tensors with fewer than two dimensions, such as biases and batch normalization statistics, are sent without quantization.
 
