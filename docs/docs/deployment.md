@@ -49,7 +49,9 @@ round is eligible for the next round. If the round has no reports and no
 participants left, the server retries that round with available devices. If none
 are connected, it waits up to `server.device_wait_timeout` seconds (default 60)
 for a registration and then fails. Set `clients.enable_reconnect = true` to let
-a running device reconnect after a lost connection.
+a running device reconnect after a lost connection. A device that exits
+because it lost the connection returns a nonzero status. A normal shutdown
+after training returns zero.
 
 In cross-silo simulation the central server starts the edges and leaves and
 shuts them down when training ends. With `disable_clients = true` it launches

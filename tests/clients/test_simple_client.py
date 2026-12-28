@@ -7,6 +7,7 @@ from threading import Event
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+import socketio
 import torch
 from torch.utils.data import Dataset
 
@@ -130,7 +131,9 @@ def test_reconnect_announces_device_again(temp_config, monkeypatch):
         await events.trigger_event("connect")
         await events.trigger_event("disconnect", "transport error")
         client._clear_checkpoint_files.assert_called_once()
+        client._context.state["socket_error"] = ValueError("old transfer")
         await events.trigger_event("connect")
+        assert "socket_error" not in client._context.state
 
     asyncio.run(scenario())
     assert [
@@ -216,6 +219,36 @@ def test_training_result_cannot_cross_connections(temp_config):
     client.communication_strategy.send_report_and_payload.assert_not_awaited()
 
 
+def test_two_drops_discard_chunks_queued_during_training(temp_config):
+    client = _build_client()
+    core = client._require_composable()
+    core.context.sio = AsyncMock(sid="first")
+    events = ComposableClientEvents("/", core)
+    core.on_chunk = AsyncMock()
+
+    async def scenario():
+        started = asyncio.Event()
+        release = asyncio.Event()
+
+        async def train(client_id):
+            started.set()
+            await release.wait()
+
+        core.on_payload_done = train
+        training = asyncio.create_task(events.trigger_event("payload_done", {"id": 1}))
+        await asyncio.wait_for(started.wait(), 2)
+        core.context.sio.sid = "second"
+        queued = asyncio.create_task(events.trigger_event("chunk", {"data": b"old"}))
+        await asyncio.sleep(0)
+        core.context.sio.sid = "third"
+        release.set()
+        await asyncio.gather(training, queued)
+        await events.trigger_event("chunk", {"data": b"current"})
+
+    asyncio.run(scenario())
+    core.on_chunk.assert_awaited_once_with(b"current")
+
+
 def test_test_failure_does_not_build_a_report(temp_config):
     Config().clients.do_test = True
     client = _build_client()
@@ -226,21 +259,36 @@ def test_test_failure_does_not_build_a_report(temp_config):
         asyncio.run(client._train())
 
 
-def test_client_disconnect_type_error_reaches_caller(temp_config, monkeypatch):
+def _disconnect_device(monkeypatch, reason, cleanup_error=None):
     Config().server.disable_clients = True
     Config().clients.shutdown_delay = 0
     client = _build_client()
-    client._clear_checkpoint_files = Mock(side_effect=TypeError("cleanup failed"))
-    sio = Mock(connected=False, connect=AsyncMock())
+    client._clear_checkpoint_files = Mock(side_effect=cleanup_error)
+    sio = Mock(connected=False, connect=AsyncMock(), reason=socketio.AsyncClient.reason)
 
     async def disconnect():
         namespace = sio.register_namespace.call_args.args[0]
-        await namespace.trigger_event("disconnect", "transport error")
+        await namespace.trigger_event("disconnect", reason)
 
     sio.wait = disconnect
     monkeypatch.setattr("socketio.AsyncClient", Mock(return_value=sio))
+    asyncio.run(client.start_client())
+
+
+@pytest.mark.parametrize(
+    "reason", ["client disconnect", "server disconnect", "transport error"]
+)
+def test_device_exit_after_disconnect(temp_config, monkeypatch, reason):
+    if reason == "transport error":
+        with pytest.raises(ConnectionError, match=reason):
+            _disconnect_device(monkeypatch, reason)
+    else:
+        _disconnect_device(monkeypatch, reason)
+
+
+def test_client_disconnect_type_error_reaches_caller(temp_config, monkeypatch):
     with pytest.raises(TypeError, match="cleanup failed"):
-        asyncio.run(client.start_client())
+        _disconnect_device(monkeypatch, "transport error", TypeError("cleanup failed"))
 
 
 def test_device_finds_local_silo_by_registered_id(temp_config):

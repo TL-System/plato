@@ -56,7 +56,10 @@ class ComposableClientEvents(socketio.AsyncClientNamespace):
                 return await handler(*args)
             # A new assignment can arrive while a previous connection's
             # training thread is still using the same model.
+            session = self.core.context.sio.sid
             async with self._processing:
+                if session != self.core.context.sio.sid:
+                    return
                 return await handler(*args)
         except Exception as exc:
             LOGGER.exception("Client failed while handling %s.", event)
@@ -70,6 +73,7 @@ class ComposableClientEvents(socketio.AsyncClientNamespace):
 
     async def on_connect(self) -> None:
         await self.core.reset_disconnect_state()
+        self.core.context.state.pop("socket_error", None)
         owner = self.core.owner
         LOGGER.info("[Client #%d] Connected to the server.", owner.client_id)
         await self.core.context.sio.emit("client_alive", {"id": owner.client_id})
@@ -317,6 +321,13 @@ class ComposableClient:
             await self.context.sio.wait()
             if error := self.context.state.pop("socket_error", None):
                 raise error
+            reason = self._disconnect_reason
+            if getattr(Config().server, "disable_clients", False) and reason not in (
+                None,
+                self.context.sio.reason.CLIENT_DISCONNECT,
+                self.context.sio.reason.SERVER_DISCONNECT,
+            ):
+                raise ConnectionError(f"Lost connection to the server ({reason}).")
         except asyncio.CancelledError:
             LOGGER.info(
                 "[Client #%d] Socket wait task cancelled; shutting down.",

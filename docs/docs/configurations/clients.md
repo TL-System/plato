@@ -36,7 +36,9 @@
     Retry after a lost connection. A reconnected device announces its ID again.
     It can be selected in the following round or retry an empty round. A
     completed update from the old connection remains valid. Work still in
-    progress on the old connection is discarded.
+    progress and messages queued on the old connection are discarded.
+    If a device loses the connection and does not reconnect, it exits with a
+    nonzero status. Normal shutdown after training exits with status zero.
 
     Default value: `false`
 

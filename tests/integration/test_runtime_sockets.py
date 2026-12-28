@@ -204,6 +204,37 @@ def test_device_replaces_half_open_connection(peers, tmp_path, restart):
     asyncio.run(scenario())
 
 
+def test_two_drops_during_training_skip_the_disconnected_round(peers, tmp_path):
+    start, port = peers
+    server = start("server")
+    wait_for(server, "Running on")
+    for gate in ("pause-2-1", "pause-4-1", "pause-4-2"):
+        (tmp_path / gate).touch()
+
+    async def scenario():
+        async with device_link(port) as (via, connections):
+            device = start("device", 2, via=via, reconnect=True)
+            other = start("other", 4)
+            await asyncio.to_thread(wait_for, device, "training 2 1 2")
+            for number in (1, 2):
+                await asyncio.to_thread(wait_for, other, f"training 4 {number} 4")
+                for connection in connections:
+                    connection.transport.abort()
+                await asyncio.to_thread(
+                    wait_for, server, "New client with id #2 arrived", number + 1
+                )
+                (tmp_path / f"pause-4-{number}").unlink()
+            await asyncio.to_thread(wait_for, other, "training 4 3 4")
+            (tmp_path / "pause-2-1").unlink()
+            for proc, log in [device, other, server]:
+                assert await asyncio.to_thread(proc.wait, 15) == 0, log.read_text()
+            assert "training 2 2 2" not in device[1].read_text()
+            assert "training 2 3 2" in device[1].read_text()
+            assert "round 3 received [(2, 2), (4, 4)]" in server[1].read_text()
+
+    asyncio.run(scenario())
+
+
 def test_newest_device_keeps_the_id_and_out_of_range_is_refused(peers):
     start, _ = peers
     server = start("server")
