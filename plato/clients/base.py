@@ -2,15 +2,12 @@
 The base class for all federated learning clients on edge devices or edge servers.
 """
 
+import contextlib
 import logging
 import os
-import pickle
-import re
-import sys
-import uuid
 from abc import abstractmethod
 from collections.abc import Iterable
-from typing import Any, Optional
+from typing import Any
 
 import numpy as np
 
@@ -18,7 +15,9 @@ from plato.callbacks.client import LogProgressCallback
 from plato.callbacks.handler import CallbackHandler
 from plato.clients.composable import ComposableClient
 from plato.clients.strategies import ClientContext
+from plato.clients.transport import use_file_transport
 from plato.config import Config
+from plato.utils.checkpoint_paths import snapshot_details
 
 
 class Client:
@@ -38,11 +37,7 @@ class Client:
 
         self.processing_time = 0
 
-        self.comm_simulation = (
-            Config().clients.comm_simulation
-            if hasattr(Config().clients, "comm_simulation")
-            else True
-        )
+        self.comm_simulation = use_file_transport()
 
         if hasattr(Config().algorithm, "cross_silo") and not Config().is_edge_server():
             self.edge_server_id = None
@@ -165,16 +160,17 @@ class Client:
 
     def get_edge_server_id(self):
         """Returns the edge server id of the client in cross-silo FL."""
-        launched_client_num = (
-            min(
+        if getattr(Config().server, "disable_clients", False):
+            launched_client_num = Config().clients.total_clients
+        elif hasattr(Config().trainer, "max_concurrency"):
+            launched_client_num = min(
                 Config().trainer.max_concurrency
                 * max(1, Config().gpu_count())
                 * Config().algorithm.total_silos,
                 Config().clients.per_round,
             )
-            if hasattr(Config().trainer, "max_concurrency")
-            else Config().clients.per_round
-        )
+        else:
+            launched_client_num = Config().clients.per_round
 
         edges_launched_clients = [
             len(i)
@@ -203,14 +199,6 @@ class Client:
         process the data received from the server.
         """
 
-    async def inbound_processed(self, processed_inbound_payload):
-        """
-        Override this method to conduct customized operations to generate a client's response to
-        the server when inbound payload from the server has been processed.
-        """
-        report, outbound_payload = await self._start_training(processed_inbound_payload)
-        return report, outbound_payload
-
     def outbound_ready(self, report, outbound_processor):
         """
         Override this method to complete additional tasks before the outbound processors start
@@ -233,102 +221,19 @@ class Client:
         """Upon receiving all the new payload from the server."""
         await self._require_composable().on_payload_done(client_id, s3_key=s3_key)
 
-    async def _start_training(self, inbound_payload):
-        """Complete one round of training on this client."""
-        self._load_payload(inbound_payload)
-
-        report, outbound_payload = await self._train()
-
-        if Config().is_edge_server():
-            logging.info(
-                "[Server #%d] Model aggregated on edge server (%s).", os.getpid(), self
-            )
-        else:
-            logging.info("[%s] Model trained.", self)
-
-        return report, outbound_payload
-
-    async def _send_in_chunks(self, data) -> None:
-        """Sending a bytes object in fixed-sized chunks to the client."""
-        step = 1024**2
-        chunks = [data[i : i + step] for i in range(0, len(data), step)]
-
-        sio_client = self._require_sio()
-        for chunk in chunks:
-            await sio_client.emit("chunk", {"data": chunk})
-
-        await sio_client.emit("client_payload", {"id": self.client_id})
-
-    async def _send(self, payload) -> None:
-        """Sending the client payload to the server using simulation, S3 or socket.io."""
-        if self.comm_simulation:
-            # If we are using the filesystem to simulate communication over a network
-            model_name = (
-                Config().trainer.model_name
-                if hasattr(Config().trainer, "model_name")
-                else "custom"
-            )
-
-            if "/" in model_name:
-                model_name = model_name.replace("/", "_")
-
-            checkpoint_path = Config().params["checkpoint_path"]
-            payload_filename = (
-                f"{checkpoint_path}/{model_name}_client_{self.client_id}.pkl"
-            )
-
-            with open(payload_filename, "wb") as payload_file:
-                pickle.dump(payload, payload_file)
-
-            data_size = sys.getsizeof(pickle.dumps(payload))
-
-            logging.info(
-                "[%s] Sent %.2f MB of payload data to the server (simulated).",
-                self,
-                data_size / 1024**2,
-            )
-
-        else:
-            metadata = {"id": self.client_id}
-
-            if self.s3_client is not None:
-                unique_key = uuid.uuid4().hex[:6].upper()
-                s3_key = f"client_payload_{self.client_id}_{unique_key}"
-                self.s3_client.send_to_s3(s3_key, payload)
-                data_size = sys.getsizeof(pickle.dumps(payload))
-                metadata["s3_key"] = s3_key
-            else:
-                if isinstance(payload, list):
-                    data_size: int = 0
-
-                    for data in payload:
-                        _data = pickle.dumps(data)
-                        await self._send_in_chunks(_data)
-                        data_size += sys.getsizeof(_data)
-                else:
-                    _data = pickle.dumps(payload)
-                    await self._send_in_chunks(_data)
-                    data_size = sys.getsizeof(_data)
-
-            await self._require_sio().emit("client_payload_done", metadata)
-
-            logging.info(
-                "[%s] Sent %.2f MB of payload data to the server.",
-                self,
-                data_size / 1024**2,
-            )
-
     def _clear_checkpoint_files(self):
         """Delete all the temporary checkpoint files created by the client."""
         model_path = Config().params["model_path"]
+        if not os.path.isdir(model_path):
+            return
         for filename in os.listdir(model_path):
-            split = re.match(
-                r"(?P<client_id>\d+)_(?P<epoch>\d+)_(?P<training_time>\d+.\d+)\.(?:safetensors|pth)",
-                filename,
-            )
-            if split is not None:
-                file_path = f"{model_path}/{filename}"
-                os.remove(file_path)
+            details = snapshot_details(filename)
+            if details is not None and details[0] == self.client_id:
+                file_path = os.path.join(model_path, filename)
+                if not os.path.isdir(file_path):
+                    # Another worker may be clearing the same client's files.
+                    with contextlib.suppress(FileNotFoundError):
+                        os.remove(file_path)
 
     def add_callbacks(self, callbacks):
         """Adds a list of callbacks to the client callback handler."""

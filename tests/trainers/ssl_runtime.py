@@ -1,0 +1,207 @@
+"""Real Lightly checks run explicitly with the Calibre workspace dependencies."""
+
+import copy
+import importlib
+from pathlib import Path
+
+import numpy as np
+import pytest
+import torch
+from torch.utils.data import TensorDataset
+from torchvision import transforms
+from torchvision.datasets import FakeData
+
+from plato.callbacks.trainer import TrainerCallback
+from plato.config import TomlConfigLoader
+from plato.datasources.self_supervised_learning import get_transforms
+from plato.trainers import loss_criterion
+from plato.trainers.strategies.base import TrainingContext
+from tests.integration.utils import configure_environment
+
+SSL = Path(__file__).resolve().parents[2] / "examples" / "ssl"
+
+
+class FeatureEncoder(torch.nn.Sequential):
+    encoding_dim: int = 4
+
+
+def test_simclr_backpropagates_through_both_views(monkeypatch):
+    config = TomlConfigLoader(SSL / "configs/simclr_CIFAR10_resnet18.toml").load()
+    monkeypatch.syspath_prepend(str(SSL / "simclr"))
+    with configure_environment(config) as cfg:
+        torch.manual_seed(17)
+        model = importlib.import_module("simclr_model").SimCLRModel()
+        views = [torch.randn(2, 3, 32, 32, requires_grad=True) for _ in range(2)]
+        first, second = model(views)
+        assert first.shape == second.shape == (2, cfg.trainer.projection_out_dim)
+        loss = loss_criterion.get()(first, second)
+        loss.backward()
+        for view in views:
+            assert view.grad is not None and torch.isfinite(view.grad).all()
+            assert torch.count_nonzero(view.grad)
+
+
+def test_registered_ssl_losses_are_available():
+    for name in loss_criterion._SSL_LOSS_CRITERION_NAMES:
+        assert issubclass(loss_criterion._resolve_loss_criterion(name), torch.nn.Module)
+
+
+def test_calibre_regularizers_cluster_the_encodings(monkeypatch):
+    config = TomlConfigLoader(SSL / "configs/calibre_CIFAR10_resnet18.toml").load()
+    monkeypatch.syspath_prepend(str(SSL / "calibre"))
+    with configure_environment(config):
+        torch.manual_seed(17)
+        np.random.seed(17)  # KMeans draws its initial centers from NumPy.
+        strategy = importlib.import_module("calibre_trainer").CalibreLossStrategy()
+        context = TrainingContext()
+        strategy.setup(context)
+        # Two images around each of the ten configured cluster centers.
+        centers = torch.eye(10, 16).repeat(2, 1)
+        encodings = [
+            (centers + 0.01 * torch.randn(20, 16)).requires_grad_() for _ in range(2)
+        ]
+        projections = [torch.randn(20, 8, requires_grad=True) for _ in range(2)]
+        loss = strategy.compute_loss(
+            (encodings, projections), torch.zeros(20, dtype=torch.long), context
+        )
+        loss.backward()
+    # NTXentLoss reads only the projections, so an encoding gradient shows that
+    # the cluster prototypes entered the loss.
+    for view in encodings + projections:
+        assert view.grad is not None and torch.isfinite(view.grad).all()
+        assert torch.count_nonzero(view.grad)
+
+
+def test_calibre_knn_score_repeats_on_a_fixed_model(monkeypatch):
+    config = TomlConfigLoader(SSL / "configs/calibre_CIFAR10_resnet18.toml").load()
+    monkeypatch.syspath_prepend(str(SSL / "calibre"))
+    crop = transforms.Compose([transforms.RandomCrop(8, 4), transforms.ToTensor()])
+    reference = FakeData(40, (3, 8, 8), transform=crop)
+    testset = FakeData(40, (3, 8, 8), transform=transforms.ToTensor())
+    with configure_environment(config):
+        model = torch.nn.Module()
+        model.encoder = torch.nn.Flatten()
+        trainer = importlib.import_module("calibre_trainer").Trainer(model=model)
+        trainer.set_personalized_datasets(reference, testset)
+        scores = []
+        for seed in range(3):
+            torch.manual_seed(seed)
+            scores.append(trainer.test_model({"batch_size": 8}, testset))
+    # Without augmentation, each test image is its own nearest neighbour.
+    assert scores == [1.0, 1.0, 1.0]
+
+
+def test_calibre_knn_compares_with_every_training_image(monkeypatch):
+    config = TomlConfigLoader(SSL / "configs/calibre_CIFAR10_resnet18.toml").load()
+    monkeypatch.syspath_prepend(str(SSL / "calibre"))
+    points = torch.arange(10.0).unsqueeze(1)
+    # Test image i has the features and label of training image 9 - i.
+    reference = TensorDataset(points, torch.arange(10))
+    testset = TensorDataset(points.flip(0), torch.arange(10).flip(0))
+    with configure_environment(config):
+        model = torch.nn.Module()
+        model.encoder = torch.nn.Flatten()
+        trainer = importlib.import_module("calibre_trainer").Trainer(model=model)
+        trainer.set_personalized_datasets(reference, testset)
+        assert trainer.test_model({"batch_size": 4}, testset, [0, 1, 2]) == 1.0
+
+
+def test_calibre_personalization_trains_only_the_classifier(monkeypatch, tmp_path):
+    config = TomlConfigLoader(SSL / "configs/calibre_CIFAR10_resnet18.toml").load()
+    del config["trainer"]["max_concurrency"]
+    monkeypatch.syspath_prepend(str(SSL / "calibre"))
+    with configure_environment(config, runtime_root=tmp_path) as cfg:
+        torch.manual_seed(17)
+        encoder = FeatureEncoder(torch.nn.Linear(8, 4), torch.nn.BatchNorm1d(4))
+        model = torch.nn.Sequential()
+        model.encoder = encoder
+        trainer = importlib.import_module("calibre_trainer").Trainer(model=model)
+        data = TensorDataset(torch.randn(20, 8), torch.arange(20) % 10)
+        trainer.set_personalized_datasets(data, data)
+        trainer.current_round = cfg.trainer.rounds + 1
+        # Includes the batch normalization statistics.
+        before = copy.deepcopy(encoder.state_dict())
+        trainer.train(data, list(range(20)))
+        head = copy.deepcopy(trainer.local_layers.state_dict())
+        trainer.train(data, list(range(20)))
+        for name, value in encoder.state_dict().items():
+            torch.testing.assert_close(value, before[name], rtol=0, atol=0)
+        for name, value in trainer.local_layers.state_dict().items():
+            assert not torch.equal(value, head[name])
+
+
+@pytest.mark.parametrize("device", ["cpu", "mps"])
+def test_calibre_classifier_returns_from_the_worker(monkeypatch, tmp_path, device):
+    if device == "mps" and not torch.backends.mps.is_available():
+        pytest.skip("needs an Apple GPU")
+    config = TomlConfigLoader(SSL / "configs/calibre_CIFAR10_resnet18.toml").load()
+    monkeypatch.syspath_prepend(str(SSL / "calibre"))
+    with configure_environment(config, runtime_root=tmp_path) as cfg:
+        torch.manual_seed(17)
+        model = torch.nn.Sequential()
+        model.encoder = FeatureEncoder(torch.nn.Linear(8, 4), torch.nn.BatchNorm1d(4))
+        trainer = importlib.import_module("calibre_trainer").Trainer(model=model)
+        trainer.device = device
+        trainer.context.device = torch.device(device)
+        data = TensorDataset(torch.randn(20, 8), torch.arange(20) % 10)
+        trainer.set_personalized_datasets(data, data)
+        trainer.current_round = cfg.trainer.rounds + 1
+        trainer.train(data, list(range(20)))
+        head = copy.deepcopy(trainer.local_layers.state_dict())
+        trainer.train(data, list(range(20)))
+        for name, value in trainer.local_layers.state_dict().items():
+            assert not torch.equal(value, head[name])
+
+
+def test_calibre_personalization_uses_the_shared_settings(monkeypatch, tmp_path):
+    config = TomlConfigLoader(SSL / "configs/calibre_CIFAR10_resnet18.toml").load()
+    del config["trainer"]["max_concurrency"]
+    # Decay early enough to see the shared schedule within five epochs.
+    config["parameters"]["personalization"]["learning_rate"]["step_size"] = 2
+    monkeypatch.syspath_prepend(str(SSL / "calibre"))
+    steps = []
+
+    class Recorder(TrainerCallback):
+        def on_train_step_start(self, trainer, config, batch, **kwargs):
+            (group,) = trainer.optimizer.param_groups
+            steps.append((trainer.train_loader.batch_size, group["lr"]))
+            assert group["momentum"] == 0.9 and group["weight_decay"] == 0
+
+    with configure_environment(config, runtime_root=tmp_path) as cfg:
+        model = torch.nn.Sequential()
+        model.encoder = FeatureEncoder(torch.nn.Linear(8, 4), torch.nn.BatchNorm1d(4))
+        trainer = importlib.import_module("calibre_trainer").Trainer(
+            model=model, callbacks=[Recorder()]
+        )
+        data = TensorDataset(torch.randn(20, 8), torch.arange(20) % 10)
+        trainer.set_personalized_datasets(data, data)
+        trainer.current_round = cfg.trainer.rounds + 1
+        trainer.train(data, list(range(20)))
+    # One batch in each of the five epochs.
+    batch_sizes, rates = zip(*steps)
+    assert batch_sizes == (32,) * 5
+    assert rates == pytest.approx((0.01, 0.01, 0.003, 0.003, 0.0009))
+
+
+def test_ntxent_loss_stores_the_second_view_in_its_memory_bank():
+    config = TomlConfigLoader(SSL / "configs/simclr_CIFAR10_resnet18.toml").load()
+    config["parameters"]["loss_criterion"]["memory_bank_size"] = [8, 4]
+    with configure_environment(config):
+        torch.manual_seed(17)
+        criterion = loss_criterion.get()
+        first, second = torch.randn(2, 4, requires_grad=True), torch.randn(2, 4)
+        criterion(first, second).backward()
+    assert first.grad is not None and torch.count_nonzero(first.grad)
+    stored = criterion.get_buffer("memory_bank.bank")
+    assert stored.shape == (8, 4)
+    torch.testing.assert_close(
+        stored[:2], torch.nn.functional.normalize(second, dim=1)
+    )
+
+
+def test_unknown_ssl_transform_is_named_in_the_error():
+    config = TomlConfigLoader(SSL / "configs/simclr_CIFAR10_resnet18.toml").load()
+    config["algorithm"]["data_transforms"]["train_transform"]["name"] = "SwaV"
+    with configure_environment(config):
+        with pytest.raises(ValueError, match="No such SSL transform: SwaV"):
+            get_transforms()

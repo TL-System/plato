@@ -1,0 +1,163 @@
+name: PyTorch Full Qualification
+permissions:
+  contents: read
+
+on:
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+    inputs:
+      python_version:
+        description: Python version
+        type: choice
+        required: true
+        default: "3.14"
+        options: ["3.14", "3.13"]
+
+jobs:
+  PyTorch-Tests:
+    name: Python ${{ inputs.python_version || '3.14' }} / full qualification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 110
+    defaults:
+      run:
+        shell: zsh -lc ". {0}"
+    env:
+      UV_PYTHON: ${{ inputs.python_version || '3.14' }}
+      UV_PROJECT_ENVIRONMENT: ${{ github.workspace }}/.venv-mandatory
+      CUDA_VISIBLE_DEVICES: ""
+      OMP_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      TOKENIZERS_PARALLELISM: "false"
+      HF_HUB_OFFLINE: "1"
+      HF_DATASETS_OFFLINE: "1"
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Provision zsh
+        shell: bash
+        timeout-minutes: 3
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y zsh
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.UV_PYTHON }}
+          check-latest: true
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+
+      - name: Check the lock and record the environment
+        timeout-minutes: 2
+        run: |
+          set -eu
+          mkdir -p ci-artifacts
+          git rev-parse HEAD > ci-artifacts/commit.txt
+          python --version > ci-artifacts/python.txt
+          uv --version > ci-artifacts/uv.txt
+          uv lock --check
+
+      - name: Test the base installation and verify the missing-dependency guard
+        timeout-minutes: 35
+        env:
+          UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/plato-base
+        run: |
+          set -euo pipefail
+          uv sync --locked --no-default-groups --group test-base
+          PLATO_TEST_BASE=1 uv run --no-sync python -m pytest tests -m "not runtime" -ra \
+            --junitxml=ci-artifacts/base.xml 2>&1 | tee ci-artifacts/base.log
+          if uv run --no-sync python -m pytest tests --collect-only -q > ci-artifacts/missing-extra.log 2>&1; then
+            echo "Core tests unexpectedly accepted a base installation" >&2
+            exit 1
+          fi
+          grep -F "Cannot import opacus" ci-artifacts/missing-extra.log
+
+      - name: Core tests including slow training
+        timeout-minutes: 40
+        run: |
+          set -euo pipefail
+          uv sync --locked --no-default-groups --group dev
+          uv run --no-sync python -m pytest tests -m "not runtime" -ra \
+            --cov=plato --cov-report=term --cov-report=json:ci-artifacts/coverage.json \
+            --junitxml=ci-artifacts/mandatory.xml 2>&1 | tee ci-artifacts/mandatory.log
+
+      - name: Startup, socket rounds and failure containment
+        timeout-minutes: 16
+        run: |
+          set -euo pipefail
+          uv run --no-sync python -m pytest tests -m "runtime and not retained_model_search" -ra \
+            --junitxml=ci-artifacts/runtime.xml 2>&1 | tee ci-artifacts/runtime.log
+
+      - name: Retained model search
+        timeout-minutes: 25
+        env:
+          UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/plato-model-search
+        run: |
+          set -euo pipefail
+          uv run --locked --no-default-groups --group test-model-search python -m pytest \
+            tests -m retained_model_search -ra --junitxml=ci-artifacts/model-search.xml \
+            2>&1 | tee ci-artifacts/model-search.log
+
+      - name: Lighteval CPU tests and typing
+        timeout-minutes: 15
+        env:
+          UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/plato-llm-eval
+          NLTK_DATA: ${{ runner.temp }}/plato-llm-eval-nltk
+          HF_HOME: ${{ runner.temp }}/plato-llm-eval-hf
+          ACCELERATE_USE_CPU: "true"
+        run: |
+          set -euo pipefail
+          uv sync --locked --no-default-groups --group dev --extra llm_eval
+          uv run --no-sync python -m nltk.downloader -d "$NLTK_DATA" -e punkt punkt_tab
+          uv run --no-sync python -m pytest tests/llm_eval -ra -o junit_family=legacy \
+            --junitxml=ci-artifacts/llm-eval.xml 2>&1 | tee ci-artifacts/llm-eval.log
+          uv run --no-sync ty check tests/conftest.py tests/llm_eval tests/evaluators \
+            plato/evaluators/lighteval.py plato/evaluators/lighteval_tasks.py \
+            --error-on-warning --output-format concise 2>&1 | tee ci-artifacts/llm-eval-ty.log
+
+      - name: Self-supervised learning with Lightly
+        timeout-minutes: 10
+        env:
+          UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/plato-calibre
+        run: |
+          set -euo pipefail
+          uv run --locked --package calibre --group test python -m pytest \
+            tests/trainers/ssl_runtime.py -ra --junitxml=ci-artifacts/ssl.xml \
+            2>&1 | tee ci-artifacts/ssl.log
+
+      - name: Image metrics with LPIPS and TorchMetrics
+        timeout-minutes: 10
+        env:
+          UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/plato-image-metrics
+        run: |
+          set -euo pipefail
+          uv run --locked --package gradient-leakage-attacks --group test python -m pytest \
+            tests/servers/image_metrics_runtime.py -ra --junitxml=ci-artifacts/image-metrics.xml \
+            2>&1 | tee ci-artifacts/image-metrics.log
+
+      - name: Ruff and configured typing
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          uv run --no-sync ruff check . --select I 2>&1 | tee ci-artifacts/ruff.log
+          uv run --no-sync ty check --output-format concise --error-on-warning \
+            2>&1 | tee ci-artifacts/ty.log
+
+      - name: Upload qualification outputs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pytorch-${{ env.UV_PYTHON }}-${{ github.run_attempt }}
+          path: ci-artifacts/
+          retention-days: 14
+          if-no-files-found: warn

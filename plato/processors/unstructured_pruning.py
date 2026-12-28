@@ -31,9 +31,7 @@ class Processor(model.Processor):
         self.model = None
 
     def process(self, data: Any) -> Any:
-        """
-        Proceesses global unstructured pruning on model weights.
-        """
+        """Prune only the parameters included in this payload."""
         trainer = getattr(self, "trainer", None)
         if trainer is None or getattr(trainer, "model", None) is None:
             raise RuntimeError(
@@ -42,24 +40,32 @@ class Processor(model.Processor):
 
         self.model = trainer.model
 
-        if self.parameters_to_prune is None:
-            self.parameters_to_prune = []
-            for _, module in self.model.named_modules():
-                if isinstance(module, torch.nn.Conv2d) or isinstance(
-                    module, torch.nn.Linear
-                ):
-                    self.parameters_to_prune.append((module, "weight"))
+        names = self._payload_names(self.model, data)
+        candidates = self.parameters_to_prune
+        if candidates is None:
+            candidates = [
+                (module, "weight")
+                for module in self.model.modules()
+                if isinstance(module, (torch.nn.Conv2d, torch.nn.Linear))
+            ]
+        selected = {}
+        for module, name in candidates:
+            key = names.get(getattr(module, name))
+            if key is not None:
+                selected[key] = (module, name)
+        output = data.copy()
+        if not selected:
+            return output
 
         prune.global_unstructured(
-            self.parameters_to_prune,
+            list(selected.values()),
             pruning_method=self.pruning_method,
             amount=self.amount,
         )
 
-        for module, name in self.parameters_to_prune:
+        for key, (module, name) in selected.items():
             prune.remove(module, name)
-
-        output = self.model.cpu().state_dict()
+            output[key] = getattr(module, name).detach().cpu()
 
         if self.client_id is None:
             logging.info(

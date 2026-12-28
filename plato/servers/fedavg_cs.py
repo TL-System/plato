@@ -14,14 +14,19 @@ from plato.processors import registry as processor_registry
 from plato.samplers import all_inclusive
 from plato.samplers import registry as samplers_registry
 from plato.servers import fedavg
-from plato.utils import fonts
 
 
 class Server(fedavg.Server):
     """Cross-silo federated learning server using federated averaging."""
 
     def __init__(
-        self, model=None, datasource=None, algorithm=None, trainer=None, callbacks=None
+        self,
+        model=None,
+        datasource=None,
+        algorithm=None,
+        trainer=None,
+        callbacks=None,
+        aggregation_strategy=None,
     ):
         super().__init__(
             model=model,
@@ -29,11 +34,12 @@ class Server(fedavg.Server):
             algorithm=algorithm,
             trainer=trainer,
             callbacks=callbacks,
+            aggregation_strategy=aggregation_strategy,
         )
 
         self.current_global_round = 0
-        self.average_accuracy = 0
-        self.std_accuracy = 0
+        self.average_accuracy = float("nan")
+        self.std_accuracy = float("nan")
 
         if Config().is_edge_server():
             # An edge client waits for the event that a certain number of
@@ -161,82 +167,29 @@ class Server(fedavg.Server):
             server_response["current_global_round"] = self.current_round
         return server_response
 
-    async def _process_reports(self):
-        """Process the client reports by aggregating their weights."""
-        # To pass the client_id == 0 assertion during aggregation
+    async def _aggregate_reports(self) -> None:
+        """Use server identity for aggregation even when running at an edge."""
         trainer = self.require_trainer()
+        client_id = trainer.client_id
         trainer.set_client_id(0)
+        try:
+            await super()._aggregate_reports()
+        finally:
+            trainer.set_client_id(client_id)
 
-        weights_received = [update.payload for update in self.updates]
-
-        weights_received = self.weights_received(weights_received)
-        self.callback_handler.call_event("on_weights_received", self, weights_received)
-
-        # Extract the current model weights as the baseline
-        algorithm = self.require_algorithm()
-        baseline_weights = algorithm.extract_weights()
-
-        if hasattr(self, "aggregate_weights"):
-            # Runs a server aggregation algorithm using weights rather than deltas
-            logging.info(
-                "[Server #%d] Aggregating model weights directly rather than weight deltas.",
-                os.getpid(),
-            )
-            updated_weights = await self.aggregate_weights(
-                self.updates, baseline_weights, weights_received
-            )
-
-            # Loads the new model weights
-            algorithm.load_weights(updated_weights)
-        else:
-            # Computes the weight deltas by comparing the weights received with
-            # the current global model weights
-            deltas_received = algorithm.compute_weight_deltas(
-                baseline_weights, weights_received
-            )
-            # Runs a framework-agnostic server aggregation algorithm, such as
-            # the federated averaging algorithm
-            logging.info("[Server #%d] Aggregating model weight deltas.", os.getpid())
-            deltas = await self.aggregate_deltas(self.updates, deltas_received)
-            # Updates the existing model weights from the provided deltas
-            updated_weights = algorithm.update_weights(deltas)
-            # Loads the new model weights
-            algorithm.load_weights(updated_weights)
-
-        # The model weights have already been aggregated, now calls the
-        # corresponding hook and callback
-        self.weights_aggregated(self.updates)
-        self.callback_handler.call_event("on_weights_aggregated", self, self.updates)
-
-        if Config().is_edge_server():
-            trainer.set_client_id(Config().args.id)
-
-        # Testing the model accuracy
-        if (Config().is_edge_server() and Config().clients.do_test) or (
-            Config().is_central_server()
-            and hasattr(Config().server, "edge_do_test")
-            and Config().server.edge_do_test
+    async def _evaluate_model(self) -> None:
+        """Evaluate the central or edge model at the configured tier."""
+        edge_test = getattr(Config().server, "edge_do_test", False)
+        if getattr(Config().clients, "do_test", False) or (
+            Config().is_central_server() and edge_test
         ):
-            # Compute the average accuracy from client reports
-            (
-                self.average_accuracy,
-                self.std_accuracy,
-            ) = self.get_accuracy_mean_std(self.updates)
-            logging.info(
-                "[%s] Average client accuracy: %.2f%%.",
-                self,
-                100 * self.average_accuracy,
-            )
-        elif Config().is_central_server() and Config().clients.do_test:
-            # Compute the average accuracy from client reports
-            total_samples = sum(update.report.num_samples for update in self.updates)
-            self.average_accuracy = (
-                sum(
-                    update.report.average_accuracy * update.report.num_samples
-                    for update in self.updates
+            if Config().is_edge_server():
+                self.average_accuracy, self.std_accuracy = self._client_accuracy()
+            else:
+                self.average_accuracy, self.std_accuracy = self.get_accuracy_mean_std(
+                    self.updates,
+                    accuracy_field="accuracy" if edge_test else "average_accuracy",
                 )
-                / total_samples
-            )
 
             logging.info(
                 "[%s] Average client accuracy: %.2f%%.",
@@ -245,83 +198,12 @@ class Server(fedavg.Server):
             )
 
         if (
-            Config().is_central_server()
-            and hasattr(Config().server, "do_test")
-            and Config().server.do_test
-        ):
-            # Testing the updated model directly at the server
-            logging.info("[%s] Started model testing.", self)
-            self.accuracy = trainer.test(self.testset, self.testset_sampler)
-
-            # Extract CORE evaluation results if available (Nanochat CORE evaluation)
-            if (
-                hasattr(trainer, "context")
-                and "nanochat_core_results" in trainer.context.state
-            ):
-                core_results = trainer.context.state["nanochat_core_results"]
-                self._core_metric = core_results.get("core_metric", None)
-
-            core_metric = getattr(self, "_core_metric", None)
-            if core_metric is not None:
-                logging.info(
-                    fonts.colourize(
-                        f"[{self}] Average Centered CORE benchmark metric: {100 * core_metric:.2f}%\n"
-                    )
-                )
-            elif hasattr(Config().trainer, "target_perplexity"):
-                logging.info(
-                    fonts.colourize(
-                        f"[{self}] Global model perplexity: {self.accuracy:.2f}\n"
-                    )
-                )
-            else:
-                logging.info(
-                    fonts.colourize(
-                        f"[{self}] Global model accuracy: {100 * self.accuracy:.2f}%\n"
-                    )
-                )
-        elif (
-            Config().is_edge_server()
-            and hasattr(Config().server, "edge_do_test")
-            and Config().server.edge_do_test
-        ):
-            # Test the aggregated model directly at the edge server
-            logging.info("[%s] Started model testing.", self)
-            self.accuracy = trainer.test(self.testset, self.testset_sampler)
-
-            # Extract CORE evaluation results if available (Nanochat CORE evaluation)
-            if (
-                hasattr(trainer, "context")
-                and "nanochat_core_results" in trainer.context.state
-            ):
-                core_results = trainer.context.state["nanochat_core_results"]
-                self._core_metric = core_results.get("core_metric", None)
-
-            core_metric = getattr(self, "_core_metric", None)
-            if core_metric is not None:
-                logging.info(
-                    fonts.colourize(
-                        f"[{self}] Average Centered CORE benchmark metric: {100 * core_metric:.2f}%\n"
-                    )
-                )
-            elif hasattr(Config().trainer, "target_perplexity"):
-                logging.info(
-                    fonts.colourize(
-                        f"[{self}] Global model perplexity: {self.accuracy:.2f}\n"
-                    )
-                )
-            else:
-                logging.info(
-                    fonts.colourize(
-                        f"[{self}] Global model accuracy: {100 * self.accuracy:.2f}%\n"
-                    )
-                )
+            Config().is_central_server() and getattr(Config().server, "do_test", False)
+        ) or (Config().is_edge_server() and edge_test):
+            await self._test_global_model()
         else:
             self.accuracy = self.average_accuracy
             self.accuracy_std = self.std_accuracy
-
-        self.clients_processed()
-        self.callback_handler.call_event("on_clients_processed", self)
 
     def clients_processed(self):
         """Additional work to be performed after client reports have been processed."""
@@ -358,8 +240,11 @@ class Server(fedavg.Server):
 
         if Config().is_central_server():
             logged_items["comm_time"] = max(
-                update.report.comm_time + update.report.edge_server_comm_time
-                for update in self.updates
+                (
+                    update.report.comm_time + update.report.edge_server_comm_time
+                    for update in self.updates
+                ),
+                default=0,
             )
 
         return logged_items

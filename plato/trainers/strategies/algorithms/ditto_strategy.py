@@ -38,9 +38,10 @@ from typing import Any, Dict, Optional
 import torch
 import torch.nn as nn
 
+from plato.algorithms.private_state import private_state_path
 from plato.config import Config
 from plato.models import registry as models_registry
-from plato.trainers import tracking
+from plato.trainers import loss_criterion, optimizers, tracking
 from plato.trainers.strategies.base import ModelUpdateStrategy, TrainingContext
 
 
@@ -137,21 +138,15 @@ class DittoUpdateStrategy(ModelUpdateStrategy):
         else:
             self.personalized_model = self.model_fn()
 
-        # Determine save path
-        if self.save_path is not None:
-            base_path = self.save_path
-        else:
-            base_path = Config().params["model_path"]
-
-        model_name = (
-            Config().trainer.model_name
-            if hasattr(Config(), "trainer") and hasattr(Config().trainer, "model_name")
-            else "model"
+        self.personalized_model_path = private_state_path(
+            "ditto", context.client_id, "v_net", root=self.save_path
         )
 
-        self.personalized_model_path = (
-            f"{base_path}/{model_name}_{context.client_id}_v_net.pth"
-        )
+    def on_client_id_changed(self, context: TrainingContext) -> None:
+        self.initial_global_weights = None
+        context.state.pop("ditto_initial_global_weights", None)
+        context.state.pop("ditto_personalized_model", None)
+        self.setup(context)
 
     def on_train_start(self, context: TrainingContext) -> None:
         """
@@ -182,6 +177,7 @@ class DittoUpdateStrategy(ModelUpdateStrategy):
                     torch.load(
                         personalized_model_path,
                         map_location=torch.device("cpu"),
+                        weights_only=True,
                     )
                 )
                 logging.info(
@@ -203,8 +199,8 @@ class DittoUpdateStrategy(ModelUpdateStrategy):
         """
         Train personalized model after global model training completes.
 
-        This implements Algorithm 1 from the Ditto paper, optimizing:
-            v_{k+1} = v_k - η∇F_k(v_k) - ηλ(v_k - w^t)
+        After the optimizer steps to v_step, pull those weights toward the
+        broadcast model w^t using v_{k+1} = v_step - ηλ(v_step - w^t).
 
         Args:
             context: Training context
@@ -233,30 +229,17 @@ class DittoUpdateStrategy(ModelUpdateStrategy):
                 "Ditto initial global weights have not been captured at train start."
             )
 
-        # Create optimizer for personalized model
-        lr = (
-            Config().trainer.lr
-            if hasattr(Config(), "trainer") and hasattr(Config().trainer, "lr")
-            else 0.01
-        )
-        personalized_optimizer = torch.optim.SGD(personalized_model.parameters(), lr=lr)
-
-        # Create learning rate scheduler
-        personalized_scheduler = torch.optim.lr_scheduler.StepLR(
-            personalized_optimizer, step_size=1, gamma=1.0
-        )
+        personalized_model.to(context.device)
+        personalized_model.train()
+        personalized_optimizer = optimizers.get(personalized_model)
 
         # Get loss criterion from context
         loss_criterion_fn = context.state.get("loss_criterion")
         if loss_criterion_fn is None:
-            loss_criterion_fn = nn.CrossEntropyLoss()
+            loss_criterion_fn = loss_criterion.get()
 
         # Loss tracker
         epoch_loss_meter = tracking.LossTracker()
-
-        # Move personalized model to device and set to training mode
-        personalized_model.to(context.device)
-        personalized_model.train()
 
         # Train personalized model for specified epochs
         for epoch in range(1, self.personalization_epochs + 1):
@@ -285,16 +268,12 @@ class DittoUpdateStrategy(ModelUpdateStrategy):
                 with torch.no_grad():
                     for v_name, v_param in personalized_model.named_parameters():
                         w_global = initial_global_weights[v_name].to(context.device)
-                        # Regularization: v -= ηλ(v - w^t)
-                        v_param.data = v_param.data - current_lr * self.ditto_lambda * (
-                            v_param.data - w_global
+                        v_param.add_(
+                            w_global - v_param, alpha=current_lr * self.ditto_lambda
                         )
 
                 # Update loss tracker
                 epoch_loss_meter.update(loss, labels.size(0))
-
-            # Step the scheduler
-            personalized_scheduler.step()
 
             logging.info(
                 "[Client #%d] Ditto Personalization Epoch: [%d/%d]\tLoss: %.6f",
@@ -327,24 +306,22 @@ class DittoUpdateStrategy(ModelUpdateStrategy):
                 str(e),
             )
 
-        # Check if we're in final personalization round
-        total_rounds = (
-            Config().trainer.rounds
-            if hasattr(Config(), "trainer") and hasattr(Config().trainer, "rounds")
-            else 100
-        )
+    @property
+    def requires_worker_state(self) -> bool:
+        return True
 
-        if context.current_round > total_rounds:
-            # In final personalization round, use personalized model for inference
-            logging.info(
-                "[Client #%d] Using personalized model for final evaluation.",
-                context.client_id,
-            )
-            # Copy personalized model weights to main model
-            model = context.model
-            if model is None:
-                raise ValueError("Training context must provide a model for Ditto.")
-            model.load_state_dict(personalized_model.state_dict())
+    def get_worker_state(self, context: TrainingContext) -> dict[str, Any]:
+        if self.personalized_model is None:
+            raise RuntimeError("Ditto worker has no personalized model.")
+        return copy.deepcopy({"model": self.personalized_model.state_dict(),
+                              "initial_global_weights": self.initial_global_weights})
+
+    def load_worker_state(self, state: Any, context: TrainingContext) -> None:
+        if not isinstance(state, dict) or self.personalized_model is None:
+            raise ValueError("Ditto worker personalized state is missing.")
+        self.personalized_model.load_state_dict(state["model"], strict=True)
+        self.initial_global_weights = copy.deepcopy(state["initial_global_weights"])
+        context.state["ditto_personalized_model"] = self.personalized_model
 
     def get_update_payload(self, context: TrainingContext) -> dict[str, Any]:
         """

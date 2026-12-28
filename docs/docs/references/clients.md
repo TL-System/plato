@@ -99,6 +99,8 @@ them in place (see `ComposableClient._sync_owner_from_context` for reference).
 - **`ReportingStrategy`** finalises metadata. Override `build_report` to enrich
   the report before it leaves the client, or customise
   `obtain_model_at_time` to serve asynchronous updates.
+  Call `super().build_report()` so that an urgent answer can send the report of
+  the requested client again.
 
 - **`CommunicationStrategy`** handles transport. The default emits Socket.IO
   events and optionally uploads to S3, but you can substitute a strategy for
@@ -123,22 +125,15 @@ overriding legacy hooks. The following patterns provide practical templates:
   persisted control variates, while `FedNovaLifecycleStrategy`
   (`examples/server_aggregation/fednova/fednova_client.py`) performs per-client
   RNG seeding during `configure`.
-- **Training specialisation.** Strategies such as `DLGTrainingStrategy`
-  (`examples/gradient_leakage_attacks/dlg_client.py`), `SubFedAvgTrainingStrategy`
-  (`examples/model_pruning/sub_fedavg/subfedavg_client.py`), and
-  `FedSawTrainingStrategy` / `FedSawEdgeTrainingStrategy`
-  (`examples/three_layer_fl/fedsaw/`) show how to augment payloads, add logging,
-  or prune updates before transmission. `FlMamlTrainingStrategy`
-  (`examples/outdated/fl_maml/fl_maml_client.py`) illustrates personalised
-  evaluation flows.
-- **Metadata propagation.** NAS and pruning case studies attach algorithm state
-  to reports via strategy overrides (`FedRLNASReportingStrategy`,
-  `PerFedRLNASReportingStrategy`, `FedSCRReportingStrategy`, etc.), eliminating
-  the need to mutate the client directly.
-- **Edge coordination.** Cross-silo scenarios extend
-  `EdgeTrainingStrategy`: see `CsMamlEdgeTrainingStrategy` and
-  `FedSawEdgeTrainingStrategy` for examples that add personalisation tests or
-  post-aggregation pruning.
+- **Training specialisation.** `DLGTrainingStrategy` in
+  `examples/gradient_leakage_attacks/dlg_client.py` adds ground-truth
+  data to the outgoing payload for an attack validation experiment.
+- **Metadata propagation.** `FedSCRReportingStrategy` in
+  `examples/model_pruning/fedscr/fedscr_client.py` attaches the local loss,
+  model divergence and average update to each report for adaptive pruning.
+- **Edge coordination.** `TempoEdgeLifecycleStrategy` in
+  `examples/three_layer_fl/tempo/tempo_edge.py` reads the local epoch count
+  assigned to its silo by the central server.
 
 Copy one of these strategies, tailor the hook you need, then wire it into
 `_configure_composable(...)` on your client subclass.

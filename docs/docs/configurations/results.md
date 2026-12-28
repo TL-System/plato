@@ -12,13 +12,25 @@
     - `round_time`
     - `comm_overhead`
     - `train_loss`
-    - `core_metric`
     - `local_epoch_num`
     - `edge_agg_num`
     - `evaluation_primary_value`
 
     !!! note "Note"
         Use commas to separate them. The default is `round, accuracy, elapsed_time`.
+
+    !!! note "Client accuracy"
+        When `server.do_test = false`, FedAvg weights measured client scores
+        by sample count. A measured zero counts. A skipped test contributes
+        nothing, even if the report arrives in a later round. If no measured
+        score has positive weight, `accuracy` and `accuracy_std` are both
+        `nan` in the runtime CSV. That round cannot meet an accuracy or
+        perplexity target. The configured round limit still applies.
+
+        In cross-silo runs the central server applies the same rule to edge
+        scores, so `accuracy_std` describes variation between reporting silos.
+        If a filter removes every report, the timing maxima for the empty
+        round are zero.
 
     !!! note "Structured evaluators"
         When `[evaluation]` is configured, Plato automatically appends any new `evaluation_*` columns that appear at runtime. You do **not** need to predeclare every Lighteval task metric in `results.types`, although predeclaring the summary columns can keep the CSV order stable.

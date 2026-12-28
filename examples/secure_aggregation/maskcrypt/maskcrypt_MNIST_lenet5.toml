@@ -13,10 +13,11 @@ random_mask = false
 # The number of clients selected in each round
 per_round = 2
 
-# Should the clients compute test accuracy locally?
-do_test = false
+# Only clients can decrypt and evaluate models.
+do_test = true
 
 [server]
+do_test = false
 address = "127.0.0.1"
 port = 8000
 random_seed = 1

@@ -7,59 +7,46 @@ and historical local models required by the MOON contrastive loss.
 
 from __future__ import annotations
 
-import copy
-from typing import List, Optional
-
 from moon_model import Model as MoonModel
 from moon_trainer import Trainer as MoonTrainer
 
+from plato.callbacks.server import ClientModelHistory
 from plato.clients import simple
 from plato.clients.strategies.defaults import DefaultTrainingStrategy
 from plato.config import Config
+from plato.serialization.safetensor import deserialize_tree, serialize_tree
 
 
 class MoonTrainingStrategy(DefaultTrainingStrategy):
     """Attach frozen global and historical models to the trainer context."""
 
-    def __init__(self, buffer_size: int = 1):
+    def __init__(self, buffer_size: int = 1) -> None:
         super().__init__()
         self.buffer_size = buffer_size
-        self.history: list = []
+        self.history = ClientModelHistory()
 
     async def train(self, context):
         trainer = context.trainer
-        device = trainer.device
-
-        # Clone the current global model before local updates begin.
-        global_clone = trainer.clone_model()
-        global_clone.to(device)
-        context.trainer.context.state["moon_global_model"] = global_clone
-
-        # Prepare historical client models as negatives.
+        path = self.history.path_for(context.client_id)
+        history = deserialize_tree(path.read_bytes()) if path.is_file() else []
         historical_models = []
-        for cached in self.history:
-            model_copy = copy.deepcopy(cached)
-            model_copy.to(device)
-            historical_models.append(model_copy)
+        for snapshot in history:
+            model = trainer.clone_model()
+            model.load_state_dict(snapshot)
+            historical_models.append(model.to(trainer.device))
 
-        context.trainer.context.state["moon_prev_models"] = historical_models
+        state = trainer.context.state
+        state["moon_global_model"] = trainer.clone_model().to(trainer.device)
+        state["moon_prev_models"] = historical_models
+        try:
+            report, weights = await super().train(context)
+        finally:
+            state.pop("moon_global_model", None)
+            state.pop("moon_prev_models", None)
 
-        report, weights = await super().train(context)
-
-        # Move temporary models back to CPU before releasing references.
-        global_clone.to("cpu")
-        for model_copy in historical_models:
-            model_copy.to("cpu")
-
-        # Update history with the freshly trained local model.
-        trained_snapshot = trainer.clone_model()
-        self.history.append(trained_snapshot)
-        if len(self.history) > self.buffer_size:
-            self.history.pop(0)
-
-        # Clean references to free device memory.
-        context.trainer.context.state.pop("moon_global_model", None)
-        context.trainer.context.state.pop("moon_prev_models", None)
+        if self.buffer_size > 0:
+            history.append(weights)
+            path.write_bytes(serialize_tree(history[-self.buffer_size :]))
 
         return report, weights
 

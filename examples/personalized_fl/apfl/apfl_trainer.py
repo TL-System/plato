@@ -9,11 +9,29 @@ arXiv preprint arXiv:2003.13461.
 Paper: https://arxiv.org/abs/2003.13461
 """
 
+import torch
+from torch import nn
+
 from plato.trainers.composable import ComposableTrainer
 from plato.trainers.strategies.algorithms import (
     APFLStepStrategy,
     APFLUpdateStrategyFromConfig,
 )
+
+
+class _MixedModel(nn.Module):
+    """Predict with the same mixture of outputs used to train the client."""
+
+    def __init__(self, shared: nn.Module, personal: nn.Module, alpha: float):
+        super().__init__()
+        self.shared = shared
+        self.personal = personal
+        self.alpha = alpha
+
+    def forward(self, inputs: torch.Tensor) -> torch.Tensor:
+        return (
+            self.alpha * self.personal(inputs) + (1 - self.alpha) * self.shared(inputs)
+        )
 
 
 class Trainer(ComposableTrainer):
@@ -49,3 +67,14 @@ class Trainer(ComposableTrainer):
             model_update_strategy=APFLUpdateStrategyFromConfig(model_fn=None),
             training_step_strategy=APFLStepStrategy(),
         )
+
+    def test_model(self, config, testset, sampler=None, **kwargs) -> float:
+        """Evaluate the client's current mixture without changing shared weights."""
+        shared = self._require_model()
+        personal = self.context.state.get("apfl_personalized_model")
+        if personal is not None:
+            self.model = _MixedModel(shared, personal, self.context.state["apfl_alpha"])
+        try:
+            return super().test_model(config, testset, sampler, **kwargs)
+        finally:
+            self.model = shared

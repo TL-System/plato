@@ -13,17 +13,22 @@ from heterofl_algorithm import Algorithm
 from heterofl_client import create_client
 from heterofl_server import Server
 from heterofl_trainer import ServerTrainer
-from mobilenetv3 import MobileNetV3
 
 from plato.config import Config
 
 
-def main():
+def main() -> None:
     """A Plato federated learning training session using the HeteroFL algorithm."""
-    if "mobilenet" in Config().trainer.model_name:
-        model = MobileNetV3
-    else:
+    model_name = Config().trainer.model_name
+    if model_name == "resnet18":
         model = resnet.resnet18
+    elif model_name in {"mobilenet", "mobilenet_v3_large", "mobilenet_v3_small"}:
+        raise ValueError(
+            "The custom HeteroFL MobileNetV3 model was retired. "
+            "See https://platodocs.netlify.app/examples/archived/#heterofl-mobilenetv3"
+        )
+    else:
+        raise ValueError(f"No such HeteroFL model: {model_name}")
     server = Server(trainer=ServerTrainer, model=model, algorithm=Algorithm)
     client = create_client(model=model)
     server.run(client)

@@ -22,7 +22,7 @@ class DummyPadTokenizer:
     def __len__(self):
         return self.vocab_size
 
-    def pad(self, features, padding=True, return_tensors=None):
+    def pad(self, features, padding=True, return_tensors=None, padding_side=None):
         max_len = max(len(feature["input_ids"]) for feature in features)
         batch = {"input_ids": [], "attention_mask": []}
         if any("token_type_ids" in feature for feature in features):
@@ -82,7 +82,9 @@ class DummyHFModel(nn.Module):
 def test_huggingface_collate_wrapper_dynamically_pads_variable_length_labels():
     from plato.trainers.huggingface import HuggingFaceCollateWrapper
 
-    wrapper = HuggingFaceCollateWrapper(tokenizer=DummyPadTokenizer())
+    tokenizer = DummyPadTokenizer()
+    tokenizer.padding_side = "left"
+    wrapper = HuggingFaceCollateWrapper(tokenizer=tokenizer)
     batch, labels = wrapper(
         [
             {
@@ -199,7 +201,7 @@ def test_huggingface_trainer_uses_tokenizer_override_and_resizes_embeddings(
     assert model.resized_to == 12
 
 
-def test_huggingface_trainer_applies_gradient_checkpointing_and_precision_flags(
+def test_huggingface_trainer_applies_gradient_checkpointing(
     temp_config, monkeypatch
 ):
     from plato.trainers import huggingface as huggingface_trainer
@@ -208,8 +210,6 @@ def test_huggingface_trainer_applies_gradient_checkpointing_and_precision_flags(
     cfg.trainer.type = "HuggingFace"
     cfg.trainer.model_name = "base-model"
     cfg.trainer.gradient_checkpointing = True
-    cfg.trainer.bf16 = True
-    cfg.trainer.fp16 = False
 
     monkeypatch.setattr(
         huggingface_trainer.AutoConfig,
@@ -226,8 +226,6 @@ def test_huggingface_trainer_applies_gradient_checkpointing_and_precision_flags(
     trainer = huggingface_trainer.Trainer(model=model)
 
     assert trainer.training_args.gradient_checkpointing is True
-    assert trainer.training_args.bf16 is True
-    assert trainer.training_args.fp16 is False
     assert model.gradient_checkpointing_enabled is False
     assert model.config.use_cache is False
 

@@ -275,6 +275,19 @@ class Algorithm(base.Algorithm):
 
         return updated_weights
 
+    def _weight_names(
+        self, model: Module, state_dict: Mapping[str, torch.Tensor]
+    ) -> Iterable[str]:
+        """Select keys before copying tensors and enforcing the transport limit.
+
+        A tensor that several layers share is sent once, under its first name.
+        """
+        names = self._resolve_adapter_parameter_names(model, state_dict) or state_dict
+        first_names: dict[int, str] = {}
+        for name in names:
+            first_names.setdefault(id(state_dict[name]), name)
+        return first_names.values()
+
     def extract_weights(self, model: Module | None = None):
         """Extracts weights from the model."""
         target_model: Module
@@ -283,16 +296,14 @@ class Algorithm(base.Algorithm):
         else:
             target_model = model
 
-        state_dict = target_model.state_dict()
-        adapter_names = self._resolve_adapter_parameter_names(target_model, state_dict)
-        keys_to_exchange = adapter_names or list(state_dict.keys())
-
+        # Shared parameters are recognizable only while they are not detached.
+        state_dict = target_model.state_dict(keep_vars=True)
         payload = OrderedDict(
             (
                 name,
                 self._to_transport_tensor(state_dict[name], name),
             )
-            for name in keys_to_exchange
+            for name in self._weight_names(target_model, state_dict)
         )
         self._assert_payload_size(payload, source="Extracted")
         return payload

@@ -43,9 +43,9 @@ class Algorithm(fedavg.Algorithm):
                     )
                 if cluster_id in self.models:
                     cluster_model = self.models[cluster_id]
-                    return cluster_model.cpu().state_dict()
-                return trainer_model.cpu().state_dict()
-            return model.cpu().state_dict()
+                    return super().extract_weights(model=cluster_model)
+                return super().extract_weights(model=trainer_model)
+            return super().extract_weights(model=model)
 
     def load_weights(self, weights, cluster_id=None):
         """Load the model weights passed in as a parameter."""
@@ -66,7 +66,9 @@ class Algorithm(fedavg.Algorithm):
                     )
                 self.models[cluster_id] = copy.deepcopy(base_model)
 
-            self.models[cluster_id].load_state_dict(weights, strict=True)
+            # A tensor shared by two layers arrives under its first name only.
+            model = self.models[cluster_id]
+            model.load_state_dict({**model.state_dict(), **weights}, strict=True)
 
     def update_weights(self, deltas, cluster_id=None):
         """Update the existing model weights."""

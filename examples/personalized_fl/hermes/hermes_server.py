@@ -2,8 +2,7 @@
 A federated learning server using Hermes.
 """
 
-from collections import OrderedDict
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Sequence
 
 import hermes_pruning as pruning
 
@@ -34,8 +33,8 @@ class Server(personalized_server.Server):
             callbacks=callbacks,
             aggregation_strategy=aggregation_strategy,
         )
-        self.masks_received: List[Optional[OrderedDict[Any, Any]]] = []
-        self.aggregated_clients_model: Dict[Any, Any] = {}
+        self.masks_received: list[list] = []
+        self.aggregated_clients_model: dict[int, dict] = {}
         self.total_samples = 0
 
     def update_client_model(
@@ -44,41 +43,24 @@ class Server(personalized_server.Server):
         updates: Sequence[Any],
     ) -> None:
         """Update clients' models."""
-        for client_model, update in zip(aggregated_clients_models, updates):
-            received_client_id = getattr(update, "client_id", None)
-            if received_client_id in self.aggregated_clients_model:
-                self.aggregated_clients_model[received_client_id] = client_model
+        for client_model, update in zip(
+            aggregated_clients_models, updates, strict=True
+        ):
+            self.aggregated_clients_model[update.client_id] = client_model
 
     def customize_server_payload(self, payload: Any) -> Any:
-        """Customizes the server payload before sending to the client."""
-
-        # If the client has already begun training a personalized model
-        # in a previous communication round, the personalized file is loaded and
-        # sent to the client for continued training. Otherwise, if the client is
-        # selected for the first time, it receives the pre-initialized model.
-        if self.selected_client_id in self.aggregated_clients_model:
-            # replace the payload for the current client with the personalized model
-            payload = self.aggregated_clients_model[self.selected_client_id]
-
-        return payload
+        """Send the client's personalized model after its first participation."""
+        return self.aggregated_clients_model.get(self.selected_client_id, payload)
 
     def weights_received(
-        self, weights_received: Sequence[Tuple[Any, Optional[OrderedDict[Any, Any]]]]
-    ) -> List[Any]:
-        """Event called after the updated weights have been received."""
-        trainer = self.trainer
-        if trainer is None or not hasattr(trainer, "model"):
-            raise RuntimeError(
-                "Hermes server requires a trainer with an initialized model."
-            )
-        model = trainer.model
-
-        # Extract the model weight updates from client updates along with the masks
-        self.masks_received = [payload[1] for payload in weights_received]
-        weights = [payload[0] for payload in weights_received]
-        for step, mask in enumerate(self.masks_received):
-            if mask is None:
-                new_mask = pruning.make_init_mask(model)
-                self.masks_received[step] = new_mask
-
-        return list(weights)
+        self, weights_received: Sequence[tuple[dict, list | None]]
+    ) -> list[dict]:
+        """Separate masks from weights, including clients yet to prune."""
+        model = self.require_trainer().model
+        if model is None:
+            raise RuntimeError("Hermes requires an initialized model.")
+        self.masks_received = [
+            mask if mask is not None else pruning.make_init_mask(model)
+            for _, mask in weights_received
+        ]
+        return [weights for weights, _ in weights_received]

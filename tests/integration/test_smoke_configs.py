@@ -12,7 +12,6 @@ import pytest
 import torch
 from torch.utils.data import TensorDataset
 
-from plato.mpc.round_store import RoundInfoStore
 from tests.integration.utils import (
     async_run,
     build_minimal_config,
@@ -24,14 +23,13 @@ class MNISTSmokeDatasource:
     """Datasource returning image-shaped tensors for LeNet smoke tests."""
 
     def __init__(self, train_size: int = 4, test_size: int = 2):
-        generator = torch.Generator().manual_seed(13)
         self._train = TensorDataset(
-            torch.randn(train_size, 1, 28, 28, generator=generator),
-            torch.randint(0, 10, (train_size,), generator=generator),
+            torch.randn(train_size, 1, 28, 28),
+            torch.randint(0, 10, (train_size,)),
         )
         self._test = TensorDataset(
-            torch.randn(test_size, 1, 28, 28, generator=generator),
-            torch.randint(0, 10, (test_size,), generator=generator),
+            torch.randn(test_size, 1, 28, 28),
+            torch.randint(0, 10, (test_size,)),
         )
 
     def num_train_examples(self):
@@ -97,6 +95,7 @@ def test_fedavg_lenet5_smoke(monkeypatch):
         async_run(server._process_reports())
         assert server.accuracy >= 0
 
+
 @pytest.mark.integration
 def test_split_learning_smoke(monkeypatch):
     """Smoke test for split-learning trainer orchestrating gradients."""
@@ -112,53 +111,10 @@ def test_split_learning_smoke(monkeypatch):
         trainer = trainer_mod.Trainer(model=lambda: SimpleNamespace())
         trainer.context.client_id = 0
         trainer.gradients = []
-        trainer.cut_layer_grad = None
+        setattr(trainer, "cut_layer_grad", None)
 
         trainer.callback_handler.call_event("on_train_run_start", trainer, {})
         trainer.callback_handler.call_event(
             "on_train_run_end", trainer, {"model_name": "split_cnn"}
         )
         assert trainer.context.state["trainer"] is trainer
-
-
-@pytest.mark.integration
-def test_mpc_training_smoke(monkeypatch):
-    """Smoke test ensuring MPC training strategy registers sample counts."""
-    config = build_minimal_config(
-        trainer_type="basic",
-        rounds=1,
-        clients_per_round=1,
-        model_name="lenet5",
-        client_type="mpc",
-    )
-
-    with configure_environment(config):
-        round_store_calls = []
-
-        class DummyRoundStore:
-            def record_client_samples(self, client_id, num_samples):
-                round_store_calls.append((client_id, num_samples))
-
-        dummy_store = DummyRoundStore()
-        round_store = cast(RoundInfoStore, dummy_store)
-        strategy_mod = import_module("plato.clients.strategies.mpc")
-        strategy = strategy_mod.MPCTrainingStrategy(round_store)
-
-        async def fake_train(self, context):
-            report = SimpleNamespace(num_samples=3)
-            return report, {}
-
-        defaults = import_module("plato.clients.strategies.defaults")
-        monkeypatch.setattr(
-            defaults.DefaultTrainingStrategy,
-            "train",
-            fake_train,
-            raising=False,
-        )
-
-        context_mod = import_module("plato.clients.strategies.base")
-        client_context = context_mod.ClientContext()
-        client_context.client_id = 1
-
-        async_run(strategy.train(client_context))
-        assert round_store_calls == [(1, 3)]

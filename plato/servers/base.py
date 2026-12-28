@@ -5,27 +5,45 @@ The base class for federated learning servers.
 import asyncio
 import heapq
 import logging
+import math
 import multiprocessing as mp
 import os
 import pickle
 import random
+import re
 import sys
 import time
 from abc import abstractmethod
+from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
+from uuid import uuid4
 
 import numpy as np
 import socketio
-from aiohttp import web
+from aiohttp import ClientError, web
 
 from plato.callbacks.handler import CallbackHandler
 from plato.callbacks.server import LogProgressCallback
-from plato.client import run
+from plato.client import (
+    _current_startup_loop,
+    _startup_loop,
+    _startup_task,
+    run,
+)
+from plato.clients.transport import (
+    InboundTransfer,
+    TransferError,
+    TransportLimits,
+    load_pickle,
+    receive_s3_payload,
+    use_file_transport,
+)
 from plato.config import Config
 from plato.servers.strategies.base import ServerContext
 from plato.servers.strategies.client_selection import RandomSelectionStrategy
 from plato.utils import fonts, s3
+from plato.utils.checkpoint_paths import checkpoint_name, checkpoint_path
 
 if TYPE_CHECKING:
     from plato.algorithms.base import Algorithm
@@ -40,26 +58,59 @@ class ServerEvents(socketio.AsyncNamespace):
         super().__init__(namespace)
         self.plato_server = plato_server
 
-    async def on_connect(self, sid, environ):
+    async def trigger_event(self, event: str, *args: Any) -> Any:
+        """Reject malformed input locally and propagate server failures to run()."""
+        server = self.plato_server
+        # Socket.IO's legacy signature fallback retries any TypeError in
+        # on_disconnect, including one raised by aggregation after a loss.
+        handler = getattr(self, f"on_{event}", None)
+        if handler is None or server._closing:
+            return
+        try:
+            if event not in ("connect", "disconnect"):
+                if len(args) != 2 or not isinstance(args[1], dict):
+                    raise TransferError(f"Invalid {event} message.")
+                if event != "chunk" and type(args[1].get("id")) is not int:
+                    raise TransferError("Expected an integer client id.")
+            return await handler(*args)
+        except TransferError as exc:
+            # disconnect() dispatches another event and must run outside the lock.
+            await server._reject_client(args[0], str(exc))
+        except Exception as exc:
+            logging.exception("[%s] Failed while handling %s.", server, event)
+            server._stop(exc)
+
+    async def on_connect(self, sid: str, environ: dict, auth: Any = None) -> None:
         """Upon a new connection from a client."""
         logging.info("[Server #%d] A new client just connected.", os.getpid())
 
     async def on_disconnect(self, sid, reason=None):
         """Upon a disconnection event."""
         logging.info("[Server #%d] An existing client just disconnected.", os.getpid())
-        await self.plato_server._client_disconnected(sid)
+        server = self.plato_server
+        await server._run_round_action(server._client_disconnected, sid)
 
     async def on_client_alive(self, sid, data):
         """A new client arrived."""
-        await self.plato_server.register_client(sid, data["pid"], data["id"])
+        server = self.plato_server
+        replaced = await server._run_round_action(
+            server.register_client, sid, data["id"]
+        )
+        if replaced is not None:
+            # Closing the old socket dispatches another disconnect under the lock.
+            await server._reject_client(
+                replaced, "replaced by a newer connection with the same client id"
+            )
 
     async def on_client_report(self, sid, data):
         """An existing client sends a new report from local training."""
-        await self.plato_server._client_report_arrived(sid, data["id"], data["report"])
+        await self.plato_server._client_report_arrived(
+            sid, data["id"], data.get("report")
+        )
 
     async def on_chunk(self, sid, data):
         """A chunk of data from the server arrived."""
-        await self.plato_server._client_chunk_arrived(sid, data["data"])
+        await self.plato_server._client_chunk_arrived(sid, data.get("data"))
 
     async def on_client_payload(self, sid, data):
         """An existing client sends a new payload from local training."""
@@ -67,12 +118,9 @@ class ServerEvents(socketio.AsyncNamespace):
 
     async def on_client_payload_done(self, sid, data):
         """An existing client finished sending its payloads from local training."""
-        if "s3_key" in data:
-            await self.plato_server._client_payload_done(
-                sid, data["id"], s3_key=data["s3_key"]
-            )
-        else:
-            await self.plato_server._client_payload_done(sid, data["id"])
+        await self.plato_server._client_payload_done(
+            sid, data["id"], s3_key=data.get("s3_key")
+        )
 
 
 class Server:
@@ -81,39 +129,40 @@ class Server:
     def __init__(self, callbacks=None, client_selection_strategy=None):
         self.sio = None
         self.client = None
-        self.clients = {}
+        self.clients: dict[str, int] = {}
+        self._workers: list[mp.Process] = []
+        self._round_lock = asyncio.Lock()
+        self._closing = False
+        self._failure: Exception | None = None
+        self._device_wait: asyncio.TimerHandle | None = None
         self.total_clients = 0
         # The client ids are stored for client selection
         self.clients_pool = []
         self.clients_per_round = 0
         self.selected_clients: list[int] = []
         self.selected_client_id = 0
-        self.selected_sids = []
         self.current_round = 0
         self.resumed_session = False
+        if not Config().is_edge_server():
+            Config.params["session_id"] = uuid4().hex
         self.algorithm = None
         self.trainer = None
-        self.accuracy = 0
+        self.accuracy = math.nan
         self.accuracy_std = 0
         self.reports = {}
         self.updates = []
         self.client_payload = {}
         self.client_chunks = {}
+        self.transport_limits = TransportLimits.from_config()
+        self._session_assignments: dict[str, int] = {}
+        self._inbound_transfers: dict[str, InboundTransfer] = {}
+        self._queued_payload_bytes: dict[object, int] = {}
+        self._completed_transfers: dict[str, object] = {}
         self.s3_client = None
         self.outbound_processor = None
         self.inbound_processor = None
-        self.comm_simulation = (
-            Config().clients.comm_simulation
-            if hasattr(Config().clients, "comm_simulation")
-            else True
-        )
-
-        self._mpc_round_lock = None
-        if getattr(Config().clients, "type", None) == "mpc" and not hasattr(
-            Config().server, "s3_endpoint_url"
-        ):
-            spawn_context = mp.get_context("spawn")
-            self._mpc_round_lock = spawn_context.Lock()
+        self.disable_clients = getattr(Config().server, "disable_clients", False)
+        self.comm_simulation = use_file_transport()
 
         # Starting from the default server callback class, add all supplied server callbacks
         self.callbacks = [LogProgressCallback]
@@ -156,9 +205,6 @@ class Server:
 
         # States that need to be maintained for asynchronous FL
 
-        # sids that are currently in use
-        self.training_sids = []
-
         # Clients whose new reports were received but not yet processed
         self.reported_clients = []
 
@@ -179,21 +225,19 @@ class Server:
         self.current_processed_clients = {}
         self.prng_state = random.getstate()
 
-        self.ping_interval = 3600
-        self.ping_timeout = 3600
+        self.ping_interval = getattr(Config().server, "ping_interval", 25)
+        # Ping replies can queue behind an entire model transfer on a slow link.
+        default_timeout = (
+            self.transport_limits.payload_timeout + 30 if self.disable_clients else 3600
+        )
+        self.ping_timeout = getattr(Config().server, "ping_timeout", default_timeout)
         self.asynchronous_mode = False
         self.periodic_interval = 5
         self.staleness_bound = 1000
         self.minimum_clients = 1
         self.simulate_wall_time = False
         self.request_update = False
-        self.disable_clients = False
-
-        # With specifying max_concurrency, selected clients run batch by batach
-        # The number of clients in a batch on an available device is the same as the max_concurrency
-        # This list contains ids of selected clients that has run in the current round
-        if hasattr(Config().trainer, "max_concurrency"):
-            self.trained_clients = []
+        self.trained_clients: list[int] = []
 
     def __repr__(self):
         return f"Server #{os.getpid()}"
@@ -241,17 +285,13 @@ class Server:
         """Initializes configuration settings based on the configuration file."""
         logging.info("[%s] Configuring the server...", self)
 
-        # Ping interval and timeout setup for the server
-        self.ping_interval = (
-            Config().server.ping_interval
-            if hasattr(Config().server, "ping_interval")
-            else 3600
-        )
-        self.ping_timeout = (
-            Config().server.ping_timeout
-            if hasattr(Config().server, "ping_timeout")
-            else 3600
-        )
+        self.device_wait_timeout = getattr(Config().server, "device_wait_timeout", 60)
+        if self.disable_clients and (
+            type(self.device_wait_timeout) not in (int, float)
+            or not math.isfinite(self.device_wait_timeout)
+            or self.device_wait_timeout <= 0
+        ):
+            raise ValueError("server.device_wait_timeout must be finite and positive.")
 
         # Are we operating in asynchronous mode?
         self.asynchronous_mode = (
@@ -304,12 +344,6 @@ class Server:
             and Config().server.request_update
         )
 
-        # Are we disabling all clients and prevent them from running?
-        self.disable_clients = (
-            hasattr(Config().server, "disable_clients")
-            and Config().server.disable_clients
-        )
-
         # Compute the per-client uplink bandwidth
         if self.asynchronous_mode:
             self.uplink_bandwidth = self.uplink_bandwidth / self.minimum_clients
@@ -327,105 +361,171 @@ class Server:
 
     def run(self, client=None, edge_server=None, edge_client=None, trainer=None):
         """Starts a run loop for the server."""
-        self.client = client
-        self.configure()
+        with _startup_loop(_current_startup_loop()) as (loop, _):
+            self.client = client
+            self.configure()
 
-        if Config().args.resume:
-            self._resume_from_checkpoint()
+            if Config().args.resume:
+                self._resume_from_checkpoint()
+                if self.current_round >= self._last_round():
+                    logging.warning(
+                        "[%s] This run has already finished after round %d. "
+                        "Raise trainer.rounds to continue it.",
+                        self,
+                        self.current_round,
+                    )
+                    return
 
-        client_kwargs = None
-        if getattr(Config().clients, "type", None) == "mpc":
-            client_kwargs = {
-                "round_store_lock": self._mpc_round_lock,
-                "debug_artifacts": getattr(
-                    Config().clients, "mpc_debug_artifacts", False
-                ),
-            }
+            try:
+                if self.disable_clients:
+                    logging.info("[%s] Waiting for separately started clients.", self)
+                elif Config().is_central_server():
+                    # The central server starts leaves once the edges are ready.
+                    self._start_clients(
+                        as_server=True,
+                        edge_server=edge_server,
+                        edge_client=edge_client,
+                        trainer=trainer,
+                    )
+                else:
+                    self._start_clients()
 
-        if Config().is_central_server():
-            # Start the edge servers as clients of the central server first
-            # Once all edge servers are live, clients will be initialized in the
-            # training_will_start() event call of the central server
-            Server._start_clients(
-                as_server=True,
-                client=self.client,
-                edge_server=edge_server,
-                edge_client=edge_client,
-                trainer=trainer,
-                client_kwargs=client_kwargs,
+                with _startup_task(loop, self._periodic(self.periodic_interval)):
+                    if not Config().args.resume and hasattr(
+                        Config().server, "random_seed"
+                    ):
+                        seed = Config().server.random_seed
+                        logging.info(
+                            "Setting the random seed for selecting clients: %s", seed
+                        )
+                        random.seed(seed)
+                        self.prng_state = random.getstate()
+                    self.start()
+            except BaseException:
+                for worker in self._workers:
+                    if worker.is_alive():
+                        worker.terminate()
+                raise
+            finally:
+                for worker in self._workers:
+                    worker.join()
+
+    def start(self, port: int | None = None) -> None:
+        """Starts running the socket.io server."""
+        if port is None:
+            port = Config().server.port
+        with _startup_loop(_current_startup_loop()) as (loop, _):
+            logging.info(
+                "Starting a server at address %s and port %s.",
+                Config().server.address,
+                port,
             )
 
-            asyncio.get_event_loop().create_task(self._periodic(self.periodic_interval))
-            if hasattr(Config().server, "random_seed"):
-                seed = Config().server.random_seed
-                logging.info("Setting the random seed for selecting clients: %s", seed)
-                random.seed(seed)
-                self.prng_state = random.getstate()
-            self.start()
+            limits = getattr(self, "transport_limits", None)
+            if limits is None:
+                limits = TransportLimits.from_config()
+            self.sio = socketio.AsyncServer(
+                ping_interval=self.ping_interval,
+                max_http_buffer_size=limits.max_message_bytes,
+                ping_timeout=self.ping_timeout,
+            )
+            self.sio.register_namespace(ServerEvents(namespace="/", plato_server=self))
 
-        else:
-            if self.disable_clients:
-                logging.info("No clients are launched (server:disable_clients = true)")
-            else:
-                Server._start_clients(client=self.client, client_kwargs=client_kwargs)
+            if hasattr(Config().server, "s3_endpoint_url"):
+                self.s3_client = s3.S3()
 
-            asyncio.get_event_loop().create_task(self._periodic(self.periodic_interval))
+            web_module = cast(Any, web)
+            app = web_module.Application()
+            self.sio.attach(app)
+            app.on_shutdown.append(self._shutdown)
+            web_module.run_app(
+                app,
+                host=Config().server.address,
+                port=port,
+                loop=loop,
+            )
 
-            if hasattr(Config().server, "random_seed"):
-                seed = Config().server.random_seed
-                logging.info("Setting the random seed for selecting clients: %s", seed)
-                random.seed(seed)
-                self.prng_state = random.getstate()
+            if self._failure is not None:
+                raise self._failure
 
-            self.start()
+    def _stop(self, error: Exception | None = None) -> None:
+        """Leave run_app through aiohttp's shutdown path, preserving the cause."""
+        if self._closing:
+            return
+        self._closing = True
+        self._failure = error
 
-    def start(self, port=Config().server.port):
-        """Starts running the socket.io server."""
-        logging.info(
-            "Starting a server at address %s and port %s.",
-            Config().server.address,
-            port,
-        )
+        def shutdown() -> None:
+            raise web.GracefulExit()
 
-        self.sio = socketio.AsyncServer(
-            ping_interval=self.ping_interval,
-            max_http_buffer_size=2**31,
-            ping_timeout=self.ping_timeout,
-        )
-        self.sio.register_namespace(ServerEvents(namespace="/", plato_server=self))
+        asyncio.get_running_loop().call_soon(shutdown)
 
-        if hasattr(Config().server, "s3_endpoint_url"):
-            self.s3_client = s3.S3()
+    async def _shutdown(self, app: web.Application) -> None:
+        self._closing = True
+        if self._device_wait is not None:
+            self._device_wait.cancel()
+        await self._close_connections()
+        await self._require_sio().shutdown()
 
-        web_module = cast(Any, web)
-        app = web_module.Application()
-        self.sio.attach(app)
-        web_module.run_app(
-            app,
-            host=Config().server.address,
-            port=port,
-            loop=asyncio.get_event_loop(),
-        )
+    async def _reject_client(self, sid: str, reason: str) -> None:
+        logging.warning("[%s] Rejecting session %s: %s", self, sid, reason)
+        sio = self._require_sio()
+        try:
+            await sio.emit("client_error", {"message": reason}, room=sid)
+        finally:
+            await sio.disconnect(sid)
 
-    async def register_client(self, sid, client_process_id, client_id):
-        """Adds a newly arrived client to the list of clients."""
-        self.clients[client_process_id] = {
-            "sid": sid,
-            "client_id": client_id,
-        }
+    @property
+    def _fixed_ids(self) -> bool:
+        return self.disable_clients or Config().is_central_server()
+
+    @property
+    def _batched(self) -> bool:
+        return not self._fixed_ids and hasattr(Config().trainer, "max_concurrency")
+
+    async def register_client(self, sid: str, client_id: int) -> str | None:
+        """Register the connection and return any device session it replaced."""
+        if sid in self.clients:
+            if self.clients[sid] != client_id:
+                raise TransferError("Session is already registered to another client.")
+            return
+        replaced = None
+        if self._fixed_ids:
+            first = 1
+            last = Config().clients.total_clients
+            if Config().is_central_server():
+                first = last + 1
+                last += Config().algorithm.total_silos
+            elif Config().is_edge_server():
+                first, last = self.clients_pool[0], self.clients_pool[-1]
+            if not first <= client_id <= last:
+                raise TransferError(
+                    f"Client id must be in the range {first} to {last}."
+                )
+            replaced = next(
+                (old for old, cid in self.clients.items() if cid == client_id), None
+            )
+            if replaced is not None:
+                if not self.disable_clients:
+                    raise TransferError(f"Client #{client_id} is already registered.")
+                await self._client_disconnected(replaced)
+                if self._closing:
+                    return replaced
+
+        self.clients[sid] = client_id
         logging.info("[%s] New client with id #%d arrived.", self, client_id)
-        logging.info("[%s] Client process #%d registered.", self, client_process_id)
+        if self._device_wait is not None:
+            self._device_wait.cancel()
+            self._device_wait = None
+            await self._select_clients(for_next_batch=True)
+            return replaced
 
-        if (
-            hasattr(Config().trainer, "max_concurrency")
-            and not Config().is_central_server()
-        ):
+        required_launched_clients = self.clients_per_round
+        if self._batched:
             required_launched_clients = min(
                 Config().trainer.max_concurrency * max(1, Config().gpu_count()),
                 self.clients_per_round,
             )
-        else:
-            required_launched_clients = self.clients_per_round
 
         if (self.current_round == 0 or self.resumed_session) and len(
             self.clients
@@ -436,336 +536,246 @@ class Server:
             self.callback_handler.call_event("on_training_will_start", self)
 
             await self._select_clients()
+        return replaced
 
-    @staticmethod
     def _start_clients(
-        client=None,
-        as_server=False,
-        edge_server=None,
-        edge_client=None,
-        trainer=None,
-        client_kwargs=None,
+        self, as_server=False, edge_server=None, edge_client=None, trainer=None
     ):
-        """Starts all the clients as separate processes."""
+        """Start local workers, retaining ownership until the run ends."""
         starting_id = 1
-
-        # We only need to launch the number of clients necessary for concurrent training
-        # If `max_concurrency` in `trainer` is specified, the limit number is
-        # `max_concurrency` multiply the number of available devices
-        # (multiply number of edge servers in cross-silo training)
-        if hasattr(Config().trainer, "max_concurrency"):
-            if Config().is_central_server():
-                client_processes = min(
-                    Config().trainer.max_concurrency
-                    * max(1, Config().gpu_count())
-                    * Config().algorithm.total_silos,
-                    Config().clients.per_round,
-                )
-            else:
-                client_processes = min(
-                    Config().trainer.max_concurrency * max(1, Config().gpu_count()),
-                    Config().clients.per_round,
-                )
-        # Otherwise, the limited number is the same as the number of clients per round
-        else:
-            client_processes = Config().clients.per_round
-
+        total_processes = Config().clients.per_round
         if as_server:
             total_processes = Config().algorithm.total_silos
             starting_id += Config().clients.total_clients
-        else:
-            total_processes = client_processes
+        elif hasattr(Config().trainer, "max_concurrency"):
+            limit = Config().trainer.max_concurrency * max(1, Config().gpu_count())
+            if Config().is_central_server():
+                limit *= Config().algorithm.total_silos
+            total_processes = min(limit, total_processes)
 
         if mp.get_start_method(allow_none=True) != "spawn":
             mp.set_start_method("spawn", force=True)
 
         for client_id in range(starting_id, total_processes + starting_id):
-            if as_server:
-                port = int(Config().server.port) + client_id
-                logging.info(
-                    "Starting client #%d as an edge server on port %s.",
+            port = int(Config().server.port) + client_id if as_server else None
+            logging.info(
+                "Starting %s #%d.", "edge server" if as_server else "client", client_id
+            )
+            worker = mp.Process(
+                target=run,
+                args=(
                     client_id,
                     port,
-                )
-                proc = mp.Process(
-                    target=run,
-                    args=(
-                        client_id,
-                        port,
-                        client,
-                        edge_server,
-                        edge_client,
-                        trainer,
-                        client_kwargs,
-                    ),
-                )
-                proc.start()
-            else:
-                logging.info("Starting client #%d's process.", client_id)
-                proc = mp.Process(
-                    target=run,
-                    args=(
-                        client_id,
-                        None,
-                        client,
-                        None,
-                        None,
-                        None,
-                        client_kwargs,
-                    ),
-                )
-                proc.start()
+                    self.client,
+                    edge_server,
+                    edge_client,
+                    trainer,
+                ),
+            )
+            worker.start()
+            self._workers.append(worker)
 
     async def _close_connections(self):
         """Closes all socket.io connections after training completes."""
-        for client_id, client in dict(self.clients).items():
-            logging.info("Closing the connection to client #%d.", client_id)
-            await self._require_sio().emit("disconnect", room=client["sid"])
+        for sid in self._inbound_transfers.keys() | self._completed_transfers.keys():
+            self._clear_inbound_transfer(sid)
+        self._session_assignments.clear()
+        self._queued_payload_bytes.clear()
+        self.reported_clients.clear()
+        # A connected device may still be waiting to register behind the last round.
+        sio = self._require_sio()
+        for sid, _ in sio.manager.get_participants("/", None):
+            if sid in self.clients:
+                logging.info("Closing the connection to client #%d.", self.clients[sid])
+            await sio.disconnect(sid)
+        self.clients.clear()
 
     async def _select_clients(self, for_next_batch=False):
-        """Selects a subset of the clients and send messages to them to start training."""
+        """Select logical clients, then route each assignment to one free session."""
         if not for_next_batch:
-            self.updates = []
+            # The context would otherwise keep the last round's payloads alive.
+            self.updates = self.context.updates = []
             self.current_round += 1
             self.round_start_wall_time = self.wall_time
-
-            if hasattr(Config().trainer, "max_concurrency"):
-                self.trained_clients = []
-
+            self.trained_clients.clear()
             logging.info(
                 fonts.colourize(
                     f"\n[{self}] Starting round {self.current_round}/{Config().trainer.rounds}."
                 )
             )
 
-            if Config().is_central_server():
-                # In cross-silo FL, the central server selects from the pool of edge servers
-                self.clients_pool = list(self.clients)
-
-            elif not Config().is_edge_server():
-                self.clients_pool = list(range(1, 1 + self.total_clients))
-
-            # In asychronous FL, avoid selecting new clients to replace those that are still
-            # training at this time
-
-            # When simulating the wall clock time, if len(self.reported_clients) is 0, the
-            # server has aggregated all reporting clients already
-            if (
-                self.asynchronous_mode
-                and self.selected_clients
-                and len(self.reported_clients) > 0
-                and len(self.reported_clients) < self.clients_per_round
-            ):
-                # If there are no previously selected clients, it implies that it is the first iteration;
-                # If len(self.reported_clients) == self.clients_per_round, it implies that
-                # all selected clients have already reported.
-
-                # Except for these two cases, we need to exclude the clients who are still
-                # training.
-                training_client_ids = [
-                    self.training_clients[client_id]["id"]
-                    for client_id in self.training_clients
-                ]
-
-                # If the server is simulating the wall clock time, some of the clients who
-                # reported may not have been aggregated; they should be excluded from the next
-                # round of client selection
-                reporting_client_ids = [
-                    client[2]["client_id"] for client in self.reported_clients
-                ]
-
-                selectable_clients = [
-                    client
-                    for client in self.clients_pool
-                    if client not in training_client_ids
-                    and client not in reporting_client_ids
-                ]
-
-                if self.simulate_wall_time:
-                    self.selected_clients = self.choose_clients(
-                        selectable_clients, len(self.current_processed_clients)
-                    )
-                else:
-                    self.selected_clients = self.choose_clients(
-                        selectable_clients, len(self.reported_clients)
-                    )
-            else:
-                self.selected_clients = self.choose_clients(
-                    self.clients_pool, self.clients_per_round
+        idle = [sid for sid in self.clients if sid not in self._session_assignments]
+        sessions = {self.clients[sid]: sid for sid in idle} if self._fixed_ids else {}
+        if not for_next_batch or self.disable_clients:
+            if not Config().is_edge_server():
+                self.clients_pool = (
+                    list(self.clients.values())
+                    if self._fixed_ids
+                    else list(range(1, 1 + self.total_clients))
                 )
 
+            busy = set(self.training_clients)
+            if self.asynchronous_mode and self.simulate_wall_time:
+                busy.update(info[1] for info in self.reported_clients)
+            pool = [client for client in self.clients_pool if client not in busy]
+            count = self.clients_per_round - len(busy)
+            if self._fixed_ids:
+                pool = [client for client in pool if client in sessions]
+            elif (
+                self.asynchronous_mode
+                and self.simulate_wall_time
+                and self.reported_clients
+            ):
+                count = len(self.current_processed_clients)
+            if not self._batched:
+                count = min(count, len(idle))
+            count = min(count, len(pool))
+            self.selected_clients = (
+                self.choose_clients(pool, count) if count > 0 else []
+            )
             self.current_reported_clients = {}
             self.current_processed_clients = {}
-
-            # There is no need to clear the list of reporting clients if we are
-            # simulating the wall clock time on the server. This is because
-            # when wall clock time is simulated, the server needs to wait for
-            # all the clients to report before selecting a subset of clients for
-            # replacement, and all remaining reporting clients will be processed
-            # in the next round
             if not self.simulate_wall_time:
                 self.reported_clients = []
 
-        if self.selected_clients:
-            self.selected_sids = []
-
-            # If max_concurrency is specified, run selected clients batch by batch,
-            # and the number of clients in each batch (on each GPU, if multiple GPUs are available)
-            # is equal to # (or maybe smaller than for the last batch) max_concurrency
-            if (
-                hasattr(Config().trainer, "max_concurrency")
-                and not Config().is_central_server()
-            ):
-                selected_clients = []
-                if Config().gpu_count() > 1:
-                    untrained_clients = list(
-                        set(self.selected_clients).difference(self.trained_clients)
-                    )
-                    available_gpus = Config().gpu_count()
-                    for cuda_id in range(available_gpus):
-                        for client_id in untrained_clients:
-                            if client_id % available_gpus == cuda_id:
-                                selected_clients.append(client_id)
-                            if len(selected_clients) >= min(
-                                len(self.clients),
-                                (cuda_id + 1) * Config().trainer.max_concurrency,
-                                self.clients_per_round,
-                            ):
-                                break
-                        # There is no enough alive clients, break the selection
-                        if len(selected_clients) >= len(self.clients):
-                            break
+        if not self.selected_clients:
+            if self.disable_clients and not self.training_clients:
+                if self.reported_clients:
+                    await self._process_clients(self.reported_clients[0])
                 else:
-                    selected_clients = self.selected_clients[
-                        len(self.trained_clients) : min(
-                            len(self.trained_clients) + len(self.clients),
-                            len(self.selected_clients),
-                        )
-                    ]
+                    self._wait_for_device()
+            return
 
-                self.trained_clients += selected_clients
+        selected = self.selected_clients
+        if self._batched:
+            selected = self._next_batch(len(idle))
+            self.trained_clients.extend(selected)
+        elif self._fixed_ids:
+            idle = [sessions[client_id] for client_id in selected]
 
-            else:
-                selected_clients = self.selected_clients
+        for sid, client_id in zip(idle, selected):
+            self.selected_client_id = client_id
+            self._assign_client(sid, client_id)
+            self.training_clients[client_id] = {
+                "id": client_id,
+                "starting_round": self.current_round,
+                "start_time": self.round_start_wall_time,
+                "update_requested": False,
+            }
+            await self._send_assignment(sid, client_id)
 
-            for selected_client_id in selected_clients:
-                self.selected_client_id = selected_client_id
+        self.clients_selected(self.selected_clients)
+        self.callback_handler.call_event(
+            "on_clients_selected", self, self.selected_clients
+        )
 
-                if Config().is_central_server():
-                    client_process_id = selected_client_id
-                else:
-                    client_processes = [client for client in self.clients]
+    def _next_batch(self, available: int) -> list[int]:
+        gpus = Config().gpu_count()
+        if gpus <= 1:
+            trained = set(self.trained_clients)
+            return [c for c in self.selected_clients if c not in trained][:available]
 
-                    # Find a client process that is currently not training
-                    # or selected in this round
-                    for process_id in client_processes:
-                        current_sid = self.clients[process_id]["sid"]
-                        if not (
-                            current_sid in self.training_sids
-                            or current_sid in self.selected_sids
-                        ):
-                            client_process_id = process_id
-                            break
+        # Preserve the simulator's multi-GPU iteration order across batches.
+        per_gpu = getattr(Config().trainer, "max_concurrency", available)
+        pending = set(self.selected_clients).difference(self.trained_clients)
+        selected = []
+        for gpu in range(gpus):
+            for client_id in pending:
+                if len(selected) >= min(available, (gpu + 1) * per_gpu):
+                    break
+                if client_id % gpus == gpu:
+                    selected.append(client_id)
+        return selected
 
-                sid = self.clients[client_process_id]["sid"]
+    def _wait_for_device(self) -> None:
+        logging.warning(
+            "[%s] No devices left in round %d. Waiting up to %s seconds.",
+            self,
+            self.current_round,
+            self.device_wait_timeout,
+        )
+        self._device_wait = asyncio.get_running_loop().call_later(
+            self.device_wait_timeout,
+            self._stop,
+            TimeoutError("Timed out waiting for a device."),
+        )
 
-                # Track the selected client process
-                self.training_sids.append(sid)
-                self.selected_sids.append(sid)
+    async def _send_assignment(self, sid: str, selected_client_id: int) -> None:
+        logging.info(
+            "[%s] Selecting client #%d for training.",
+            self,
+            selected_client_id,
+        )
 
-                # Assign the client id to the client process
-                self.clients[client_process_id]["client_id"] = self.selected_client_id
+        server_response = {
+            "id": selected_client_id,
+            "current_round": self.current_round,
+        }
+        server_response = self.customize_server_response(
+            server_response, client_id=selected_client_id
+        )
+        server_response["session_id"] = Config.params["session_id"]
 
-                self.training_clients[self.selected_client_id] = {
-                    "id": self.selected_client_id,
-                    "starting_round": self.current_round,
-                    "start_time": self.round_start_wall_time,
-                    "update_requested": False,
-                }
+        algorithm = self.require_algorithm()
+        payload = algorithm.extract_weights()
+        payload = self.customize_server_payload(payload)
 
-                logging.info(
-                    "[%s] Selecting client #%d for training.",
-                    self,
-                    self.selected_client_id,
-                )
-
-                server_response = {
-                    "id": self.selected_client_id,
-                    "current_round": self.current_round,
-                }
-                server_response = self.customize_server_response(
-                    server_response, client_id=self.selected_client_id
-                )
-
-                algorithm = self.require_algorithm()
-                payload = algorithm.extract_weights()
-                payload = self.customize_server_payload(payload)
-
-                if self.comm_simulation:
-                    logging.info(
-                        "[%s] Sending the current model to client #%d (simulated).",
-                        self,
-                        self.selected_client_id,
-                    )
-
-                    # First apply outbound processors, if any
-                    if self.outbound_processor is not None:
-                        payload = self.outbound_processor.process(payload)
-
-                    model_name = (
-                        Config().trainer.model_name
-                        if hasattr(Config().trainer, "model_name")
-                        else "custom"
-                    )
-                    if "/" in model_name:
-                        model_name = model_name.replace("/", "_")
-
-                    checkpoint_path = Config().params["checkpoint_path"]
-
-                    payload_filename = (
-                        f"{checkpoint_path}/{model_name}_{self.selected_client_id}.pkl"
-                    )
-
-                    with open(payload_filename, "wb") as payload_file:
-                        pickle.dump(payload, payload_file)
-
-                    server_response["payload_filename"] = payload_filename
-
-                    payload_size = sys.getsizeof(pickle.dumps(payload)) / 1024**2
-
-                    logging.info(
-                        "[%s] Sending %.2f MB of payload data to client #%d (simulated).",
-                        self,
-                        payload_size,
-                        self.selected_client_id,
-                    )
-
-                    self.comm_overhead += payload_size
-
-                    # Compute the communication time to transfer the current global model to client
-                    self.downlink_comm_time[self.selected_client_id] = payload_size / (
-                        (self.downlink_bandwidth / 8) / len(self.selected_clients)
-                    )
-
-                # Send the server response as metadata to the clients (payload to follow)
-                await self._require_sio().emit(
-                    "payload_to_arrive", {"response": server_response}, room=sid
-                )
-
-                if not self.comm_simulation:
-                    # Send the server payload to the client
-                    logging.info(
-                        "[%s] Sending the current model to client #%d.",
-                        self,
-                        selected_client_id,
-                    )
-
-                    await self._send(sid, payload, selected_client_id)
-
-            self.clients_selected(self.selected_clients)
-            self.callback_handler.call_event(
-                "on_clients_selected", self, self.selected_clients
+        if self.comm_simulation:
+            logging.info(
+                "[%s] Sending the current model to client #%d (simulated).",
+                self,
+                selected_client_id,
             )
+
+            # First apply outbound processors, if any
+            if self.outbound_processor is not None:
+                payload = self.outbound_processor.process(payload)
+
+            model_name = (
+                Config().trainer.model_name
+                if hasattr(Config().trainer, "model_name")
+                else "custom"
+            )
+            checkpoint_root = Config().params["checkpoint_path"]
+            payload_filename = checkpoint_path(
+                checkpoint_root,
+                checkpoint_name(model_name, selected_client_id, suffix=".pkl"),
+            )
+
+            with open(payload_filename, "wb") as payload_file:
+                pickle.dump(payload, payload_file)
+
+            server_response["payload_filename"] = payload_filename
+
+            payload_size = sys.getsizeof(pickle.dumps(payload)) / 1024**2
+
+            logging.info(
+                "[%s] Sending %.2f MB of payload data to client #%d (simulated).",
+                self,
+                payload_size,
+                selected_client_id,
+            )
+
+            self.comm_overhead += payload_size
+
+            self.downlink_comm_time[selected_client_id] = payload_size / (
+                (self.downlink_bandwidth / 8) / len(self.selected_clients)
+            )
+
+        # Send the server response as metadata to the clients (payload to follow)
+        await self._require_sio().emit(
+            "payload_to_arrive", {"response": server_response}, room=sid
+        )
+
+        if not self.comm_simulation:
+            # Send the server payload to the client
+            logging.info(
+                "[%s] Sending the current model to client #%d.",
+                self,
+                selected_client_id,
+            )
+
+            await self._send(sid, payload, selected_client_id)
 
     def choose_clients(self, clients_pool, clients_count):
         """Chooses a subset of clients to participate in each round."""
@@ -798,19 +808,39 @@ class Server:
 
         return selected_clients
 
+    @property
+    def _debug(self) -> bool:
+        return getattr(getattr(Config(), "general", None), "debug", True)
+
+    async def _run_round_action(self, action, *args) -> Any:
+        """Serialize round transitions while allowing independent uploads."""
+        async with self._round_lock:
+            if not self._closing:
+                return await action(*args)
+
     async def _periodic(self, periodic_interval):
         """Runs _periodic_task() periodically on the server. The time interval between
         its execution is defined in 'server:periodic_interval'.
         """
-        while True:
-            await self._periodic_task()
+        while not self._closing:
+            try:
+                await self._run_round_action(self._periodic_task)
+            except Exception as exc:
+                self._stop(exc)
+                return
             await asyncio.sleep(periodic_interval)
 
     async def _periodic_task(self):
         """A periodic task that is executed from time to time, determined by
         'server:periodic_interval' with a default value of 5 seconds, in the configuration.
         """
-        # Call the async function that defines a customized periodic task, if any
+        if self._debug or not self.current_round or Config().is_central_server():
+            for worker in self._workers:
+                if worker.exitcode is not None:
+                    raise RuntimeError(
+                        f"Worker {worker.pid} disconnected "
+                        f"(exit code {worker.exitcode})."
+                    )
         await self.periodic_task()
 
         # If we are operating in asynchronous mode, aggregate the model updates received so far.
@@ -841,9 +871,7 @@ class Server:
                     self,
                     len(self.updates),
                 )
-                await self._process_reports()
-                await self.wrap_up()
-                await self._select_clients()
+                await self._finish_round()
             else:
                 logging.info(
                     "[%s] No sufficient number of client reports have been received. "
@@ -899,11 +927,114 @@ class Server:
 
         self.comm_overhead += data_size / 1024**2
 
+    def _clear_inbound_transfer(self, sid: str) -> None:
+        transfer = self._inbound_transfers.pop(sid, None)
+        if transfer is not None:
+            transfer.close()
+        self.reports.pop(sid, None)
+        self.client_chunks.pop(sid, None)
+        self.client_payload.pop(sid, None)
+        self._completed_transfers.pop(sid, None)
+
+    def _complete_inbound_transfer(self, sid: str, transfer_id: object) -> None:
+        """Keep completed values available to completion hooks until they are used."""
+        self._inbound_transfers.pop(sid).close()
+        self._completed_transfers[sid] = transfer_id
+
+    def _assign_client(self, sid: str, client_id: int) -> None:
+        """Bind a worker to the logical client in a server-issued request."""
+        if sid not in self.clients:
+            raise ValueError("Cannot assign an unregistered session.")
+        if sid in self._session_assignments:
+            raise RuntimeError("Session already has an active assignment.")
+        if self._fixed_ids and self.clients[sid] != client_id:
+            raise RuntimeError("Assignment conflicts with the registered client id.")
+        self._clear_inbound_transfer(sid)
+        self._session_assignments[sid] = client_id
+
+    def _check_session(self, sid: str, client_id: int | None = None) -> int:
+        assigned = self._session_assignments.get(sid)
+        if (
+            assigned is None
+            or sid not in self.clients
+            or assigned not in self.training_clients
+            or (client_id is not None and assigned != client_id)
+        ):
+            raise TransferError(
+                "Session does not match a current logical client assignment."
+            )
+        return assigned
+
+    def _require_transfer(
+        self, sid: str, client_id: int | None = None
+    ) -> InboundTransfer:
+        self._check_session(sid, client_id)
+        transfer = self._inbound_transfers.get(sid)
+        if transfer is None:
+            raise TransferError("Session has no active report/payload transfer.")
+        try:
+            transfer.check_active()
+        except ValueError:
+            self._clear_inbound_transfer(sid)
+            raise
+        return transfer
+
+    def _reserve_inbound_bytes(self, sid: str, count: int) -> None:
+        buffered = self._buffered_inbound_bytes()
+        if buffered + count > self.transport_limits.max_buffered_bytes:
+            raise TransferError("Server buffered payload byte limit exceeded.")
+        self._require_transfer(sid).reserve(count)
+
+    def _buffered_inbound_bytes(self) -> int:
+        return sum(t.buffered_bytes for t in self._inbound_transfers.values()) + sum(
+            self._queued_payload_bytes.values()
+        )
+
+    def _release_processed_payloads(self) -> None:
+        """Keep only updates that wait for a later round.
+
+        A server may have filtered `updates`, so it does not list all used ones.
+        """
+        waiting = {info[2].get("transfer_id") for info in self.reported_clients}
+        for transfer_id in self._queued_payload_bytes.keys() - waiting:
+            del self._queued_payload_bytes[transfer_id]
+        for sid, transfer_id in list(self._completed_transfers.items()):
+            if transfer_id not in waiting:
+                self._clear_inbound_transfer(sid)
+
     async def _client_report_arrived(self, sid, client_id, report):
         """Upon receiving a report from a client."""
-        self.reports[sid] = pickle.loads(report)
+        self._check_session(sid, client_id)
+        if sid in self._inbound_transfers:
+            raise TransferError(
+                "Session already has an incomplete report/payload transfer."
+            )
+        if (
+            not isinstance(report, bytes)
+            or len(report) > self.transport_limits.max_report_bytes
+        ):
+            raise TransferError("Client report exceeds byte limit or is not bytes.")
+        buffered = self._buffered_inbound_bytes()
+        if buffered + len(report) > self.transport_limits.max_buffered_bytes:
+            raise TransferError("Server buffered payload byte limit exceeded.")
+        parsed_report = load_pickle(report)
+        if getattr(parsed_report, "client_id", None) != client_id:
+            raise TransferError("Report client identity does not match its assignment.")
+
+        def expire() -> None:
+            self._clear_inbound_transfer(sid)
+            message = "Client payload transfer timed out."
+            if self.sio is not None:
+                asyncio.create_task(self._reject_client(sid, message))
+            else:
+                logging.warning("[%s] %s", self, message)
+
+        transfer = InboundTransfer(self.transport_limits, expire)
+        transfer.report_bytes = len(report)
+        self._inbound_transfers[sid] = transfer
+        self.reports[sid] = parsed_report
         self.client_payload[sid] = None
-        self.client_chunks[sid] = []
+        self.client_chunks[sid] = transfer.chunks
 
         if self.comm_simulation:
             model_name = (
@@ -911,12 +1042,22 @@ class Server:
                 if hasattr(Config().trainer, "model_name")
                 else "custom"
             )
-            if "/" in model_name:
-                model_name = model_name.replace("/", "_")
-            checkpoint_path = Config().params["checkpoint_path"]
-            payload_filename = f"{checkpoint_path}/{model_name}_client_{client_id}.pkl"
-            with open(payload_filename, "rb") as payload_file:
-                self.client_payload[sid] = pickle.load(payload_file)
+            checkpoint_root = Config().params["checkpoint_path"]
+            payload_filename = checkpoint_path(
+                checkpoint_root,
+                checkpoint_name(model_name, "client", client_id, suffix=".pkl"),
+            )
+            try:
+                size = os.path.getsize(payload_filename)
+                self._reserve_inbound_bytes(sid, size)
+                with open(payload_filename, "rb") as payload_file:
+                    raw = payload_file.read(size + 1)
+                if len(raw) != size:
+                    raise TransferError("Simulated payload changed during transfer.")
+                self.client_payload[sid] = load_pickle(raw)
+            except Exception:
+                self._clear_inbound_transfer(sid)
+                raise
 
             payload_size = (
                 sys.getsizeof(pickle.dumps(self.client_payload[sid])) / 1024**2
@@ -935,51 +1076,69 @@ class Server:
                 self.uplink_bandwidth / 8
             )
 
-            await self.process_client_info(client_id, sid)
+            transfer.timer.cancel()
+            await self._run_round_action(self.process_client_info, client_id, sid)
 
     async def _client_chunk_arrived(self, sid, data) -> None:
         """Upon receiving a chunk of data from a client."""
-        self.client_chunks[sid].append(data)
+        transfer = self._require_transfer(sid)
+        try:
+            buffered = self._buffered_inbound_bytes()
+            if (
+                isinstance(data, bytes)
+                and buffered + len(data) > self.transport_limits.max_buffered_bytes
+            ):
+                raise TransferError("Server buffered payload byte limit exceeded.")
+            transfer.append(data)
+        except Exception:
+            self._clear_inbound_transfer(sid)
+            raise
 
     async def _client_payload_arrived(self, sid, client_id):
         """Upon receiving a portion of the payload from a client."""
-        assert len(self.client_chunks[sid]) > 0 and client_id in self.training_clients
-
-        payload = b"".join(self.client_chunks[sid])
-        _data = pickle.loads(payload)
-        self.client_chunks[sid] = []
-
-        if self.client_payload[sid] is None:
-            self.client_payload[sid] = _data
-        elif isinstance(self.client_payload[sid], list):
-            self.client_payload[sid].append(_data)
-        else:
-            self.client_payload[sid] = [self.client_payload[sid]]
-            self.client_payload[sid].append(_data)
+        transfer = self._require_transfer(sid, client_id)
+        try:
+            self.client_payload[sid] = transfer.commit()
+        except Exception:
+            self._clear_inbound_transfer(sid)
+            raise
 
     async def _client_payload_done(self, sid, client_id, s3_key=None):
         """Upon receiving all the payload from a client, either via S3 or socket.io."""
-        if s3_key is None:
-            assert self.client_payload[sid] is not None
-
-            payload_size = 0
-            if isinstance(self.client_payload[sid], list):
-                for _data in self.client_payload[sid]:
-                    payload_size += sys.getsizeof(pickle.dumps(_data))
+        transfer = self._require_transfer(sid, client_id)
+        try:
+            if s3_key is None:
+                self.client_payload[sid] = transfer.finish()
             else:
-                payload_size = sys.getsizeof(pickle.dumps(self.client_payload[sid]))
-        else:
-            if self.s3_client is None:
-                raise RuntimeError(
-                    "S3 client is not configured but an S3 payload key was received."
+                if (
+                    not isinstance(s3_key, str)
+                    or re.fullmatch(
+                        rf"client_payload_{client_id}_[A-F0-9]{{6}}", s3_key
+                    )
+                    is None
+                ):
+                    raise TransferError(
+                        "S3 payload key does not match the client assignment."
+                    )
+                if transfer.chunk_count or transfer.part_count:
+                    raise TransferError(
+                        "S3 payload cannot replace an active socket payload."
+                    )
+                if self.s3_client is None:
+                    raise TransferError("S3 client is not configured for this payload.")
+                self.client_payload[sid] = await receive_s3_payload(
+                    self.s3_client,
+                    s3_key,
+                    transfer,
+                    lambda count: self._reserve_inbound_bytes(sid, count),
                 )
-            receive_from_s3 = getattr(self.s3_client, "receive_from_s3", None)
-            if not callable(receive_from_s3):
-                raise RuntimeError(
-                    "Configured S3 client does not support receive_from_s3()."
-                )
-            self.client_payload[sid] = receive_from_s3(s3_key)
-            payload_size = sys.getsizeof(pickle.dumps(self.client_payload[sid]))
+            payload_size = transfer.byte_count
+        except (ClientError, TimeoutError) as exc:
+            self._clear_inbound_transfer(sid)
+            raise TransferError("S3 payload transfer failed.") from exc
+        except BaseException:
+            self._clear_inbound_transfer(sid)
+            raise
 
         logging.info(
             "[%s] Received %.2f MB of payload data from client #%d.",
@@ -990,46 +1149,54 @@ class Server:
 
         self.comm_overhead += payload_size / 1024**2
 
-        await self.process_client_info(client_id, sid)
+        transfer.timer.cancel()
+        await self._run_round_action(self.process_client_info, client_id, sid)
 
     async def process_client_info(self, client_id, sid):
         """Processes the received metadata information from a reporting client."""
-        # First pass through the inbound_processor(s), if any
+        self._check_session(sid, client_id)
         if self.inbound_processor is not None:
-            self.client_payload[sid] = self.inbound_processor.process(
-                self.client_payload[sid]
+            try:
+                self.client_payload[sid] = self.inbound_processor.process(
+                    self.client_payload[sid]
+                )
+            except Exception as exc:
+                logging.exception(
+                    "[%s] Inbound processor failed for client #%d.", self, client_id
+                )
+                raise TransferError("Failed to decode the client payload.") from exc
+
+        report = self.reports[sid]
+        if report.client_id != client_id:
+            raise TransferError(
+                "Report client identity no longer matches its assignment."
             )
 
         if self.comm_simulation:
-            if (
-                hasattr(Config().clients, "compute_comm_time")
-                and Config().clients.compute_comm_time
-            ):
-                self.reports[sid].comm_time = (
+            report.comm_time = 0
+            if getattr(Config().clients, "compute_comm_time", False):
+                report.comm_time = (
                     self.downlink_comm_time[client_id]
                     + self.uplink_comm_time[client_id]
                 )
-            else:
-                self.reports[sid].comm_time = 0
-        else:
-            self.reports[sid].comm_time = time.time() - self.reports[sid].comm_time
-
-        # When the client is responding to an urgent request for an update, it will
-        # store its (possibly different) client ID in its report
-        client_id = self.reports[sid].client_id
 
         start_time = self.training_clients[client_id]["start_time"]
-        finish_time = (
-            self.reports[sid].training_time
-            + self.reports[sid].processing_time
-            + self.reports[sid].comm_time
-            + start_time
-        )
         starting_round = self.training_clients[client_id]["starting_round"]
+        try:
+            if not self.comm_simulation:
+                report.comm_time = time.time() - report.comm_time
+            finish_time = (
+                report.training_time
+                + report.processing_time
+                + report.comm_time
+                + start_time
+            )
+            if Config().is_central_server():
+                self.comm_overhead += report.edge_server_comm_overhead
+        except (TypeError, AttributeError) as exc:
+            raise TransferError("Invalid timing data in the client report.") from exc
 
-        if Config().is_central_server():
-            self.comm_overhead += self.reports[sid].edge_server_comm_overhead
-
+        transfer_id = object()
         client_info = (
             finish_time,  # sorted by the client's finish time
             client_id,  # in case two or more clients have the same finish time
@@ -1038,17 +1205,22 @@ class Server:
                 "sid": sid,
                 "starting_round": starting_round,
                 "start_time": start_time,
-                "report": self.reports[sid],
+                "report": report,
                 "payload": self.client_payload[sid],
+                "transfer_id": transfer_id,
             },
         )
 
         if self.asynchronous_mode and self.simulate_wall_time:
             heapq.heappush(self.reported_clients, client_info)
-        self.current_reported_clients[client_info[2]["client_id"]] = True
+        self.current_reported_clients[client_id] = True
         del self.training_clients[client_id]
 
-        self.training_sids.remove(client_info[2]["sid"])
+        self._queued_payload_bytes[transfer_id] = self._inbound_transfers[
+            sid
+        ].buffered_bytes
+        self._session_assignments.pop(sid, None)
+        self._complete_inbound_transfer(sid, transfer_id)
 
         await self._process_clients(client_info)
 
@@ -1084,8 +1256,8 @@ class Server:
                     if client_data["update_requested"]:
                         return
 
-                request_sent = False
-                for i, client_info in enumerate(self.reported_clients):
+                requests = []
+                for client_info in list(self.reported_clients):
                     client = client_info[2]
                     client_staleness = self.current_round - client["starting_round"]
 
@@ -1102,6 +1274,13 @@ class Server:
                         # Sending an urgent request to the client for a model update at the
                         # currently simulated wall clock time
                         client_id = client["client_id"]
+                        sid = client["sid"]
+                        # Retain other reports from this worker until its current
+                        # urgent response completes. Distinct workers remain concurrent.
+                        # Keep disconnected workers' completed reports for
+                        # chronological aggregation; they cannot be refreshed.
+                        if sid in self._session_assignments or sid not in self.clients:
+                            continue
 
                         logging.info(
                             "[Server #%s] Requesting urgent model update from client #%s.",
@@ -1112,7 +1291,9 @@ class Server:
                         # Remove the client information from the list of reporting clients since
                         # this client will report again soon with another model update upon
                         # receiving the request from the server
-                        del self.reported_clients[i]
+                        self.reported_clients.remove(client_info)
+                        heapq.heapify(self.reported_clients)
+                        self._queued_payload_bytes.pop(client.get("transfer_id"), None)
 
                         self.training_clients[client_id] = {
                             "id": client_id,
@@ -1121,29 +1302,34 @@ class Server:
                             "update_requested": True,
                         }
 
-                        sid = client["sid"]
+                        self._assign_client(sid, client_id)
 
-                        self.training_sids.append(sid)
+                        requests.append((sid, client_id, client["start_time"]))
 
-                        await self._require_sio().emit(
-                            "request_update",
-                            {
-                                "client_id": client_id,
-                                "time": self.wall_time - client["start_time"],
-                            },
-                            room=sid,
-                        )
-                        request_sent = True
+                # Establish all distinct-worker assignments before yielding to any
+                # response. Each deferred same-worker report stays in the valid heap.
+                for sid, client_id, start_time in requests:
+                    await self._require_sio().emit(
+                        "request_update",
+                        {
+                            "client_id": client_id,
+                            "time": self.wall_time - start_time,
+                        },
+                        room=sid,
+                    )
 
                 # If an urgent request was sent, we will wait until the client gets back to proceed
                 # with aggregation.
-                if request_sent:
+                if requests:
                     return
 
             # Step 2: Processing clients in chronological order of finish times in wall clock time
-            for __ in range(
-                0, min(len(self.current_reported_clients), self.minimum_clients)
-            ):
+            available = (
+                len(self.reported_clients)
+                if self.disable_clients
+                else len(self.current_reported_clients)
+            )
+            for __ in range(min(available, self.minimum_clients)):
                 # Extract a client with the earliest finish time in wall clock time
                 client_info = heapq.heappop(self.reported_clients)
                 client = client_info[2]
@@ -1152,7 +1338,7 @@ class Server:
                 self.current_processed_clients[client["client_id"]] = True
 
                 # Update the simulated wall clock time to be the finish time of this client
-                self.wall_time = client_info[0]
+                self.wall_time = max(self.wall_time, client_info[0])
 
                 # Add the report and payload of the extracted reporting client into updates
                 logging.info(
@@ -1167,6 +1353,7 @@ class Server:
                         client_id=client["client_id"],
                         report=client["report"],
                         payload=client["payload"],
+                        transfer_id=client.get("transfer_id"),
                         staleness=client_staleness,
                     )
                 )
@@ -1194,7 +1381,7 @@ class Server:
                     for __ in range(0, len(possibly_stale_clients)):
                         stale_client_info = heapq.heappop(possibly_stale_clients)
                         # Update the simulated wall clock time to be the finish time of this client
-                        self.wall_time = stale_client_info[0]
+                        self.wall_time = max(self.wall_time, stale_client_info[0])
                         client = stale_client_info[2]
 
                         # Add the report and payload of the extracted reporting client into updates
@@ -1211,6 +1398,7 @@ class Server:
                                 client_id=client["client_id"],
                                 report=client["report"],
                                 payload=client["payload"],
+                                transfer_id=client.get("transfer_id"),
                                 staleness=client_staleness,
                             )
                         )
@@ -1222,9 +1410,7 @@ class Server:
                 len(self.updates),
             )
 
-            await self._process_reports()
-            await self.wrap_up()
-            await self._select_clients()
+            await self._finish_round()
             return
 
         if not self.simulate_wall_time or not self.asynchronous_mode:
@@ -1239,6 +1425,7 @@ class Server:
                     client_id=client["client_id"],
                     report=client["report"],
                     payload=client["payload"],
+                    transfer_id=client.get("transfer_id"),
                     staleness=client_staleness,
                 )
             )
@@ -1265,117 +1452,107 @@ class Server:
         # proceeds regardless of synchronous or asynchronous modes. This guarantees that
         # if asynchronous mode uses an excessively long aggregation interval, it will not
         # unnecessarily delay the aggregation process.
-        if len(self.updates) >= self.clients_per_round:
+        if len(self.updates) >= self.clients_per_round or (
+            self.disable_clients and self.updates and not self.training_clients
+        ):
             logging.info(
                 "[%s] All %d client report(s) received. Processing.",
                 self,
                 len(self.updates),
             )
-            await self._process_reports()
-            await self.wrap_up()
+            await self._finish_round()
+        elif self._batched and self._batch_complete():
+            await self._select_clients(for_next_batch=True)
+
+    def _batch_complete(self) -> bool:
+        return max(len(self.updates), len(self.current_reported_clients)) >= len(
+            self.trained_clients
+        )
+
+    async def _finish_round(self) -> None:
+        await self._process_reports()
+        self._release_processed_payloads()
+        await self.wrap_up()
+        if not self._closing:
             await self._select_clients()
 
-        elif (
-            hasattr(Config().trainer, "max_concurrency")
-            and not Config().is_central_server()
-        ):
-            # Clients in the current batch finish training
-            # The server will select the next batch of clients to train
-            if len(self.updates) >= len(self.trained_clients) or len(
-                self.current_reported_clients
-            ) >= len(self.trained_clients):
-                await self._select_clients(for_next_batch=True)
-
     async def _client_disconnected(self, sid):
-        """When a client process disconnected it should be removed from its internal states."""
-        for client_process_id, client in dict(self.clients).items():
-            if client["sid"] == sid:
-                # Obtain the client id before deleting
-                client_id = self.clients[client_process_id]["client_id"]
+        """Keep finished updates and release only the lost session's assignment."""
+        registered = self.clients.pop(sid, None)
+        if registered is None:
+            return
+        client_id = self._session_assignments.pop(sid, None)
+        self._clear_inbound_transfer(sid)
+        logging.warning(
+            "[%s] Client #%d disconnected. %d clients remain.",
+            self,
+            registered,
+            len(self.clients),
+        )
+        if client_id is not None:
+            self.training_clients.pop(client_id, None)
+            self.current_reported_clients.pop(client_id, None)
 
-                # Remove the physical client from server list
-                del self.clients[client_process_id]
-                logging.warning(
-                    "[%s] Client process #%d disconnected and removed from this server, %d client processes are remaining.",
-                    self,
-                    client_process_id,
-                    len(self.clients),
-                )
+        if self.disable_clients:
+            if client_id is None:
+                return
+            if client_id in self.selected_clients:
+                self.selected_clients.remove(client_id)
+            if self.training_clients:
+                return
+            if self.reported_clients:
+                await self._process_clients(self.reported_clients[0])
+            elif self.updates:
+                await self._finish_round()
+            else:
+                await self._select_clients(for_next_batch=True)
+            return
 
-                if len(self.clients) == 0:
-                    logging.warning(
-                        fonts.colourize(
-                            f"[{self}] All clients disconnected, closing the server."
-                        )
-                    )
-                    await self._close()
+        if self._debug or not self.clients or not self._batched:
+            raise RuntimeError(f"Simulated worker #{registered} disconnected.")
 
-                # Handle the logical client under different situations
-                if client_id in self.training_clients:
-                    del self.training_clients[client_id]
-
-                if client_id in self.current_reported_clients:
-                    del self.current_reported_clients[client_id]
-
-                # Decide continue or exit training
-                if (
-                    hasattr(Config(), "general")
-                    and hasattr(Config().general, "debug")
-                    and not Config().general.debug
-                ):
-                    # Recover from the failed client and proceed with training
-                    if (
-                        client_id in self.selected_clients
-                        and client_id in self.trained_clients
-                    ):
-                        self.trained_clients.remove(client_id)
-                        fail_client_index = self.selected_clients.index(client_id)
-                        untrained_client_index = len(self.trained_clients)
-
-                        # Swap current client to the begining of untrained clients
-                        self.selected_clients[fail_client_index] = (
-                            self.selected_clients[untrained_client_index]
-                        )
-                        self.selected_clients[untrained_client_index] = client_id
-
-                        # Start next batch of client selection if current batch is done
-                        if len(self.updates) >= len(self.trained_clients) or len(
-                            self.current_reported_clients
-                        ) >= len(self.trained_clients):
-                            await self._select_clients(for_next_batch=True)
-                else:
-                    # Debug is either turned on or not specified, stop the training to avoid blocking.
-                    logging.warning(
-                        fonts.colourize(
-                            f"[{self}] Closing the server due to a failed client."
-                        )
-                    )
-                    await self._close()
+        # In recovery mode, requeue unfinished logical clients on surviving workers.
+        if client_id in self.trained_clients:
+            self.trained_clients.remove(client_id)
+            if self._batch_complete():
+                await self._select_clients(for_next_batch=True)
+        elif (
+            self.asynchronous_mode
+            and self.simulate_wall_time
+            and self.reported_clients
+            and len(self.current_reported_clients) >= len(self.selected_clients)
+        ):
+            await self._process_clients(self.reported_clients[0])
 
     def save_to_checkpoint(self) -> None:
         """Saves a checkpoint for resuming the training session."""
-        checkpoint_path = Config.params["checkpoint_path"]
+        checkpoint_root = Config.params["checkpoint_path"]
 
         model_name = (
             Config().trainer.model_name
             if hasattr(Config().trainer, "model_name")
             else "custom"
         )
-        if "/" in model_name:
-            model_name = model_name.replace("/", "_")
-        filename = f"checkpoint_{model_name}_{self.current_round}.safetensors"
+        filename = checkpoint_name(
+            "checkpoint", model_name, self.current_round, suffix=".safetensors"
+        )
         logging.info(
             "[%s] Saving the checkpoint to %s/%s.",
             self,
-            checkpoint_path,
+            checkpoint_root,
             filename,
         )
         trainer = self.require_trainer()
-        trainer.save_model(filename, checkpoint_path)
-        self._save_random_states(self.current_round, checkpoint_path)
+        trainer.save_model(filename, checkpoint_root)
+        self._save_random_states(self.current_round, checkpoint_root)
+        Path(checkpoint_path(checkpoint_root, "session_id.txt")).write_text(
+            Config.params["session_id"], encoding="utf-8"
+        )
 
         # Saving the current round in the server for resuming its session later on
-        with open(f"{checkpoint_path}/current_round.pkl", "wb") as checkpoint_file:
+        with open(
+            checkpoint_path(checkpoint_root, "current_round.pkl"), "wb"
+        ) as checkpoint_file:
             pickle.dump(self.current_round, checkpoint_file)
 
     def _resume_from_checkpoint(self):
@@ -1386,12 +1563,14 @@ class Server:
         )
 
         # Loading important data in the server for resuming its session
-        checkpoint_path = Config.params["checkpoint_path"]
+        checkpoint_root = Config.params["checkpoint_path"]
 
-        with open(f"{checkpoint_path}/current_round.pkl", "rb") as checkpoint_file:
+        with open(
+            checkpoint_path(checkpoint_root, "current_round.pkl"), "rb"
+        ) as checkpoint_file:
             self.current_round = pickle.load(checkpoint_file)
 
-        self._restore_random_states(self.current_round, checkpoint_path)
+        self._restore_random_states(self.current_round, checkpoint_root)
         self.resumed_session = True
 
         model_name = (
@@ -1399,12 +1578,27 @@ class Server:
             if hasattr(Config().trainer, "model_name")
             else "custom"
         )
-        filename = f"checkpoint_{model_name}_{self.current_round}.safetensors"
+        filename = checkpoint_name(
+            "checkpoint", model_name, self.current_round, suffix=".safetensors"
+        )
         trainer = self.require_trainer()
-        trainer.load_model(filename, checkpoint_path)
+        trainer.load_model(filename, checkpoint_root)
 
-    def _save_random_states(self, round_to_save, checkpoint_path):
-        """Saves the random states in the server for resuming its session later on."""
+        marker = Path(checkpoint_path(checkpoint_root, "session_id.txt"))
+        try:
+            Config.params["session_id"] = marker.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            logging.warning("Checkpoint has no session ID. Saving a new one.")
+            marker.write_text(Config.params["session_id"], encoding="utf-8")
+
+    def _save_random_states(self, round_to_save, checkpoint_root):
+        """Save NumPy state and the server's client-selection continuation state.
+
+        The existing Python tuple represents the owned selection stream, not
+        unrelated global draws. Restore still installs it globally. Legacy tuples
+        remain readable, but a previously lost selection boundary cannot be
+        reconstructed from a saved global state.
+        """
         states_to_save = [
             f"numpy_prng_state_{round_to_save}",
             f"prng_state_{round_to_save}",
@@ -1412,14 +1606,16 @@ class Server:
 
         variables_to_save = [
             np.random.get_state(),
-            random.getstate(),
+            self.prng_state,
         ]
 
         for i, state in enumerate(states_to_save):
-            with open(f"{checkpoint_path}/{state}.pkl", "wb") as checkpoint_file:
+            with open(
+                checkpoint_path(checkpoint_root, state + ".pkl"), "wb"
+            ) as checkpoint_file:
                 pickle.dump(variables_to_save[i], checkpoint_file)
 
-    def _restore_random_states(self, round_to_restore, checkpoint_path):
+    def _restore_random_states(self, round_to_restore, checkpoint_root):
         """Restors the numpy.random and random states from previously saved checkpoints
         for a particular round.
         """
@@ -1428,7 +1624,11 @@ class Server:
 
         for i, state in enumerate(states_to_load):
             with open(
-                f"{checkpoint_path}/{state}_{round_to_restore}.pkl", "rb"
+                checkpoint_path(
+                    checkpoint_root,
+                    checkpoint_name(state, round_to_restore, suffix=".pkl"),
+                ),
+                "rb",
             ) as checkpoint_file:
                 variables_to_load[i] = pickle.load(checkpoint_file)
 
@@ -1438,28 +1638,37 @@ class Server:
         np.random.set_state(numpy_prng_state)
         random.setstate(self.prng_state)
 
+    def _last_round(self) -> int:
+        """Return the round that ends the run."""
+        return Config().trainer.rounds
+
     async def wrap_up(self) -> None:
         """Wraps up when each round of training is done."""
         self.save_to_checkpoint()
 
-        # Break the loop when the target accuracy is achieved
-        target_accuracy = None
-        target_perplexity = None
+        config = Config()
+        target_accuracy = getattr(config.trainer, "target_accuracy", None)
+        target_perplexity = getattr(config.trainer, "target_perplexity", None)
 
-        if hasattr(Config().trainer, "target_accuracy"):
-            target_accuracy = Config().trainer.target_accuracy
-        elif hasattr(Config().trainer, "target_perplexity"):
-            target_perplexity = Config().trainer.target_perplexity
+        # A weighted client average with no samples can still be reported as zero.
+        server_test = getattr(config.server, "do_test", not config.is_central_server())
+        client_test = getattr(config.clients, "do_test", False) or (
+            config.is_central_server() and getattr(config.server, "edge_do_test", False)
+        )
+        measured = server_test or (
+            client_test and any(u.report.num_samples > 0 for u in self.updates)
+        )
+        if measured and self.accuracy is not None and math.isfinite(self.accuracy):
+            if target_accuracy and self.accuracy >= target_accuracy:
+                logging.info("[%s] Target accuracy reached.", self)
+                await self._close()
+                return
+            if target_perplexity and self.accuracy <= target_perplexity:
+                logging.info("[%s] Target perplexity reached.", self)
+                await self._close()
+                return
 
-        if target_accuracy and self.accuracy >= target_accuracy:
-            logging.info("[%s] Target accuracy reached.", self)
-            await self._close()
-
-        if target_perplexity and self.accuracy <= target_perplexity:
-            logging.info("[%s] Target perplexity reached.", self)
-            await self._close()
-
-        if self.current_round >= Config().trainer.rounds:
+        if self.current_round >= self._last_round():
             logging.info("Target number of training rounds reached.")
             await self._close()
 
@@ -1472,8 +1681,7 @@ class Server:
         self.server_will_close()
         self.callback_handler.call_event("on_server_will_close", self)
 
-        await self._close_connections()
-        os._exit(0)
+        self._stop()
 
     def add_callbacks(self, callbacks):
         """Adds a list of callbacks to the server callback handler."""
@@ -1507,19 +1715,8 @@ class Server:
         """
         Method called before selecting clients for the first round of training.
         """
-        if Config().is_central_server():
-            if self.disable_clients:
-                logging.info("No clients are launched (server:disable_clients = true)")
-            else:
-                client_kwargs = None
-                if getattr(Config().clients, "type", None) == "mpc":
-                    client_kwargs = {
-                        "round_store_lock": self._mpc_round_lock,
-                        "debug_artifacts": getattr(
-                            Config().clients, "mpc_debug_artifacts", False
-                        ),
-                    }
-                Server._start_clients(client=self.client, client_kwargs=client_kwargs)
+        if Config().is_central_server() and not self.disable_clients:
+            self._start_clients()
 
     def server_will_close(self) -> None:
         """

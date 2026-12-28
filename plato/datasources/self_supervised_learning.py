@@ -38,12 +38,8 @@ _REGISTERED_TRANSFORM_NAMES = {
     "DINO": "DINOTransform",
     "MAE": "MAETransform",
     "MoCoV1": "MoCoV1Transform",
-    "MoCoV2": "MoCoV2Transform",
     "MSN": "MSNTransform",
     "PIRL": "PIRLTransform",
-    "SimSiam": "SimSiamTransform",
-    "SMoG": "SMoGTransform",
-    "SwaV": "SwaVTransform",
     "VICReg": "VICRegTransform",
     "VICRegL": "VICRegLTransform",
     "FastSiam": "FastSiamTransform",
@@ -134,7 +130,7 @@ def get_transforms():
                 **transform_params
             )
         else:
-            raise ValueError(f"No such data source: {transform_name}")
+            raise ValueError(f"No such SSL transform: {transform_name}")
 
         # Insert the obtained transform to the data_transforms.
         # It is used by the datasource of Plato to get the train/test set.

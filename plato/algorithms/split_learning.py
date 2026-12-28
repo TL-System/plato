@@ -16,11 +16,14 @@ https://arxiv.org/pdf/2112.01637.pdf
 
 import logging
 import time
-from typing import Any, Protocol, Tuple, cast
+from typing import Any, Protocol, cast
+
+from torch.utils.data import SequentialSampler
 
 from plato.algorithms import fedavg
 from plato.config import Config
 from plato.datasources import feature_dataset
+from plato.samplers import all_inclusive
 
 
 class SplitLearningTrainerProtocol(Protocol):
@@ -41,6 +44,8 @@ class SplitLearningTrainerProtocol(Protocol):
 
     def train(self, trainset, sampler): ...
 
+    def train_model(self, config, trainset, sampler): ...
+
 
 class Algorithm(fedavg.Algorithm):
     """The PyTorch-based split learning algorithm, used by both the client and the
@@ -53,7 +58,7 @@ class Algorithm(fedavg.Algorithm):
         trainer = cast(SplitLearningTrainerProtocol, self.require_trainer())
 
         model.to(trainer.device)
-        model.eval()
+        model.train()
 
         tic = time.perf_counter()
 
@@ -101,15 +106,16 @@ class Algorithm(fedavg.Algorithm):
     def train(self, trainset, sampler):
         """General training method that trains model with provided trainset and sampler."""
         trainer = cast(SplitLearningTrainerProtocol, self.require_trainer())
-        if len(trainset.feature_dataset) > 0:
-            sample = trainset.feature_dataset[0]
-            sample_len = len(sample) if hasattr(sample, "__len__") else "N/A"
-            logging.debug(
-                "SplitLearningAlgorithm trainset sample type: %s len: %s",
-                type(sample),
-                sample_len,
-            )
-        trainer.train(feature_dataset.FeatureDataset(trainset.feature_dataset), sampler)
+        dataset = feature_dataset.FeatureDataset(trainset.feature_dataset)
+        if isinstance(sampler, all_inclusive.Sampler):
+            # A returned gradient must correspond to the same row of the sent batch.
+            sampler = SequentialSampler(dataset)
+        if trainer.client_id:
+            # Consume each gradient once, in the process holding the forward graph.
+            config = {**Config().trainer._asdict(), "epochs": 1}
+            trainer.train_model(config, dataset, sampler)
+        else:
+            trainer.train(dataset, sampler)
 
     def update_weights_before_cut(self, weights):
         """Update the weights before cut layer, called when testing accuracy."""

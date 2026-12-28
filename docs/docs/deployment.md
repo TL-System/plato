@@ -1,8 +1,67 @@
 # Deployment Guide
 
+!!! warning "Restrict access to trusted peers"
+    Plato still deserializes Python pickle data from the network. A malicious
+    peer can execute code on the receiving machine. Keep the server port and
+    any reverse proxy reachable **only by trusted peers**. A client ID does
+    not authenticate a device. Apply the same restriction to S3 object writers.
+
+## Start a server and separate devices
+
+By default, the server launches local workers and assigns them logical client IDs.
+To start devices yourself, set `disable_clients = true` in the existing `[server]`
+section on the server **and on each device**. For a local trial, copy
+`configs/MNIST/fedavg_lenet5.toml` to `configs/MNIST/devices.toml` in the same
+directory so its data include still resolves. Keep the other settings.
+
+Start the server from the repository root with the project environment active.
+
+```bash
+python plato.py -c configs/MNIST/devices.toml -b runtime/server
+```
+
+Start each device in its own terminal. The general form is
+`python -m plato.client -c X.toml -i N -s host:port`. The MNIST example selects
+two clients per round, so start two different IDs.
+
+```bash
+python -m plato.client -c configs/MNIST/devices.toml -i 2 -s 127.0.0.1:8000 -b runtime/device-2
+python -m plato.client -c configs/MNIST/devices.toml -i 4 -s 127.0.0.1:8000 -b runtime/device-4
+```
+
+For separate machines, set the server's `address` to its trusted network
+interface and give each device the reachable host and port with `-s`.
+Keep the model and processors compatible across peers. Each device can use its
+own data and base directory. Transfer uses the network even when
+`clients.comm_simulation` is enabled.
+
+Each device keeps its `-i` identity. Use a unique integer from 1 through
+`clients.total_clients`. The newest connection for an ID replaces the previous
+one, so a device can return before the old connection times out. If the old
+device is still connected, it receives an explanation and exits with a nonzero
+status without reconnecting. Two devices with the same ID will keep replacing
+each other if a supervisor restarts them on failure. An out-of-range ID is
+refused with a reason and also exits nonzero. The first round waits for
+`clients.per_round` registrations regardless of `trainer.max_concurrency`.
+
+If a selected device leaves, the server keeps completed reports and aggregates
+once all remaining participants have reported. A device that rejoins during a
+round is eligible for the next round. If the round has no reports and no
+participants left, the server retries that round with available devices. If none
+are connected, it waits up to `server.device_wait_timeout` seconds (default 60)
+for a registration and then fails. Set `clients.enable_reconnect = true` to let
+a running device reconnect after a lost connection. A device that exits
+because it lost the connection returns a nonzero status. At the end of training,
+devices exit with status zero even if they are still waiting to register.
+
+In cross-silo simulation the central server starts the edges and leaves and
+shuts them down when training ends. With `disable_clients = true` it launches
+neither. Connecting to edge servers on other machines is unsupported.
+
 ## General notes on deploying the Plato federated learning server in the cloud
 
-The Plato federated learning server is designed to use Socket.IO over HTTP and HTTPS, and can be easily deployed in a production server environment in the public cloud.
+Plato uses Socket.IO over HTTP or HTTPS. Restrict access to the proxy before
+forwarding any traffic to Plato.
 
 To deploy such a production federated learning server in a virtual machine from any public cloud provider, a `nginx` web server will first need to be installed to serve as a reverse proxy server. To install the `nginx` web server in Ubuntu 24.04, follow Step 1 in the guide on [How To Install Nginx on Ubuntu](https://www.digitalocean.com/community/tutorials/how-to-install-nginx-on-ubuntu-22-04).
 
@@ -79,27 +138,18 @@ sudo nginx -t
 sudo systemctl restart nginx
 ```
 
-The Plato federated learning server can be started as usual. For example:
+For the custom example, run the server from `examples/customized`.
 
 ```bash
-cd examples/customized
-uv run custom_server.py
+uv run custom_server.py -c server.toml
 ```
 
-On the clients, make sure that the configuration file contains the correct domain name of the production server deployed in the cloud:
+On the device, set `disable_clients = true` and `use_https = true` in the
+`[server]` section of `client.toml`. Use the trusted proxy's host and HTTPS port.
 
-```toml
-[server]
-address = "example.com"
-use_https = true
-```
-
-And then run the clients as usual. For example:
 ```bash
-uv run custom_client.py -i 1
+uv run custom_client.py -c client.toml -i 1 -s example.com:443
 ```
-
-There is no need to specify the port number for production servers deployed in the cloud.
 
 ## Deploying a Plato Federated Learning Server with DigitalOcean
 
@@ -312,28 +362,19 @@ $ uv sync
 
 ### Starting Your Plato Server
 
-The Plato federated learning server can be started as usual. For example:
+Keep Plato bound to `127.0.0.1:8000` behind the access-controlled proxy.
+From the repository root, start the custom server.
 
 ```bash
-$ cd examples/customized
-$ uv run custom_server.py
+cd examples/customized
+uv run custom_server.py -c server.toml
 ```
 
-On the side of a client, make sure that its configuration file contains the correct domain name of the production server deployed in the cloud:
-
-```toml
-[server]
-address = "example.com"
-use_https = true
-```
-
-!!! warning "Port Configuration"
-    Do **NOT** specify `port: 8000` in a client's configuration file when deploying in production.
-
-And then run the client as usual. For example:
+On the device, set `disable_clients = true` and `use_https = true` under
+`[server]` in `examples/customized/client.toml`. Connect to the proxy's HTTPS
+port with the hostname of your deployment.
 
 ```bash
-$ uv run custom_client.py -i 1
+cd examples/customized
+uv run custom_client.py -c client.toml -i 1 -s example.com:443
 ```
-
-There is no need to specify the port number for production servers deployed in the cloud.

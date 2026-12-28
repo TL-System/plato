@@ -4,13 +4,10 @@
     - `fedavg` a Federated Averaging (FedAvg) server.
     - `fedavg_cross_silo` a Federated Averaging server that handles cross-silo federated learning by interacting with edge servers rather than with clients directly. When this server is used, `algorithm.type` must be `fedavg`.
     - `fedavg_gan` a Federated Averaging server that handles Generative Adversarial Networks (GANs).
-    - `fedavg_he` a Federated Averaging server that handles model updates after homomorphic encryption. When this server is used, the clients need to enable inbound processor `model_decrypt` to decrypt the global model from server, and outbound processor `model_encrypt` to encrypt the model updates.
+    - `fedavg_he` aggregates encrypted model updates with the public CKKS context. Set `server.do_test = false`, `clients.do_test = true` and enable the client processors `model_decrypt` (inbound) and `model_encrypt` (outbound). Follow the [key setup instructions](../examples/algorithms/2. Homomorphic Encryption.md) before starting.
     - `fedavg_personalized` a Federated Averaging server that supports all-purpose personalized federated learning by controlling when and which group of clients are to perform local personalization.
-    - `fedavg_mpc_additive` a Federated Averaging server that reconstructs additive MPC shares before aggregation. Requires clients of type `mpc` with the `mpc_model_encrypt_additive` processor.
-    - `fedavg_mpc_shamir` a Federated Averaging server that reconstructs Shamir MPC shares before aggregation. Requires clients of type `mpc` with the `mpc_model_encrypt_shamir` processor.
-    - `diloco` a FedAvg-compatible server that applies DiLoCo outer aggregation. Use it with `algorithm.type = "fedavg"` and configure the outer optimizer under `[server.diloco]`.
-    - `split_learning` a Split Learning server that supports training different kinds of models in split learning framework. When this server is used, the `clients.per_round` in the configuration should be set to 1. Users should define the rules for updating models weights before cut from the clients to the server in the callback function `on_update_weights_before_cut`, depending on the specific model they use.
-    - `fedavg_personalized` a personalized federated learning server that starts from a number of regular rounds of federated learning. In these regular rounds, only a subset of the total clients can be selected to perform the local update (the ratio of which is a configuration setting). After all regular rounds are completed, it starts a final round of personalization, where a selected subset of clients perform local training using their local dataset.
+    - `split_learning` trains the server layers on one client's features at a time. Set `clients.per_round = 1`. Each client sends its activations and labels to the server. When the client sends weights, the server uses `update_weights_before_cut` to merge all parameters and buffers through the cut layer, tests the assembled model and advances to the next client.
+    - `fedavg_personalized` a personalized federated learning server that starts from a number of regular rounds of federated learning. In these regular rounds, only a subset of the total clients can be selected to perform the local update (the ratio of which is a configuration setting). After all regular rounds are completed, it starts one final round of personalization, where every client performs local training using its local dataset. An asynchronous run waits for every client in this round. With `simulate_wall_time = true`, it drops updates from regular rounds that have not been aggregated yet. On the real clock, a client that is still busy with a regular round is not personalized, and its late update is averaged with the others.
     - `pfedgraph` a personalized federated learning server that aggregates models using an inferred collaboration graph and sends per-client aggregated weights.
 
 !!! example "address"
@@ -20,7 +17,26 @@
     The port number of the central server, such as `8000`.
 
 !!! example "disable_clients"
-    If this optional setting is `true`, the server will not launched client processes on the same physical machine. This is useful when the server is deployed in the cloud and connected to by remote clients.
+    The default (`false`) launches local workers that can train as different
+    logical clients. Set this to `true` on all peers to start clients separately.
+    The server selects registered IDs, sends each assignment to its owner over
+    the network, and ignores `trainer.max_concurrency` for admission and batching.
+    A central server also skips launching edge servers and their clients.
+
+    Start the server with `python plato.py -c X.toml` and each client with
+    `python -m plato.client -c X.toml -i N -s host:port`. See the
+    [deployment guide](../deployment.md#start-a-server-and-separate-devices).
+
+    !!! warning "Trusted peers only"
+        The wire format uses Python pickle. Only trusted peers may reach this port.
+
+!!! example "device_wait_timeout"
+    Maximum wait in seconds for a device to register after a round loses all
+    participants with no completed reports. An available device can retry the
+    same round. When the wait expires, the server exits with a nonzero status.
+    This setting applies after training has started. It must be finite and positive.
+
+    Default value: `60`
 
 !!! example "s3_endpoint_url"
     The endpoint URL for an S3-compatible storage service, used for transferring payloads between clients and servers.
@@ -28,27 +44,50 @@
 !!! example "s3_bucket"
     The bucket name for an S3-compatible storage service, used for transferring payloads between clients and servers.
 
-!!! example "zk_address"
-    The address of the ZooKeeper service used to coordinate MPC clients when S3 storage is enabled.
-
-!!! example "zk_port"
-    The port of the ZooKeeper service used to coordinate MPC clients when S3 storage is enabled.
-
 !!! example "random_seed"
     The random seed used for selecting clients (and sampling the test dataset on the server, if needed) so that experiments are reproducible.
 
 !!! example "ping_interval"
     The time interval in seconds at which the server pings the client.
 
-    Default value: `3600`
+    Default value: `25`
 
 !!! example "ping_timeout"
-    The time in seconds that the client waits for the server to respond before disconnecting.
+    The time in seconds the server waits for a client to answer a ping before
+    marking it disconnected. Client data loading, model loading, training and
+    testing run off the socket event loop. FedAvg servers, including central
+    and edge servers, evaluate the model in a worker thread so they can keep
+    sending pings while the round waits for the result. Custom server hooks
+    still run on the event loop and can delay pings.
 
-    Default value: `3600`
+    In simulation the default is 3600 seconds. With `disable_clients = true`,
+    it is `payload_timeout + 30` seconds (150 seconds by default), so a ping
+    reply can wait behind a model transfer. An explicit `ping_timeout` overrides
+    either default.
 
 !!! example "synchronous"
-    Whether training session should operate in synchronous (`true`) or asynchronous (`false`) mode.
+    Training is synchronous by default. Set `synchronous = false` under `[server]`
+    for asynchronous training, as in `configs/EMNIST/fedavg_async_lenet5.toml`.
+
+!!! example "detector_type"
+    Only `examples/detector` reads this setting. Set `detector_type = "AsyncFilter"`
+    to filter updates before aggregation.
+
+!!! example "max_buffered_bytes"
+    Limits the total size of buffered incoming reports and payloads. The default is
+    the number of updates the server can hold times
+    `max_payload_bytes + max_report_bytes`, and at least 1 GiB. This number is
+    `clients.per_round`, or a silo's share of it on an edge server, or
+    `algorithm.total_silos` on the central server of a cross-silo run. In the final
+    personalization round, it is `clients.total_clients`.
+
+    The server may need that much memory while updates wait for aggregation, and
+    releases it after each round. Set this key to protect a small machine.
+    An update that does not fit is refused, which stops a run with local workers.
+
+!!! example "max_payload_bytes"
+    Limits one incoming serialized payload across all its parts and chunks to
+    `536870912` bytes (512 MiB) by default.
 
 !!! example "periodic_interval"
     The time interval for a server operating in asynchronous mode to aggregate received updates. Any positive integer could be used for `periodic_interval`.
@@ -82,38 +121,44 @@
     Default value: `true`
 
     !!! note "Structured evaluators"
-        The optional `[evaluation]` section runs as part of this server-side test flow. If you want Lighteval or Nanochat CORE metrics, keep `server.do_test = true`.
+        The optional `[evaluation]` section runs as part of this server-side test flow. If you want Lighteval metrics, keep `server.do_test = true`.
 
 !!! example "model_path"
     The path to the pretrained and trained models.
 
     Default value: `<base_path>/models/pretrained`, where `<base_path>` is specified in the `general` section.
 
+    After a run, the final model is in this folder. The clients' last models are not kept, but with `server.request_update = true` saved epochs of some clients stay there.
+
 !!! example "checkpoint_path"
     The path to temporary checkpoints used for resuming the training session.
 
     Default value: `<base_path>/checkpoints`, where `<base_path>` is specified in the `general` section.
 
-!!! example "mpc_data_path"
-    Directory where MPC coordination artefacts (e.g., `round_info`) and optional debug payloads are stored when running locally. Defaults to `<base_path>/mpc_data`.
+    The server gives each fresh training run a random `Config.params["session_id"]`.
+    It saves the ID in `session_id.txt` beside `current_round.pkl` and restores it
+    with `--resume`. An older checkpoint without the file gets a new ID and one
+    warning. The ID is a public run label, neither a secret nor an identity check.
+    `Config.params["run_id"]` remains the local process ID.
+
+    Each assignment carries the ID. Clients store it before loading data or
+    building a trainer, and edge servers forward the central server's ID.
+    Older clients ignore the field and newer clients use `None` when an older
+    server omits it.
 
 !!! example "outbound_processors"
     A list of processors to apply on the payload before sending it out to the clients. Multiple processors are permitted.
 
-    - `unstructured_pruning` Process unstructured pruning on model weights. The `model_compress` processor needs to be applied after it in the configuration file or the communication overhead will not be reduced.
-    - `structured_pruning` Process structured pruning on model weights. The `model_compress` processor needs to be applied after it in the configuration file or the communication overhead will not be reduced.
+    - `unstructured_pruning` Apply unstructured pruning only to weights in the payload. Omitted layers stay out of the payload. Follow with `model_compress` to reduce communication overhead.
+    - `structured_pruning` Apply structured pruning only to weights in the payload. Omitted layers stay out of the payload. Follow with `model_compress` to reduce communication overhead.
     - `model_compress` Compress model parameters with `Zstandard` compression algorithm. Must be placed as the last processor if applied.
 
 !!! example "inbound_processors"
     A list of processors to apply on the payload right after receiving. Multiple processors are permitted.
 
     - `model_decompress` Decompress model parameters. Must be placed as the first processor if `model_compress` is applied on the client side.
- `outbound_feature_ndarrays`.
     - `model_dequantize` Dequantize model parameters back to the 32-bit floating number format.
     - `model_dequantize_qsgd` Dequantize model parameters quantized with QSGD.
-
-!!! example "mpc_shamir_threshold"
-    Overrides the number of shares required to reconstruct Shamir-secret-shared tensors. Defaults to `number_of_selected_clients - 2`.
 
 !!! example "downlink_bandwidth"
     The server's estimated downlink capacity (server to clients or central server to edge servers in cross-silo training) in Mbps, used for computing the transmission time (see `compute_comm_time` in the `clients` section).
@@ -124,37 +169,6 @@
     The server's estimated uplink capacity (server to clients or central server to edge servers in cross-silo training) in Mbps, used for computing the transmission time (see `compute_comm_time` in the `clients` section).
 
     Default value: `100`
-
-!!! example "diloco"
-    Settings for `server.type = "diloco"`. DiLoCo reuses `algorithm.type = "fedavg"` for client weight extraction and global model loading, while the DiLoCo server turns client deltas into an outer-gradient update.
-
-    ```toml
-    [server]
-    type = "diloco"
-
-    [algorithm]
-    type = "fedavg"
-
-    [server.diloco]
-    outer_optimizer = "nesterov"
-    outer_learning_rate = 0.7
-    outer_momentum = 0.9
-    aggregation_weighting = "uniform"
-    apply_outer_optimizer_to = "parameters"
-    ```
-
-    `aggregation_weighting = "uniform"` matches balanced IID worker smoke runs. `aggregation_weighting = "num_samples"` matches Plato's traditional sample-weighted FedAvg behavior. With outer SGD and `outer_learning_rate = 1.0`, uniform weighting is equivalent to uniform model averaging; with `num_samples`, it is equivalent to Plato-style sample-weighted FedAvg.
-
-    `apply_outer_optimizer_to = "parameters"` applies the outer optimizer only to trainable floating parameters. Floating buffers are synchronized with the selected averaging rule but do not receive outer momentum. `apply_outer_optimizer_to = "all_floating"` is available for experiments that also apply the outer optimizer to floating buffers.
-
-    Runnable comparison configurations are available for MNIST/LeNet and CIFAR-10/ResNet-18:
-
-    ```bash
-    uv run python plato.py --config configs/MNIST/diloco_lenet5.toml
-    uv run python plato.py --config configs/CIFAR10/diloco_resnet18.toml
-    ```
-
-    These configurations validate DiLoCo mechanics in Plato; they are not C4/model/pretraining reproductions of the DiLoCo paper.
 
 !!! example "edge_downlink_bandwidth"
     The edge server's estimated downlink capacity (an edge server to its clients) in Mbps, used for computing the transmission time (see `compute_comm_time` in the `clients` section).

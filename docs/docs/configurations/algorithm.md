@@ -18,13 +18,28 @@
         The number of local aggregation rounds on edge servers before sending aggregated weights to the central server. The input could be any positive integer.
 
 !!! example "fedavg_personalized"
-    Whether or not the personalized training should be used.
+    Set `algorithm.type = "fedavg_personalized"` for personalized FedAvg.
 
     !!! example "local_layer_names"
-        Local layers in a model should remain local at the clients during personalized FL training, and should not be aggregated at the server.
+        Each entry must match a complete dot-separated component of at least
+        one parameter name. For example, `["layer1"]` covers
+        `layer1.0.conv1.weight` and the buffers under `layer1`. A misspelling
+        stops the run before the client can upload a private layer.
 
-    !!! example "participating_clients_ratio"
-        A float to show the proportion of clients participating in the federated training process. It is under `personalization`, which is a sub-config path that contains other personalized training parameters.
+        Clients omit these keys from every upload. The server retains its own
+        values for them and sends a full starting model. A returning client
+        restores its saved local layers over that model.
+
+        If a private layer shares a tensor with another layer, that tensor
+        stays private under both names. For example, `["wte"]` also covers
+        `lm_head.weight` in GPT-2.
+
+    !!! example "participating_client_ratio"
+        The share of all clients, from 0 to 1, that the personalized server can
+        select in regular rounds. In a simulation, these are the clients with the
+        lowest numbers. It never keeps fewer than `clients.per_round`. In the
+        final personalization round, it selects every client. Set this under
+        `[algorithm.personalization]`.
 
         Default value: `1.0`
 
@@ -32,7 +47,8 @@
     Configuration for pFedGraph.
 
     !!! example "pfedgraph_alpha"
-        Hyper-parameter controlling the collaboration graph update.
+        In this implementation, a larger `pfedgraph_alpha` weakens the effect
+        of cosine similarity on the collaboration graph update.
 
         Default value: `0.8`
 

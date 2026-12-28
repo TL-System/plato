@@ -16,6 +16,11 @@ from clustering import kmeans_clustering
 from plato.config import Config
 from plato.trainers import loss_criterion
 from plato.trainers.composable import ComposableTrainer
+from plato.trainers.self_supervised_learning import (
+    SSLTestingStrategy,
+    SSLTrainingStepStrategy,
+    SSLTrainRunStartCallback,
+)
 from plato.trainers.strategies.base import (
     LossCriterionStrategy,
     ModelUpdateStrategy,
@@ -105,19 +110,7 @@ class CalibreLossStrategy(LossCriterionStrategy):
                     "Personalization loss is not configured but personalization "
                     "phase was triggered."
                 )
-            local_layers = context.state.get("local_layers")
-            if local_layers is None:
-                raise RuntimeError(
-                    "Local personalization layers are not available in context."
-                )
-            if not callable(local_layers):
-                raise TypeError("Local personalization layers must be callable.")
-            logits = local_layers(outputs)
-
-            personalization_loss = self._personalization_loss
-            if personalization_loss is None:
-                raise RuntimeError("Personalization loss criterion is unavailable.")
-            return personalization_loss(logits, labels)
+            return self._personalization_loss(outputs, labels)
 
         calibre_loss = self._calibre_loss
         if calibre_loss is None:
@@ -132,6 +125,26 @@ class CalibreDivergenceStrategy(ModelUpdateStrategy):
     """
     Model update strategy that computes and saves divergence rate after training.
     """
+
+    def on_train_start(self, context: TrainingContext) -> None:
+        # Only the worker moves the classifier: MPS tensors cannot be sent to it.
+        head = context.state.get("local_layers")
+        if head is not None:
+            head.to(context.device)
+
+    @property
+    def requires_worker_state(self) -> bool:
+        return True
+
+    def get_worker_state(self, context: TrainingContext):
+        head = context.state.get("local_layers")
+        if head is None:
+            return None
+        return {name: value.cpu() for name, value in head.state_dict().items()}
+
+    def load_worker_state(self, state, context: TrainingContext) -> None:
+        if state is not None:
+            context.state["local_layers"].load_state_dict(state)
 
     def compute_divergence_rate(self, encodings, device):
         """
@@ -190,6 +203,10 @@ class CalibreDivergenceStrategy(ModelUpdateStrategy):
         if not callable(encoder_module):
             raise AttributeError("Context model does not expose a callable encoder.")
 
+        if context.current_round > Config().trainer.rounds:
+            # Keep the batch normalization statistics of the frozen encoder.
+            model.eval()
+
         with torch.no_grad():
             for examples, _ in personalized_train_loader:
                 examples = examples.to(device)
@@ -235,7 +252,8 @@ class Trainer(ComposableTrainer):
         """
         super().__init__(
             model=model,
-            callbacks=callbacks,
+            # Applies the shared personalization epochs and batch size.
+            callbacks=[SSLTrainRunStartCallback(), *(callbacks or [])],
             loss_strategy=CalibreLossStrategy(),
             optimizer_strategy=CalibreOptimizerStrategy(),
             lr_scheduler_strategy=CalibreLRSchedulerStrategy(),
@@ -265,146 +283,24 @@ class Trainer(ComposableTrainer):
         self.personalized_trainset = trainset
         self.personalized_testset = testset
 
-    def collect_encodings(self, data_loader):
-        """Collect encodings of the data by using self.model encoder."""
-        if self.model is None or self.device is None:
-            raise RuntimeError("Trainer model and device must be initialized.")
-
-        model = self.model
-        device = self.device
-        encoder_module = getattr(model, "encoder", None)
-        if not callable(encoder_module):
-            raise AttributeError("Trainer model does not expose a callable encoder.")
-
-        samples_encoding = None
-        samples_label = None
-        model.eval()
-        model.to(device)
-
-        for examples, labels in data_loader:
-            examples, labels = examples.to(device), labels.to(device)
-            with torch.no_grad():
-                features = encoder_module(examples)
-                if samples_encoding is None:
-                    samples_encoding = features
-                else:
-                    samples_encoding = torch.cat([samples_encoding, features], dim=0)
-                if samples_label is None:
-                    samples_label = labels
-                else:
-                    samples_label = torch.cat([samples_label, labels], dim=0)
-
-        return samples_encoding, samples_label
-
     def test_model(self, config, testset, sampler=None, **kwargs):
         """
-        Test the model using KNN during SSL phase, encoder+local_layers during personalization.
-
-        Args:
-            config: Configuration dictionary
-            testset: Test dataset
-            sampler: Optional sampler
-            **kwargs: Additional arguments
-
-        Returns:
-            Test accuracy
+        Test with KNN during the SSL phase, and with the encoder and the trained
+        local layers during personalization.
         """
-        batch_size = config["batch_size"]
-
-        # Handle Plato Sampler objects
-        if sampler is not None and hasattr(sampler, "get") and callable(sampler.get):
-            sampler = sampler.get()
-
-        if self.current_round > Config().trainer.rounds:
-            # Personalization phase: Test with encoder + local_layers
-            if self.local_layers is None:
-                logging.warning(
-                    "[Client #%d] No local_layers for testing.", self.client_id
-                )
-                self.accuracy = 0.0
-                return 0.0
-
-            if self.model is None or self.device is None:
-                raise RuntimeError("Trainer model and device must be initialized.")
-            if not hasattr(self.model, "encoder") or not callable(self.model.encoder):
-                raise AttributeError(
-                    "Trainer model does not expose a callable encoder."
-                )
-
-            self.local_layers.eval()
-            self.local_layers.to(self.device)
-
-            self.model.eval()
-            self.model.to(self.device)
-
-            test_loader = torch.utils.data.DataLoader(
-                testset, batch_size=batch_size, shuffle=False, sampler=sampler
+        if self.personalized_trainset is None:
+            # The server has no personalized datasets.
+            logging.warning(
+                "[Client #%d] No personalized trainset for KNN evaluation.",
+                self.client_id,
             )
+            self.accuracy = 0.0
+            return 0.0
 
-            correct = 0
-            total = 0
-
-            with torch.no_grad():
-                for examples, labels in test_loader:
-                    examples, labels = examples.to(self.device), labels.to(self.device)
-
-                    # Use encoder to extract features, then classify with local_layers
-                    features = self.model.encoder(examples)
-                    outputs = self.local_layers(features)
-
-                    _, predicted = torch.max(outputs.data, 1)
-                    total += labels.size(0)
-                    correct += (predicted == labels).sum().item()
-
-            accuracy = correct / total if total > 0 else 0.0
-            self.accuracy = accuracy
-            return accuracy
-        else:
-            # SSL phase: Test with KNN classifier
-            # For SSL, the way to test the trained model before personalization is
-            # to use KNN as a classifier to evaluate the extracted features.
-
-            logging.info("[Client #%d] Testing the model with KNN.", self.client_id)
-
-            if self.personalized_trainset is None:
-                logging.warning(
-                    "[Client #%d] No personalized trainset for KNN evaluation.",
-                    self.client_id,
-                )
-                self.accuracy = 0.0
-                return 0.0
-            if self.model is None or self.device is None:
-                raise RuntimeError("Trainer model and device must be initialized.")
-
-            # Get the training loader and test loader
-            train_loader = torch.utils.data.DataLoader(
-                dataset=self.personalized_trainset,
-                shuffle=False,
-                batch_size=batch_size,
-                sampler=sampler,
-            )
-            test_loader = torch.utils.data.DataLoader(
-                testset, batch_size=batch_size, shuffle=False, sampler=sampler
-            )
-
-            # For evaluating self-supervised performance, we need to calculate
-            # distance between training samples and testing samples.
-            train_encodings, train_labels = self.collect_encodings(train_loader)
-            test_encodings, test_labels = self.collect_encodings(test_loader)
-
-            # Build KNN and perform the prediction
-            distances = torch.cdist(test_encodings, train_encodings, p=2)
-            knn = distances.topk(1, largest=False)
-            nearest_idx = knn.indices
-            predicted_labels = train_labels[nearest_idx].view(-1)
-            test_labels = test_labels.view(-1)
-
-            # Compute the accuracy
-            num_correct = torch.sum(predicted_labels == test_labels).item()
-            accuracy = num_correct / len(test_labels)
-
-            self.accuracy = accuracy
-            return accuracy
+        self.testing_strategy = SSLTestingStrategy(
+            self.local_layers, self.personalized_trainset
+        )
+        return super().test_model(config, testset, sampler, **kwargs)
 
     def train(self, trainset, sampler, **kwargs):
         """
@@ -435,9 +331,9 @@ class Trainer(ComposableTrainer):
                 )
 
             if self.local_layers is not None:
-                self.local_layers.to(self.device)
                 self.local_layers.train()
                 self.context.state["local_layers"] = self.local_layers
+                self.training_step_strategy = SSLTrainingStepStrategy(self.local_layers)
         else:
             self.context.state.pop("local_layers", None)
 

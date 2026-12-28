@@ -1,6 +1,7 @@
 """Metrics computation for gradient leakage attack evaluation"""
 
 import math
+from importlib.resources import files
 from statistics import mean
 
 import lpips
@@ -9,7 +10,19 @@ from torchmetrics.image import StructuralSimilarityIndexMeasure
 
 from plato.config import Config
 
-LOSS_FN = lpips.LPIPS(net="vgg").to(Config().device())
+
+def _load_lpips() -> lpips.LPIPS:
+    metric = lpips.LPIPS(net="vgg", pretrained=False)
+    # PyTorch 2.16 requires explicit legacy loading for this trusted package
+    # resource. Never accept an external checkpoint path here.
+    weights = files(lpips).joinpath("weights/v0.1/vgg.pth")
+    with weights.open("rb") as stream:
+        calibration = torch.load(stream, map_location="cpu", weights_only=False)
+    metric.load_state_dict(calibration, strict=False)
+    return metric.to(Config().device())
+
+
+LOSS_FN = _load_lpips()
 
 
 def compute_ssim(dummy_data, ground_truth):

@@ -1,0 +1,54 @@
+# Development checkouts and environments (including nested workspace members).
+.git
+**/.git
+.venv
+.venv-*
+**/.venv
+**/.venv-*
+.env
+.env.*
+**/.env
+**/.env.*
+**/venv
+**/env
+**/__pycache__
+**/*.py[cod]
+**/.cache
+**/.pytest_cache
+**/.ruff_cache
+**/.mypy_cache
+**/.tox
+**/.nox
+**/.hypothesis
+**/.ipynb_checkpoints
+**/.DS_Store
+
+# Root runtime outputs; keep plato/models and tracked example/configuration data.
+runtime
+data
+models
+pretrained
+checkpoints
+logs
+results
+.ckks_context
+build
+dist
+site
+docs/site
+**/*.egg-info
+**/.coverage*
+htmlcov
+ci-artifacts
+ci-artifacts-*
+
+# Keep local source caches out of the image.
+source-cache
+source-caches
+**/source-cache
+**/source-caches
+
+# CI probes are mounted separately; all active example manifests/code stay.
+.github
+tests
+docs

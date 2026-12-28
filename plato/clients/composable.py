@@ -9,12 +9,13 @@ implementations while enabling gradual migration to the new composition API.
 from __future__ import annotations
 
 import asyncio
+import inspect
 import logging
 import os
 import pickle
 import sys
 from collections.abc import Iterable, Sequence
-from typing import Any, Optional
+from typing import Any
 
 import socketio
 
@@ -26,6 +27,7 @@ from plato.clients.strategies import (
     ReportingStrategy,
     TrainingStrategy,
 )
+from plato.clients.transport import TransportLimits, load_pickle
 from plato.config import Config
 from plato.utils import s3
 
@@ -38,11 +40,44 @@ class ComposableClientEvents(socketio.AsyncClientNamespace):
     def __init__(self, namespace: str, core: ComposableClient) -> None:
         super().__init__(namespace)
         self.core = core
+        self._processing = asyncio.Lock()
+
+    async def trigger_event(self, event: str, *args: Any) -> Any:
+        """Surface handler failures to the caller waiting on the connection."""
+        handler = getattr(self, f"on_{event}", None)
+        if handler is None:
+            return
+        try:
+            # Older clients omit the disconnect reason. Check arity before
+            # calling so a TypeError from cleanup is never retried.
+            if event == "disconnect" and not inspect.signature(handler).parameters:
+                return await handler()
+            if event in ("connect", "disconnect", "connect_error", "client_error"):
+                return await handler(*args)
+            # A new assignment can arrive while a previous connection's
+            # training thread is still using the same model.
+            session = self.core.context.sio.sid
+            async with self._processing:
+                if session != self.core.context.sio.sid:
+                    return
+                return await handler(*args)
+        except Exception as exc:
+            LOGGER.exception("Client failed while handling %s.", event)
+            self.core.context.state.setdefault("socket_error", exc)
+            if event != "disconnect":
+                await self.core.context.sio.disconnect()
+
+    async def on_client_error(self, data: dict) -> None:
+        """The server refused this registration or transfer."""
+        raise ConnectionError(data["message"])
 
     async def on_connect(self) -> None:
         await self.core.reset_disconnect_state()
+        self.core.context.state.pop("socket_error", None)
         owner = self.core.owner
         LOGGER.info("[Client #%d] Connected to the server.", owner.client_id)
+        await self.core.context.sio.emit("client_alive", {"id": owner.client_id})
+        LOGGER.info("[Client #%d] Waiting to be selected.", owner.client_id)
 
     async def on_disconnect(self, reason: Any | None = None) -> None:
         try:
@@ -52,6 +87,7 @@ class ComposableClientEvents(socketio.AsyncClientNamespace):
             )
             if not should_handle:
                 return
+            self.core.payload_strategy.teardown(self.core.context)
             if disconnect_reason is not None:
                 LOGGER.info(
                     "[Client #%d] The server disconnected the connection (%s).",
@@ -248,7 +284,8 @@ class ComposableClient:
                 self.owner.edge_server_id,
             )
         else:
-            await asyncio.sleep(5)
+            if not getattr(Config().server, "disable_clients", False):
+                await asyncio.sleep(5)
             LOGGER.info("[%s] Contacting the server.", self.owner)
 
         client_cfg = getattr(Config(), "clients", object())
@@ -277,17 +314,20 @@ class ComposableClient:
                 uri = f"{uri}:{Config().server.port}"
 
         LOGGER.info("[%s] Connecting to the server at %s.", self.owner, uri)
+        self._sync_owner_from_context(("sio", "s3_client"))
         await self.context.sio.connect(uri, wait_timeout=600)
-        await self.context.sio.emit(
-            "client_alive", {"pid": os.getpid(), "id": self.context.client_id}
-        )
-
-        LOGGER.info("[Client #%d] Waiting to be selected.", self.context.client_id)
-
-        self._sync_owner_from_context()
 
         try:
             await self.context.sio.wait()
+            if error := self.context.state.pop("socket_error", None):
+                raise error
+            reason = self._disconnect_reason
+            if getattr(Config().server, "disable_clients", False) and reason not in (
+                None,
+                self.context.sio.reason.CLIENT_DISCONNECT,
+                self.context.sio.reason.SERVER_DISCONNECT,
+            ):
+                raise ConnectionError(f"Lost connection to the server ({reason}).")
         except asyncio.CancelledError:
             LOGGER.info(
                 "[Client #%d] Socket wait task cancelled; shutting down.",
@@ -297,35 +337,71 @@ class ComposableClient:
             if self.context.sio.connected:
                 await self.context.sio.disconnect()
 
+    def _check_device_id(self, client_id: int) -> None:
+        if getattr(Config().server, "disable_clients", False) and (
+            client_id != self.context.client_id
+        ):
+            raise ValueError("Server assignment conflicts with device identity.")
+
+    def _load_data_and_model(self) -> None:
+        self.lifecycle_strategy.load_data(self.context)
+        self._sync_owner_from_context()
+        self.lifecycle_strategy.configure(self.context)
+        self._sync_owner_from_context()
+        self.lifecycle_strategy.allocate_data(self.context)
+        self._sync_owner_from_context()
+
+    def _forget_previous_run(self) -> None:
+        """Start over, keeping only the identity, connection and dataset."""
+        LOGGER.info("[%s] Starting without the state of the previous run.", self.owner)
+        self.context.trainer = self.context.algorithm = None
+        self._sync_owner_from_context(("trainer", "algorithm"))
+        self.context.state.clear()
+        for strategy in self._strategies:
+            strategy.setup(self.context)
+        self.context.state["initial_configure"] = self.owner.configure
+
     async def on_payload_to_arrive(self, response: dict) -> None:
         """Handle notification that a new payload is about to arrive."""
         self._sync_context_from_owner()
 
+        self._check_device_id(response["id"])
+        session_id = response.get("session_id")
+        new_run = session_id != Config.params.get("session_id")
+        Config.params["session_id"] = session_id
+        if new_run and self.context.trainer is not None:
+            self._forget_previous_run()
         self.context.current_round = response["current_round"]
         self.context.client_id = response["id"]
         self._sync_owner_from_context(("current_round", "client_id"))
 
         LOGGER.info("[Client #%d] Selected by the server.", self.owner.client_id)
 
+        session = getattr(self.context.sio, "sid", None)
+        # Some response hooks already need the trainer on the first assignment.
+        if configure := self.context.state.pop("initial_configure", None):
+            await asyncio.to_thread(configure)
         self.lifecycle_strategy.process_server_response(self.context, response)
         self._sync_owner_from_context()
 
-        self.lifecycle_strategy.load_data(self.context)
-        self._sync_owner_from_context()
-
-        self.lifecycle_strategy.configure(self.context)
-        self._sync_owner_from_context()
-
-        self.lifecycle_strategy.allocate_data(self.context)
-        self._sync_owner_from_context()
+        await asyncio.to_thread(self._load_data_and_model)
+        if session != getattr(self.context.sio, "sid", None):
+            return
 
         self.payload_strategy.reset_payload(self.context)
         self._sync_owner_from_context(("server_payload", "processing_time", "chunks"))
 
         if self.context.comm_simulation:
             payload_filename = response["payload_filename"]
+            size = os.path.getsize(payload_filename)
+            limits = TransportLimits.from_config()
+            if size > min(limits.max_payload_bytes, limits.max_buffered_bytes):
+                raise ValueError("Simulated server payload exceeds byte limit.")
             with open(payload_filename, "rb") as payload_file:
-                self.context.server_payload = pickle.load(payload_file)
+                raw = payload_file.read(size + 1)
+            if len(raw) != size:
+                raise ValueError("Simulated server payload changed during transfer.")
+            self.context.server_payload = load_pickle(raw)
 
             payload_size = sys.getsizeof(pickle.dumps(self.context.server_payload))
 
@@ -367,6 +443,8 @@ class ComposableClient:
     async def handle_server_payload(self, server_payload: Any) -> None:
         """Process a fully received server payload."""
         self._sync_context_from_owner()
+        # An urgent request must never find a model from an earlier training.
+        self.owner._clear_checkpoint_files()
         await self.payload_strategy.handle_server_payload(
             self.context,
             server_payload,
@@ -385,6 +463,7 @@ class ComposableClient:
         """Handle urgent update requests from the server."""
         self._sync_context_from_owner()
         client_id = data["client_id"]
+        self._check_device_id(client_id)
         requested_time = data["time"]
 
         LOGGER.info(

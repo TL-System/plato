@@ -5,6 +5,7 @@ and local saved model weights. And then add on such divergence to the payload.
 
 import logging
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
 from utils import (
@@ -15,6 +16,7 @@ from utils import (
 
 from plato.config import Config
 from plato.processors import base
+from plato.serialization.safetensor import deserialize_tree
 
 
 class GlobalLocalDivergenceProcessor(base.Processor):
@@ -22,6 +24,12 @@ class GlobalLocalDivergenceProcessor(base.Processor):
     A processor for clients to compute the divergence between the global
     and the local model.
     """
+
+    def __init__(self, client_id: int, model_path: Path, personalizing: bool) -> None:
+        super().__init__()
+        self.client_id = client_id
+        self.model_path = model_path
+        self.personalizing = personalizing
 
     def process(self, data: Any) -> Any:
         """Process the received payload by updating the layers using
@@ -54,18 +62,12 @@ class GlobalLocalDivergenceProcessor(base.Processor):
                 "Inbound payload must be a mapping or a sequence of payload components."
             )
 
+        # Personalization trains a classifier on the frozen global encoder.
+        if self.personalizing or not self.model_path.is_file():
+            return weights_payload
+
         divergence_scale = float(divergence_scale_raw)
-
-        # Extract the `encoder_layer_names` of the model head
-        assert hasattr(Config().algorithm, "encoder_layer_names")
-
-        trainer = getattr(self, "trainer", None)
-        if trainer is None or trainer.model is None:
-            raise RuntimeError(
-                "Trainer with a model is required for FedEMA processing."
-            )
-
-        local_layers = trainer.model.cpu().state_dict()
+        local_layers = deserialize_tree(self.model_path.read_bytes())
         global_layers = dict(weights_payload)
 
         encoder_layer_names = Config().algorithm.encoder_layer_names
@@ -76,7 +78,7 @@ class GlobalLocalDivergenceProcessor(base.Processor):
 
         logging.info(
             "[Client #%d] Computing global and local divergence.",
-            trainer.client_id,
+            self.client_id,
         )
 
         # Compute the divergence between encoders of local and global models
@@ -98,7 +100,7 @@ class GlobalLocalDivergenceProcessor(base.Processor):
 
         logging.info(
             "[Client #%d] Completed the EMA operation with divergence rate %.3f.",
-            trainer.client_id,
+            self.client_id,
             divergence_scale,
         )
 

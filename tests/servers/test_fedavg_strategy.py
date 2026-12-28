@@ -1,8 +1,14 @@
 """Tests for FedAvg aggregation and algorithm utilities."""
 
 import asyncio
+import csv
+import importlib
+import math
+from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
+import pytest
 import torch
 
 from plato.servers.strategies.aggregation import FedAvgAggregationStrategy
@@ -198,6 +204,357 @@ class DeltaOnlyStrategy(FedAvgAggregationStrategy):
     async def aggregate_deltas(self, updates, deltas_received, context):
         self.delta_calls += 1
         return await super().aggregate_deltas(updates, deltas_received, context)
+
+
+@pytest.mark.parametrize("direct", [False, True])
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("bad_count", [-1, float("nan"), float("inf"), -float("inf")])
+def test_aggregation_rejects_invalid_weights(temp_config, direct, reverse, bad_count):
+    updates = [
+        SimpleNamespace(report=SimpleNamespace(num_samples=bad_count)),
+        SimpleNamespace(report=SimpleNamespace(num_samples=2)),
+    ]
+    payloads = [{"weight": torch.tensor([1.0])}, {"weight": torch.tensor([4.0])}]
+    if reverse:
+        updates.reverse()
+        payloads.reverse()
+    strategy = FedAvgAggregationStrategy()
+    context = ServerContext()
+    operation = (
+        strategy.aggregate_weights(updates, payloads[0], payloads, context)
+        if direct
+        else strategy.aggregate_deltas(updates, payloads, context)
+    )
+    with pytest.raises(ValueError, match="sample"):
+        asyncio.run(operation)
+    assert all(torch.isfinite(p["weight"]).all() for p in payloads)
+
+
+@pytest.mark.parametrize("direct", [False, True])
+@pytest.mark.parametrize("payload_count", [0, 2])
+def test_aggregation_rejects_cardinality_mismatch(temp_config, direct, payload_count):
+    updates = [SimpleNamespace(report=SimpleNamespace(num_samples=1))]
+    payloads = [{"weight": torch.tensor([1.0])} for _ in range(payload_count)]
+    strategy = FedAvgAggregationStrategy()
+    context = ServerContext()
+    operation = (
+        strategy.aggregate_weights(updates, {}, payloads, context)
+        if direct
+        else strategy.aggregate_deltas(updates, payloads, context)
+    )
+    with pytest.raises(ValueError, match="payload"):
+        asyncio.run(operation)
+
+
+@pytest.mark.parametrize("method", ["aggregate_weights", "aggregate_deltas"])
+def test_removed_server_hooks_fail_at_startup(temp_config, method):
+    from plato.servers import fedavg
+
+    async def obsolete(self, *args):
+        raise AssertionError("Must be rejected before aggregation.")
+
+    legacy = type("LegacyServer", (fedavg.Server,), {method: obsolete})
+    message = rf"{method}.*FedAvgAggregationStrategy.*aggregation_strategy"
+    with pytest.raises(TypeError, match=message):
+        legacy()
+
+
+def test_client_supplied_deltas_are_added_to_the_baseline(temp_config, monkeypatch):
+    from plato.config import Config
+
+    directory = Path(__file__).resolve().parents[2] / "examples/model_pruning/fedscr"
+    monkeypatch.syspath_prepend(str(directory))
+    module = importlib.import_module("fedscr_server")
+    Config().server.do_test = False
+    server = module.Server(model=lambda: torch.nn.Linear(1, 1, bias=False))
+    server.configure()
+    server.trainer.use_adaptive = False
+    server.algorithm.load_weights({"weight": torch.tensor([[10.0]])})
+    server.updates = [
+        SimpleNamespace(
+            client_id=i,
+            report=SimpleNamespace(
+                num_samples=count,
+                accuracy=0,
+                processing_time=0,
+                comm_time=0,
+                training_time=0,
+            ),
+            payload={"weight": torch.tensor([[delta]])},
+        )
+        for i, count, delta in [(1, 1, 1.0), (2, 3, 5.0)]
+    ]
+    asyncio.run(server._process_reports())
+    assert server.algorithm.extract_weights()["weight"].item() == 14.0
+    assert server.total_samples == 4
+
+
+def _dispatch_server(kind):
+    from plato.servers import fedavg
+
+    class DirectStrategy(DeltaOnlyStrategy):
+        async def aggregate_weights(
+            self, updates, baseline_weights, weights_received, context
+        ):
+            context.state["direct"] = True
+            return await super().aggregate_weights(
+                updates, baseline_weights, weights_received, context
+            )
+
+    strategies = {
+        "ordinary": None,
+        "delta": DeltaOnlyStrategy(),
+        "direct": DirectStrategy(),
+    }
+    server = fedavg.Server(aggregation_strategy=strategies[kind])
+    server.algorithm = DummyAlgorithm({"weight": torch.tensor([10.0])})
+    server.context.algorithm = server.algorithm
+    server.context.server = server
+    setattr(server, "clients_processed", lambda: None)
+    server.updates = [
+        SimpleNamespace(
+            client_id=index,
+            report=SimpleNamespace(
+                num_samples=count,
+                accuracy=accuracy,
+                processing_time=0,
+                training_time=0,
+                comm_time=0,
+            ),
+            payload={"weight": torch.tensor([value])},
+        )
+        for index, count, accuracy, value in [(1, 0.25, 0.2, 1.0), (2, 0.75, 0.8, 4.0)]
+    ]
+    return server
+
+
+@pytest.mark.parametrize("samples", [[], [(0, 0.5)], [(2, float("nan"))], [(1, None)]])
+def test_no_measured_client_accuracy_is_nan(temp_config, samples):
+    from plato.servers import fedavg
+
+    updates = [
+        SimpleNamespace(report=SimpleNamespace(num_samples=n, accuracy=accuracy))
+        for n, accuracy in samples
+    ]
+    mean, std = fedavg.Server.get_accuracy_mean_std(updates)
+    assert math.isnan(mean) and math.isnan(std)
+
+
+def test_accuracy_weights_only_measured_clients_including_zero(temp_config):
+    server = _dispatch_server("ordinary")
+    server.updates[0].report.accuracy = 0.0
+    skipped = _runtime_update()
+    skipped.report.accuracy = float("nan")
+    server.updates.append(skipped)
+    assert server.get_accuracy_mean_std(server.updates) == pytest.approx(
+        (0.6, math.sqrt(0.12))
+    )
+
+
+@pytest.mark.parametrize("edge", [False, True])
+def test_client_test_interval_uses_the_training_round(temp_config, edge):
+    from plato.config import Config
+    from plato.servers import fedavg, fedavg_cs
+
+    Config().server.do_test = False
+    Config().clients.do_test = True
+    Config().clients.test_interval = 2
+    if edge:
+        Config().algorithm.cross_silo = True
+        Config().algorithm.total_silos = 1
+        Config().args.port = 8001
+        Config().args.id = 3
+    server = fedavg_cs.Server() if edge else fedavg.Server()
+    server.current_round = 3
+    server.updates = [
+        SimpleNamespace(
+            staleness=age, report=SimpleNamespace(num_samples=1, accuracy=score)
+        )
+        for age, score in [(0, 0), (1, 0.8)]
+    ]
+    asyncio.run(server._evaluate_model())
+    assert (server.accuracy, server.accuracy_std) == (0.8, 0.0)
+
+
+@pytest.mark.parametrize("edge_test", [False, True])
+def test_central_accuracy_ignores_unmeasured_silos(temp_config, edge_test):
+    from plato.config import Config
+    from plato.servers import fedavg_cs
+
+    Config().algorithm.cross_silo = True
+    Config().algorithm.total_silos = 2
+    Config().algorithm.local_rounds = 1
+    Config().server.do_test = False
+    Config().server.edge_do_test = edge_test
+    Config().clients.do_test = not edge_test
+    server = fedavg_cs.Server()
+    server.updates = [_runtime_update(), _runtime_update()]
+    for update, score in zip(server.updates, [0.8, math.nan], strict=True):
+        update.report.accuracy = score
+        update.report.average_accuracy = math.nan if edge_test else score
+    asyncio.run(server._evaluate_model())
+    assert (server.accuracy, server.accuracy_std) == (0.8, 0.0)
+    server.updates = []
+    asyncio.run(server._evaluate_model())
+    logged = server.get_logged_items()
+    assert math.isnan(logged["accuracy"]) and math.isnan(logged["accuracy_std"])
+
+
+@pytest.mark.parametrize(
+    "target, filtered", [("target_accuracy", True), ("target_perplexity", False)]
+)
+def test_unmeasured_round_logs_nan_and_reaches_round_limit(
+    temp_config, monkeypatch, caplog, target, filtered
+):
+    from plato.config import Config
+
+    Config().server.do_test = False
+    Config().clients.do_test = False
+    Config().params["result_types"] = "round, accuracy, accuracy_std"
+    Config().trainer.rounds = 2
+    setattr(Config().trainer, target, 0.5)
+    server = _dispatch_server("ordinary")
+    server.current_round = 1
+    for update in server.updates:
+        update.report.accuracy = 0
+    if filtered:
+        server.updates = []
+    monkeypatch.setattr(server, "save_to_checkpoint", lambda: None)
+    close = AsyncMock()
+    monkeypatch.setattr(server, "_close", close)
+
+    with caplog.at_level("INFO"):
+        asyncio.run(server._process_reports())
+    assert "Average client accuracy: nan%" in caplog.text
+    results = next(Path(Config().params["result_path"]).glob("*.csv"))
+    with results.open() as stream:
+        row = next(csv.DictReader(stream))
+    assert row["accuracy"] == row["accuracy_std"] == "nan"
+    asyncio.run(server.wrap_up())
+    close.assert_not_awaited()
+    server.current_round += 1
+    asyncio.run(server.wrap_up())
+    close.assert_awaited_once()
+
+
+def test_detector_median_receives_absolute_weights(temp_config, monkeypatch):
+    from plato.config import Config
+
+    directory = Path(__file__).resolve().parents[2] / "examples/detector"
+    monkeypatch.syspath_prepend(str(directory))
+    from aggregations import MedianAggregationStrategy
+
+    Config().server.do_test = False
+    server = _dispatch_server("ordinary")
+    server.aggregation_strategy = MedianAggregationStrategy()
+    asyncio.run(server._process_reports())
+    assert server.algorithm.current["weight"].item() == 1.0
+
+
+@pytest.mark.parametrize("kind", ["ordinary", "direct", "delta"])
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize(
+    "defect", ["negative", "nonfinite", "hook_extra", "hook_missing"]
+)
+def test_server_validates_raw_and_hook_inputs_before_any_dispatch(
+    temp_config, kind, reverse, defect
+):
+    from plato.config import Config
+
+    Config().server.do_test = False
+    server = _dispatch_server(kind)
+    if defect == "negative":
+        server.updates[0].report.num_samples = -1
+    elif defect == "nonfinite":
+        server.updates[0].report.num_samples = float("nan")
+    else:
+        server.weights_received = (
+            (lambda weights: weights + [weights[0]])
+            if defect == "hook_extra"
+            else (lambda weights: weights[:1])
+        )
+    if reverse:
+        server.updates.reverse()
+    before = server.algorithm.extract_weights()
+    selection_state = dict(server.context.state)
+    with pytest.raises(ValueError, match="sample|payload"):
+        asyncio.run(server._process_reports())
+    assert torch.equal(server.algorithm.current["weight"], before["weight"])
+    assert server.context.state == selection_state
+    assert "direct" not in server.context.state
+    if isinstance(server.aggregation_strategy, DeltaOnlyStrategy):
+        assert server.aggregation_strategy.delta_calls == 0
+
+
+@pytest.mark.parametrize("kind", ["ordinary", "direct", "delta"])
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("zero", ["none", "one", "all"])
+def test_server_preserves_fractional_and_zero_sample_dispatch(
+    temp_config, kind, reverse, zero
+):
+    from plato.config import Config
+
+    Config().server.do_test = False
+    server = _dispatch_server(kind)
+    if zero != "none":
+        server.updates[0].report.num_samples = 0
+    if zero == "all":
+        server.updates[1].report.num_samples = 0
+    if reverse:
+        server.updates.reverse()
+    if zero == "all":
+        with pytest.raises(ValueError, match="positive.*sample|sample.*positive"):
+            asyncio.run(server._process_reports())
+        assert server.algorithm.current["weight"].item() == 10.0
+        return
+    asyncio.run(server._process_reports())
+    expected = {"none": 3.25, "one": 4.0}[zero]
+    assert server.algorithm.current["weight"].item() == pytest.approx(expected)
+    if kind == "direct":
+        assert server.context.state["direct"]
+        assert server.aggregation_strategy.delta_calls == 0
+    if kind == "delta":
+        assert server.aggregation_strategy.delta_calls == 1
+
+
+@pytest.mark.parametrize("direct", [False, True])
+def test_zero_samples_cannot_be_hidden_by_feature_reports(temp_config, direct):
+    strategy = FedAvgAggregationStrategy()
+    updates = [
+        SimpleNamespace(report=SimpleNamespace(num_samples=7, type="features")),
+        SimpleNamespace(report=SimpleNamespace(num_samples=0)),
+    ]
+    payloads = [{}, {"weight": torch.ones(1)}]
+    context = ServerContext()
+    with pytest.raises(ValueError, match="positive.*sample|sample.*positive"):
+        asyncio.run(
+            strategy.aggregate_weights(updates, {}, payloads, context)
+            if direct
+            else strategy.aggregate_deltas(updates, payloads, context)
+        )
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_feature_samples_do_not_dilute_fractional_weight_reference(
+    temp_config, reverse
+):
+    updates = [
+        SimpleNamespace(report=SimpleNamespace(num_samples=100, type="features")),
+        SimpleNamespace(report=SimpleNamespace(num_samples=0.25)),
+        SimpleNamespace(report=SimpleNamespace(num_samples=0.75)),
+        SimpleNamespace(report=SimpleNamespace(num_samples=0)),
+    ]
+    payloads = [{}, {"w": torch.tensor([1.0])}, {"w": torch.tensor([4.0])}, {}]
+    if reverse:
+        updates.reverse()
+        payloads.reverse()
+    result = asyncio.run(
+        FedAvgAggregationStrategy().aggregate_weights(
+            updates, {"w": torch.tensor([0.0])}, payloads, ServerContext()
+        )
+    )
+    assert result is not None
+    assert result["w"].item() == pytest.approx(3.25)
 
 
 def test_fedavg_server_prefers_custom_delta_strategy_over_inherited_weights(

@@ -1,9 +1,37 @@
 """Behavioural tests for key model implementations."""
 
+from pathlib import Path
+
 import pytest
 import torch
+import torch.nn.functional as F
 
-from plato.models import lenet5, resnet
+from plato.config import TomlConfigLoader
+from plato.models import lenet5, registry, resnet
+from tests.integration.utils import configure_environment
+
+ROOT = Path(__file__).resolve().parents[2]
+FEDPROX = ROOT / "examples/customized_client_training/fedprox"
+
+
+@pytest.mark.parametrize(
+    "path, shape, classes",
+    [
+        *[
+            (path, (3, 299, 299), 200)
+            for path in sorted((ROOT / "configs/TinyImageNet").glob("fedavg_*.toml"))
+        ],
+        (ROOT / "configs/CIFAR10/fedavg_resnet18_torchvision.toml", (3, 32, 32), 10),
+        (ROOT / "examples/async/fedasync/fedasync_MNIST_lenet5.toml", (1, 28, 28), 10),
+        (FEDPROX / "fedprox_MNIST_lenet5.toml", (1, 28, 28), 10),
+        (FEDPROX / "fedprox_EMNIST_lenet5.toml", (1, 28, 28), 47),
+    ],
+    ids=lambda value: value.stem if isinstance(value, Path) else None,
+)
+def test_shipped_classifier_matches_dataset(path, shape, classes):
+    with configure_environment(TomlConfigLoader(path).load()), torch.no_grad():
+        model = registry.get().eval()
+        assert model(torch.zeros(1, *shape)).shape == (1, classes)
 
 
 def test_lenet5_forward_produces_log_probs():
@@ -59,3 +87,43 @@ def test_resnet_split_roundtrip_matches_full():
 
     assert split_outputs.shape == (3, 7)
     assert torch.allclose(split_outputs, full_outputs, atol=1e-6)
+
+
+def test_installed_torchvision_training_has_no_hub_activity(temp_config, monkeypatch):
+    monkeypatch.setattr(torch.hub, "load", lambda *a, **kw: pytest.fail("Hub load"))
+    monkeypatch.setattr(
+        torch.hub, "load_state_dict_from_url", lambda *a, **kw: pytest.fail("download")
+    )
+    threads = torch.get_num_threads()
+    try:
+        torch.set_num_threads(1)
+        torch.manual_seed(7)
+        model = registry.get(
+            model_type="torchvision",
+            model_name="resnet18",
+            model_params={"weights": None, "num_classes": 7},
+        )
+        before = model.fc.weight.detach().clone()
+        optimizer = torch.optim.SGD(model.parameters(), lr=0.01)
+        loss = F.cross_entropy(model(torch.randn(2, 3, 32, 32)), torch.tensor([0, 1]))
+        assert torch.isfinite(loss)
+        loss.backward()
+        optimizer.step()
+        assert not torch.equal(before, model.fc.weight)
+    finally:
+        torch.set_num_threads(threads)
+
+
+def test_independent_torchvision_mobilenet_backward() -> None:
+    from torchvision.models import mobilenet_v3_small
+
+    model = mobilenet_v3_small(weights=None)
+    model.eval()
+    outputs = model(torch.zeros(2, 3, 32, 32))
+    loss = outputs.square().mean()
+    loss.backward()
+    assert torch.isfinite(loss)
+    assert any(parameter.grad is not None for parameter in model.parameters())
+    assert all(
+        p.grad is None or torch.isfinite(p.grad).all() for p in model.parameters()
+    )

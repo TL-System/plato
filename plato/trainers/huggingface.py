@@ -7,22 +7,22 @@ HuggingFace data handling through strategy objects instead of overriding
 
 """
 
+import copy
+import json
 import logging
 import math
 import os
+import pickle
+import tempfile
 from collections.abc import Iterable, Mapping, Sequence
-from typing import Any, Dict, Optional, Tuple, Union, cast
+from contextlib import nullcontext
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Dict, Optional, Tuple, TypeGuard, Union, cast
 
 import torch
 import torch.nn.functional as F
 import torch.utils.data
-from transformers import (
-    AutoConfig,
-    AutoTokenizer,
-    HfArgumentParser,
-    LlamaTokenizer,
-    TrainingArguments,
-)
+from transformers import AutoConfig, AutoTokenizer, HfArgumentParser, TrainingArguments
 from transformers import (
     TrainerCallback as HFTrainerCallback,
 )
@@ -31,6 +31,7 @@ from transformers.trainer_callback import TrainerControl, TrainerState
 from plato.callbacks.trainer import TrainerCallback as PlatoTrainerCallback
 from plato.config import Config
 from plato.datasources import registry as datasources_registry
+from plato.serialization.safetensor import deserialize_tree, serialize_tree
 from plato.trainers.composable import ComposableTrainer
 from plato.trainers.strategies import CustomCollateFnDataLoaderStrategy
 from plato.trainers.strategies.base import (
@@ -38,6 +39,19 @@ from plato.trainers.strategies.base import (
     TrainingContext,
     TrainingStepStrategy,
 )
+from plato.utils.checkpoint_paths import (
+    checkpoint_name,
+    checkpoint_path,
+    checkpoint_sidecar,
+)
+from plato.utils.huggingface import (
+    adapter_save_embeddings,
+    artifact_identity,
+    pretrained_kwargs,
+)
+
+if TYPE_CHECKING:
+    from peft import PeftModel
 
 
 class HuggingFaceBatch(dict):
@@ -59,6 +73,7 @@ class HuggingFaceCollateWrapper:
                 "HuggingFaceCollateWrapper requires a tokenizer with pad() support."
             )
         self.tokenizer = tokenizer
+        self.embedding_size: int | None = None
 
     @staticmethod
     def _to_list(value):
@@ -95,11 +110,7 @@ class HuggingFaceCollateWrapper:
         return normalized
 
     def _pad_labels(
-        self,
-        label_rows: list[list[int]],
-        sequence_length: int,
-        *,
-        padding_side: str = "right",
+        self, label_rows: list[list[int]], sequence_length: int
     ) -> torch.Tensor:
         padded = torch.full(
             (len(label_rows), sequence_length),
@@ -109,12 +120,7 @@ class HuggingFaceCollateWrapper:
         for index, row in enumerate(label_rows):
             row_tensor = torch.tensor(row, dtype=torch.long)
             length = min(sequence_length, row_tensor.numel())
-            if length <= 0:
-                continue
-            if padding_side == "left":
-                padded[index, sequence_length - length :] = row_tensor[-length:]
-            else:
-                padded[index, :length] = row_tensor[:length]
+            padded[index, :length] = row_tensor[:length]
         return padded
 
     def __call__(
@@ -124,16 +130,22 @@ class HuggingFaceCollateWrapper:
         if not example_list:
             raise ValueError("HuggingFace collator received an empty batch.")
 
-        feature_rows = [{k: v for k, v in example.items() if k != "labels"} for example in example_list]
+        feature_rows = [
+            {k: v for k, v in example.items() if k != "labels"}
+            for example in example_list
+        ]
 
-        padding_side = getattr(self.tokenizer, "padding_side", "right")
+        # A left pad would make the first real token a next-token target.
         batch = self.tokenizer.pad(
             feature_rows,
             padding=True,
+            padding_side="right",
             return_tensors="pt",
         )
 
         batch = HuggingFaceBatch(batch)
+        input_ids = batch.get("input_ids")
+        attention_mask = batch.get("attention_mask")
         labels_raw = [example.get("labels") for example in example_list]
         labels = None
         if any(label is not None for label in labels_raw):
@@ -141,22 +153,30 @@ class HuggingFaceCollateWrapper:
                 list(label) if label is not None else list(example["input_ids"])
                 for example, label in zip(example_list, labels_raw, strict=False)
             ]
-            labels = self._pad_labels(
-                normalized_rows,
-                batch["input_ids"].shape[1],
-                padding_side=padding_side,
-            )
-        else:
-            input_ids = batch.get("input_ids")
-            if input_ids is not None:
-                labels = input_ids.clone()
-                attention_mask = batch.get("attention_mask")
-                if attention_mask is not None:
-                    labels = labels.masked_fill(attention_mask == 0, -100)
-                elif self.tokenizer.pad_token_id is not None:
-                    labels = labels.masked_fill(
-                        labels == self.tokenizer.pad_token_id, -100
-                    )
+            labels = self._pad_labels(normalized_rows, batch["input_ids"].shape[1])
+        elif input_ids is not None:
+            labels = input_ids.clone()
+            if attention_mask is not None:
+                labels.masked_fill_(attention_mask == 0, -100)
+            elif self.tokenizer.pad_token_id is not None:
+                labels.masked_fill_(labels == self.tokenizer.pad_token_id, -100)
+
+        size = self.embedding_size
+        if size is not None and input_ids is not None:
+            if attention_mask is not None:
+                # Even masked padding goes through the embedding lookup.
+                padding = (attention_mask == 0) & (input_ids >= size)
+                input_ids.masked_fill_(padding, 0)
+                if labels is not None:
+                    labels.masked_fill_(padding, -100)
+            if (input_ids >= size).any() or (
+                labels is not None and (labels >= size).any()
+            ):
+                raise ValueError(
+                    f"LoRA token ID outside the model's {size} embeddings. "
+                    "Use a matching tokenizer or supply a base model that "
+                    "covers the added tokens."
+                )
 
         return batch, labels
 
@@ -262,6 +282,19 @@ class HuggingFaceTrainingStepStrategy(TrainingStepStrategy):
             steps = 1
         return max(steps, 1)
 
+    def optimizer_steps_per_epoch(self, batches: int) -> int:
+        """Account for accumulation, including a partial final window."""
+        return math.ceil(batches / max(self.gradient_accumulation_steps, 1))
+
+    def _average_gradients(self, optimizer, context: TrainingContext) -> None:
+        """Average the summed gradients over the window's target tokens."""
+        tokens = context.state.get("grad_accum_loss_count", 0)
+        if self.get_accumulation_steps(context) > 1 and tokens > 0:
+            for group in optimizer.param_groups:
+                for parameter in group["params"]:
+                    if parameter.grad is not None:
+                        parameter.grad.div_(tokens)
+
     def training_step(
         self,
         model,
@@ -286,18 +319,28 @@ class HuggingFaceTrainingStepStrategy(TrainingStepStrategy):
         labels_tensor = batch_inputs.get("labels")
         loss = _resolve_hf_loss(outputs, labels_tensor)
 
-        loss_for_backward = loss.div(accum_steps) if accum_steps > 1 else loss
-        loss_for_backward.backward()
+        # The model returns a mean over its own target tokens. Weight it by their
+        # number, so that a window gives the gradient of one large batch.
+        # Dividing only once, at the step, also keeps small gradients from being
+        # lost in a frozen 16-bit base.
+        weight = 1
+        if accum_steps > 1 and labels_tensor is not None:
+            weight = int(labels_tensor[..., 1:].ne(-100).sum())
+
+        loss_detached = loss.detach()
+        # Without target tokens the mean is NaN, and there is nothing to learn.
+        if weight > 0:
+            (loss * weight).backward()
+            context.state["grad_accum_loss_total"] = (
+                context.state.get("grad_accum_loss_total", 0.0)
+                + loss_detached.item() * weight
+            )
+            context.state["grad_accum_loss_count"] = (
+                context.state.get("grad_accum_loss_count", 0) + weight
+            )
 
         counter += 1
         context.state["grad_accum_counter"] = counter
-        loss_detached = loss.detach()
-        context.state["grad_accum_loss_total"] = (
-            context.state.get("grad_accum_loss_total", 0.0) + loss_detached.item()
-        )
-        context.state["grad_accum_loss_count"] = (
-            context.state.get("grad_accum_loss_count", 0) + 1
-        )
 
         should_step = counter >= accum_steps
         if not should_step and context.state.get("is_last_batch", False):
@@ -306,6 +349,7 @@ class HuggingFaceTrainingStepStrategy(TrainingStepStrategy):
         trainer = context.state.get("hf_trainer")
 
         if should_step:
+            self._average_gradients(optimizer, context)
             if trainer is not None:
                 trainer._hf_on_pre_optimizer_step()
 
@@ -340,8 +384,10 @@ class HuggingFaceTrainingStepStrategy(TrainingStepStrategy):
         """
         counter = int(context.state.get("grad_accum_counter", 0))
         if counter == 0:
+            context.state["optimizer_step_completed"] = False
             return None
 
+        self._average_gradients(optimizer, context)
         trainer = context.state.get("hf_trainer")
         if trainer is not None:
             trainer._hf_on_pre_optimizer_step()
@@ -421,7 +467,7 @@ class HuggingFaceTestingStrategy(TestingStrategy):
                 loss = _resolve_hf_loss(outputs, labels)
 
                 if labels is not None:
-                    weight = labels.ne(-100).sum().item()
+                    weight = labels[:, 1:].ne(-100).sum().item()
                     if weight == 0:
                         continue
                 else:
@@ -519,42 +565,26 @@ class Trainer(ComposableTrainer):
         )
         self.training_args = cast(TrainingArguments, training_args)
 
-        model_name = Config().trainer.model_name
-        tokenizer_name = getattr(Config().trainer, "tokenizer_name", model_name)
-        if not isinstance(tokenizer_name, str) or not tokenizer_name:
-            tokenizer_name = model_name
-
-        config_kwargs = {
-            "cache_dir": None,
-            "revision": "main",
-            "use_auth_token": None,
-        }
+        identity = artifact_identity()
+        model_name = identity["model_name"]
+        tokenizer_name = identity["tokenizer_name"]
+        config_kwargs = pretrained_kwargs(
+            revision=identity["model_revision"],
+            cache_dir=Config().params["model_path"] + "/huggingface",
+        )
         self.config = AutoConfig.from_pretrained(model_name, **config_kwargs)
 
-        cache_dir = Config().params["data_path"]
-        use_fast_tokenizer = True
-        revision = "main"
-        auth_token = getattr(
-            getattr(Config(), "parameters", None), "huggingface_token", None
+        tokenizer_kwargs = pretrained_kwargs(
+            revision=identity["tokenizer_revision"],
+            cache_dir=Config().params["data_path"] + "/huggingface",
         )
-
-        tokenizer_loader: Any = (
-            LlamaTokenizer if "llama" in tokenizer_name else AutoTokenizer
-        )
-        tokenizer_kwargs: dict[str, Any] = {
-            "config": self.config,
-            "cache_dir": cache_dir,
-            "use_fast": use_fast_tokenizer,
-            "revision": revision,
-        }
-        if isinstance(auth_token, str) and auth_token:
-            tokenizer_kwargs["use_auth_token"] = auth_token
-        self.tokenizer: Any = tokenizer_loader.from_pretrained(
+        tokenizer_kwargs.update(config=self.config, use_fast=True)
+        self.tokenizer: Any = AutoTokenizer.from_pretrained(
             tokenizer_name,
             **tokenizer_kwargs,
         )
 
-        tokenizer = cast(Any, self.tokenizer)
+        tokenizer = self.tokenizer
         if getattr(tokenizer, "pad_token_id", None) is None:
             eos_token = getattr(tokenizer, "eos_token", None)
             if eos_token is not None:
@@ -573,8 +603,6 @@ class Trainer(ComposableTrainer):
         self.training_args.gradient_checkpointing = bool(
             getattr(Config().trainer, "gradient_checkpointing", False)
         )
-        self.training_args.bf16 = bool(getattr(Config().trainer, "bf16", False))
-        self.training_args.fp16 = bool(getattr(Config().trainer, "fp16", False))
 
         plato_callbacks_list = list(plato_callbacks)
 
@@ -603,23 +631,29 @@ class Trainer(ComposableTrainer):
         if hasattr(model_instance, "loss_type"):
             setattr(model_instance, "loss_type", "ForCausalLM")
 
-        tokenizer_vocab_size = None
-        if hasattr(self.tokenizer, "__len__"):
-            try:
-                tokenizer_vocab_size = len(self.tokenizer)
-            except TypeError:
-                tokenizer_vocab_size = None
         embedding_getter = getattr(model_instance, "get_input_embeddings", None)
         embedding_resizer = getattr(model_instance, "resize_token_embeddings", None)
-        if (
-            tokenizer_vocab_size is not None
-            and callable(embedding_getter)
-            and callable(embedding_resizer)
-        ):
+        if callable(embedding_getter):
             embeddings = embedding_getter()
             embedding_size = getattr(embeddings, "num_embeddings", None)
-            if embedding_size is not None and embedding_size != tokenizer_vocab_size:
-                embedding_resizer(tokenizer_vocab_size)
+            if self._is_peft_model(model_instance):
+                # Unused tokenizer entries must not change the frozen base.
+                # PEFT can wrap an explicitly targeted embedding layer.
+                if embedding_size is None:
+                    embedding_size = embeddings.weight.shape[0]
+                self._collate_wrapper.embedding_size = embedding_size
+                # A caller who resized the base also changed its config. Compare
+                # with the pinned original to preserve those weights on export.
+                original_size = getattr(self.config, "vocab_size", None)
+                if isinstance(original_size, int) and embedding_size != original_size:
+                    setattr(model_instance, "plato_save_embedding_layers", True)
+            elif callable(embedding_resizer) and embedding_size is not None:
+                try:
+                    tokenizer_size = len(self.tokenizer)
+                except TypeError:
+                    tokenizer_size = None
+                if tokenizer_size is not None and tokenizer_size > embedding_size:
+                    embedding_resizer(tokenizer_size)
 
         if self.training_args.gradient_checkpointing:
             model_config = getattr(model_instance, "config", None)
@@ -702,6 +736,10 @@ class Trainer(ComposableTrainer):
 
     def train_model(self, config, trainset, sampler, **kwargs):
         """Update HuggingFace training arguments before delegating to strategies."""
+        seed = config.get("random_seed")
+        if seed is not None:
+            self.training_args.seed = int(seed)
+            torch.manual_seed(int(seed) + self.client_id)
         self.training_args.num_train_epochs = config["epochs"]
         self.training_args.per_device_train_batch_size = config["batch_size"]
         accum_steps = config.get(
@@ -747,11 +785,109 @@ class Trainer(ComposableTrainer):
         return result
 
     def save_model(self, filename=None, location=None):
-        """Save checkpoint and inform HuggingFace callbacks."""
-        super().save_model(filename=filename, location=location)
+        """Save PEFT adapters or a full model using Plato's checkpoint contract."""
+        model = self._require_model()
+        if self._is_peft_model(model):
+            from safetensors.torch import load_file
+
+            root, path = self._adapter_checkpoint_path(filename, location)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            identity = artifact_identity()
+            # Keep PEFT's directory only for the final server save. Workers and
+            # round snapshots still use Plato's single-file checkpoint below.
+            if filename is None and self.client_id == 0:
+                name = checkpoint_name(identity["model_name"], suffix=".adapter")
+                directory = checkpoint_path(root, name)
+                logging.info("Saving PEFT adapter to %s.", directory)
+                export = nullcontext(directory)
+            else:
+                export = tempfile.TemporaryDirectory()
+            with export as export_dir:
+                model.save_pretrained(
+                    export_dir, save_embedding_layers=adapter_save_embeddings(model)
+                )
+                state = load_file(os.path.join(export_dir, "adapter_model.safetensors"))
+                adapter_config = json.loads(
+                    Path(export_dir, "adapter_config.json").read_text()
+                )
+            adapter_config["base_model_name_or_path"] = identity["model_name"]
+            adapter_config["revision"] = identity["model_revision"]
+            with open(path, "wb") as checkpoint:
+                checkpoint.write(serialize_tree(state))
+            metadata_path = checkpoint_sidecar(root, path, ".hf")
+            Path(metadata_path).write_text(
+                json.dumps(
+                    {"artifacts": identity, "adapter_config": adapter_config}, indent=2
+                )
+                + "\n"
+            )
+            with open(checkpoint_sidecar(root, path), "wb") as history:
+                pickle.dump(self.run_history, history)
+        else:
+            super().save_model(filename=filename, location=location)
         if self._hf_callbacks:
             self._hf_call_callbacks("on_save", model=self._require_model())
             self._hf_handle_control_flags()
+
+    @staticmethod
+    def _is_peft_model(model) -> TypeGuard["PeftModel"]:
+        from peft import PeftModel
+
+        return isinstance(model, PeftModel)
+
+    @staticmethod
+    def _adapter_checkpoint_path(filename, location):
+        root = Config().params["model_path"] if location is None else location
+        name = (
+            filename
+            if filename is not None
+            else checkpoint_name(Config().trainer.model_name, suffix=".safetensors")
+        )
+        path = checkpoint_path(root, name)
+        if not path.endswith(".safetensors"):
+            raise ValueError("HuggingFace adapter checkpoints require .safetensors.")
+        return root, path
+
+    @staticmethod
+    def _load_adapter(model, root, path):
+        from peft import get_peft_model_state_dict, set_peft_model_state_dict
+
+        metadata = json.loads(Path(checkpoint_sidecar(root, path, ".hf")).read_text())
+        if metadata["artifacts"] != artifact_identity():
+            raise ValueError("Adapter checkpoint model/tokenizer identity mismatch.")
+        with open(path, "rb") as checkpoint:
+            state = deserialize_tree(checkpoint.read())
+        expected = get_peft_model_state_dict(
+            model, save_embedding_layers=adapter_save_embeddings(model)
+        )
+        if not isinstance(state, dict) or state.keys() != expected.keys():
+            raise ValueError("Adapter checkpoint keys do not match the PEFT model.")
+        for key, tensor in state.items():
+            if tensor.shape != expected[key].shape:
+                raise ValueError(f"Adapter checkpoint shape mismatch: {key}")
+        set_peft_model_state_dict(model, state)
+
+    def load_model(self, filename=None, location=None):
+        """Restore adapters in place, retaining the frozen pretrained base."""
+        model = self._require_model()
+        if not self._is_peft_model(model):
+            return super().load_model(filename=filename, location=location)
+        root, path = self._adapter_checkpoint_path(filename, location)
+        self._load_adapter(model, root, path)
+        history_path = checkpoint_sidecar(root, path)
+        if os.path.exists(history_path):
+            with open(history_path, "rb") as history:
+                self.run_history = pickle.load(history)
+
+    def obtain_model_at_time(self, client_id, requested_time):
+        """Restore an adapter snapshot without altering the active base/model."""
+        if not self._is_peft_model(self._require_model()):
+            return super().obtain_model_at_time(client_id, requested_time)
+        root = Config().params["model_path"]
+        filename = self._snapshot_at_time(client_id, requested_time)
+        model = copy.deepcopy(self._require_model())
+        self._load_adapter(model, root, checkpoint_path(root, filename))
+        return model
 
     # --- HuggingFace callback integration helpers ---
 

@@ -1,32 +1,21 @@
 """End-to-end smoke tests for the strategy-based client runtime."""
 
 import asyncio
-import pickle
-import sys
+import math
 from dataclasses import dataclass
-from pathlib import Path
+from threading import Event
+from unittest.mock import AsyncMock, Mock
 
+import pytest
+import socketio
 import torch
 from torch.utils.data import Dataset
 
 from plato.algorithms import fedavg
 from plato.clients import simple
+from plato.clients.composable import ComposableClientEvents
 from plato.config import Config
 from plato.trainers.composable import ComposableTrainer
-from plato.trainers.strategies import AdamWOptimizerStrategy, StepLRSchedulerStrategy
-from tests.test_utils.fakes import NoOpCommunicationStrategy
-
-LOCAL_STATE_PAYLOAD_KEYS = {
-    "optimizer_state",
-    "scheduler_state",
-    "trainer_state",
-    "local_metadata",
-    "metadata",
-    "global_step",
-    "local_optimizer_steps",
-    "_optimizer_state_input_filename",
-    "_optimizer_state_output_filename",
-}
 
 
 class ToyDataset(Dataset):
@@ -65,67 +54,14 @@ class ToyDatasource:
         return self._test
 
 
-def _build_client(trainer=ComposableTrainer):
+def _build_client():
     """Instantiate a client wired with custom model, datasource, and trainer."""
     return simple.Client(
         model=torch.nn.Linear(4, 2),
         datasource=ToyDatasource,
-        trainer=trainer,
+        trainer=ComposableTrainer,
         algorithm=lambda trainer: fedavg.Algorithm(trainer),
     )
-
-
-def _build_stateful_trainer(model=None, callbacks=None):
-    """Build a trainer whose local optimizer and scheduler state is non-empty."""
-    return ComposableTrainer(
-        model=model,
-        callbacks=callbacks,
-        optimizer_strategy=AdamWOptimizerStrategy(lr=0.01),
-        lr_scheduler_strategy=StepLRSchedulerStrategy(step_size=1, gamma=0.5),
-    )
-
-
-def _configure_one_round_client(client):
-    """Prepare a client for a deterministic single training round."""
-    client.client_id = 1
-    client._context.client_id = 1
-    client.current_round = 1
-    client._context.current_round = 1
-
-    client._load_data()
-    client.configure()
-    client._allocate_data()
-
-
-def _disable_payload_processors(client):
-    """Keep the test focused on decoded client-server model payload contents."""
-    client.inbound_processor = None
-    client.outbound_processor = None
-    client._context.inbound_processor = None
-    client._context.outbound_processor = None
-
-
-def _assert_model_weight_payload(payload, model):
-    """Assert that an outbound payload contains exactly model state tensors."""
-    model_state = model.state_dict()
-
-    assert isinstance(payload, dict)
-    assert set(payload) == set(model_state)
-    assert LOCAL_STATE_PAYLOAD_KEYS.isdisjoint(payload)
-    assert all(torch.is_tensor(value) for value in payload.values())
-
-    for name, expected in model_state.items():
-        assert torch.equal(payload[name], expected)
-
-
-def _assert_preserved_state_is_local(trainer, client_id):
-    """Assert optimizer and scheduler persistence exists only in trainer state."""
-    state = trainer._preserved_optimizer_states[client_id]
-
-    assert state["optimizer_state"]["state"]
-    assert state["scheduler_state"] is not None
-    assert state["scheduler_state"]["last_epoch"] >= 1
-    assert state["scheduler_state"]["_step_count"] >= 2
 
 
 def test_simple_client_trains_with_default_strategies(temp_config):
@@ -134,86 +70,234 @@ def test_simple_client_trains_with_default_strategies(temp_config):
 
     client = _build_client()
 
-    _configure_one_round_client(client)
+    # Assign identifiers expected by the client runtime.
+    client.client_id = 1
+    client._context.client_id = 1
+    client.current_round = 1
+    client._context.current_round = 1
+
+    # Prepare data and runtime components.
+    client._load_data()
+    client.configure()
+    client._allocate_data()
 
     report, payload = asyncio.run(client._train())
 
     assert report.client_id == 1
     # With partition_size=4 each client receives four samples.
     assert report.num_samples == 4
-    _assert_model_weight_payload(payload, client.trainer.model)
+    assert math.isnan(report.accuracy)
+    assert isinstance(payload, dict)
+    assert all(isinstance(value, torch.Tensor) for value in payload.values())
 
 
-def test_simple_client_payload_excludes_local_state_when_persistence_enabled(
-    temp_config,
-):
-    """FedAvg/DiLoCo client payloads stay model-only with local persistence."""
-    Config.params["run_id"] = "client-payload-in-process"
-    Config().trainer = Config().trainer._replace(
-        epochs=1,
-        batch_size=2,
-        preserve_optimizer_state=True,
-    )
-    client = _build_client(trainer=_build_stateful_trainer)
-    client._configure_composable(
-        lifecycle_strategy=client.lifecycle_strategy,
-        payload_strategy=client.payload_strategy,
-        training_strategy=client.training_strategy,
-        reporting_strategy=client.reporting_strategy,
-        communication_strategy=NoOpCommunicationStrategy(),
-    )
-    _configure_one_round_client(client)
-    _disable_payload_processors(client)
-
-    server_payload = client.algorithm.extract_weights()
-    asyncio.run(client._handle_payload(server_payload))
-
-    sent_payload = client._context.state["sent_payloads"][-1]
-    _assert_preserved_state_is_local(client.trainer, client.client_id)
-    _assert_model_weight_payload(sent_payload, client.trainer.model)
+def test_skipped_test_does_not_report_zero(temp_config):
+    Config().clients.do_test = True
+    Config().clients.test_interval = 2
+    client = _build_client()
+    client.configure()
+    client._context.current_round = 1
+    client.trainer.train = Mock(return_value=1)
+    report, _ = asyncio.run(client._train())
+    assert math.isnan(report.accuracy)
 
 
-def test_simple_client_subprocess_payload_excludes_local_state_sidecar(
-    temp_config, monkeypatch, tmp_path
-):
-    """Subprocess persistence uses a sidecar without changing server payloads."""
-    model_path = Path(tmp_path) / "models" / "pretrained"
-    checkpoint_path = Path(tmp_path) / "checkpoints"
-    model_path.mkdir(parents=True, exist_ok=True)
-    checkpoint_path.mkdir(parents=True, exist_ok=True)
-    Config.params["model_path"] = str(model_path)
-    Config.params["checkpoint_path"] = str(checkpoint_path)
-    Config.params["run_id"] = "client-payload-subprocess"
-    monkeypatch.setattr(sys, "argv", [sys.argv[0], "-b", str(tmp_path)])
-    Config().trainer = Config().trainer._replace(
-        epochs=1,
-        batch_size=2,
-        max_concurrency=1,
-        preserve_optimizer_state=True,
-    )
-    client = _build_client(trainer=_build_stateful_trainer)
-    client._configure_composable(
-        lifecycle_strategy=client.lifecycle_strategy,
-        payload_strategy=client.payload_strategy,
-        training_strategy=client.training_strategy,
-        reporting_strategy=client.reporting_strategy,
-        communication_strategy=NoOpCommunicationStrategy(),
-    )
-    _configure_one_round_client(client)
-    _disable_payload_processors(client)
+def test_device_never_adopts_another_identity(temp_config):
+    Config().server.disable_clients = True
+    Config().clients.comm_simulation = True
+    client = _build_client()
+    assert not client.comm_simulation
+    with pytest.raises(ValueError, match="identity"):
+        asyncio.run(client._payload_to_arrive({"id": 2, "current_round": 1}))
+    assert client.client_id == 1
 
-    server_payload = client.algorithm.extract_weights()
-    asyncio.run(client._handle_payload(server_payload))
 
-    sent_payload = client._context.state["sent_payloads"][-1]
-    state_path = (
-        Path(Config.params["model_path"])
-        / client.trainer._optimizer_state_filename(Config.params["run_id"])
-    )
-    with state_path.open("rb") as state_file:
-        sidecar_state = pickle.load(state_file)
+def test_reconnect_announces_device_again(temp_config, monkeypatch):
+    Config().server.disable_clients = True
+    Config().clients.shutdown_delay = 0
+    client = _build_client()
+    client._clear_checkpoint_files = Mock()
+    client._context.sio = AsyncMock()
+    events = ComposableClientEvents("/", client._require_composable())
+    disconnect = events.on_disconnect
 
-    _assert_preserved_state_is_local(client.trainer, client.client_id)
-    assert sidecar_state["optimizer_state"]["state"]
-    assert sidecar_state["scheduler_state"] is not None
-    _assert_model_weight_payload(sent_payload, client.trainer.model)
+    # The shipped customized client overrides disconnect without a reason.
+    async def legacy_disconnect():
+        await disconnect()
+
+    monkeypatch.setattr(events, "on_disconnect", legacy_disconnect)
+
+    async def scenario():
+        await events.trigger_event("connect")
+        await events.trigger_event("disconnect", "transport error")
+        client._clear_checkpoint_files.assert_called_once()
+        client._context.state["socket_error"] = ValueError("old transfer")
+        await events.trigger_event("connect")
+        assert "socket_error" not in client._context.state
+
+    asyncio.run(scenario())
+    assert [
+        (call.args[0], call.args[1]["id"])
+        for call in client._context.sio.emit.await_args_list
+    ] == [("client_alive", 1), ("client_alive", 1)]
+
+
+def test_loading_data_and_model_leaves_loop_responsive(temp_config):
+    Config().server.disable_clients = True
+    client = _build_client()
+    client.sio = AsyncMock(sid="device")
+    lifecycle = client.lifecycle_strategy
+
+    async def scenario():
+        loop = asyncio.get_running_loop()
+        completed = []
+
+        def load(*args):
+            tick = Event()
+            loop.call_soon_threadsafe(tick.set)
+            assert tick.wait(1), "loading blocked the socket loop"
+            completed.append(tick)
+
+        lifecycle.load_data = lifecycle.configure = lifecycle.allocate_data = load
+        client.training_strategy.load_payload = load
+        client.training_strategy.train = AsyncMock(return_value=(Mock(), {}))
+        client.communication_strategy.send_report_and_payload = AsyncMock()
+        await client._payload_to_arrive({"id": 1, "current_round": 1})
+        await client._handle_payload({})
+        assert len(completed) == 4
+
+    asyncio.run(scenario())
+
+
+def test_training_and_testing_leave_loop_responsive(temp_config):
+    Config().clients.do_test = True
+    client = _build_client()
+    client.configure()
+
+    async def scenario():
+        loop = asyncio.get_running_loop()
+
+        def work(*args):
+            tick = Event()
+            loop.call_soon_threadsafe(tick.set)
+            assert tick.wait(1), "work blocked the socket loop"
+            return 0.25
+
+        client.trainer.train = work
+        client.trainer.test = work
+        report, _ = await client._train()
+        assert report.accuracy == 0.25
+
+    asyncio.run(scenario())
+
+
+def test_failed_training_does_not_build_a_report(temp_config):
+    client = _build_client()
+    client.configure()
+    client.trainer.train = Mock(side_effect=ValueError("training failed"))
+    client.algorithm.extract_weights = Mock()
+    with pytest.raises(ValueError, match="training failed"):
+        asyncio.run(client._train())
+    client.algorithm.extract_weights.assert_not_called()
+
+
+def test_training_result_cannot_cross_connections(temp_config):
+    Config().server.disable_clients = True
+    client = _build_client()
+    client.configure()
+    client.sio = AsyncMock(sid="first")
+    client.inbound_processor = client.outbound_processor = None
+    client.communication_strategy.send_report_and_payload = AsyncMock()
+
+    async def reconnect(context):
+        context.sio.sid = "second"
+        return Mock(), {}
+
+    client.training_strategy.train = reconnect
+    client.training_strategy.load_payload = Mock()
+    asyncio.run(client._handle_payload({}))
+    client.communication_strategy.send_report_and_payload.assert_not_awaited()
+
+
+def test_two_drops_discard_chunks_queued_during_training(temp_config):
+    client = _build_client()
+    core = client._require_composable()
+    core.context.sio = AsyncMock(sid="first")
+    events = ComposableClientEvents("/", core)
+    core.on_chunk = AsyncMock()
+
+    async def scenario():
+        started = asyncio.Event()
+        release = asyncio.Event()
+
+        async def train(client_id):
+            started.set()
+            await release.wait()
+
+        core.on_payload_done = train
+        training = asyncio.create_task(events.trigger_event("payload_done", {"id": 1}))
+        await asyncio.wait_for(started.wait(), 2)
+        core.context.sio.sid = "second"
+        queued = asyncio.create_task(events.trigger_event("chunk", {"data": b"old"}))
+        await asyncio.sleep(0)
+        core.context.sio.sid = "third"
+        release.set()
+        await asyncio.gather(training, queued)
+        await events.trigger_event("chunk", {"data": b"current"})
+
+    asyncio.run(scenario())
+    core.on_chunk.assert_awaited_once_with(b"current")
+
+
+def test_test_failure_does_not_build_a_report(temp_config):
+    Config().clients.do_test = True
+    client = _build_client()
+    client.configure()
+    client.trainer.train = Mock(return_value=1)
+    client.trainer.test = Mock(return_value=-1)
+    with pytest.raises(ValueError, match="testing"):
+        asyncio.run(client._train())
+
+
+def _disconnect_device(monkeypatch, reason, cleanup_error=None):
+    Config().server.disable_clients = True
+    Config().clients.shutdown_delay = 0
+    client = _build_client()
+    client._clear_checkpoint_files = Mock(side_effect=cleanup_error)
+    sio = Mock(connected=False, connect=AsyncMock(), reason=socketio.AsyncClient.reason)
+
+    async def disconnect():
+        namespace = sio.register_namespace.call_args.args[0]
+        await namespace.trigger_event("disconnect", reason)
+
+    sio.wait = disconnect
+    monkeypatch.setattr("socketio.AsyncClient", Mock(return_value=sio))
+    asyncio.run(client.start_client())
+
+
+@pytest.mark.parametrize(
+    "reason", ["client disconnect", "server disconnect", "transport error"]
+)
+def test_device_exit_after_disconnect(temp_config, monkeypatch, reason):
+    if reason == "transport error":
+        with pytest.raises(ConnectionError, match=reason):
+            _disconnect_device(monkeypatch, reason)
+    else:
+        _disconnect_device(monkeypatch, reason)
+
+
+def test_client_disconnect_type_error_reaches_caller(temp_config, monkeypatch):
+    with pytest.raises(TypeError, match="cleanup failed"):
+        _disconnect_device(monkeypatch, "transport error", TypeError("cleanup failed"))
+
+
+def test_device_finds_local_silo_by_registered_id(temp_config):
+    Config().server.disable_clients = True
+    Config().clients.total_clients = 5
+    Config().clients.per_round = 2
+    Config().trainer.max_concurrency = 1
+    Config().algorithm.cross_silo = True
+    Config().algorithm.total_silos = 2
+    client = _build_client()
+    client.client_id = 5
+    assert client.get_edge_server_id() == 7

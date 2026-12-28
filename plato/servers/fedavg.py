@@ -4,6 +4,7 @@ A simple federated learning server using federated averaging.
 
 import asyncio
 import logging
+import math
 import os
 
 from plato.algorithms import registry as algorithms_registry
@@ -13,6 +14,7 @@ from plato.processors import registry as processor_registry
 from plato.samplers import all_inclusive
 from plato.servers import base, evaluation_logging
 from plato.servers.strategies.aggregation import FedAvgAggregationStrategy
+from plato.servers.strategies.aggregation.fedavg import validate_aggregation_inputs
 from plato.trainers import registry as trainers_registry
 from plato.utils import csv_processor, fonts
 
@@ -30,6 +32,14 @@ class Server(base.Server):
         aggregation_strategy=None,
         client_selection_strategy=None,
     ):
+        for hook in ("aggregate_weights", "aggregate_deltas"):
+            if callable(getattr(type(self), hook, None)):
+                raise TypeError(
+                    f"{type(self).__name__}.{hook} is no longer a server hook. "
+                    f"Implement {hook} on a FedAvgAggregationStrategy subclass "
+                    "and pass it as aggregation_strategy=... instead."
+                )
+
         super().__init__(
             callbacks=callbacks, client_selection_strategy=client_selection_strategy
         )
@@ -153,130 +163,156 @@ class Server(base.Server):
         elif self.algorithm is None and self.custom_algorithm is not None:
             self.algorithm = self.custom_algorithm(trainer=self.trainer)
 
-    async def aggregate_deltas(self, updates, deltas_received):
-        """Aggregate weight updates from the clients using federated averaging.
+    def _validate_aggregation_inputs(
+        self, updates: list, payloads: list, baseline_weights=None
+    ) -> None:
+        """Validate ingress before dispatch; backends may extend tree validation."""
+        validate_aggregation_inputs(updates, payloads)
+        algorithm = self.algorithm
+        validator = getattr(algorithm, "validate_weights", None)
+        if algorithm is not None and callable(validator):
+            baseline = (
+                algorithm.extract_weights()
+                if baseline_weights is None else baseline_weights
+            )
+            for update, payload in zip(updates, payloads, strict=True):
+                if getattr(update.report, "type", "weights") != "features":
+                    validator(payload, baseline, client_id=update.client_id)
 
-        This method now delegates to the aggregation_strategy for extensibility.
-        Subclasses can still override this method for backward compatibility.
-        """
-        # Delegate to aggregation strategy
-        self.context.updates = updates
-        self.context.current_round = self.current_round
+    def _validate_original_positions(
+        self, original: tuple, current: list, description: str
+    ) -> None:
+        """Reject observable reassociation within the positional hook contract."""
+        positions = {}
+        for index, item in enumerate(original):
+            positions.setdefault(id(item), set()).add(index)
+        for index, item in enumerate(current):
+            original_positions = positions.get(id(item))
+            if original_positions is not None and index not in original_positions:
+                raise ValueError(
+                    f"client {self.updates[index].client_id}: {description} "
+                    "reordered the original client association."
+                )
 
-        avg_update = await self.aggregation_strategy.aggregate_deltas(
-            updates, deltas_received, self.context
-        )
+    async def _process_reports(self) -> None:
+        """Aggregate a round, evaluate it and notify callbacks."""
+        await self._aggregate_reports()
+        await self._evaluate_model()
+        self.clients_processed()
+        self.callback_handler.call_event("on_clients_processed", self)
 
-        # Update total_samples for compatibility
-        self.total_samples = sum(update.report.num_samples for update in updates)
-
-        return avg_update
-
-    async def _process_reports(self):
-        """Process the client reports by aggregating their weights."""
+    async def _aggregate_reports(self) -> None:
+        """Validate client reports and dispatch to the configured strategy."""
         weights_received = [update.payload for update in self.updates]
+        validator = getattr(self.algorithm, "validate_weights", None)
+        baseline_weights = (
+            self.require_algorithm().extract_weights() if callable(validator) else None
+        )
+        self._validate_aggregation_inputs(
+            self.updates, weights_received, baseline_weights
+        )
+        received_order = tuple(weights_received)
+        if baseline_weights is not None:
+            received_updates = tuple(self.updates)
+            received_reports = tuple(update.report for update in self.updates)
+            received_clients = tuple(update.client_id for update in self.updates)
 
         weights_received = self.weights_received(weights_received)
         self.callback_handler.call_event("on_weights_received", self, weights_received)
+        self._validate_aggregation_inputs(
+            self.updates, weights_received, baseline_weights
+        )
+        if baseline_weights is not None:
+            self._validate_original_positions(
+                received_order, weights_received, "transformed weights"
+            )
 
         # Notify client selection strategy about received reports
+        self.context.server = self
         self.context.updates = self.updates
         self.context.current_round = self.current_round
         self.client_selection_strategy.on_reports_received(self.updates, self.context)
 
-        # Extract the current model weights as the baseline
+        if baseline_weights is not None:
+            # The selector is the last mutable hook before aggregation dispatch.
+            self._validate_aggregation_inputs(
+                self.updates, weights_received, baseline_weights
+            )
+            self._validate_original_positions(
+                received_order, weights_received, "transformed weights"
+            )
+            self._validate_original_positions(
+                received_updates, self.updates, "received reports"
+            )
+            self._validate_original_positions(
+                received_reports,
+                [update.report for update in self.updates],
+                "received reports",
+            )
+            for update, client_id in zip(self.updates, received_clients, strict=True):
+                if update.client_id != client_id:
+                    raise ValueError(
+                        f"client {update.client_id}: report association changed "
+                        f"from original client {client_id}."
+                    )
+
         algorithm = self.require_algorithm()
-        baseline_weights = algorithm.extract_weights()
+        if baseline_weights is None:
+            baseline_weights = algorithm.extract_weights()
 
-        # Check if we should aggregate weights directly or use deltas
-        # Try strategy's aggregate_weights first, fall back to aggregate_deltas
-        strategy_weights = None
-        if self._should_prefer_weight_aggregation():
-            strategy_weights = await self.aggregation_strategy.aggregate_weights(
-                self.updates, baseline_weights, weights_received, self.context
+        strategy = self.aggregation_strategy
+        updated_weights = await strategy.aggregate_weights(
+            self.updates, baseline_weights, weights_received, self.context
+        )
+        if updated_weights is None:
+            deltas_received = algorithm.compute_weight_deltas(
+                baseline_weights, weights_received
             )
-
-        aggregate_weights_fn = getattr(self, "aggregate_weights", None)
-
-        if strategy_weights is not None:
-            # Strategy provided weight aggregation
-            logging.info(
-                "[Server #%d] Aggregating model weights directly rather than weight deltas.",
-                os.getpid(),
+            self._validate_aggregation_inputs(
+                self.updates, deltas_received, baseline_weights
             )
-            updated_weights = strategy_weights
-            # Loads the new model weights
-            algorithm.load_weights(updated_weights)
-        elif callable(aggregate_weights_fn):
-            # Backward compatibility: subclass overrode aggregate_weights
-            logging.info(
-                "[Server #%d] Aggregating model weights directly rather than weight deltas.",
-                os.getpid(),
+            deltas = await strategy.aggregate_deltas(
+                self.updates, deltas_received, self.context
             )
-            updated_weights = await aggregate_weights_fn(
-                self.updates, baseline_weights, weights_received
-            )
-            # Loads the new model weights
-            algorithm.load_weights(updated_weights)
-        else:
-            # Use delta aggregation (default path)
-            # Computes the weight deltas by comparing the weights received with
-            # the current global model weights
-            delta_updates, delta_weights_received = (
-                self._weight_updates_and_payloads(self.updates, weights_received)
-            )
-            deltas_received = (
-                algorithm.compute_weight_deltas(
-                    baseline_weights, delta_weights_received
-                )
-                if delta_weights_received
-                else []
-            )
-            # Runs a framework-agnostic server aggregation algorithm, such as
-            # the federated averaging algorithm
-            logging.info("[Server #%d] Aggregating model weight deltas.", os.getpid())
-            deltas = await self.aggregate_deltas(delta_updates, deltas_received)
-            # Updates the existing model weights from the provided deltas
             updated_weights = algorithm.update_weights(deltas)
-            # Loads the new model weights
-            algorithm.load_weights(updated_weights)
 
-        # The model weights have already been aggregated, now calls the
-        # corresponding hook and callback
+        algorithm.load_weights(updated_weights)
+        self.total_samples = sum(update.report.num_samples for update in self.updates)
         self.weights_aggregated(self.updates)
         self.callback_handler.call_event("on_weights_aggregated", self, self.updates)
 
-        # Testing the global model accuracy
-        if hasattr(Config().server, "do_test") and not Config().server.do_test:
-            # Compute the average accuracy from client reports
-            self.accuracy, self.accuracy_std = self.get_accuracy_mean_std(self.updates)
+    async def _evaluate_model(self) -> None:
+        """Use client reports when server-side testing is disabled."""
+        if not getattr(Config().server, "do_test", True):
+            self.accuracy, self.accuracy_std = self._client_accuracy()
             logging.info(
                 "[%s] Average client accuracy: %.2f%%.", self, 100 * self.accuracy
             )
-        else:
-            # Testing the updated model directly at the server
-            logging.info("[%s] Started model testing.", self)
-            trainer = self.require_trainer()
-            self.accuracy = trainer.test(self.testset, self.testset_sampler)
+            return
+        await self._test_global_model()
 
-            # Extract CORE evaluation results if available (Nanochat CORE evaluation)
-            if (
-                hasattr(trainer, "context")
-                and "nanochat_core_results" in trainer.context.state
-            ):
-                core_results = trainer.context.state["nanochat_core_results"]
-                self._core_metric = core_results.get("core_metric", self.accuracy)
+    def _client_accuracy(self) -> tuple[float, float]:
+        """Exclude the placeholder zero sent by clients that skipped testing."""
+        clients = Config().clients
+        updates = self.updates
+        if not getattr(clients, "do_test", False):
+            updates = []
+        elif interval := getattr(clients, "test_interval", None):
+            updates = [
+                update
+                for update in updates
+                if (self.current_round - update.staleness) % interval == 0
+            ]
+        return self.get_accuracy_mean_std(updates)
 
-        # If CORE benchmark was run via a Nanochat testing strategy, report the specialized CORE metric instead of the generic 'Global model accuracy' label.
-        core_metric = getattr(self, "_core_metric", None)
+    async def _test_global_model(self) -> None:
+        """Test the updated model on the server's test set."""
+        logging.info("[%s] Started model testing.", self)
+        self.accuracy = await asyncio.to_thread(
+            self.require_trainer().test, self.testset, self.testset_sampler
+        )
 
-        if core_metric is not None:
-            logging.info(
-                fonts.colourize(
-                    f"[{self}] Average Centered CORE benchmark metric: {100 * core_metric:.2f}%\n"
-                )
-            )
-        elif hasattr(Config().trainer, "target_perplexity"):
+        if hasattr(Config().trainer, "target_perplexity"):
             logging.info(
                 fonts.colourize(
                     f"[{self}] Global model perplexity: {self.accuracy:.2f}\n"
@@ -289,37 +325,6 @@ class Server(base.Server):
                 )
             )
 
-        self.clients_processed()
-        self.callback_handler.call_event("on_clients_processed", self)
-
-    def _should_prefer_weight_aggregation(self) -> bool:
-        """Return whether the strategy should use direct weight aggregation."""
-        strategy_cls = type(self.aggregation_strategy)
-        aggregate_weights_impl = getattr(strategy_cls, "aggregate_weights", None)
-        aggregate_deltas_impl = getattr(strategy_cls, "aggregate_deltas", None)
-
-        if aggregate_weights_impl is None:
-            return False
-
-        return not (
-            aggregate_weights_impl is FedAvgAggregationStrategy.aggregate_weights
-            and aggregate_deltas_impl is not FedAvgAggregationStrategy.aggregate_deltas
-        )
-
-    @staticmethod
-    def _weight_updates_and_payloads(updates, weights_received):
-        """Return update/payload pairs whose reports contain model weights."""
-        delta_updates = []
-        delta_weights_received = []
-
-        for update, weights in zip(updates, weights_received):
-            if getattr(update.report, "type", "weights") != "weights":
-                continue
-            delta_updates.append(update)
-            delta_weights_received.append(weights)
-
-        return delta_updates, delta_weights_received
-
     def clients_processed(self) -> None:
         """Additional work to be performed after client reports have been processed."""
 
@@ -328,18 +333,22 @@ class Server(base.Server):
         logged = {
             "round": self.current_round,
             "accuracy": self.accuracy,
-            "core_metric": getattr(self, "_core_metric", None),
             "accuracy_std": self.accuracy_std,
             "elapsed_time": self.wall_time - self.initial_wall_time,
             "processing_time": max(
-                update.report.processing_time for update in self.updates
+                (update.report.processing_time for update in self.updates), default=0
             ),
-            "comm_time": max(update.report.comm_time for update in self.updates),
+            "comm_time": max(
+                (update.report.comm_time for update in self.updates), default=0
+            ),
             "round_time": max(
-                update.report.training_time
-                + update.report.processing_time
-                + update.report.comm_time
-                for update in self.updates
+                (
+                    update.report.training_time
+                    + update.report.processing_time
+                    + update.report.comm_time
+                    for update in self.updates
+                ),
+                default=0,
             ),
             "comm_overhead": self.comm_overhead,
         }
@@ -362,31 +371,30 @@ class Server(base.Server):
             else:
                 logged["train_loss"] = None
 
-        # Add core_metric if Nanochat CORE evaluation was performed
-        if hasattr(self, "_core_metric"):
-            logged["core_metric"] = self._core_metric
-
         logged.update(evaluation_logging.extract_logged_items(self.trainer))
 
         return logged
 
     @staticmethod
-    def get_accuracy_mean_std(updates):
-        """Compute the accuracy mean and standard deviation across clients."""
-        # Get total number of samples
-        total_samples = sum(update.report.num_samples for update in updates)
+    def get_accuracy_mean_std(
+        updates: list, *, accuracy_field: str = "accuracy"
+    ) -> tuple[float, float]:
+        """Weight measured accuracies by sample count, returning NaNs if absent."""
+        measured = []
+        for update in updates:
+            samples = update.report.num_samples
+            score = getattr(update.report, accuracy_field, None)
+            if samples > 0 and score is not None and math.isfinite(score):
+                measured.append((score, samples))
+        if not measured:
+            return float("nan"), float("nan")
 
-        # Perform weighted averaging
-        updates_accuracy = [update.report.accuracy for update in updates]
-        weights = [update.report.num_samples / total_samples for update in updates]
-
-        mean = sum(acc * weights[idx] for idx, acc in enumerate(updates_accuracy))
+        total = sum(samples for _, samples in measured)
+        mean = sum(score * (samples / total) for score, samples in measured)
         variance = sum(
-            (acc - mean) ** 2 * weights[idx] for idx, acc in enumerate(updates_accuracy)
+            (score - mean) ** 2 * (samples / total) for score, samples in measured
         )
-        std = variance**0.5
-
-        return mean, std
+        return mean, variance**0.5
 
     def weights_received(self, weights_received):
         """

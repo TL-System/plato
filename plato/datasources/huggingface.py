@@ -9,10 +9,12 @@ https://huggingface.co/docs/datasets/quicktour.html
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import os
 import re
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any, cast
 
 from datasets import load_dataset, load_from_disk
@@ -27,6 +29,11 @@ from transformers.utils import logging as hf_logging
 
 from plato.config import Config
 from plato.datasources import base
+from plato.utils.huggingface import (
+    artifact_identity,
+    dataset_kwargs,
+    pretrained_kwargs,
+)
 
 
 def _sanitize_cache_component(value: Any) -> str:
@@ -44,6 +51,14 @@ def _legacy_dataset_cache_path(
     return f"{data_path}/{dataset_name}_{dataset_config}"
 
 
+def _local_file_identity(path: str) -> dict[str, str]:
+    """Hash a local input in bounded memory, including its resolved path."""
+    resolved = Path(path).resolve()
+    with resolved.open("rb") as source:
+        digest = hashlib.file_digest(source, "sha256").hexdigest()
+    return {"path": str(resolved), "sha256": digest}
+
+
 def _dataset_cache_path(
     data_path: str,
     *,
@@ -52,6 +67,8 @@ def _dataset_cache_path(
     preprocessing_mode: str,
     train_split: str,
     validation_split: str,
+    dataset_revision: str | None = None,
+    data_files: Mapping[str, Any] | None = None,
 ) -> str:
     """Build a stable cache path for the raw downloaded dataset."""
     signature = "|".join(
@@ -63,6 +80,14 @@ def _dataset_cache_path(
             validation_split,
         ]
     )
+    if dataset_revision is not None:
+        signature += "|revision=" + dataset_revision
+    if data_files is not None:
+        identities = {}
+        for split, files in sorted(data_files.items()):
+            paths = [files] if isinstance(files, str) else files
+            identities[split] = [_local_file_identity(path) for path in paths]
+        signature += "|files=" + json.dumps(identities, sort_keys=True)
     digest = hashlib.sha1(signature.encode("utf-8")).hexdigest()[:12]
     prefix = "__".join(
         [
@@ -167,6 +192,7 @@ class DataSource(base.DataSource):
         )
 
         logging.info("Dataset: %s", dataset_name)
+        load_kwargs = dataset_kwargs(data_cfg)
 
         saved_data_path = _dataset_cache_path(
             Config().params["data_path"],
@@ -175,6 +201,8 @@ class DataSource(base.DataSource):
             preprocessing_mode=preprocessing_mode,
             train_split=train_split_name,
             validation_split=requested_validation_split,
+            dataset_revision=load_kwargs.get("revision"),
+            data_files=load_kwargs.get("data_files"),
         )
         legacy_saved_data_path = _legacy_dataset_cache_path(
             Config().params["data_path"],
@@ -184,13 +212,14 @@ class DataSource(base.DataSource):
 
         if os.path.exists(saved_data_path):
             self.dataset = load_from_disk(saved_data_path)
-        elif os.path.exists(legacy_saved_data_path):
+        elif (
+            "revision" not in load_kwargs
+            and "data_files" not in load_kwargs
+            and os.path.exists(legacy_saved_data_path)
+        ):
             self.dataset = load_from_disk(legacy_saved_data_path)
         else:
-            dataset_kwargs: dict[str, Any] = {}
-            if dataset_config is not None:
-                dataset_kwargs["name"] = dataset_config
-            self.dataset = load_dataset(dataset_name, **dataset_kwargs)
+            self.dataset = load_dataset(dataset_name, **load_kwargs)
             save_to_disk = getattr(self.dataset, "save_to_disk", None)
             if callable(save_to_disk):
                 save_to_disk(saved_data_path)
@@ -201,28 +230,22 @@ class DataSource(base.DataSource):
         )
         self.training_args = cast(TrainingArguments, self.training_args)
 
-        tokenizer_name = getattr(Config().trainer, "tokenizer_name", None)
-        model_name = (
-            tokenizer_name
-            if isinstance(tokenizer_name, str) and tokenizer_name
-            else Config().trainer.model_name
+        identity = artifact_identity()
+        config_kwargs = pretrained_kwargs(
+            revision=identity["model_revision"],
+            cache_dir=Config().params["model_path"],
         )
-        auth_token = getattr(getattr(Config(), "parameters", None), "huggingface_token", None)
-        config_kwargs = {
-            "cache_dir": Config().params["model_path"],
-            "revision": "main",
-            "use_auth_token": auth_token,
-        }
-        tokenizer_kwargs = {
-            "cache_dir": Config().params["data_path"],
-            "use_fast": True,
-            "revision": "main",
-            "use_auth_token": auth_token,
-        }
+        tokenizer_kwargs = pretrained_kwargs(
+            revision=identity["tokenizer_revision"],
+            cache_dir=Config().params["data_path"],
+        )
+        tokenizer_kwargs["use_fast"] = True
 
-        self.config = AutoConfig.from_pretrained(model_name, **config_kwargs)
+        self.config = AutoConfig.from_pretrained(
+            identity["model_name"], **config_kwargs
+        )
         self.tokenizer: Any = AutoTokenizer.from_pretrained(
-            model_name,
+            identity["tokenizer_name"],
             config=self.config,
             **tokenizer_kwargs,
         )
@@ -325,7 +348,11 @@ class DataSource(base.DataSource):
             )
 
         configured_block_size = getattr(Config().data, "block_size", None)
-        block_size = configured_block_size if configured_block_size is not None else self.block_size
+        block_size = (
+            configured_block_size
+            if configured_block_size is not None
+            else self.block_size
+        )
         block_size = int(block_size)
         if block_size > 1024:
             logging.warning(
@@ -364,34 +391,42 @@ class DataSource(base.DataSource):
         if self.label_strategy == "full_sequence":
             return list(input_ids)
         if self.label_strategy != "assistant_only":
-            raise ValueError(
-                f"Unsupported chat label strategy: {self.label_strategy}"
-            )
-
-        if not hasattr(self.tokenizer, "apply_chat_template"):
-            raise AttributeError(
-                "Tokenizer must expose apply_chat_template() for chat_sft preprocessing."
-            )
+            raise ValueError(f"Unsupported chat label strategy: {self.label_strategy}")
 
         labels = [-100] * len(input_ids)
-        previous_length = 0
-        for index, message in enumerate(messages):
-            rendered = self.tokenizer.apply_chat_template(
-                messages[: index + 1],
-                tokenize=True,
-                add_generation_prompt=False,
-            )
-            rendered_ids, _ = _normalize_chat_template_output(rendered)
-            current_length = min(len(rendered_ids), len(input_ids))
-            if message.get("role") == "assistant":
-                labels[previous_length:current_length] = input_ids[
-                    previous_length:current_length
-                ]
-            previous_length = current_length
+        eos = getattr(self.tokenizer, "eos_token_id", None)
+        start = 0
+        for index, message in enumerate(messages, start=1):
+            is_assistant = message.get("role") == "assistant"
+            end = len(input_ids)
+            if index < len(messages):
+                if not is_assistant and messages[index].get("role") != "assistant":
+                    continue
+                rendered = self.tokenizer.apply_chat_template(
+                    messages[:index], tokenize=True, add_generation_prompt=False
+                )
+                prefix, _ = _normalize_chat_template_output(rendered)
+                # Phi closes every rendering with EOS, even a partial conversation.
+                if (
+                    prefix[-1:] == input_ids[-1:] == [eos]
+                    and prefix != input_ids[: len(prefix)]
+                ):
+                    prefix.pop()
+                end = len(prefix)
+                if end < start or prefix != input_ids[:end]:
+                    name = getattr(self.tokenizer, "name_or_path", None)
+                    raise ValueError(
+                        f"Chat template for {name or type(self.tokenizer).__name__} "
+                        "rewrites conversation history. Cannot safely determine "
+                        "assistant_only labels."
+                    )
+            if is_assistant:
+                labels[start:end] = input_ids[start:end]
+            start = end
         return labels
 
     def preprocess_chat_sft(self, dataset_split):
-        """Tokenize chat-style supervision examples one conversation at a time."""
+        """Tokenize conversations only when the sampler requests their rows."""
         if self.pack_sequences:
             raise NotImplementedError(
                 "chat_sft preprocessing does not support pack_sequences=true."
@@ -401,18 +436,23 @@ class DataSource(base.DataSource):
                 "Tokenizer must expose apply_chat_template() for chat_sft preprocessing."
             )
 
-        column_names_raw = getattr(dataset_split, "column_names", None)
-        if not isinstance(column_names_raw, list):
-            raise AttributeError("Chat split must expose 'column_names'.")
-        remove_columns = [str(name) for name in column_names_raw]
-        max_seq_length = self._chat_max_seq_length()
-        messages_field = self.messages_field
+        return dataset_split.with_transform(
+            self._tokenize_chat_batch, columns=[self.messages_field]
+        )
 
-        def tokenize_chat_example(example: dict[str, Any]) -> dict[str, list[int]]:
-            messages = example[messages_field]
+    def _tokenize_chat_batch(
+        self, batch: dict[str, Any]
+    ) -> dict[str, list[list[int]]]:
+        max_length = self._chat_max_seq_length()
+        result: dict[str, list[list[int]]] = {
+            "input_ids": [],
+            "attention_mask": [],
+            "labels": [],
+        }
+        for messages in batch[self.messages_field]:
             if not isinstance(messages, list):
                 raise TypeError(
-                    f"Expected a list of messages under '{messages_field}'."
+                    f"Expected a list of messages under '{self.messages_field}'."
                 )
 
             rendered = self.tokenizer.apply_chat_template(
@@ -423,31 +463,12 @@ class DataSource(base.DataSource):
             input_ids, attention_mask = _normalize_chat_template_output(rendered)
             labels = self._build_chat_labels(messages, input_ids)
 
-            if len(input_ids) > max_seq_length:
-                input_ids = input_ids[-max_seq_length:]
-                labels = labels[-max_seq_length:]
-                if attention_mask is not None:
-                    attention_mask = attention_mask[-max_seq_length:]
-
             if attention_mask is None:
                 attention_mask = [1] * len(input_ids)
-            return {
-                "input_ids": input_ids,
-                "attention_mask": attention_mask,
-                "labels": labels,
-            }
-
-        training_args = cast(TrainingArguments, self.training_args)
-        with training_args.main_process_first(desc="chat sft preprocessing"):
-            tokenized = dataset_split.map(
-                tokenize_chat_example,
-                num_proc=None,
-                remove_columns=remove_columns,
-                load_from_cache_file=True,
-                desc="Running chat template preprocessing",
-            )
-
-        return tokenized
+            result["input_ids"].append(input_ids[-max_length:])
+            result["attention_mask"].append(attention_mask[-max_length:])
+            result["labels"].append(labels[-max_length:])
+        return result
 
     def preprocess_data(self, datasets):
         """Backward-compatible alias for the legacy corpus LM preprocessing path."""

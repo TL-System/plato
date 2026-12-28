@@ -1,0 +1,215 @@
+"""Public SSL worker state and frozen-feature regressions, core dependencies."""
+
+import copy
+from pathlib import Path
+
+import pytest
+import torch
+from torch.utils.data import TensorDataset
+
+from plato.callbacks.trainer import TrainerCallback
+from plato.config import Config
+from plato.trainers.self_supervised_learning import Trainer
+from plato.utils.checkpoint_paths import checkpoint_name
+from tests.integration.utils import build_minimal_config, configure_environment
+from tests.trainers.test_ssl_training_contract import EncoderModel
+
+
+def personal_config(*, spawn=False):
+    config = build_minimal_config(
+        trainer_type="self_supervised_learning", model_name="org/model"
+    )
+    config["trainer"].update(batch_size=2, loss_criterion="MSELoss")
+    if spawn:
+        config["trainer"]["max_concurrency"] = 1
+    config["algorithm"]["personalization"] = {
+        "model_name": "linear_mlp",
+        "model_type": "general_multilayer",
+        "batch_size": 2,
+        "epochs": 1,
+        "optimizer": "SGD",
+        "lr_scheduler": "ConstantLR",
+        "loss_criterion": "CrossEntropyLoss",
+    }
+    config["parameters"]["personalization"] = {
+        "model": {"num_classes": 2},
+        "optimizer": {"lr": 0.1},
+        "learning_rate": {"factor": 1.0, "total_iters": 1},
+    }
+    return config
+
+
+def test_personalization_head_starts_its_own_schedule():
+    config = personal_config()
+    config["trainer"].update(rounds=10, global_lr_scheduler=True)
+    config["algorithm"]["personalization"].update(epochs=5, lr_scheduler="StepLR")
+    head = config["parameters"]["personalization"]
+    head["optimizer"]["lr"] = 0.01
+    head["learning_rate"] = {"step_size": 10, "gamma": 0.1}
+    rates = []
+
+    class Recorder(TrainerCallback):
+        def on_train_step_start(self, trainer, config, batch, **kwargs):
+            rates.append(trainer.optimizer.param_groups[0]["lr"])
+
+    with configure_environment(config):
+        trainer = Trainer(model=EncoderModel(), callbacks=[Recorder()])
+        trainer.current_round = 11
+        data = TensorDataset(torch.eye(2), torch.tensor([0, 1]))
+        trainer.train_model({**config["trainer"], "run_id": "head"}, data, [0, 1])
+    assert rates == pytest.approx([0.01] * 5)
+
+
+@pytest.mark.slow
+def test_ssl_public_spawn_returns_private_head_and_isolates_identity(tmp_path):
+    config = personal_config(spawn=True)
+    with configure_environment(config, runtime_root=tmp_path):
+        torch.manual_seed(15)
+        trainer = Trainer(model=EncoderModel())
+        template = copy.deepcopy(trainer.local_layers.state_dict())
+        trainer.set_client_id(7)
+        trainer.device = "cpu"
+        trainer.context.device = torch.device("cpu")
+        assert trainer.model is not None
+        trainer.current_round = 2
+        encoder = copy.deepcopy(trainer.model.encoder.state_dict())
+        reference = copy.deepcopy(trainer.local_layers)
+        data = TensorDataset(torch.ones(4, 2), torch.zeros(4, dtype=torch.int64))
+        with torch.no_grad():
+            features = trainer.model.encoder(torch.ones(2, 2))
+        for _ in range(2):
+            optimizer = torch.optim.SGD(reference.parameters(), lr=0.1)
+            for _ in range(2):
+                optimizer.zero_grad()
+                loss = torch.nn.functional.cross_entropy(
+                    reference(features), torch.zeros(2, dtype=torch.int64)
+                )
+                loss.backward()
+                optimizer.step()
+            trainer.train(data, [0, 1, 2, 3])
+            for name, value in trainer.local_layers.state_dict().items():
+                torch.testing.assert_close(value, reference.state_dict()[name])
+            for name, value in trainer.model.encoder.state_dict().items():
+                torch.testing.assert_close(value, encoder[name])
+        trained = copy.deepcopy(trainer.local_layers.state_dict())
+        root = Path(Config.params["model_path"])
+        assert (
+            root
+            / "private/ssl"
+            / checkpoint_name("org/model", 7, "local_layers", suffix=".safetensors")
+        ).is_file()
+        trainer.set_client_id(8)
+        for name, value in trainer.local_layers.state_dict().items():
+            torch.testing.assert_close(value, template[name])
+        trainer.set_client_id(7)
+        for name, value in trainer.local_layers.state_dict().items():
+            torch.testing.assert_close(value, trained[name])
+        reconstructed = Trainer(model=EncoderModel())
+        reconstructed.set_client_id(7)
+        for name, value in reconstructed.local_layers.state_dict().items():
+            torch.testing.assert_close(value, trained[name])
+
+
+def test_a_new_run_starts_from_an_untrained_head(tmp_path):
+    config = personal_config()
+
+    def client(run, session):
+        run.params["session_id"] = session
+        torch.manual_seed(15)
+        trainer = Trainer(model=EncoderModel())
+        untrained = copy.deepcopy(trainer.local_layers.state_dict())
+        trainer.set_client_id(7)
+        return trainer, untrained
+
+    with configure_environment(config, runtime_root=tmp_path) as run:
+        trainer, untrained = client(run, "first")
+        # A training process does not know the session ID.
+        run.params["session_id"] = None
+        trainer.current_round = 2
+        data = TensorDataset(torch.ones(4, 2), torch.zeros(4, dtype=torch.int64))
+        trainer.train_model({**config["trainer"], "run_id": "a"}, data, [0, 1, 2, 3])
+        trained = trainer.local_layers.state_dict()
+        assert any(not torch.equal(trained[name], untrained[name]) for name in trained)
+
+        same_run, _ = client(run, "first")
+        torch.testing.assert_close(same_run.local_layers.state_dict(), trained)
+        new_run, _ = client(run, "second")
+        torch.testing.assert_close(new_run.local_layers.state_dict(), untrained)
+
+
+def test_personalized_accuracy_uses_the_head_trained_in_a_worker(tmp_path):
+    config = personal_config(spawn=True)
+    config["algorithm"]["personalization"]["epochs"] = 5
+    config["parameters"]["personalization"]["optimizer"]["lr"] = 1.0
+    # The head trains on the first four samples. The nearest neighbour of every
+    # test image is the last one, which has the other label.
+    reference = TensorDataset(
+        torch.tensor([[1.0, 1.0]] * 4 + [[1.1, 1.1]]), torch.tensor([1, 1, 1, 1, 0])
+    )
+    testset = TensorDataset(torch.full((2, 2), 1.1), torch.tensor([1, 1]))
+    with configure_environment(config, runtime_root=tmp_path):
+        torch.manual_seed(15)
+        trainer = Trainer(model=EncoderModel())
+        trainer.set_client_id(7)
+        trainer.device = "cpu"
+        trainer.context.device = torch.device("cpu")
+        trainer.set_personalized_datasets(reference, testset)
+        trainer.current_round = 1
+        assert trainer.test_model(config["trainer"], testset) == 0.0
+        trainer.current_round = 2
+        # The untrained head is wrong too, so only the trained one scores 1.
+        assert trainer.test_model(config["trainer"], testset) == 0.0
+        trainer.train(reference, [0, 1, 2, 3])
+        assert trainer.test(testset) == 1.0
+
+
+@pytest.mark.parametrize("interrupted", [False, True])
+def test_ssl_personalization_freezes_encoder_buffers_gradients_and_preserves_modes(
+    tmp_path, interrupted
+):
+    config = personal_config()
+    with configure_environment(config, runtime_root=tmp_path):
+        model = EncoderModel()
+        class FeatureEncoder(torch.nn.Sequential):
+            encoding_dim: int = 2
+
+        model.encoder = FeatureEncoder(
+            torch.nn.Linear(2, 2),
+            torch.nn.BatchNorm1d(2),
+            torch.nn.Dropout(0.5),
+        )
+        trainer = Trainer(model=model)
+        trainer.set_client_id(7)
+        trainer.current_round = 2
+        trainer.device = "cpu"
+        trainer.context.device = torch.device("cpu")
+        assert trainer.model is not None
+        before = copy.deepcopy(model.encoder.state_dict())
+        requires_grad = [
+            parameter.requires_grad for parameter in model.encoder.parameters()
+        ]
+        # Old encoder gradients must not survive a head-only run.
+        for parameter in model.encoder.parameters():
+            parameter.grad = torch.ones_like(parameter)
+        data = TensorDataset(torch.ones(4, 2), torch.zeros(4, dtype=torch.int64))
+        if interrupted:
+
+            def fail(*_):
+                raise RuntimeError("interrupted SSL head update")
+
+            setattr(trainer.loss_strategy, "compute_loss", fail)
+            with pytest.raises(RuntimeError, match="interrupted SSL"):
+                trainer.train_model(
+                    {**config["trainer"], "run_id": "head"}, data, [0, 1, 2, 3]
+                )
+        else:
+            trainer.train_model(
+                {**config["trainer"], "run_id": "head"}, data, [0, 1, 2, 3]
+            )
+        for name, value in model.encoder.state_dict().items():
+            torch.testing.assert_close(value, before[name])
+        assert all(parameter.grad is None for parameter in model.encoder.parameters())
+        assert [
+            parameter.requires_grad for parameter in model.encoder.parameters()
+        ] == requires_grad
+        assert all(module.training for module in model.encoder.modules())

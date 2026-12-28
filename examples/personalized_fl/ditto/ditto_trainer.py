@@ -52,3 +52,14 @@ class Trainer(ComposableTrainer):
             callbacks=callbacks,
             model_update_strategy=DittoUpdateStrategyFromConfig(model_fn=None),
         )
+
+    def test_model(self, config, testset, sampler=None, **kwargs) -> float:
+        """Use the private model only for the final local evaluation."""
+        shared = self._require_model()
+        personal = self.context.state.get("ditto_personalized_model")
+        if personal is not None and self.current_round > config["rounds"]:
+            self.model = personal
+        try:
+            return super().test_model(config, testset, sampler, **kwargs)
+        finally:
+            self.model = shared

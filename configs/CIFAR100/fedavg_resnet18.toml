@@ -29,9 +29,6 @@ partition_size = 500
 # IID or non-IID?
 sampler = "iid"
 
-# Number of classes
-num_classes = 100
-
 [trainer]
 
 # The type of the trainer
@@ -54,6 +51,7 @@ epochs = 5
 batch_size = 10
 optimizer = "SGD"
 lr_scheduler = "LambdaLR"
+global_lr_scheduler = true
 
 [algorithm]
 
@@ -61,6 +59,9 @@ lr_scheduler = "LambdaLR"
 type = "fedavg"
 
 [parameters]
+
+[parameters.model]
+num_classes = 100
 
 [parameters.optimizer]
 lr = 0.1

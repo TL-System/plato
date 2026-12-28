@@ -9,14 +9,16 @@ clients.
 
 from __future__ import annotations
 
+import asyncio
 import logging
-import os
+import math
 import pickle
+import re
 import sys
 import time
 import uuid
 from types import SimpleNamespace
-from typing import Any, Dict, Optional, Tuple
+from typing import Any
 
 from plato.algorithms import registry as algorithms_registry
 from plato.clients.strategies.base import (
@@ -27,12 +29,18 @@ from plato.clients.strategies.base import (
     ReportingStrategy,
     TrainingStrategy,
 )
+from plato.clients.transport import (
+    InboundTransfer,
+    TransportLimits,
+    receive_s3_payload,
+)
 from plato.config import Config
 from plato.datasources import registry as datasources_registry
 from plato.processors import registry as processor_registry
 from plato.samplers import registry as samplers_registry
 from plato.trainers import registry as trainers_registry
 from plato.utils import fonts
+from plato.utils.checkpoint_paths import checkpoint_name, checkpoint_path
 
 LOGGER = logging.getLogger(__name__)
 
@@ -143,6 +151,52 @@ class DefaultLifecycleStrategy(LifecycleStrategy):
 class DefaultPayloadStrategy(PayloadStrategy):
     """Default payload processing, mirroring `Client._handle_payload`."""
 
+    def reset_payload(self, context: ClientContext) -> None:
+        self._clear_transfer(context)
+        super().reset_payload(context)
+        if not context.comm_simulation:
+
+            def expire() -> None:
+                self._clear_transfer(context)
+                error = TimeoutError("Server payload transfer timed out.")
+                LOGGER.error("[%s] %s", context, error)
+                if context.sio is not None:
+                    context.state["socket_error"] = error
+                    asyncio.create_task(context.sio.disconnect())
+
+            transfer = InboundTransfer(TransportLimits.from_config(), expire)
+            context.state["inbound_transfer"] = transfer
+            context.chunks = transfer.chunks
+
+    @staticmethod
+    def _clear_transfer(context: ClientContext) -> None:
+        transfer = context.state.pop("inbound_transfer", None)
+        if transfer is not None:
+            transfer.close()
+        context.chunks.clear()
+        context.server_payload = None
+        if context.owner is not None:
+            context.owner.chunks = context.chunks
+            context.owner.server_payload = None
+
+    def teardown(self, context: ClientContext) -> None:
+        self._clear_transfer(context)
+
+    @staticmethod
+    def _require_transfer(context: ClientContext) -> InboundTransfer:
+        transfer = context.state.get("inbound_transfer")
+        if transfer is None:
+            raise ValueError("No active server payload transfer.")
+        transfer.check_active()
+        return transfer
+
+    async def accumulate_chunk(self, context: ClientContext, chunk: bytes) -> None:
+        try:
+            self._require_transfer(context).append(chunk)
+        except Exception:
+            self._clear_transfer(context)
+            raise
+
     def inbound_received(self, context: ClientContext) -> None:
         """Invoke legacy hook on the owning client."""
         owner = context.owner
@@ -168,23 +222,13 @@ class DefaultPayloadStrategy(PayloadStrategy):
         client_id: int,
     ) -> None:
         """Commit buffered chunks similarly to `_payload_arrived`."""
-        if client_id != context.client_id:
-            raise ValueError("Chunk group client ID does not match the active client.")
-
-        if not context.chunks:
-            return
-
-        payload_bytes = b"".join(context.chunks)
-        data = pickle.loads(payload_bytes)
-        context.chunks.clear()
-
-        if context.server_payload is None:
-            context.server_payload = data
-        elif isinstance(context.server_payload, list):
-            context.server_payload.append(data)
-        else:
-            context.server_payload = [context.server_payload]
-            context.server_payload.append(data)
+        try:
+            if client_id != context.client_id:
+                raise ValueError("Chunk group client ID does not match the active client.")
+            context.server_payload = self._require_transfer(context).commit()
+        except Exception:
+            self._clear_transfer(context)
+            raise
 
     async def finalise_inbound_payload(
         self,
@@ -194,27 +238,35 @@ class DefaultPayloadStrategy(PayloadStrategy):
         s3_key: str | None = None,
     ) -> Any:
         """Reconstruct inbound payload and log payload statistics."""
-        if client_id != context.client_id:
-            raise ValueError(
-                "Payload completion client ID does not match the active client."
-            )
-
-        if s3_key is not None:
-            if context.s3_client is None:
-                raise RuntimeError("S3 client not initialised for payload.")
-            context.server_payload = context.s3_client.receive_from_s3(s3_key)
-            payload_size = sys.getsizeof(pickle.dumps(context.server_payload))
-        else:
-            payload_size = 0
-
-            if isinstance(context.server_payload, list):
-                for item in context.server_payload:
-                    payload_size += sys.getsizeof(pickle.dumps(item))
-            elif isinstance(context.server_payload, dict):
-                for key, value in context.server_payload.items():
-                    payload_size += sys.getsizeof(pickle.dumps({key: value}))
-            elif context.server_payload is not None:
-                payload_size = sys.getsizeof(pickle.dumps(context.server_payload))
+        try:
+            if client_id != context.client_id:
+                raise ValueError(
+                    "Payload completion client ID does not match the active client."
+                )
+            transfer = self._require_transfer(context)
+            if s3_key is not None:
+                if context.s3_client is None:
+                    raise RuntimeError("S3 client not initialised for payload.")
+                if (
+                    not isinstance(s3_key, str)
+                    or re.fullmatch(
+                        rf"server_payload_\d+_{context.current_round}", s3_key
+                    ) is None
+                ):
+                    raise ValueError("S3 payload key does not match the current round.")
+                if transfer.chunk_count or transfer.part_count:
+                    raise ValueError("S3 payload cannot replace an active socket payload.")
+                payload = await receive_s3_payload(
+                    context.s3_client, s3_key, transfer, transfer.reserve
+                )
+            else:
+                payload = transfer.finish()
+            payload_size = transfer.byte_count
+        except BaseException:
+            self._clear_transfer(context)
+            raise
+        self._clear_transfer(context)
+        context.server_payload = payload
 
         LOGGER.info(
             "[Client #%d] Received %.2f MB of payload data from the server.",
@@ -251,8 +303,14 @@ class DefaultPayloadStrategy(PayloadStrategy):
             processed_inbound = server_payload
         context.processing_time = time.perf_counter() - tic
 
-        training.load_payload(context, processed_inbound)
+        session = getattr(context.sio, "sid", None)
+        await asyncio.to_thread(training.load_payload, context, processed_inbound)
+        if session != getattr(context.sio, "sid", None):
+            return
         report, outbound_payload = await training.train(context)
+        if session != getattr(context.sio, "sid", None):
+            LOGGER.info("[%s] Discarding a result from a closed session.", context)
+            return
 
         if callbacks is not None:
             callbacks.call_event("on_inbound_processed", owner, processed_inbound)
@@ -299,24 +357,11 @@ class DefaultTrainingStrategy(TrainingStrategy):
             )
         )
 
-        training_time = 0
-
-        training_error = None
-
-        try:
-            if hasattr(context.trainer, "current_round"):
-                context.trainer.current_round = context.current_round
-            training_time = context.trainer.train(context.trainset, context.sampler)
-        except ValueError as err:
-            LOGGER.info(
-                fonts.colourize(f"[{context}] Error occurred during training: {err}")
-            )
-            if context.sio is not None:
-                await context.sio.disconnect()
-            training_error = err
-
-        if training_error is not None:
-            context.state["training_error"] = training_error
+        if hasattr(context.trainer, "current_round"):
+            context.trainer.current_round = context.current_round
+        training_time = await asyncio.to_thread(
+            context.trainer.train, context.trainset, context.sampler
+        )
 
         weights = context.algorithm.extract_weights()
 
@@ -326,18 +371,14 @@ class DefaultTrainingStrategy(TrainingStrategy):
             interval is None or context.current_round % interval == 0
         )
 
-        accuracy = 0
+        accuracy = math.nan
         if run_test:
-            accuracy = context.trainer.test(context.testset, context.testset_sampler)
+            accuracy = await asyncio.to_thread(
+                context.trainer.test, context.testset, context.testset_sampler
+            )
 
             if accuracy == -1:
-                LOGGER.info(
-                    fonts.colourize(
-                        f"[{context}] Accuracy is -1 when testing. Disconnecting."
-                    )
-                )
-                if context.sio is not None:
-                    await context.sio.disconnect()
+                raise ValueError(f"[{context}] Client testing failed (accuracy -1).")
 
             if hasattr(Config().trainer, "target_perplexity"):
                 LOGGER.info("[%s] Test perplexity: %.2f", context, accuracy)
@@ -418,6 +459,8 @@ class DefaultReportingStrategy(ReportingStrategy):
             final_report = customizer(report)
 
         context.latest_report = final_report
+        # One simulated worker trains many clients before an urgent request.
+        context.state.setdefault("reports", {})[context.client_id] = final_report
         return final_report
 
     async def obtain_model_at_time(
@@ -429,14 +472,15 @@ class DefaultReportingStrategy(ReportingStrategy):
         model = context.trainer.obtain_model_at_time(client_id, requested_time)
         weights = context.algorithm.extract_weights(model)
 
-        if context.latest_report is None:
-            raise RuntimeError("Latest report is not available for async update.")
+        report = context.state.get("reports", {}).get(client_id)
+        if report is None:
+            raise RuntimeError(f"Client {client_id} has no report to update.")
 
-        context.latest_report.comm_time = time.time()
-        context.latest_report.client_id = client_id
-        context.latest_report.update_response = True
+        report.comm_time = time.time()
+        report.client_id = client_id
+        report.update_response = True
 
-        return context.latest_report, weights
+        return report, weights
 
 
 class DefaultCommunicationStrategy(CommunicationStrategy):
@@ -445,27 +489,42 @@ class DefaultCommunicationStrategy(CommunicationStrategy):
     def __init__(self, chunk_size: int = 1024**2) -> None:
         self.chunk_size = chunk_size
 
+    async def send_report_and_payload(
+        self, context: ClientContext, report: Any, payload: Any
+    ) -> None:
+        # Urgent responses can refer to an earlier logical client on this worker.
+        context.state["outbound_client_id"] = getattr(
+            report, "client_id", context.client_id
+        )
+        try:
+            await super().send_report_and_payload(context, report, payload)
+        finally:
+            context.state.pop("outbound_client_id", None)
+
     async def send_report(self, context: ClientContext, report: Any) -> None:
         if context.sio is None:
             raise RuntimeError("Socket client not initialised.")
 
         await context.sio.emit(
             "client_report",
-            {"id": context.client_id, "report": pickle.dumps(report)},
+            {
+                "id": context.state.get("outbound_client_id", context.client_id),
+                "report": pickle.dumps(report),
+            },
         )
 
     async def send_payload(self, context: ClientContext, payload: Any) -> None:
+        client_id = context.state.get("outbound_client_id", context.client_id)
         if context.comm_simulation:
             model_name = (
                 Config().trainer.model_name
                 if hasattr(Config().trainer, "model_name")
                 else "custom"
             )
-            model_name = model_name.replace("/", "_")
-
-            checkpoint_path = Config().params["checkpoint_path"]
-            payload_filename = os.path.join(
-                checkpoint_path, f"{model_name}_client_{context.client_id}.pkl"
+            checkpoint_root = Config().params["checkpoint_path"]
+            payload_filename = checkpoint_path(
+                checkpoint_root,
+                checkpoint_name(model_name, "client", client_id, suffix=".pkl"),
             )
 
             with open(payload_filename, "wb") as payload_file:
@@ -483,11 +542,11 @@ class DefaultCommunicationStrategy(CommunicationStrategy):
         if context.sio is None:
             raise RuntimeError("Socket client not initialised.")
 
-        metadata: dict[str, Any] = {"id": context.client_id}
+        metadata: dict[str, Any] = {"id": client_id}
 
         if context.s3_client is not None:
             unique_key = uuid.uuid4().hex[:6].upper()
-            s3_key = f"client_payload_{context.client_id}_{unique_key}"
+            s3_key = f"client_payload_{client_id}_{unique_key}"
             context.s3_client.send_to_s3(s3_key, payload)
             data_size = sys.getsizeof(pickle.dumps(payload))
             metadata["s3_key"] = s3_key
@@ -519,4 +578,7 @@ class DefaultCommunicationStrategy(CommunicationStrategy):
             chunk = data[start : start + self.chunk_size]
             await context.sio.emit("chunk", {"data": chunk})
 
-        await context.sio.emit("client_payload", {"id": context.client_id})
+        await context.sio.emit(
+            "client_payload",
+            {"id": context.state.get("outbound_client_id", context.client_id)},
+        )

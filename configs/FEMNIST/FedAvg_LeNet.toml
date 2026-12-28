@@ -10,7 +10,7 @@ total_clients = 3597
 per_round = 3
 
 # Should the clients compute test accuracy locally?
-do_test = true
+do_test = false
 random_seed = 1
 comm_simulation = true
 compute_comm_time = true
@@ -18,7 +18,7 @@ compute_comm_time = true
 [server]
 address = "127.0.0.1"
 port = 8015
-do_test = false
+do_test = true
 random_seed = 1
 simulate_wall_time = true
 
@@ -28,11 +28,7 @@ simulate_wall_time = true
 datasource = "FEMNIST"
 sampler = "all_inclusive"
 
-# #
-testset_sampler = "all_inclusive"
-
-# #
-# #    # The random seed for sampling data
+# The random seed for sampling data
 random_seed = 1
 reload_data = true
 concurrent_download = true

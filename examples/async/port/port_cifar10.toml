@@ -99,6 +99,7 @@ epochs = 5
 batch_size = 128
 optimizer = "SGD"
 lr_scheduler = "LambdaLR"
+global_lr_scheduler = true
 
 # The machine learning model
 model_name = "resnet_18"

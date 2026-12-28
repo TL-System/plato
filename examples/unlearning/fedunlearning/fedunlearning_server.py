@@ -4,7 +4,8 @@ A customized server for federated unlearning.
 Federated unlearning allows clients to proactively erase their data from a trained model. The model
 will be retrained from scratch during the unlearning process.
 
-If the AdaHessian optimizer is used, it will reflect what the following paper proposed:
+This retraining workflow is related to the paper below. For the original
+AdaHessian variant, see https://platodocs.netlify.app/examples/archived/#adahessian
 
 Liu et al., "The Right to be Forgotten in Federated Learning: An Efficient Realization with Rapid
 Retraining," in Proc. INFOCOM, 2022.
@@ -13,6 +14,7 @@ Reference: https://arxiv.org/abs/2203.07320
 """
 
 import logging
+import math
 import os
 
 import torch
@@ -62,19 +64,7 @@ class RetrainingAwareAggregationStrategy(FedAvgAggregationStrategy):
 
 
 class Server(mia_server.Server):
-    """A federated unlearning server that implements the federated unlearning baseline algorithm.
-
-    When 'data_deletion_round' specified in the configuration, the server will enter a retraining
-    phase after this round is reached, during which it will roll back to the minimum round number
-    necessary for all the clients requesting data deletion.
-
-    For example, if client #1 wishes to delete its data after round #2, the server first finishes
-    its aggregation at round #2, then finds out whether or not client #1 was selected in one of the
-    previous rounds. If it was, the server will roll back to the round when client #1 was selected
-    for the first time, and starts retraining phases from there. Otherwise, it will keep training
-    but with client #1 deleting a percentage of its data samples, according to `delete_data_ratio`
-    in the configuration.
-    """
+    """Replay training from the first round that used a requester's deleted data."""
 
     def __init__(
         self,
@@ -84,6 +74,17 @@ class Server(mia_server.Server):
         trainer=None,
         callbacks=None,
     ):
+        if Config().args.resume:
+            raise SystemExit(
+                "FedUnlearning checkpoints omit client selection and rollback history. "
+                "Start the run again without --resume."
+            )
+        if not getattr(Config().server, "synchronous", True):
+            raise SystemExit(
+                "FedUnlearning cannot run with server.synchronous = false: after the "
+                "rollback, late updates could bring back the deleted data."
+            )
+
         super().__init__(
             model=model,
             datasource=datasource,
@@ -101,6 +102,12 @@ class Server(mia_server.Server):
         self.round_first_selected = {}
         # A dictionary that maps client IDs to their sample indices
         self.sample_indices = {}
+
+    def customize_server_response(self, server_response: dict, client_id: int) -> dict:
+        """Tell each worker when the server is replaying earlier rounds."""
+        response = super().customize_server_response(server_response, client_id)
+        response["retraining"] = self.retraining
+        return response
 
     def clients_selected(self, selected_clients):
         """Remembers the first round that a particular client ID was selected."""
@@ -135,17 +142,13 @@ class Server(mia_server.Server):
         if (
             self.current_round == Config().clients.data_deletion_round
         ) and not self.retraining:
-            # If data_deletion_round equals to the current round at server for the first time,
-            # and the clients requesting retraining has been selected before, the retraining
-            # phase starts
+            # Clients first selected this round already excluded the deleted samples.
             earliest_round = self.current_round
 
             for client_id, first_round in self.round_first_selected.items():
-                if client_id in clients_to_delete:
+                if client_id in clients_to_delete and first_round < earliest_round:
                     self.retraining = True
-
-                    if earliest_round > first_round:
-                        earliest_round = first_round
+                    earliest_round = first_round
 
             if self.retraining:
                 self.current_round = earliest_round - 1
@@ -172,6 +175,8 @@ class Server(mia_server.Server):
                         "FedUnlearningServer requires a trainer with load_model()."
                     )
                 load_model(filename, checkpoint_path)
+                # The restored model has no score yet; NaN never meets a target.
+                self.accuracy = math.nan
 
                 logging.info(
                     "[Server #%d] Model used for the retraining phase loaded from %s.",

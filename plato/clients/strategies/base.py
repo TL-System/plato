@@ -73,8 +73,6 @@ class ClientContext:
         self.metadata: dict[str, Any] = {}
         self.timers: dict[str, float] = {}
         self.processor_kwargs: dict[str, Any] = {}
-        self.round_store: Any = None
-        self.debug_artifacts: bool = False
 
     def __repr__(self) -> str:
         """Return a readable identifier for logging/debugging."""
@@ -92,7 +90,7 @@ class ClientStrategy(ABC):
     """
 
     def setup(self, context: ClientContext) -> None:
-        """Optional hook executed when the strategy is attached to a client."""
+        """Prepare `context.state` when attached to a client and for each new run."""
 
     def teardown(self, context: ClientContext) -> None:
         """Optional hook executed when the client lifecycle finishes."""

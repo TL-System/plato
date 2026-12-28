@@ -93,6 +93,7 @@ def test_lighteval_pipeline_matches_supported_api_contract(monkeypatch, temp_con
             model_parallel=None,
             dtype=None,
             device=None,
+            cache_dir=None,
         ):
             calls["model_name"] = model_name
             calls["tokenizer"] = tokenizer
@@ -101,6 +102,7 @@ def test_lighteval_pipeline_matches_supported_api_contract(monkeypatch, temp_con
             calls["model_parallel"] = model_parallel
             calls["dtype"] = dtype
             calls["device"] = device
+            calls["cache_dir"] = cache_dir
 
     class FakePipeline:
         def __init__(
@@ -192,6 +194,8 @@ def test_lighteval_pipeline_matches_supported_api_contract(monkeypatch, temp_con
     assert calls["model_parallel"] is False
     assert calls["dtype"] is None
     assert calls["device"] == "cuda:0"
+    assert calls["cache_dir"] == str(Path(calls["tracker_output_dir"], "sample-cache"))
+    assert not Path(calls["cache_dir"]).exists()
     assert calls["save_details"] is False
     assert calls["custom_tasks_directory"] == "plato.evaluators.lighteval_tasks"
     assert calls["max_samples"] is None
@@ -306,6 +310,7 @@ def test_lighteval_pipeline_forwards_runtime_overrides(monkeypatch, temp_config)
         },
     )
 
+    assert not Path(calls.pop("cache_dir")).exists()
     assert calls == {
         "batch_size": 2,
         "max_length": 1024,
@@ -313,103 +318,6 @@ def test_lighteval_pipeline_forwards_runtime_overrides(monkeypatch, temp_config)
         "dtype": "bfloat16",
         "device": "cuda:1",
     }
-
-
-def test_lighteval_pipeline_uses_trainer_precision_for_default_dtype(
-    monkeypatch, temp_config
-):
-    from plato.evaluators.lighteval import (
-        Config,
-        LightevalModelReference,
-        _run_lighteval_pipeline,
-    )
-
-    cfg = Config()
-    cfg.trainer.bf16 = True
-    if hasattr(cfg.trainer, "fp16"):
-        cfg.trainer.fp16 = False
-
-    captured = {}
-
-    class FakeParallelismManager(Enum):
-        ACCELERATE = auto()
-
-    class FakePipelineParameters:
-        def __init__(self, launcher_type, custom_tasks_directory=None, max_samples=None):
-            del launcher_type, custom_tasks_directory, max_samples
-
-    class FakeEvaluationTracker:
-        def __init__(self, output_dir, save_details=False):
-            del output_dir, save_details
-
-    class FakeTransformersModelConfig:
-        def __init__(self, model_name, tokenizer=None, **kwargs):
-            del model_name, tokenizer
-            captured.update(kwargs)
-
-    class FakePipeline:
-        def __init__(self, *args, **kwargs):
-            del args, kwargs
-
-        def evaluate(self):
-            return None
-
-        def get_results(self):
-            return {"results": {"ifeval": 0.31}}
-
-    lighteval_pkg = _fake_module("lighteval")
-    logging_pkg = _fake_module("lighteval.logging")
-    tracker_pkg = _fake_module(
-        "lighteval.logging.evaluation_tracker",
-        EvaluationTracker=FakeEvaluationTracker,
-    )
-    models_pkg = _fake_module("lighteval.models")
-    transformers_pkg = _fake_module("lighteval.models.transformers")
-    transformers_model_pkg = _fake_module(
-        "lighteval.models.transformers.transformers_model",
-        TransformersModelConfig=FakeTransformersModelConfig,
-    )
-    pipeline_pkg = _fake_module(
-        "lighteval.pipeline",
-        Pipeline=FakePipeline,
-        PipelineParameters=FakePipelineParameters,
-        ParallelismManager=FakeParallelismManager,
-    )
-
-    monkeypatch.setitem(sys.modules, "lighteval", lighteval_pkg)
-    monkeypatch.setitem(sys.modules, "lighteval.logging", logging_pkg)
-    monkeypatch.setitem(
-        sys.modules,
-        "lighteval.logging.evaluation_tracker",
-        tracker_pkg,
-    )
-    monkeypatch.setitem(sys.modules, "lighteval.models", models_pkg)
-    monkeypatch.setitem(
-        sys.modules,
-        "lighteval.models.transformers",
-        transformers_pkg,
-    )
-    monkeypatch.setitem(
-        sys.modules,
-        "lighteval.models.transformers.transformers_model",
-        transformers_model_pkg,
-    )
-    monkeypatch.setitem(sys.modules, "lighteval.pipeline", pipeline_pkg)
-    monkeypatch.setattr(Config, "device", staticmethod(lambda: "cuda:0"))
-
-    _run_lighteval_pipeline(
-        model_reference=LightevalModelReference(
-            model_name="/tmp/mock-model",
-            tokenizer_name="/tmp/mock-tokenizer",
-        ),
-        tasks=["ifeval"],
-        backend="transformers",
-        config={},
-    )
-
-    assert captured["dtype"] == "bfloat16"
-    assert captured["model_parallel"] is False
-    assert captured["device"] == "cuda:0"
 
 
 def test_lighteval_pipeline_forwards_max_samples_to_each_task(monkeypatch, temp_config):
@@ -565,6 +473,32 @@ def test_lighteval_normalizes_versioned_task_keys(temp_config):
     )
 
     assert metrics == {
+        "ifeval_avg": 0.40,
+        "hellaswag": 0.44,
+        "arc_easy": 0.35,
+        "arc_challenge": 0.25,
+        "arc_avg": 0.30,
+        "piqa": 0.61,
+    }
+
+
+def test_lighteval_normalizes_current_fewshot_task_keys(temp_config):
+    from plato.evaluators.lighteval import _normalize_metrics
+
+    assert _normalize_metrics(
+        {
+            "ifeval|0": {
+                "prompt_level_strict_acc": 0.30,
+                "prompt_level_loose_acc": 0.50,
+                "inst_level_strict_acc": 0.99,
+            },
+            "hellaswag|0": {"unrelated": 0.99, "em": 0.44},
+            "arc:easy|0": {"acc": 0.35},
+            "arc:challenge|0": {"acc": 0.25},
+            "piqa_hf|0": {"unrelated": 0.99, "em": 0.61},
+            "all": {"exact_match": 0.99},
+        }
+    ) == {
         "ifeval_avg": 0.40,
         "hellaswag": 0.44,
         "arc_easy": 0.35,

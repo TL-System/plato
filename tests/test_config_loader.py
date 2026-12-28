@@ -173,9 +173,9 @@ def test_config_loads_evaluation_section(tmp_path: Path, monkeypatch):
         "trainer": {"type": "basic", "rounds": 1, "epochs": 1, "batch_size": 10},
         "algorithm": {"type": "fedavg"},
         "evaluation": {
-            "type": "nanochat_core",
-            "max_per_task": 128,
-            "bundle_dir": "/custom/path/to/nanochat",
+            "type": "lighteval",
+            "max_samples": 128,
+            "tasks": "leaderboard|arc:easy|0|0",
         },
     }
 
@@ -202,126 +202,14 @@ def test_config_loads_evaluation_section(tmp_path: Path, monkeypatch):
     config = Config()
 
     assert hasattr(config, "evaluation")
-    assert config.evaluation.type == "nanochat_core"
-    assert config.evaluation.max_per_task == 128
-    assert config.evaluation.bundle_dir == "/custom/path/to/nanochat"
+    assert config.evaluation.type == "lighteval"
+    assert config.evaluation.max_samples == 128
+    assert config.evaluation.tasks == "leaderboard|arc:easy|0|0"
 
     Config._instance = None
     if hasattr(Config, "args"):
         delattr(Config, "args")
     Config._cli_overrides = {}
-
-
-
-
-def test_config_loads_smolvla_lerobot_parameter_contract(tmp_path: Path, monkeypatch):
-    """SmolVLA/LeRobot config keys should round-trip through Config()."""
-    config_base = tmp_path / "runtime"
-    config_path = tmp_path / "smolvla_lerobot.toml"
-
-    config_data = {
-        "clients": {"type": "simple", "total_clients": 2, "per_round": 1},
-        "server": {"address": "127.0.0.1", "port": 8000},
-        "data": {"datasource": "LeRobot"},
-        "trainer": {
-            "type": "lerobot",
-            "rounds": 1,
-            "epochs": 1,
-            "batch_size": 2,
-            "model_type": "smolvla",
-            "model_name": "smolvla",
-        },
-        "algorithm": {"type": "fedavg"},
-        "parameters": {
-            "policy": {
-                "type": "smolvla",
-                "path": "lerobot/smolvla_base",
-                "finetune_mode": "adapter",
-                "precision": "bf16",
-                "device": "cuda",
-            },
-            "dataset": {
-                "repo_id": "lerobot/pusht_image",
-                "delta_timestamps": {
-                    "observation_image": [-0.2, -0.1, 0.0],
-                },
-            },
-            "transforms": {
-                "image_size": [224, 224],
-                "normalize": True,
-                "interpolation": "bilinear",
-            },
-        },
-    }
-
-    toml_writer.dump(config_data, config_path)
-
-    monkeypatch.delenv("config_file", raising=False)
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            sys.argv[0],
-            "--config",
-            str(config_path),
-            "--base",
-            str(config_base),
-        ],
-    )
-
-    Config._instance = None
-    if hasattr(Config, "args"):
-        delattr(Config, "args")
-    Config._cli_overrides = {}
-
-    config = Config()
-
-    assert config.data.datasource == "LeRobot"
-    assert config.trainer.type == "lerobot"
-    assert config.trainer.model_type == "smolvla"
-    assert config.trainer.model_name == "smolvla"
-
-    assert config.parameters.policy.type == "smolvla"
-    assert config.parameters.policy.path == "lerobot/smolvla_base"
-    assert config.parameters.policy.finetune_mode == "adapter"
-    assert config.parameters.policy.precision == "bf16"
-    assert config.parameters.policy.device == "cuda"
-
-    assert config.parameters.dataset.repo_id == "lerobot/pusht_image"
-    assert config.parameters.dataset.delta_timestamps.observation_image == [
-        -0.2,
-        -0.1,
-        0.0,
-    ]
-
-    assert config.parameters.transforms.image_size == [224, 224]
-    assert config.parameters.transforms.normalize is True
-    assert config.parameters.transforms.interpolation == "bilinear"
-
-    assert config.parameters.policy._asdict() == {
-        "type": "smolvla",
-        "path": "lerobot/smolvla_base",
-        "finetune_mode": "adapter",
-        "precision": "bf16",
-        "device": "cuda",
-    }
-    assert config.parameters.dataset._asdict() == {
-        "repo_id": "lerobot/pusht_image",
-        "delta_timestamps": {
-            "observation_image": [-0.2, -0.1, 0.0],
-        },
-    }
-    assert config.parameters.transforms._asdict() == {
-        "image_size": [224, 224],
-        "normalize": True,
-        "interpolation": "bilinear",
-    }
-
-    Config._instance = None
-    if hasattr(Config, "args"):
-        delattr(Config, "args")
-    Config._cli_overrides = {}
-
 
 def test_is_central_server_requires_cross_silo_true(tmp_path: Path, monkeypatch):
     """Central-server detection should respect `cross_silo = false`."""
@@ -412,3 +300,195 @@ def test_toml_loader_detects_circular_includes(tmp_path: Path):
     loader = TomlConfigLoader(first)
     with pytest.raises(ValueError, match="Circular include detected"):
         _ = loader.load()
+
+
+def test_config_reload_discards_optional_sections_in_both_orders(tmp_path, monkeypatch):
+    """Exercise successive production loads within one fixture lifetime (F13)."""
+    required = {
+        "clients": {"total_clients": 2, "per_round": 1},
+        "server": {"address": "127.0.0.1", "port": 8000},
+        "data": {"datasource": "MNIST"},
+        "trainer": {"rounds": 1},
+        "algorithm": {"type": "fedavg"},
+    }
+    optional = {
+        "general": {"base_path": str(tmp_path / "from_config")},
+        "evaluation": {"type": "lighteval"},
+        "results": {"types": "round, loss", "result_path": "custom_results"},
+        "parameters": {"optimizer": {"lr": 0.02}},
+    }
+    paths = [tmp_path / "minimal.toml", tmp_path / "optional.toml"]
+    toml_writer.dump(required, paths[0])
+    toml_writer.dump({**required, **optional}, paths[1])
+    monkeypatch.delenv("config_file", raising=False)
+
+    for reset_mode in ("legacy", "public"):
+        for has_optional in (False, True, False, True, True, False):
+            monkeypatch.setattr(
+                sys, "argv", ["plato", "-c", str(paths[int(has_optional)]),
+                              "--base", str(tmp_path / "cli")]
+            )
+            # No fixture runs between these transitions. Cover both the public
+            # reset and historical callers which invalidate _instance directly.
+            if reset_mode == "legacy":
+                Config._instance = None
+            else:
+                Config.reset()
+                assert all(not hasattr(Config, key) for key in optional)
+                assert Config._cli_overrides == {}
+                assert Config.client_sleep_times is None
+            config = Config()
+            assert all(hasattr(config, key) == has_optional for key in optional)
+            assert Config.params["base_path"] == str(tmp_path / "cli")
+            expected = (
+                "round, loss" if has_optional else "round, accuracy, elapsed_time"
+            )
+            assert Config.params["result_types"] == expected
+            assert Config.args.port is None
+
+
+def test_speed_simulation_preserves_rng_and_seeded_values(temp_config):
+    import numpy as np
+
+    Config.clients.random_seed = 7
+    Config.clients.max_sleep_time = 60
+    Config.clients.simulation_distribution = Config.node_from_dict(
+        {"distribution": "uniform", "low": 2.0, "high": 3.0}
+    )
+    before = np.random.get_state()
+    actual = Config.simulate_client_speed()
+    after = np.random.get_state()
+    np.testing.assert_array_equal(before[1], after[1])
+    assert before[2:] == after[2:]
+    # Independent fixed reference for NumPy's historical seed-7 draws.
+    np.testing.assert_allclose(actual, [2.076308289373957, 2.7799187922401147])
+    np.testing.assert_array_equal(Config.simulate_client_speed(), actual)
+
+
+def test_real_nested_list_null_and_include_errors(tmp_path):
+    (tmp_path / "base.toml").write_text(
+        "[trainer]\nitems = [1]\nnone = {null = true}\n"
+    )
+    (tmp_path / "middle.toml").write_text(
+        'include = "base.toml"\n[trainer]\nitems = [2]\n'
+    )
+    (tmp_path / "leaf.toml").write_text('include = ["middle.toml", "base.toml"]\n')
+    assert TomlConfigLoader(tmp_path / "leaf.toml").load()["trainer"] == {
+        "items": [1, 2, 1],
+        "none": None,
+    }
+    (tmp_path / "leaf.toml").write_text('include = "missing.toml"\n')
+    with pytest.raises(FileNotFoundError):
+        TomlConfigLoader(tmp_path / "leaf.toml").load()
+    (tmp_path / "base.toml").write_text('include = "leaf.toml"\n')
+    (tmp_path / "leaf.toml").write_text('include = "base.toml"\n')
+    with pytest.raises(ValueError, match="Circular include"):
+        TomlConfigLoader(tmp_path / "leaf.toml").load()
+
+
+def test_nested_include_order_deep_overrides_and_list_concatenation(tmp_path):
+    included = tmp_path / "included"
+    included.mkdir()
+    (included / "base.toml").write_text(
+        'items = [1]\n[nested]\nkeep = 3\nreplace = 4\n'
+    )
+    (included / "second.toml").write_text(
+        'include = "base.toml"\nitems = [2]\n[nested]\nreplace = 5\n'
+    )
+    root = tmp_path / "config.toml"
+    root.write_text(
+        'include = "included/second.toml"\nitems = [3]\n[nested]\nreplace = 6\n'
+    )
+    assert TomlConfigLoader(root).load() == {
+        "items": [1, 2, 3], "nested": {"keep": 3, "replace": 6}
+    }
+
+
+@pytest.mark.parametrize("directive", ['include = 3', 'include = "missing.toml"'])
+def test_invalid_include_fails_usefully(tmp_path, directive):
+    root = tmp_path / "config.toml"
+    root.write_text(directive)
+    if directive.endswith("3"):
+        with pytest.raises(TypeError, match="string or list"):
+            TomlConfigLoader(root).load()
+    else:
+        with pytest.raises(FileNotFoundError, match="missing.toml"):
+            TomlConfigLoader(root).load()
+
+
+def test_environment_config_and_client_cli_overrides(temp_config, monkeypatch):
+    # config_file is the established worker-process config channel, even when
+    # --config also appears. Client --id keeps the edge-server --port visible.
+    monkeypatch.setenv("config_file", str(Config.config_path))
+    monkeypatch.setattr(sys, "argv", ["plato", "-c", "missing.toml", "-i", "2",
+                                     "-p", "9001", "--server", "127.0.0.2:9002",
+                                     "--base", Config.params["base_path"]])
+    Config.reset()
+    config = Config()
+    assert Config.args.id == 2
+    assert Config.args.port == 9001
+    assert config.server.port == 9002
+    assert config.server.address == "127.0.0.2"
+
+
+@pytest.mark.parametrize(
+    ("filename", "anchor"),
+    [
+        ("fedunlearning_adahessian_MNIST_lenet5.toml", "adahessian"),
+        ("fedavg_resnet18_torchhub.toml", "torch-hub"),
+        ("fedavg_shakespeare_bert.toml", "bert-shakespeare"),
+        ("split_learning_wikitext2_llama2.toml", "older-split-llm-recipes"),
+        ("split_learning_wikitext2_opt350m.toml", "older-split-llm-recipes"),
+        ("fedavg_wideresnet.toml", "cifar10-wideresnet"),
+        ("test_enhance_resnet18.toml", "cifar10-test-enhance"),
+        ("fedavg_alexnet.toml", "tinyimagenet-alexnet"),
+        ("fedavg_googlenet.toml", "tinyimagenet-googlenet"),
+        ("fedavg_inceptionv3.toml", "tinyimagenet-inceptionv3"),
+        ("fedavg_squeezenet.toml", "tinyimagenet-squeezenet"),
+        ("fedavg_general_mlp.toml", "purchase100-general"),
+        ("fedavg_customized_multilayer.toml", "purchase100-custom"),
+        ("fedavg_shakespeare_distilgpt2.toml", "shakespeare-distilgpt2"),
+        ("fedavg_wikitext2_gpt2.toml", "wikitext2-gpt2"),
+        ("mocov2_CIFAR10_resnet18.toml", "moco"),
+        ("simsiam_CIFAR10_resnet18.toml", "simsiam"),
+        ("swav_CIFAR10_resnet18.toml", "swav"),
+        ("smog_CIFAR10_resnet18.toml", "smog"),
+        ("cs_maml_MNIST_lenet5.toml", "cs-maml"),
+        ("fl_maml_MNIST_lenet5.toml", "fl-maml"),
+        ("fjord_resnet18_dynamic.toml", "fjord"),
+        ("norm_bounding_MNIST_lenet5.toml", "norm-bounding"),
+        ("split_learning_wikitext2_gpt2.toml", "split-learning-gpt2"),
+        ("split_learning_wikitext2_gpt2_attack.toml", "split-learning-gpt2"),
+        ("split_learning_wikitext2_gpt2_lora.toml", "split-learning-gpt2"),
+        ("subfedavg_MNIST_lenet5.toml", "sub-fedavg"),
+        ("subcs_MNIST_lenet5.toml", "subcs"),
+        ("attack_adaptive_MNIST_lenet5.toml", "attack-adaptive"),
+        ("fedsaw_MNIST_lenet5.toml", "fedsaw"),
+        ("fedavg_lenet5_mpc_additive.toml", "mpc"),
+        ("fedavg_lenet5_mpc_shamir.toml", "mpc"),
+    ],
+)
+def test_missing_retired_recipe_has_archive_guidance(
+    tmp_path, monkeypatch, filename, anchor
+):
+    target = tmp_path / filename
+    monkeypatch.delenv("config_file", raising=False)
+    monkeypatch.setattr(sys, "argv", ["plato", "--config", str(target)])
+    with pytest.raises(ValueError) as error:
+        Config()
+    assert str(error.value) == (
+        f"The configuration '{target}' was retired. "
+        f"See https://platodocs.netlify.app/examples/archived/#{anchor}"
+    )
+
+
+def test_existing_custom_recipe_with_historical_name_still_loads(tmp_path, monkeypatch):
+    from tests.integration.utils import build_minimal_config
+
+    config = build_minimal_config()
+    config["trainer"]["optimizer"] = "Adam"
+    target = tmp_path / "fedunlearning_adahessian_MNIST_lenet5.toml"
+    toml_writer.dump(config, target)
+    monkeypatch.setenv("config_file", str(target))
+    monkeypatch.setattr(sys, "argv", ["plato", "--base", str(tmp_path)])
+    assert Config().trainer.optimizer == "Adam"

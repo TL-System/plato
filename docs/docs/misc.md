@@ -10,16 +10,21 @@ If runtime exceptions occur that prevent a federated learning session from runni
     **Potential solutions:** Decrease the `max_concurrency` value in the `trainer` section in your configuration file.
 
 !!! warning "Client Timeout Issues"
-    **Issue:** The time that a client waits for the server to respond before disconnecting is too short. This could happen when training with large neural network models. If you get an `AssertionError` saying that there are not enough launched clients for the server to select, this could be the reason. But make sure you first check if it is due to the *out of CUDA memory* error.
+    First check whether a client crashed or ran out of memory.
+    A slow model transfer can also delay ping replies.
 
-    **Potential solutions:** Add `ping_timeout` in the `server` section in your configuration file. The default value for `ping_timeout` is 360 (seconds).
+    In simulation, `server.ping_timeout` defaults to 3600 seconds. With
+    `server.disable_clients = true`, it defaults to `server.payload_timeout`
+    plus 30 seconds (150 seconds with the default transfer limit).
+    Measure response delays before overriding the timeout.
 
-    For example, when running on [Compute Canada resources](https://github.com/TL-System/plato/blob/main/docs/Running.md) with the CIFAR-10 dataset and the ResNet-18 model, and if 10 clients are selected per round, `ping_timeout` needs to be 360 when clients' local datasets are non-iid by symmetric Dirichlet distribution with the concentration of 0.01. Consider an even larger number if you run with larger models and more clients.
+    See the [Digital Research Alliance of Canada guide](ccdb.md) for cluster
+    preparation and job management.
 
 !!! warning "Process Cleanup"
     **Issue:** Running processes have not been terminated from previous runs.
 
-    **Potential solutions:** Use the command `pkill python` to terminate them so that there will not be CUDA errors in the upcoming run.
+    **Potential solutions:** Stop the identified training session with `Ctrl-C`. For a scheduled cluster job, cancel its specific job ID as described in the [cluster guide](ccdb.md#manage-the-job), then verify that the session has released its resources before restarting.
 
 ## Client simulation mode
 
@@ -35,11 +40,27 @@ In contrast, if server asynchronous mode is activated (`server:synchronous` set 
 
 ## Running unit tests
 
-All unit tests are in the `tests/` directory. These tests are designed to be standalone and executed separately. For example, the command `python lr_schedule_tests.py` runs the unit tests for learning rate schedules.
+From the repository root, run a focused file or the full core suite with
+the locked test dependencies.
 
-## Running Continuous Integration tests as GitHub actions
+```bash
+uv sync --locked --python 3.14 --group test-model-search
+uv run --no-sync python -m pytest tests/trainers/test_lr_scheduler_registry.py -ra
+uv run --no-sync python -m pytest tests -ra
+```
 
-Continuous Integration (CI) tests have been set up for PyTorch in `.github/workflows/`, and will be activated on every push and Pull Request. To run these tests manually, visit the `Actions` tab at GitHub, select the job, and then click `Run workflow`.
+Pytest discovers new tests automatically. Examples and TOML configurations
+need no test registration. To run [native MLX](mlx.md#run-native-checks) or
+[Lighteval](references/evaluators.md#optional-runtime-qualification), install
+the relevant extra and pass the test directory explicitly.
+
+## Continuous integration
+
+Pull requests targeting `main` and pushes to `main` run the fast tests,
+including a two-client CPU socket round. **PyTorch Full Qualification** runs
+weekly and can also be started from **Actions → Run workflow**. See the
+[developer guide](development.md#fast-ci-and-full-qualification) for the
+commands, Python versions and optional workloads.
 
 ## Setting up Zed for Formatting and Linting
 

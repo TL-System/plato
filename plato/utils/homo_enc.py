@@ -8,38 +8,47 @@ import os
 import pickle
 import zlib
 from collections import OrderedDict
-from collections.abc import Iterable, Mapping
-from typing import Any, Dict, Tuple
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any
 
 import numpy as np
 import tenseal as ts
 import torch
 
+_CONTEXT_DIR = Path(".ckks_context")
 
-def get_ckks_context():
-    """Obtain a TenSEAL context for encryption and decryption."""
-    context_dir = ".ckks_context/"
-    context_name = "context"
+
+def create_ckks_contexts() -> None:
+    """Provision one matching pair on a trusted host, without overwriting keys."""
+    _CONTEXT_DIR.mkdir(mode=0o700)
+    context = ts.context(
+        ts.SCHEME_TYPE.CKKS,
+        poly_modulus_degree=8192,
+        coeff_mod_bit_sizes=[60, 40, 40, 60],
+    )
+    context.global_scale = 2**40
+    for name, private in (("client", True), ("public", False)):
+        path = _CONTEXT_DIR / name
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "wb") as output:
+            output.write(context.serialize(save_secret_key=private))
+
+
+def get_ckks_context(*, private: bool = False) -> ts.Context:
+    """Load an existing context. Only client decryption needs the secret key."""
+    path = _CONTEXT_DIR / ("client" if private else "public")
     try:
-        with open(os.path.join(context_dir, context_name), "rb") as f:
-            return ts.context_from(f.read())
-    except FileNotFoundError:
-        # Create a new context if it does not exist
-        if not os.path.exists(context_dir):
-            os.mkdir(context_dir)
-
-        context = ts.context(
-            ts.SCHEME_TYPE.CKKS,
-            poly_modulus_degree=8192,
-            coeff_mod_bit_sizes=[60, 40, 40, 60],
-        )
-        context.global_scale = 2**40
-
-        with open(os.path.join(context_dir, context_name), "wb") as f:
-            f.write(context.serialize(save_secret_key=True))
-            f.close()
-
-        return context
+        data = path.read_bytes()
+    except FileNotFoundError as exc:
+        raise FileNotFoundError(
+            f"Missing CKKS context {path}. Provision the matching files from "
+            "a single trusted setup (python -m plato.utils.homo_enc)."
+        ) from exc
+    context = ts.context_from(data)
+    if context.has_secret_key() != private:
+        raise ValueError(f"Incorrect CKKS key type for {path}.")
+    return context
 
 
 def encrypt_weights(
@@ -57,12 +66,11 @@ def encrypt_weights(
         weights_vector = np.append(weights_vector, weight)
 
     # Step 2: set up the indices for encrypted weights
-    encrypt_indices = None
     if indices is None:
         encrypt_indices = np.arange(len(weights_vector)).tolist()
     else:
-        encrypt_indices = indices
-    encrypt_indices.sort()
+        encrypt_indices = sorted(indices)
+    _validate_indices(encrypt_indices, len(weights_vector))
 
     # Step 3: separate weights into encrypted and unencrypted ones
     unencrypted_weights = np.delete(weights_vector, encrypt_indices)
@@ -120,6 +128,8 @@ def decrypt_weights(
     # Step 1: decrypt the encrypted weights
     plaintext_weights_vector = None
     unencrypted_weights, encrypted_weights, indices = extract_encrypted_model(data)
+    expected_length = sum(para_nums.values())
+    validate_encrypted_model(data, expected_length)
 
     if len(indices) != 0:
         decrypted_vector = np.array(encrypted_weights.decrypt())
@@ -150,6 +160,32 @@ def decrypt_weights(
         weight_index = weight_index + 1
 
     return decrypted_weights
+
+
+def _validate_indices(indices, vector_size: int) -> None:
+    if any(
+        not isinstance(idx, (int, np.integer)) or not 0 <= idx < vector_size
+        for idx in indices
+    ) or len(indices) != len(set(indices)):
+        raise ValueError(
+            "HE mask indices must be unique integers within the model size."
+        )
+
+
+def validate_encrypted_model(data: Mapping[str, Any], vector_size: int) -> None:
+    """Validate the hybrid model layout before arithmetic or reconstruction."""
+    unencrypted, encrypted, indices = extract_encrypted_model(data)
+    _validate_indices(indices, vector_size)
+    plain = np.asarray(unencrypted)
+    if plain.ndim != 1 or len(plain) + len(indices) != vector_size:
+        raise ValueError("HE plaintext/mask length does not match the model size.")
+    if not np.isfinite(plain).all():
+        raise ValueError("HE plaintext must be finite.")
+    if bool(indices) != (encrypted is not None):
+        raise ValueError("HE encrypted vector and mask must be present together.")
+    if encrypted is not None and not isinstance(encrypted, bytes):
+        if encrypted.size() != len(indices):
+            raise ValueError("HE encrypted vector length does not match the mask.")
 
 
 def wrap_encrypted_model(unencrypted_weights, encrypted_weights, indices):
@@ -198,3 +234,13 @@ def bitmap_to_indices(bitmap):
     indices = np.where(bit_array == 1)[0].tolist()
 
     return indices
+
+
+if __name__ == "__main__":
+    try:
+        create_ckks_contexts()
+    except FileExistsError:
+        raise SystemExit(
+            f"Remove the existing {_CONTEXT_DIR} directory before generating "
+            "a new key pair."
+        ) from None

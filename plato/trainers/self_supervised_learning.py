@@ -14,22 +14,27 @@ The accuracy obtained by KNN during the regular federated training rounds may
 not be used to compare with the accuracy in supervised learning methods.
 """
 
+import copy
 import importlib
 import logging
+import os
 from collections import UserList
 from collections.abc import Callable
 
 import torch
 
+from plato.algorithms.private_state import private_state_path
 from plato.callbacks.trainer import TrainerCallback
 from plato.config import Config
 from plato.models import registry as models_registry
+from plato.serialization.safetensor import deserialize_tree, serialize_tree
 from plato.trainers import loss_criterion, lr_schedulers, optimizers
 from plato.trainers.basic import Trainer as BasicTrainer
 from plato.trainers.strategies.base import (
     DataLoaderStrategy,
     LossCriterionStrategy,
     LRSchedulerStrategy,
+    ModelUpdateStrategy,
     OptimizerStrategy,
     TestingStrategy,
     TrainingContext,
@@ -68,6 +73,21 @@ def _require_multiview_collate():
             "Optional dependency 'lightly' does not expose MultiViewCollate."
         )
     return collate_cls
+
+
+def knn_reference_set(trainset, testset):
+    """Return the training images with the test transform instead of augmentation.
+
+    Random crops and flips would change the KNN accuracy of a fixed model.
+    """
+    while isinstance(testset, torch.utils.data.Subset):
+        testset = testset.dataset
+    reference = copy.copy(trainset)
+    if isinstance(trainset, torch.utils.data.Subset):
+        reference.dataset = knn_reference_set(trainset.dataset, testset)
+    elif hasattr(trainset, "transform") and hasattr(testset, "transform"):
+        reference.transform = testset.transform
+    return reference
 
 
 class MultiViewCollateWrapper:
@@ -134,7 +154,8 @@ class SSLDataLoaderStrategy(DataLoaderStrategy):
         # Personalization phase: use simple data loader
         if current_round > Config().trainer.rounds:
             dataset = (
-                self.personalized_trainset if self.personalized_trainset else trainset
+                self.personalized_trainset
+                if self.personalized_trainset is not None else trainset
             )
             return torch.utils.data.DataLoader(
                 dataset=dataset,
@@ -300,6 +321,53 @@ class SSLLRSchedulerStrategy(LRSchedulerStrategy):
             return lr_schedulers.get(optimizer, num_batches, **config)
 
 
+class SSLLocalStateStrategy(ModelUpdateStrategy):
+    """Own each logical client's private head and return successful worker state.
+
+    The encoder remains the exchanged model. Private heads use separate tree
+    checkpoints under the model root, with no historical head format to infer.
+    New clients start from the construction template; same-client rounds retain
+    their trained head. Optimizers are recreated each run as before.
+    """
+
+    def __init__(self, local_layers: torch.nn.Module):
+        self.local_layers = local_layers
+        self._initial_state = copy.deepcopy(local_layers.state_dict())
+
+    def setup(self, context: TrainingContext) -> None:
+        """Resolve the path here: training processes have no session ID."""
+        self._state_path = private_state_path(
+            "ssl", context.client_id, "local_layers", suffix=".safetensors"
+        )
+
+    def on_client_id_changed(self, context: TrainingContext) -> None:
+        self.setup(context)
+        self.local_layers.load_state_dict(self._initial_state, strict=True)
+        if os.path.isfile(self._state_path):
+            with open(self._state_path, "rb") as checkpoint:
+                self.load_worker_state(deserialize_tree(checkpoint.read()), context)
+        self.local_layers.zero_grad(set_to_none=True)
+
+    def on_train_end(self, context: TrainingContext) -> None:
+        with open(self._state_path, "wb") as checkpoint:
+            checkpoint.write(serialize_tree(self.get_worker_state(context)))
+
+    @property
+    def requires_worker_state(self) -> bool:
+        return True
+
+    def get_worker_state(self, context: TrainingContext) -> dict[str, torch.Tensor]:
+        return {
+            name: value.detach().cpu().clone()
+            for name, value in self.local_layers.state_dict().items()
+        }
+
+    def load_worker_state(self, state, context: TrainingContext) -> None:
+        if not isinstance(state, dict):
+            raise ValueError("SSL worker private head state is missing.")
+        self.local_layers.load_state_dict(state, strict=True)
+
+
 class SSLTrainingStepStrategy(TrainingStepStrategy):
     """
     Training step strategy for SSL with dual-phase support.
@@ -329,7 +397,18 @@ class SSLTrainingStepStrategy(TrainingStepStrategy):
             optimizer.zero_grad()
 
             # Extract features using frozen encoder
-            features = model.encoder(examples)
+            encoder = model.encoder
+            encoder.zero_grad(set_to_none=True)
+            modes = [(module, module.training) for module in encoder.modules()]
+            encoder.eval()
+            try:
+                # These tensors reenter autograd through the private head;
+                # no_grad preserves that use while freezing encoder buffers.
+                with torch.no_grad():
+                    features = encoder(examples)
+            finally:
+                for module, training in modes:
+                    module.training = training
             # Train local layers
             if self.local_layers is None:
                 raise RuntimeError("Local personalization layers are not initialised.")
@@ -469,7 +548,7 @@ class SSLTestingStrategy(TestingStrategy):
                 total += labels.size(0)
                 correct += (predicted == labels).sum().item()
 
-        accuracy = correct / total
+        accuracy = correct / total if total else 0.0
         return accuracy
 
     def _test_with_knn(self, model, testset, sampler, batch_size, context):
@@ -483,10 +562,9 @@ class SSLTestingStrategy(TestingStrategy):
         if self.personalized_trainset is None:
             raise RuntimeError("Personalized trainset is not available.")
         train_loader = torch.utils.data.DataLoader(
-            dataset=self.personalized_trainset,
+            dataset=knn_reference_set(self.personalized_trainset, testset),
             shuffle=False,
             batch_size=batch_size,
-            sampler=sampler_obj,
         )
         test_loader = torch.utils.data.DataLoader(
             testset, batch_size=batch_size, shuffle=False, sampler=sampler_obj
@@ -499,6 +577,10 @@ class SSLTestingStrategy(TestingStrategy):
         test_encodings, test_labels = self._collect_encodings(
             model, test_loader, context
         )
+        if test_labels is None:
+            return 0.0
+        if train_labels is None:
+            raise ValueError("KNN requires a nonempty reference dataset")
 
         # Build KNN and perform prediction
         distances = torch.cdist(test_encodings, train_encodings, p=2)
@@ -515,25 +597,20 @@ class SSLTestingStrategy(TestingStrategy):
 
     def _collect_encodings(self, model, data_loader, context):
         """Collect encodings of the data by using the model encoder."""
-        samples_encoding = None
-        samples_label = None
+        encodings = []
+        labels = []
         model.eval()
         model.to(context.device)
 
-        for examples, labels in data_loader:
-            examples, labels = examples.to(context.device), labels.to(context.device)
-            with torch.no_grad():
-                features = model.encoder(examples)
-                if samples_encoding is None:
-                    samples_encoding = features
-                else:
-                    samples_encoding = torch.cat([samples_encoding, features], dim=0)
-                if samples_label is None:
-                    samples_label = labels
-                else:
-                    samples_label = torch.cat([samples_label, labels], dim=0)
+        with torch.no_grad():
+            for examples, batch_labels in data_loader:
+                encodings.append(model.encoder(examples.to(context.device)))
+                labels.append(batch_labels.to(context.device))
 
-        return samples_encoding, samples_label
+        if not encodings:
+            return None, None
+        # Joining once: growing a tensor per batch held several GB on CIFAR-10.
+        return torch.cat(encodings), torch.cat(labels)
 
 
 # ============================================================================
@@ -583,6 +660,8 @@ class Trainer(BasicTrainer):
         # Initialize model first if needed to access encoder
         if model is None:
             temp_model = models_registry.get()
+        elif isinstance(model, torch.nn.Module):
+            temp_model = model
         elif callable(model):
             temp_model = model()
         else:
@@ -633,7 +712,7 @@ class Trainer(BasicTrainer):
             optimizer_strategy=ssl_optimizer_strategy,
             training_step_strategy=ssl_training_step_strategy,
             lr_scheduler_strategy=ssl_lr_scheduler_strategy,
-            model_update_strategy=None,
+            model_update_strategy=SSLLocalStateStrategy(self.local_layers),
             data_loader_strategy=ssl_data_loader_strategy,
             testing_strategy=ssl_testing_strategy,
         )

@@ -7,6 +7,59 @@ This framework makes extensive use of object oriented subclassing with the help 
 
 ---
 
+## Fast CI and full qualification
+
+Pull requests targeting `main` and pushes to `main` run the fast core tests,
+import-order and type checks, the strict docs and package build, and the CPU
+container checks. To reproduce the fast Python checks from the repository root,
+use the locked development environment.
+
+```sh
+uv sync --locked --python 3.14 --no-default-groups --group dev
+uv run --no-sync --python 3.14 python -m pytest tests \
+    -m "not slow and (not runtime or integration)" -ra --durations=20
+uv run --no-sync --python 3.14 ruff check . --select I
+uv run --no-sync --python 3.14 ty check --output-format concise --error-on-warning
+```
+
+The fast run includes a CPU socket round with two real clients. The
+`integration` marker includes it in the fast run even though the startup
+module carries `runtime`. Other runtime tests and slow training run during
+full qualification.
+
+To run the whole core suite locally, include `test-model-search` for
+`ptflops`. This includes the `test` group with Opacus.
+Pytest reports a missing core dependency as an error.
+
+```sh
+uv run --locked --group test-model-search python -m pytest tests -ra
+```
+
+For a focused run, pass a file or directory and optionally filter with `-k`
+or `-m`. Add behavior tests near the code they exercise in `tests/`.
+Pytest discovers `test_*.py` files automatically. You can add, edit or remove
+an example or TOML config without updating a test inventory. When changing
+package dependencies, use the usual uv workspace and lockfile workflow.
+For hardware-specific cases, use `pytest.mark.skipif` with a clear reason.
+
+**PyTorch Full Qualification** runs weekly on Python 3.14. To start it
+manually, open **Actions → PyTorch Full Qualification → Run workflow** and
+choose Python 3.14 or the supported minimum, 3.13. The workflow exercises
+the base installation without optional test extras, the full core suite,
+[real Lighteval on CPU](references/evaluators.md#optional-runtime-qualification),
+[Lightly](<examples/algorithms/9. Personalized Federated Learning Algorithms based on Self-Supervised Learning.md>)
+and [image metrics](<examples/algorithms/14. Gradient Leakage Attacks and Defences.md#check-the-image-metrics>).
+It uploads logs, JUnit results and coverage. Only the base installation check
+sets `PLATO_TEST_BASE=1`, which allows the privacy tests to skip when Opacus
+is absent. CI also checks that the same environment fails ordinary collection.
+
+## Native MLX development
+
+Run the [native MLX checks](mlx.md#run-native-checks) on Apple Silicon with
+CPU and Metal available. Pass `tests/mlx_native` explicitly. Ordinary core
+collection excludes both `tests/mlx_native` and `tests/llm_eval`, even when
+their dependencies are installed.
+
 ## Configuration Parameters
 
 All configuration parameters are globally accessed using the Singleton `Config` class (found in `config.py`). They are read from a configuration file when the clients and the servers launch, and the configuration file follows the TOML format for the sake of simplicity and readability.
@@ -48,12 +101,9 @@ For non-i.i.d. distributions, an example sampler that is based on the Dirichlet 
 
 Plato directly uses models from PyTorch. The model registry (`models/registry.py`) returns a suitable model based on the model type and model name supplied from the configuration file.
 
-The model type specifies the repository from which the model should be retrieved, such as:
-
-- [PyTorch Hub](https://pytorch.org/hub/)
-- [HuggingFace](https://huggingface.co/)
-
-The model name is used to retrieve the corresponding model from the repository.
+Set `model_type` to `torchvision` for installed vision models or `huggingface`
+for causal language models. The factory uses `model_name` to select the model.
+The former [PyTorch Hub adapter](examples/archived.md#torch-hub) is retired.
 
 If the model type is not supplied by the configuration file, the model name is used to retrieve one of the basic models provided by Plato for benchmarking purposes. In addition to using the registry, a custom model class can be directly passed into the client and server for them to instantiate a model instance when needed.
 
@@ -61,7 +111,7 @@ If the model type is not supplied by the configuration file, the model name is u
 
 Plato also supports optional **structured evaluators** under `plato/evaluators/`.
 These run after the trainer's normal testing strategy and are intended for
-benchmark-style outputs such as Lighteval or Nanochat CORE.
+benchmark-style outputs such as Lighteval.
 
 The key pieces are:
 
@@ -74,6 +124,12 @@ Evaluator implementations should return a compact set of summary metrics in
 `EvaluationResult.metrics` and put heavier nested details into
 `EvaluationResult.metadata`. The server logger automatically exports summary
 metrics to the runtime CSV under the `evaluation_` prefix.
+
+For optional Lighteval development, keep `--extra llm_eval` on syncing runtime
+commands and provision NLTK `punkt` and `punkt_tab` explicitly. Core evaluator
+unit tests do not replace real Pipeline checks. See the
+[optional runtime checks](references/evaluators.md#optional-runtime-qualification)
+for setup and focused commands.
 
 For a worked example, see [Evaluators](references/evaluators.md) and the
 [Server-side Lighteval for SmolLM2](examples/case-studies/4. Server-side Lighteval for SmolLM2.md)
@@ -181,12 +237,12 @@ The example above:
 - swaps the server aggregation logic for FedNova without touching the server
   subclass itself.
 
-Most examples under `examples/` now follow this pattern—copy a nearby strategy,
-customise the hook you need, register it in a factory or config, and keep the
-rest of the stack unchanged. For aggregation strategies, prefer
-`aggregate_deltas()` when your logic operates on framework-agnostic deltas, and
-override `aggregate_weights()` only for algorithms that genuinely need direct
-weight-level aggregation.
+For custom aggregation, subclass `FedAvgAggregationStrategy` and pass it to
+`fedavg.Server(aggregation_strategy=...)`. Implement `aggregate_deltas()` to
+combine changes from the current model or `aggregate_weights()` to return the
+next model directly. Both methods receive a `ServerContext` as their last
+argument. Defining either method on the server itself raises a startup error.
+See [Migrating from Hook Overrides](references/servers.md#migrating-from-hook-overrides).
 
 ---
 
@@ -216,7 +272,7 @@ model = partial(
 
 If a custom `DataSource` is needed for a custom training session, one can subclass from the `base.DataSource` class.
 
-Example excerpt from `examples/custom_model.py`:
+Example excerpt from `examples/basic/basic.py`:
 
 ```python
 from pathlib import Path

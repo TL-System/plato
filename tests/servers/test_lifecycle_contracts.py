@@ -1,0 +1,362 @@
+"""Lifecycle contracts beyond ordinary synchronous FedAvg dispatch."""
+
+import asyncio
+import importlib.util
+import os
+import subprocess
+import sys
+import threading
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
+
+import pytest
+import torch
+
+from plato.config import Config
+from plato.servers.strategies.aggregation import (
+    FedAsyncAggregationStrategy,
+    FedBuffAggregationStrategy,
+)
+from plato.servers.strategies.base import ServerContext
+
+
+def test_fedbuff_preserves_uniform_research_weighting(temp_config):
+    context = ServerContext()
+    context.trainer = SimpleNamespace(zeros=torch.zeros)
+    reports = [
+        SimpleNamespace(report=SimpleNamespace(num_samples=count)) for count in (2, 6)
+    ]
+    deltas = [{"w": torch.tensor([value])} for value in (1.0, 5.0)]
+    result = asyncio.run(
+        FedBuffAggregationStrategy().aggregate_deltas(reports, deltas, context)
+    )
+    assert result["w"].item() == pytest.approx(3.0)
+
+
+@pytest.mark.parametrize("delay, mixed", [(1, False), (1, True), (2, True)])
+def test_fedbuff_measures_late_updates_from_the_sent_model(temp_config, delay, mixed):
+    from plato.servers import fedavg
+
+    Config().server.synchronous = False
+    Config().server.do_test = False
+    Config().server.staleness_bound = delay
+    Config().trainer.rounds = delay + 1
+    server = fedavg.Server(
+        model=lambda: torch.nn.Linear(1, 1, bias=False),
+        aggregation_strategy=FedBuffAggregationStrategy(),
+    )
+    server.configure()
+    algorithm = server.require_algorithm()
+    algorithm.load_weights({"weight": torch.zeros(1, 1)})
+    server.clients = {"fast": 1, "slow": 2}
+    server.comm_simulation = False
+    setattr(server, "sio", SimpleNamespace(emit=AsyncMock()))
+    server._send = AsyncMock()
+
+    def report(call, change, samples):
+        sid, sent, client_id = call.args
+        del server._session_assignments[sid]
+        started = server.training_clients.pop(client_id)["starting_round"]
+        return SimpleNamespace(
+            client_id=client_id,
+            staleness=server.current_round - started,
+            report=SimpleNamespace(num_samples=samples),
+            payload={"weight": sent["weight"] + change},
+        )
+
+    asyncio.run(server._select_clients())
+    fast, slow = server._send.await_args_list
+    for _ in range(delay):
+        server.updates = [report(fast, 1, 1)]
+        asyncio.run(server._aggregate_reports())
+        asyncio.run(server._select_clients())
+        fast = server._send.await_args
+
+    server.updates = [report(slow, 2, 1)]
+    if mixed:
+        server.updates.append(report(fast, 4, 9))
+    asyncio.run(server._aggregate_reports())
+    # Keep each +1 and add either +2 or the unweighted mean of +2 and +4.
+    assert algorithm.extract_weights()["weight"].item() == delay + (3 if mixed else 2)
+
+
+def _fedasync_algorithm():
+    path = (
+        Path(__file__).resolve().parents[2]
+        / "examples/async/fedasync/fedasync_algorithm.py"
+    )
+    spec = importlib.util.spec_from_file_location("phase2b_fedasync_algorithm", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.Algorithm(trainer=None)
+
+
+def test_fedasync_keeps_omitted_private_weights(temp_config):
+    baseline = {"body": torch.tensor([10.0]), "head": torch.tensor([7.0])}
+    update = {"body": torch.tensor([2.0])}
+    result = asyncio.run(
+        _fedasync_algorithm().aggregate_weights(baseline, [update], mixing=0.25)
+    )
+    assert result.keys() == baseline.keys()
+    assert result["body"].item() == 8.0
+    assert torch.equal(result["head"], baseline["head"])
+    assert baseline["body"].item() == 10.0
+
+
+def test_fedasync_actual_example_preserves_staleness_mixing(temp_config):
+    context = ServerContext()
+    context.algorithm = _fedasync_algorithm()
+    strategy = FedAsyncAggregationStrategy(
+        mixing_hyperparameter=0.9,
+        adaptive_mixing=True,
+        staleness_func_type="polynomial",
+        staleness_func_params={"a": 1},
+    )
+    updates = [SimpleNamespace(report=SimpleNamespace(num_samples=2), staleness=2)]
+    result = asyncio.run(
+        strategy.aggregate_weights(
+            updates, {"w": torch.tensor([10.0])}, [{"w": torch.tensor([2.0])}], context
+        )
+    )
+    # Staleness 2 reduces mixing to 0.9 / 3, giving 0.7*10 + 0.3*2.
+    assert result["w"].item() == pytest.approx(7.6)
+
+
+def test_async_periodic_aggregation_respects_minimum_and_round_order(temp_config):
+    from plato.servers import fedavg
+
+    async def scenario():
+        server = fedavg.Server()
+        server.asynchronous_mode = True
+        server.minimum_clients = 2
+        events = []
+
+        async def aggregate():
+            events.append("aggregate")
+
+        async def wrap():
+            events.append("wrap")
+
+        async def select():
+            events.append("select")
+
+        setattr(server, "_process_reports", aggregate)
+        setattr(server, "wrap_up", wrap)
+        setattr(server, "_select_clients", select)
+        server.updates = [SimpleNamespace(client_id=1)]
+        await server._periodic_task()
+        assert events == []
+        server.updates.append(SimpleNamespace(client_id=2))
+        await server._periodic_task()
+        assert events == ["aggregate", "wrap", "select"]
+
+    asyncio.run(scenario())
+
+
+def test_cross_silo_invalid_hook_output_preserves_trainer_identity(temp_config):
+    from plato.servers import fedavg_cs
+
+    server = fedavg_cs.Server()
+    server.trainer = SimpleNamespace(client_id=9)
+
+    def set_client_id(client_id):
+        assert server.trainer is not None
+        server.trainer.client_id = client_id
+
+    server.trainer.set_client_id = set_client_id
+    server.updates = [
+        SimpleNamespace(report=SimpleNamespace(num_samples=1), payload={})
+    ]
+    setattr(server, "weights_received", lambda weights: [])
+    with pytest.raises(ValueError, match="payload"):
+        asyncio.run(server._process_reports())
+    assert server.trainer.client_id == 9
+
+
+@pytest.mark.parametrize("edge", [False, True], ids=["central", "edge"])
+def test_cross_silo_evaluation_runs_in_worker_before_round_hook(temp_config, edge):
+    from plato.servers import fedavg_cs
+
+    Config().algorithm.cross_silo = True
+    Config().algorithm.total_silos = 1
+    Config().algorithm.local_rounds = 1
+    Config().args.id = 3 if edge else None
+    Config().args.port = 8001 if edge else None
+    Config().server.edge_do_test = edge
+    Config().server.do_test = not edge
+    server = fedavg_cs.Server()
+    server._aggregate_reports = AsyncMock()
+    server.callback_handler = Mock()
+    caller = threading.get_ident()
+
+    def evaluate(testset, sampler):
+        assert threading.get_ident() != caller
+        return torch.rand(()).item()
+
+    processed = []
+
+    def record_result():
+        processed.append((threading.get_ident(), server.accuracy))
+
+    server.trainer = SimpleNamespace(test=evaluate)
+    server.clients_processed = Mock(side_effect=record_result)
+    with torch.random.fork_rng(devices=[]):
+        torch.manual_seed(7)
+        expected = torch.rand(2).tolist()
+        torch.manual_seed(7)
+        asyncio.run(server._process_reports())
+        assert [server.accuracy, torch.rand(()).item()] == expected
+    assert processed == [(caller, expected[0])]
+
+
+@pytest.mark.parametrize("batched", [False, True])
+def test_async_partial_round_replaces_only_idle_workers(temp_config, batched):
+    from plato.servers import fedavg
+
+    if batched:
+        Config().trainer.max_concurrency = 1
+
+    async def scenario():
+        server = fedavg.Server()
+        server.comm_simulation = False
+        server.asynchronous_mode = True
+        server.minimum_clients = 1
+        server.total_clients = 4
+        server.clients_per_round = 3 if batched else 2
+        server.clients = {
+            "slow": 1,
+            "idle": 2,
+        }
+        server.current_round = 1
+        server.selected_clients = [1, 2]
+        server.training_clients = {
+            1: {
+                "id": 1,
+                "starting_round": 1,
+                "start_time": 0,
+                "update_requested": False,
+            }
+        }
+        server._assign_client("slow", 1)
+        server.updates = [SimpleNamespace(client_id=2)]
+        setattr(server, "sio", SimpleNamespace(emit=AsyncMock()))
+        server.algorithm = SimpleNamespace(extract_weights=lambda: {})
+        server._send = AsyncMock()
+        server._process_reports = AsyncMock()
+        server.wrap_up = AsyncMock()
+        await server._periodic_task()
+        assert server._session_assignments["slow"] == 1
+        assert server.training_clients[1]["starting_round"] == 1
+        assert 1 not in server.selected_clients
+        assert len(server.selected_clients) == server.clients_per_round - 1
+        assert list(server._session_assignments) == ["slow", "idle"]
+        assert server._send.await_count == 1
+        assert server._send.call_args.args[0] == "idle"
+
+    asyncio.run(scenario())
+
+
+def test_import_server_needs_no_config(tmp_path):
+    env = os.environ.copy()
+    env.pop("config_file", None)
+    result = subprocess.run(
+        [sys.executable, "-c", "import plato.servers.base"],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    assert not list(tmp_path.iterdir())
+
+
+def test_start_reads_the_port_at_startup(temp_config, monkeypatch):
+    from plato.servers import base, fedavg
+
+    server = fedavg.Server()
+    Config().server.port = 8123
+    run_app = Mock()
+    monkeypatch.setattr(base.web, "run_app", run_app)
+    server.start()
+    assert run_app.call_args.kwargs["port"] == 8123
+    server.start(port=0)
+    assert run_app.call_args.kwargs["port"] == 0
+
+
+@pytest.mark.parametrize("target", ["target_accuracy", "target_perplexity"])
+def test_unmeasured_value_does_not_meet_a_target(temp_config, target):
+    from plato.servers import fedavg
+
+    server = fedavg.Server()
+    Config().trainer.rounds = 3
+    Config().trainer[target] = 0.5
+    server.current_round = 1
+    server.save_to_checkpoint = Mock()
+    server._close = AsyncMock()
+    asyncio.run(server.wrap_up())
+    server._close.assert_not_awaited()
+
+    # Even a numeric placeholder from a legacy report is not a measurement.
+    Config().server.do_test = False
+    server.accuracy = 1.0 if target == "target_accuracy" else 0.0
+    asyncio.run(server.wrap_up())
+    server._close.assert_not_awaited()
+    Config().server.do_test = True
+    asyncio.run(server.wrap_up())
+    server._close.assert_awaited_once()
+
+
+def test_no_sample_weight_cannot_meet_client_metric_target(temp_config):
+    from plato.servers import fedavg
+
+    Config().server.do_test = False
+    Config().clients.do_test = True
+    Config().trainer.rounds = 3
+    Config().trainer.target_perplexity = 5
+    server = fedavg.Server()
+    server.current_round = 1
+    server.save_to_checkpoint = Mock()
+    server._close = AsyncMock()
+    report = SimpleNamespace(num_samples=0, accuracy=float("nan"))
+    server.updates = [SimpleNamespace(report=report)]
+    server.accuracy, _ = server.get_accuracy_mean_std(server.updates)
+    asyncio.run(server.wrap_up())
+    server._close.assert_not_awaited()
+
+    report.num_samples = 1
+    report.accuracy = 3
+    server.accuracy, _ = server.get_accuracy_mean_std(server.updates)
+    asyncio.run(server.wrap_up())
+    server._close.assert_awaited_once()
+
+
+def test_central_server_does_not_launch_edges_in_device_mode(temp_config, monkeypatch):
+    Config().server.disable_clients = True
+    Config().algorithm.cross_silo = True
+    Config().algorithm.total_silos = 2
+    from plato.servers import base, fedavg
+
+    server = fedavg.Server()
+    monkeypatch.setattr(fedavg.Server, "configure", base.Server.configure)
+    server.clients_per_round = 2
+    server.start = Mock()
+    launch = Mock()
+    monkeypatch.setattr(base.Server, "_start_clients", launch)
+    server.run()
+    launch.assert_not_called()
+    server.start.assert_called_once_with()
+
+
+def test_worker_exit_before_registration_fails_the_run(temp_config):
+    from plato.servers import fedavg
+
+    async def scenario():
+        server = fedavg.Server()
+        server._workers = [Mock(pid=17, exitcode=19)]
+        with pytest.raises(RuntimeError, match="19"):
+            await server._periodic_task()
+
+    asyncio.run(scenario())

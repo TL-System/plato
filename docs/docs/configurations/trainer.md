@@ -1,13 +1,21 @@
+Trainer settings are backend-specific. The optimizer, scheduler, and loss lists
+below describe the PyTorch path unless stated otherwise. See
+[Native MLX](../mlx.md) for the native LeNet-5/MNIST configuration and limits.
+
 !!! example "type"
     The type of the trainer. The following types are available:
 
     - `basic` a basic trainer with a standard training loop.
+    - `mlx` the native Apple Silicon trainer for the LeNet-5/MNIST reference.
     - `composable` the strategy-based trainer that exposes loss, optimiser, scheduler, data-loader, model-update, and testing strategies directly.
     - `timm_basic` a basic trainer with the [timm](https://timm.fast.ai/) learning rate scheduler.
-    - `diff_privacy` a trainer that supports local differential privacy in its training loop by adding noise to the gradients during each step of training.
+    - `diff_privacy` a trainer that runs sample-level DP-SGD on each client.
+      [Opacus](https://opacus.ai/api/privacy_engine.html) samples examples,
+      clips each example's gradient and adds Gaussian noise to the aggregate.
+      The protected unit is one training example. This gives neither local
+      differential privacy for a client's message nor a client-level guarantee.
+      See `configs/CIFAR10/fedavg_resnet18_dp.toml` for a ResNet-18 example.
     - `HuggingFace` a trainer for Hugging Face causal language models and tokenizers.
-    - `nanochat` a trainer for Nanochat language-model workloads.
-    - `lerobot` a trainer for LeRobot / SmolVLA workloads.
     - `split_learning` a trainer that supports the split learning framework.
     - `self_supervised_learning` a trainer that supports personalized federated learning based on self supervised learning.
     - `gan` a trainer for Generative Adversarial Networks (GANs).
@@ -18,16 +26,37 @@
 
     !!! example "max_physical_batch_size"
         The limit on the physical batch size when using the `diff_privacy` trainer.
+        Splitting a logical batch to fit in memory still counts as one private
+        optimizer step.
 
         Default value: `128`. The GPU memory usage of one process training the ResNet-18 model is around 2817 MB.
 
     !!! example "dp_epsilon"
-        Total privacy budget of epsilon with the `diff_privacy` trainer.
+        Target epsilon for the whole run at `dp_delta`. The trainer calibrates
+        noise for a client training in every round, up to `rounds × epochs`
+        epochs. With `algorithm.cross_silo = true`, a client can train in each
+        edge aggregation round, for `rounds × algorithm.local_rounds × epochs`
+        epochs in total. Calibration uses the logical batch count and Poisson
+        sampling rate.
+        A client that participates less often usually spends less.
+
+        The logged epsilon counts only the rounds this client trained in the
+        current process. It can be lower than the client's true total if the
+        server assigns the client to a different process or a process restarts.
+        Keep the original total round limit when resuming. Extra rounds or
+        repeated runs require additional accounting.
+
+        Before calibrating noise, the private loader keeps each dataset index
+        once per client and logs how many repeated indices it drops. Use stable,
+        disjoint partitions. If clients share a record, its use across clients
+        needs separate accounting. The MNIST private example assigns 6,000
+        distinct records to each of ten clients. Use Plato 1.4.3 to reproduce
+        earlier results that calibrated noise for a single round.
 
         Default value: `10.0`
 
     !!! example "dp_delta"
-        Total privacy budget of delta with the `diff_privacy` trainer.
+        Delta used to calibrate noise and report epsilon for the run.
 
         Default value: `1e-5`
 
@@ -56,20 +85,6 @@
 !!! example "epochs"
     The total number of epochs in local training in each communication round.
 
-!!! example "local_steps_per_round"
-    The DiLoCo local work value `H`, counted as completed client-local optimizer steps between synchronizations.
-
-    `H` is not an epoch count, raw dataloader batch count, or gradient-accumulation micro-batch count. When gradient accumulation is enabled, only batches that trigger `optimizer.step()` increment `H`.
-
-    `H` may be smaller than one epoch. In that case, local training stops mid-epoch after exactly `H` optimizer steps while still running normal trainer cleanup, callback completion, state persistence, and reporting.
-
-    Small-`H` DiLoCo runs use round-aware sampling where supported so a logical client does not replay the same first `H` batches every round. Trainers or samplers that cannot count optimizer steps or advance the local stream faithfully must fail or warn clearly instead of silently approximating DiLoCo.
-
-!!! example "preserve_optimizer_state"
-    Whether client-local optimizer and scheduler state should persist across a logical client's local train runs.
-
-    DiLoCo should set this to `true` with a stateful inner optimizer such as `AdamW`. Optimizer and scheduler state remains client-local and is not transmitted in client-server payloads.
-
 !!! example "batch_size"
     The size of the mini-batch of data in each step (iteration) of the training loop.
 
@@ -78,16 +93,12 @@
 
     This is commonly used by the `HuggingFace` trainer to keep memory usage manageable when fine-tuning larger language models.
 
+    The `HuggingFace` trainer averages over all target tokens in the accumulated mini-batches. A step therefore has the same gradient as one large batch with the same rows, up to rounding and random layers such as dropout.
+
 !!! example "gradient_checkpointing"
     Whether activation checkpointing should be enabled when supported by the trainer/model stack.
 
     This is especially useful for Hugging Face LLM fine-tuning.
-
-!!! example "bf16"
-    Whether bfloat16 should be used when supported by the runtime.
-
-!!! example "fp16"
-    Whether float16 should be used when supported by the runtime.
 
 !!! example "optimizer"
     The type of the optimizer. The following options are supported:
@@ -95,7 +106,6 @@
     - `Adam`
     - `Adadelta`
     - `Adagrad`
-    - `AdaHessian` (from the `torch_optimizer` package)
     - `AdamW`
     - `SparseAdam`
     - `Adamax`
@@ -108,7 +118,10 @@
     - `SGD`
 
 !!! example "lr_scheduler"
-    The learning rate scheduler. The following learning rate schedulers are supported:
+    Write schedules in **completed epochs**. The first epoch starts at position
+    zero. All batches in an epoch use the same rate, including when the trainer
+    accumulates gradients. A milestone of 30 changes the rate for epoch 31.
+    The following PyTorch schedulers are supported:
 
     - `CosineAnnealingLR`
     - `LambdaLR`
@@ -121,24 +134,38 @@
     - `CyclicLR`
     - `CosineAnnealingWarmRestarts`
 
-    Alternatively, all four schedulers from [timm](https://timm.fast.ai/schedulers) are supported if `lr_scheduler` is specified as `timm` and `trainer -> type` is specified as `timm_basic`. For example, to use the `SGDR` scheduler, we specify `cosine` as `sched` in its arguments (`parameters -> learning_rate`):
+    For two epochs of linear warmup before cosine decay, set
+    `lr_scheduler = "SequentialLR,LinearLR,CosineAnnealingLR"` and
+    `lr_sequential_milestones = 2`. In `[parameters.learning_rate]`, set
+    `start_factor = 0.5` and `total_iters = 2`. These options apply only to
+    the warmup.
+
+    For a [timm](https://timm.fast.ai/schedulers) epoch schedule, use
+    `timm_basic`. This example warms up for three epochs and uses a cosine
+    schedule. Plato rejects `sched_on_updates = true`.
 
     ```toml
     [trainer]
     type = "timm_basic"
+    lr_scheduler = "timm"
 
     [parameters]
 
     [parameters.learning_rate]
-    sched = cosine
-    min_lr = 1.e-6
+    sched = "cosine"
+    min_lr = 1.0e-6
     warmup_lr = 0.0001
     warmup_epochs = 3
     cooldown_epochs = 10
     ```
 
 !!! example "loss_criterion"
-    The loss criterion. The following options are supported:
+    The default is `CrossEntropyLoss`. FedProx, pFedGraph, and FedDyn use
+    this setting and `[parameters.loss_criterion]` for their task loss before
+    adding their regularizers. An explicit `base_loss_fn` takes precedence.
+    Use Plato 1.4.3 to reproduce runs that ignored the configured task loss.
+
+    The following options are supported:
 
     - `L1Loss`
     - `MSELoss`
@@ -159,19 +186,47 @@
     - `DINOLoss`
     - `PMSNCustomLoss`
     - `PMSNLoss`
-    - `SwaVLoss`
-    - `SymNegCosineSimilarityLoss`
     - `TiCoLoss`
     - `VICRegLoss`
     - `VICRegLLoss`
     - `MSNLoss`
 
     !!! note "Optional dependency"
-        Self-supervised loss criteria are loaded lazily and require the optional `lightly` package in the runtime environment.
+        Install the `ssl` extra to use Lightly loss functions. For a symmetric
+        loss, average `NegativeCosineSimilarity` over the two view assignments
+        as in BYOL. Lightly 1.6 removed `SymNegCosineSimilarityLoss`.
+
+        For `NTXentLoss`, set `parameters.loss_criterion.memory_bank_size` to
+        `[capacity, projection_out_dim]` for a memory bank or `0` to disable it.
 
 !!! example "global_lr_scheduler"
-    Whether the learning rate should be scheduled globally (`true`) or not (`false`).
-    If `true`, the learning rate of the first epoch in the next communication round is scheduled based on that of the last epoch in the previous communication round.
+    By default, each round restarts the schedule at zero for `epochs` local
+    epochs. Set `global_lr_scheduler = true` for a schedule spanning
+    `rounds × epochs`. Round `r` begins at `(r - 1) × epochs`, even if the
+    client skipped earlier rounds or the run resumed from a checkpoint.
+    A personalization round after `rounds` starts its own schedule at epoch zero.
+    The default cosine duration and the timm schedule use this full length.
+    An explicit `T_max` sets the PyTorch cosine duration in epochs.
+
+    For example, to multiply the rate by 0.1 **after 80 rounds** of five
+    epochs each, set the milestone to 400 epochs.
+
+    ```toml
+    [trainer]
+    rounds = 100
+    epochs = 5
+    lr_scheduler = "MultiStepLR"
+    global_lr_scheduler = true
+
+    [parameters.learning_rate]
+    milestone_steps = "400ep"
+    gamma = 0.1
+    ```
+
+    `ReduceLROnPlateau` and timm's `plateau` use the last training loss of each
+    epoch. They require a local schedule because a round number cannot recover
+    the history of losses. Plato rejects these schedulers in global mode.
+    Use Plato 1.4.3 to reproduce results from the earlier scheduling behavior.
 
 !!! example "model_type"
     The repository where the machine learning model should be retrieved from. The following options are available:
@@ -179,20 +234,17 @@
     - `cnn_encoder` (for generating various encoders by extracting from CNN models such as ResNet models)
     - `general_multilayer` (for generating a multi-layer perceptron using a provided configuration)
     - `huggingface` (for [HuggingFace](https://huggingface.co/models) causal language models)
-    - `torch_hub` (for models from [PyTorch Hub](https://pytorch.org/hub/))
-    - `vit` (for Vision Transformer models from [HuggingFace](https://huggingface.co/models), [Tokens-to-Token ViT](https://github.com/yitu-opensource/T2T-ViT), and [Deep Vision Transformer](https://github.com/zhoudaquan/dvit_repo))
-    - `smolvla` (for LeRobot / SmolVLA robotics policies)
+    - `torchvision` (for models from the installed [Torchvision model library](https://docs.pytorch.org/vision/stable/models.html))
 
     The name of the model should be specified below, in `model_name`.
 
-    !!! note "Note"
-        For `vit`, please replace the `/` in model name from [https://huggingface.co/models](https://huggingface.co/models) with `@`. For example, use `google@vit-base-patch16-224-in21k` instead of `google/vit-base-patch16-224-in21k`. If you do not want to use the pretrained weights, set `parameters -> model -> pretrained` to `false`, as in the following example:
-
-        ```toml
-        [parameters]
-        [parameters.model]
-        pretrained = false
-        ```
+    !!! note "Retired legacy ViT factory"
+        The former `model_type = "vit"` factory and its `@`-encoded model names
+        are archived. See [archived research examples](../examples/archived.md)
+        for historical source and restoration. This retirement is specific to
+        Plato's old factory; generic Hugging Face and Torchvision models are
+        separate. The current `huggingface` factory serves causal language models
+        and is not a replacement image-classification ViT factory.
 
 !!! example "model_name"
     The name of the machine learning model. The following options are available:
@@ -202,11 +254,13 @@
     - `vgg_x`
     - `dcgan`
     - `multilayer`
-    - `nanochat`
-    - `smolvla`
+
+    For a CIFAR-10 FedAvg run, use `configs/CIFAR10/fedavg_resnet18.toml`.
+    The former Wide ResNet example was removed because its model had no
+    registered factory.
 
     !!! note "Note"
-        If the `model_type` above specified a model repository, supply the name of the model, such as `gpt2`, `HuggingFaceTB/SmolLM2-135M`, or `smolvla`, here.
+        If the `model_type` above specified a model repository, supply the name of the model, such as `gpt2`, `HuggingFaceTB/SmolLM2-135M`, or `Qwen/Qwen3-0.6B-Base`, here.
 
         For `resnet_x`, x = 18, 34, 50, 101, or 152; for `vgg_x`, x = 11, 13, 16, or 19.
 
@@ -214,3 +268,45 @@
     An optional tokenizer identifier to use instead of `trainer.model_name`.
 
     This is mainly useful for Hugging Face language-model workloads where the tokenizer/chat template comes from a separate repository.
+
+!!! example "model_revision"
+    The Hugging Face model revision passed to model configuration and weight
+    loaders. Use an immutable commit SHA for reproducible runs. When omitted,
+    existing configurations retain the default `main` revision. Plato disables
+    automatic Hub kernel loading when it loads causal language models so a
+    pinned run does not fetch additional kernel code.
+
+!!! example "tokenizer_revision"
+    The Hugging Face tokenizer revision. If omitted and the tokenizer repository
+    matches `model_name`, it inherits `model_revision`. A different tokenizer
+    repository defaults to `main`; set its own immutable revision explicitly.
+
+!!! example "model_dtype"
+    Hugging Face fine-tuning keeps trainable weights in `float32` so small
+    optimizer updates survive rounding. For full fine-tuning, omit this key or
+    set it to `"float32"`, even when the checkpoint uses lower precision.
+
+    With `[parameters.lora]`, the frozen base can use `"float16"`,
+    `"bfloat16"`, or `"float32"`. Omitting the key lets Transformers select
+    the checkpoint dtype. If PEFT leaves a lower-precision base parameter
+    trainable, for example an output head in `modules_to_save`, Plato logs a
+    warning and promotes the whole model to `float32` to keep layer inputs and
+    weights compatible.
+
+    For LoRA with `gradient_accumulation_steps = 1` and a base model that ships
+    16-bit weights, set `model_dtype = "float32"`. With OPT-125M in 16-bit, the
+    adapter gradients were about 16% off.
+
+!!! example "model_seed / training_seed (MLX)"
+    Optional seeds for native model construction and local training respectively.
+    Training streams are scoped by logical client, round, and epoch. Omitted seeds
+    retain legacy unseeded behavior. See [reproducibility controls](../mlx.md#reproducibility-and-training-controls).
+
+!!! example "clip_grad_norm (MLX)"
+    Optional global gradient norm limit for the default native training step.
+    Must be finite and nonnegative; omitted means no clipping. Zero is valid.
+
+Use the installed Torchvision factory in place of the retired
+[PyTorch Hub adapter](../examples/archived.md#torch-hub). The current unlearning
+recipe uses Adam for ordinary retraining. See the
+[AdaHessian entry](../examples/archived.md#adahessian) for the earlier variant.

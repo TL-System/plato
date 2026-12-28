@@ -1,108 +1,123 @@
-"""Tests for the Hermes aggregation strategy."""
+"""Tests for Hermes pruning and personalized aggregation."""
 
 import asyncio
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 import torch
+from torch import nn
 
-from plato.servers.strategies.aggregation.hermes import HermesAggregationStrategy
-from plato.servers.strategies.base import ServerContext
-
-
-class DummyTrainer:
-    def __init__(self):
-        self.model = torch.nn.Linear(2, 2)
-        self.device = torch.device("cpu")
-
-    def zeros(self, shape):
-        return torch.zeros(shape, device=self.device)
+from plato.algorithms.private_state import private_state_path
+from plato.config import Config
 
 
-class DummyAlgorithm:
-    def __init__(self, baseline):
-        self.current = {name: tensor.clone() for name, tensor in baseline.items()}
+@pytest.fixture
+def hermes(temp_config, monkeypatch):
+    directory = Path(__file__).resolve().parents[2] / "examples/personalized_fl/hermes"
+    monkeypatch.syspath_prepend(str(directory))
+    import hermes_server
 
-    def compute_weight_deltas(self, baseline_weights, weights_list):
-        return [
-            {name: weights[name] - baseline_weights[name] for name in weights.keys()}
-            for weights in weights_list
-        ]
-
-    def update_weights(self, deltas):
-        for name, delta in deltas.items():
-            self.current[name] = self.current[name] + delta
-        return {name: tensor.clone() for name, tensor in self.current.items()}
+    Config().server.do_test = False
+    server = hermes_server.Server(model=lambda: nn.Sequential(nn.Linear(2, 2)))
+    server.configure()
+    return server
 
 
-class DummyServer:
-    def __init__(self):
-        self.total_samples = 0
-        self.masks_received = []
-        self.aggregated_clients_model = {}
+def test_initial_masks_follow_convolution_and_linear_module_order(hermes):
+    import hermes_pruning
 
-    def update_client_model(self, aggregated, updates):
-        for weights, update in zip(aggregated, updates):
-            self.aggregated_clients_model[update.client_id] = weights
+    model = nn.Sequential(nn.Conv2d(1, 2, 1), nn.BatchNorm2d(2), nn.Linear(2, 3))
+    masks = hermes_pruning.make_init_mask(model)
+    assert [mask.shape for mask in masks] == [(2, 1, 1, 1), (3, 2)]
+    assert all(np.all(mask == 1) for mask in masks)
 
 
-def _build_context(baseline):
-    context = ServerContext()
-    context.trainer = DummyTrainer()
-    context.algorithm = DummyAlgorithm(baseline)
-    context.server = DummyServer()
-    context.state["prng_state"] = None
-    return context
+def test_first_personalized_model_is_sent_only_to_its_client(hermes):
+    personalized = {"0.weight": torch.ones(2, 2)}
+    hermes.update_client_model([personalized], [SimpleNamespace(client_id=1)])
+    hermes.selected_client_id = 1
+    assert hermes.customize_server_payload({}) is personalized
+    hermes.selected_client_id = 2
+    assert hermes.customize_server_payload({}) == {}
 
 
-def test_hermes_aggregation_strategy_produces_weighted_average():
-    baseline = {
-        "linear.weight": torch.zeros(2, 2),
-        "linear.bias": torch.zeros(2),
-    }
-
-    context = _build_context(baseline)
-
-    strategy = HermesAggregationStrategy()
-    strategy.setup(context)
-
-    context.server.masks_received = [
-        [np.ones((2, 2), dtype=int)],
-        [np.ones((2, 2), dtype=int)],
-    ]
-
-    weights_received = [
+def test_hermes_shares_only_surviving_weights_and_averages_bias(hermes):
+    masks = [None, [np.array([[1, 1], [0, 0]])]]
+    weights = [
+        {"0.weight": torch.ones(2, 2), "0.bias": torch.ones(2)},
         {
-            "linear.weight": torch.ones(2, 2),
-            "linear.bias": torch.ones(2),
-        },
-        {
-            "linear.weight": torch.full((2, 2), 2.0),
-            "linear.bias": torch.full((2,), 2.0),
+            "0.weight": torch.tensor([[5.0, 5.0], [0.0, 0.0]]),
+            "0.bias": torch.full((2,), 5.0),
         },
     ]
-
-    updates = [
+    hermes.updates = [
         SimpleNamespace(
-            client_id=0,
-            report=SimpleNamespace(num_samples=2),
-        ),
-        SimpleNamespace(
-            client_id=1,
-            report=SimpleNamespace(num_samples=1),
-        ),
+            client_id=index + 1,
+            report=SimpleNamespace(
+                num_samples=count,
+                accuracy=0.0,
+                processing_time=0,
+                training_time=0,
+                comm_time=0,
+            ),
+            payload=[weights[index], masks[index]],
+        )
+        for index, count in enumerate([3, 1])
     ]
-
-    context.updates = updates
-
-    aggregated = asyncio.run(
-        strategy.aggregate_weights(updates, baseline, weights_received, context)
+    asyncio.run(hermes._process_reports())
+    for client_id, local in [(1, 1.0), (2, 0.0)]:
+        hermes.selected_client_id = client_id
+        model = hermes.customize_server_payload(hermes.algorithm.extract_weights())
+        torch.testing.assert_close(
+            model["0.weight"], torch.tensor([[2.0, 2.0], [local, local]])
+        )
+        torch.testing.assert_close(model["0.bias"], torch.full((2,), 2.0))
+    torch.testing.assert_close(
+        hermes.algorithm.extract_weights()["0.weight"],
+        torch.tensor([[2.0, 2.0], [0.75, 0.75]]),
     )
 
-    expected_weight = torch.full((2, 2), 4.0 / 3.0)
-    expected_bias = torch.full((2,), 4.0 / 3.0)
 
-    assert torch.allclose(aggregated["linear.weight"], expected_weight, atol=1e-6)
-    assert torch.allclose(aggregated["linear.bias"], expected_bias, atol=1e-6)
+def test_hermes_masks_survive_training_and_return_plain_state_dicts(
+    hermes, monkeypatch, fake_datasource_cls
+):
+    import hermes_trainer
+    from hermes_processor import SendMaskProcessor
 
-    assert set(context.server.aggregated_clients_model.keys()) == {0, 1}
+    monkeypatch.setattr(
+        hermes_trainer.datasources_registry,
+        "get",
+        lambda client_id: fake_datasource_cls(),
+    )
+    Config().clients.pruning_amount = 0.25
+    Config().clients.pruning_target = 0.5
+    callback = hermes_trainer.HermesPruningCallback()
+    send = SendMaskProcessor(client_id=1)
+    model = nn.Linear(2, 4, bias=False)
+    with torch.no_grad():
+        model.weight.copy_(torch.arange(1.0, 5.0).view(4, 1).expand(4, 2))
+    trainer = SimpleNamespace(
+        model=model,
+        client_id=1,
+        device="cpu",
+        test_model=lambda *_: 1.0,
+        mask_path=private_state_path("hermes", 1, "mask"),
+    )
+
+    for should_prune, removed in [(True, 1), (True, 2), (False, 2)]:
+        callback.on_train_run_start(trainer, {})
+        assert callback.need_prune is should_prune
+        optimizer = torch.optim.SGD(model.parameters(), lr=0.1)
+        optimizer.zero_grad()
+        model(torch.ones(1, 2)).sum().backward()
+        optimizer.step()
+        callback.on_train_run_end(trainer, {})
+        weights, masks = send.process(model.state_dict())
+        assert set(weights) == {"weight"}
+        torch.testing.assert_close(weights["weight"][:removed], torch.zeros(removed, 2))
+        expected = np.ones((4, 2))
+        expected[:removed] = 0
+        np.testing.assert_array_equal(masks[0], expected)
+        assert callback.pruned_amount == 25 * removed

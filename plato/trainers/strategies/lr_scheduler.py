@@ -7,16 +7,73 @@ the composable trainer architecture.
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Callable
-from typing import Literal, Optional
+from typing import Any, Literal
 
 import torch
-import torch.nn as nn
+from timm.scheduler import PlateauLRScheduler
+from timm.scheduler.scheduler import Scheduler as TimmScheduler
 from torch.optim.lr_scheduler import LRScheduler
 
-from plato.config import Config
 from plato.trainers import lr_schedulers as lr_scheduler_registry
 from plato.trainers.strategies.base import LRSchedulerStrategy, TrainingContext
+
+
+def _past_epochs(context: TrainingContext) -> int:
+    if (
+        not context.config.get("global_lr_scheduler")
+        or context.current_round > context.config["rounds"]
+    ):
+        return 0
+    return max(context.current_round - 1, 0) * context.config["epochs"]
+
+
+def create_scheduler(
+    strategy: LRSchedulerStrategy,
+    optimizer: torch.optim.Optimizer,
+    context: TrainingContext,
+) -> Any:
+    """Position a fresh optimizer at the start of this communication round."""
+    scheduler = strategy.create_scheduler(optimizer, context)
+    offset = _past_epochs(context)
+    if isinstance(scheduler, TimmScheduler) and not isinstance(
+        scheduler, PlateauLRScheduler
+    ):
+        scheduler.step(offset)
+        return scheduler
+    if not context.config.get("global_lr_scheduler"):
+        return scheduler
+    if isinstance(
+        scheduler, (torch.optim.lr_scheduler.ReduceLROnPlateau, PlateauLRScheduler)
+    ):
+        raise ValueError(
+            "Plateau schedules need metric history and cannot use global_lr_scheduler."
+        )
+    if not isinstance(scheduler, LRScheduler):
+        raise ValueError("global_lr_scheduler requires an epoch-based scheduler.")
+    if offset:
+        # The optimizer is new, but these epochs have already been trained.
+        with warnings.catch_warnings():
+            warnings.filterwarnings(
+                "ignore", message="Detected call of .*lr_scheduler.step"
+            )
+            warnings.filterwarnings(
+                "ignore", message="The epoch parameter in .*scheduler.step"
+            )
+            if isinstance(
+                scheduler,
+                (
+                    torch.optim.lr_scheduler.SequentialLR,
+                    torch.optim.lr_scheduler.ChainedScheduler,
+                ),
+            ) or isinstance(strategy, WarmupSchedulerStrategy):
+                # Composite schedules keep state beyond the epoch index.
+                for _ in range(offset):
+                    strategy.step(scheduler, context)
+            else:
+                scheduler.step(offset)
+    return scheduler
 
 
 class DefaultLRSchedulerStrategy(LRSchedulerStrategy):
@@ -45,26 +102,27 @@ class DefaultLRSchedulerStrategy(LRSchedulerStrategy):
         self, optimizer: torch.optim.Optimizer, context: TrainingContext
     ) -> LRScheduler | None:
         """Create scheduler using registry or custom function."""
-        if self.scheduler_fn is None:
-            # Use framework's registry
-            # Check if scheduler is configured
-            if "lr_scheduler" not in context.config:
-                return None
-            train_loader = context.state.get("train_loader")
-            if train_loader is None:
-                iterations_per_epoch = 0
-            else:
-                try:
-                    iterations_per_epoch = len(train_loader)
-                except TypeError:
-                    iterations_per_epoch = 0
-
-            if iterations_per_epoch <= 0:
-                iterations_per_epoch = 1
-
-            return lr_scheduler_registry.get(optimizer, iterations_per_epoch)
-        else:
+        if self.scheduler_fn is not None:
             return self.scheduler_fn(optimizer)
+        if "lr_scheduler" not in context.config:
+            return None
+        return lr_scheduler_registry.get(
+            optimizer,
+            lr_scheduler=context.config["lr_scheduler"],
+            trainer_config=context.config,
+        )
+
+    def step(self, scheduler: LRScheduler | None, context: TrainingContext) -> None:
+        """Advance once after a completed epoch."""
+        if isinstance(scheduler, TimmScheduler):
+            scheduler.step(
+                _past_epochs(context) + context.current_epoch,
+                metric=context.state.get("last_loss"),
+            )
+        elif isinstance(scheduler, torch.optim.lr_scheduler.ReduceLROnPlateau):
+            scheduler.step(context.state["last_loss"])
+        else:
+            super().step(scheduler, context)
 
 
 class NoSchedulerStrategy(LRSchedulerStrategy):
@@ -182,7 +240,7 @@ class CosineAnnealingLRSchedulerStrategy(LRSchedulerStrategy):
     Cosine annealing learning rate scheduler.
 
     Args:
-        T_max: Maximum number of iterations
+        T_max: Maximum number of epochs
         eta_min: Minimum learning rate
         last_epoch: The index of last epoch
 
@@ -214,7 +272,7 @@ class CosineAnnealingWarmRestartsSchedulerStrategy(LRSchedulerStrategy):
     Cosine annealing with warm restarts (SGDR) learning rate scheduler.
 
     Args:
-        T_0: Number of iterations for the first restart
+        T_0: Number of epochs for the first restart
         T_mult: Factor to increase T_i after each restart
         eta_min: Minimum learning rate
         last_epoch: The index of last epoch
@@ -340,7 +398,7 @@ class LinearLRSchedulerStrategy(LRSchedulerStrategy):
     Args:
         start_factor: Multiplicative factor at the start
         end_factor: Multiplicative factor at the end
-        total_iters: Number of iterations to reach end_factor
+        total_iters: Number of epochs to reach end_factor
         last_epoch: The index of last epoch
 
     Example:
@@ -383,7 +441,7 @@ class PolynomialLRSchedulerStrategy(LRSchedulerStrategy):
     Polynomial learning rate scheduler.
 
     Args:
-        total_iters: Number of iterations to reach minimum learning rate
+        total_iters: Number of epochs to reach minimum learning rate
         power: Power of the polynomial
         last_epoch: The index of last epoch
 
@@ -508,127 +566,22 @@ class WarmupSchedulerStrategy(LRSchedulerStrategy):
             self.base_scheduler.teardown(context)
 
 
-class TimmLRSchedulerStrategy(LRSchedulerStrategy):
-    """
-    LR Scheduler strategy for timm (PyTorch Image Models) schedulers.
-
-    This strategy handles timm schedulers that require step_update() calls
-    during training steps, in addition to epoch-level step() calls. This is
-    necessary for schedulers like CosineLRScheduler that update learning rate
-    per iteration rather than per epoch.
-
-    The strategy tracks the number of updates (training steps) and calls
-    step_update() after each batch, while also calling step() at the end
-    of each epoch.
-
-    Args:
-        None
-
-    Example:
-        >>> strategy = TimmLRSchedulerStrategy()
-        >>> trainer = TrainerWithTimmScheduler(
-        ...     lr_scheduler_strategy=strategy
-        ... )
-
-    Note:
-        This strategy requires the LR scheduler to be configured in the
-        config file. It uses the plato.trainers.lr_schedulers registry
-        to create the scheduler.
-    """
-
-    def __init__(self):
-        """Initialize timm scheduler strategy."""
-        super().__init__()
-        self.num_updates = 0
-        self.past_epochs = 0
+class TimmLRSchedulerStrategy(DefaultLRSchedulerStrategy):
+    """Use the shared epoch schedule and track timm optimizer callbacks."""
 
     def create_scheduler(
         self, optimizer: torch.optim.Optimizer, context: TrainingContext
     ) -> LRScheduler | None:
-        """
-        Create timm scheduler using configuration.
-
-        Args:
-            optimizer: The optimizer to schedule
-            context: Training context
-
-        Returns:
-            LR scheduler instance from timm, or None if not configured
-        """
-        # Import locally to avoid dependency if not used
-        from plato.trainers import lr_schedulers
-
-        train_loader = context.state.get("train_loader")
-        if train_loader is None:
-            return None
-
-        config = context.config
-        if "lr_scheduler" not in config:
-            return None
-
-        scheduler = lr_schedulers.get(optimizer, len(train_loader))
-
-        # Initialize for global lr scheduler if needed
-        if config.get("global_lr_scheduler", False):
-            past_epochs = (context.current_round - 1) * config.get("epochs", 1)
-            self.past_epochs = past_epochs
-            if scheduler is not None:
-                scheduler.step(past_epochs)
-                scheduler.step_update(past_epochs * len(train_loader))
-
-        return scheduler
-
-    def step(
-        self,
-        scheduler: LRScheduler | None,
-        context: TrainingContext,
-    ) -> None:
-        """
-        Perform epoch-level scheduler step for timm.
-
-        Args:
-            scheduler: The timm scheduler
-            context: Training context
-        """
-        if scheduler is not None:
-            config = context.config
-            if config.get("global_lr_scheduler", False):
-                scheduler.step(self.past_epochs + context.current_epoch + 1)
-            else:
-                scheduler.step(context.current_epoch + 1)
+        """Count completed updates independently of the epoch schedule."""
+        updates = context.state.get("optimizer_updates_per_epoch", 0)
+        self.num_updates = _past_epochs(context) * updates
+        return super().create_scheduler(optimizer, context)
 
     def on_epoch_start(self, scheduler, context: TrainingContext) -> None:
-        """
-        Called at epoch start to initialize num_updates.
-
-        This method should be called at the beginning of each epoch
-        to properly track the number of training steps.
-
-        Args:
-            scheduler: The scheduler (unused in this method)
-            context: Training context
-        """
-        train_loader = context.state.get("train_loader")
-        if train_loader is None:
-            return
-
-        self.num_updates = context.current_epoch * len(train_loader)
-
-        config = context.config
-        if config.get("global_lr_scheduler", False):
-            self.num_updates += self.past_epochs * len(train_loader)
+        """Keep the actual optimizer update count across epoch boundaries."""
 
     def on_step(self, scheduler, context: TrainingContext) -> None:
-        """
-        Called after each training step to update timm scheduler.
-
-        This method should be called after each optimizer.step() to
-        update the learning rate on a per-iteration basis.
-
-        Args:
-            scheduler: The timm scheduler
-            context: Training context
-        """
+        """Notify timm of optimizer updates. Epoch schedules retain their rate."""
         self.num_updates += 1
-        if scheduler is not None:
+        if isinstance(scheduler, TimmScheduler):
             scheduler.step_update(num_updates=self.num_updates)

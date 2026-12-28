@@ -23,8 +23,10 @@ alpha = 1
 [server]
 address = "127.0.0.1"
 port = 8000
-synchronous = true
+synchronous = false
 simulate_wall_time = true
+minimum_clients_aggregated = 10
+staleness_bound = 10
 
 [data]
 

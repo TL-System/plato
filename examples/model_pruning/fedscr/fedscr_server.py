@@ -8,9 +8,10 @@ from typing import TYPE_CHECKING, Dict, Optional, cast
 
 import numpy as np
 
-from plato.algorithms import fedavg as fedavg_algorithm
+from plato.algorithms.private_state import private_state_path
 from plato.config import Config
 from plato.servers import fedavg
+from plato.servers.strategies.aggregation import FedAvgDeltaPayloadStrategy
 
 if TYPE_CHECKING:
     from .fedscr_trainer import Trainer as FedSCRTrainer
@@ -28,6 +29,7 @@ class Server(fedavg.Server):
             algorithm=algorithm,
             trainer=trainer,
             callbacks=callbacks,
+            aggregation_strategy=FedAvgDeltaPayloadStrategy(),
         )
 
         # Loss variances for each communication round used by the adaptive algorithm
@@ -75,19 +77,6 @@ class Server(fedavg.Server):
                 (1 / (1 + (np.exp(-sigmoid)))) * self.orig_threshold
             )
 
-    # pylint: disable=unused-argument
-    async def aggregate_weights(self, updates, baseline_weights, weights_received):
-        """Aggregates the reported weight updates from the selected clients."""
-        deltas = await self.aggregate_deltas(updates, weights_received)
-        algorithm = cast(
-            Optional[fedavg_algorithm.Algorithm],
-            self.algorithm,
-        )
-        if algorithm is None:
-            raise RuntimeError("FedSCR requires a FedAvg-style algorithm.")
-        updated_weights = algorithm.update_weights(deltas)
-        return updated_weights
-
     def weights_aggregated(self, updates):
         """Extracts required information from client reports after aggregating weights."""
         trainer = cast(Optional["FedSCRTrainer"], self.trainer)
@@ -110,11 +99,8 @@ class Server(fedavg.Server):
 
     def server_will_close(self) -> None:
         """Method called at the start of closing the server."""
-        model_name = Config().trainer.model_name
-        checkpoint_path = Config().params["checkpoint_path"]
-
         # Delete files created by the clients.
         for client_id in range(1, self.total_clients + 1):
-            acc_grad_file = f"{checkpoint_path}/{model_name}_client{client_id}_grad.pth"
+            acc_grad_file = private_state_path("fedscr", client_id, "grad")
             if os.path.exists(acc_grad_file):
                 os.remove(acc_grad_file)

@@ -1,5 +1,5 @@
 """
-Lifecycle-oriented tests covering base, composable, split-learning, and MPC clients.
+Lifecycle-oriented tests covering base, composable and split-learning clients.
 """
 
 from __future__ import annotations
@@ -8,17 +8,13 @@ import asyncio
 import pickle
 from types import SimpleNamespace
 from typing import cast
-from unittest.mock import AsyncMock
 
 import pytest
 import torch
 
 from plato.callbacks.client import LogProgressCallback
-from plato.clients import base, mpc, split_learning
-from plato.clients.strategies.defaults import DefaultTrainingStrategy
-from plato.clients.strategies.mpc import MPCTrainingStrategy
+from plato.clients import base, split_learning
 from plato.config import Config
-from plato.mpc.round_store import RoundInfoStore
 from tests.test_utils.fakes import (
     IdentityLifecycleStrategy,
     InMemoryReportingStrategy,
@@ -143,6 +139,26 @@ def dummy_client(
         communication_strategy=fake_communication_strategy,
     )
     return client, payload_strategy, training_strategy
+
+
+def test_simulated_server_payload_limit_precedes_deserialization(
+    dummy_client, tmp_path, monkeypatch
+):
+    from plato.clients import composable
+
+    client, _, _ = dummy_client
+    Config().server.max_payload_bytes = 32
+    payload = tmp_path / "oversized.pkl"
+    payload.write_bytes(b"x" * 33)
+    monkeypatch.setattr(
+        composable, "load_pickle", lambda data: pytest.fail("parsed oversized file")
+    )
+    with pytest.raises(ValueError, match="Simulated server payload exceeds byte limit"):
+        asyncio.run(client._payload_to_arrive({
+            "id": client.client_id, "current_round": 1,
+            "payload_filename": str(payload),
+        }))
+    assert client.server_payload is None
 
 
 def test_base_client_lifecycle_sets_attributes(
@@ -337,62 +353,3 @@ def test_split_learning_client_state_management(temp_config):
         instance = getattr(Config, "_instance", None)
         if instance is not None:
             instance.clients = original_clients
-
-
-def test_mpc_client_round_store_configuration(temp_config, tmp_path):
-    original_clients = Config.clients
-    clients_dict = dict(original_clients._asdict())
-    clients_dict["outbound_processors"] = ["mpc_model_encrypt_aes"]
-    new_clients = Config.namedtuple_from_dict(clients_dict)
-    Config.clients = new_clients
-    instance = getattr(Config, "_instance", None)
-    if instance is not None:
-        instance.clients = new_clients
-
-    original_mpc_path = Config.params.get("mpc_data_path")
-    Config.params["mpc_data_path"] = str(tmp_path / "mpc_data")
-
-    try:
-        client = mpc.Client(debug_artifacts=True)
-        assert client._context.round_store is client.round_store
-        assert client._context.debug_artifacts is True
-
-        processor_kwargs = client.lifecycle_strategy._build_processor_kwargs(
-            client._context
-        )
-        encrypt_settings = processor_kwargs["mpc_model_encrypt_aes"]
-        assert encrypt_settings["client_id"] == client.client_id
-        assert encrypt_settings["round_store"] is client.round_store
-        assert encrypt_settings["debug_artifacts"] is True
-    finally:
-        Config.clients = original_clients
-        instance = getattr(Config, "_instance", None)
-        if instance is not None:
-            instance.clients = original_clients
-        if original_mpc_path is None:
-            Config.params.pop("mpc_data_path", None)
-        else:
-            Config.params["mpc_data_path"] = original_mpc_path
-
-
-def test_mpc_training_strategy_records_samples(temp_config, monkeypatch):
-    class DummyRoundStore:
-        def __init__(self):
-            self.calls: list[tuple[int, int]] = []
-
-        def record_client_samples(self, client_id: int, num_samples: int) -> None:
-            self.calls.append((client_id, num_samples))
-
-    round_store = DummyRoundStore()
-    strategy = MPCTrainingStrategy(cast(RoundInfoStore, round_store))
-    context = SimpleNamespace(client_id=7)
-
-    async_mock = AsyncMock(
-        return_value=(SimpleNamespace(num_samples=11), {"weights": torch.ones(1)})
-    )
-    monkeypatch.setattr(DefaultTrainingStrategy, "train", async_mock)
-
-    report, payload = asyncio.run(strategy.train(context))
-    assert report.num_samples == 11
-    assert round_store.calls == [(7, 11)]
-    assert payload == {"weights": torch.ones(1)}

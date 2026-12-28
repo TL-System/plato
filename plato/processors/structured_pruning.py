@@ -37,19 +37,22 @@ class Processor(model.Processor):
             )
         self.model = trainer.model
 
-        for _, module in self.model.named_modules():
-            if isinstance(module, torch.nn.Conv2d) or isinstance(
-                module, torch.nn.Linear
-            ):
-                if self.pruning_method == "ln":
-                    prune.ln_structured(
-                        module, "weight", self.amount, n=self.norm, dim=self.dim
-                    )
-                elif self.pruning_method == "random":
-                    prune.random_structured(module, "weight", self.amount, dim=self.dim)
-                prune.remove(module, "weight")
-
-        output = self.model.cpu().state_dict()
+        output = data.copy()
+        names = self._payload_names(self.model, data)
+        for module in self.model.modules():
+            if not isinstance(module, (torch.nn.Conv2d, torch.nn.Linear)):
+                continue
+            key = names.get(module.weight)
+            if key is None:
+                continue
+            if self.pruning_method == "ln":
+                prune.ln_structured(
+                    module, "weight", self.amount, n=self.norm, dim=self.dim
+                )
+            elif self.pruning_method == "random":
+                prune.random_structured(module, "weight", self.amount, dim=self.dim)
+            prune.remove(module, "weight")
+            output[key] = module.weight.detach().cpu()
 
         if self.client_id is None:
             logging.info("[Server #%d] Structured pruning applied.", self.server_id)
