@@ -141,6 +141,7 @@ Defining `aggregate_deltas` or `aggregate_weights` on a FedAvg server subclass
 raises `TypeError` at startup. Move the method to a `FedAvgAggregationStrategy`
 subclass and pass an instance as `aggregation_strategy` to the server constructor.
 Use the new `context` argument to access the trainer, algorithm or server.
+Overrides of `_should_prefer_weight_aggregation` no longer have any effect.
 
 - Implement `async def aggregate_deltas(self, updates, deltas_received, context)`
   to combine differences from the current model. The server applies the result
