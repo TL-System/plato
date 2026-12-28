@@ -31,7 +31,6 @@ from collections import OrderedDict
 from collections.abc import Callable
 from typing import Any, List, Optional, Union, cast
 
-import numpy as np
 import torch
 import torch.nn as nn
 
@@ -46,6 +45,7 @@ from plato.evaluators.runner import (
     run_configured_evaluation,
 )
 from plato.models import registry as models_registry
+from plato.samplers.sampler_utils import shuffle_for_round
 from plato.serialization.safetensor import deserialize_tree, serialize_tree
 from plato.trainers import base, tracking
 from plato.trainers.strategies.base import (
@@ -452,21 +452,6 @@ class ComposableTrainer(base.Trainer):
         torch.save(state, path + ".tmp")
         os.replace(path + ".tmp", path)
 
-    def _shuffle_for_round(self) -> None:
-        """Give each round its own data order.
-
-        Samplers restart from one seed in every round. A client that stops after
-        a number of steps would never reach the end of its data.
-        """
-        sampler = getattr(self.train_loader, "sampler", None)
-        if hasattr(sampler, "generator"):
-            generator = sampler.generator or torch.Generator()
-            seeds = np.random.SeedSequence(
-                [generator.initial_seed(), max(self.current_round, 0)]
-            )
-            generator.manual_seed(int(seeds.generate_state(1)[0]))
-            sampler.generator = generator
-
     def _finish_optimizer_step(self, config) -> None:
         """Count one completed update. Schedules in steps advance here."""
         self.context.state["local_optimizer_steps"] += 1
@@ -623,8 +608,11 @@ class ComposableTrainer(base.Trainer):
         )
         local_steps = config.get("local_steps_per_round")
         self.context.state["local_optimizer_steps"] = 0
-        if local_steps:
-            self._shuffle_for_round()
+        shuffle_for_round(
+            getattr(self.train_loader, "sampler", None),
+            self.current_round,
+            self.current_global_round,
+        )
 
         # Store train_loader in context for potential use by strategies
         self.context.state["train_loader"] = self.train_loader

@@ -34,6 +34,7 @@ from plato.callbacks.trainer import LogProgressCallback
 from plato.config import Config
 from plato.datasources import registry as datasources_registry
 from plato.models import registry as models_registry
+from plato.samplers.sampler_utils import shuffle_for_round
 from plato.serialization.safetensor import deserialize_tree, serialize_tree
 from plato.trainers import base, tracking
 
@@ -659,7 +660,13 @@ class DefaultMLXDataLoaderStrategy(MLXDataLoaderStrategy):
         batch_size: int,
         context: MLXTrainingContext,
     ) -> Iterable[tuple[Any, Any]]:
-        indices = self._resolve_indices(trainset, sampler)
+        order = sampler.get() if hasattr(sampler, "get") else sampler
+        # A PyTorch sampler draws a new order for each epoch.
+        indices = (
+            order
+            if hasattr(order, "generator")
+            else self._resolve_indices(trainset, order)
+        )
         shuffle = self.shuffle
         if sampler is not None and not isinstance(sampler, Sequence):
             shuffle = False
@@ -772,7 +779,7 @@ class SimpleDataLoader(Iterable[tuple[Any, Any]]):
         drop_last: bool = False,
     ):
         self.dataset = dataset
-        self.indices = list(indices)
+        self.indices = indices
         self.batch_size = batch_size
         self.shuffle = shuffle
         self.drop_last = drop_last
@@ -1095,6 +1102,11 @@ class ComposableMLXTrainer(base.Trainer):
 
         self.train_loader = self.data_loader_strategy.create_train_loader(
             trainset, sampler, batch_size, self.context
+        )
+        shuffle_for_round(
+            getattr(self.train_loader, "indices", None),
+            self.current_round,
+            self.current_global_round,
         )
         self.context.state["train_loader"] = self.train_loader
 

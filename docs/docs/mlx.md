@@ -65,6 +65,9 @@ Keep data partitioning and server selection seeds fixed as well when replaying
 an experiment. Replay assumes the same environment; CPU and Metal comparisons
 use numerical tolerances rather than a bitwise guarantee.
 
+The order of the training samples follows `data.random_seed` and the round, as in
+PyTorch training, and changes in every epoch. It does not need `training_seed`.
+
 Omitting either seed preserves that operation's legacy unseeded behavior.
 Clipping is also off unless requested: `clip_grad_norm` applies global gradient
 norm clipping before the optimizer update. Its value must be finite and

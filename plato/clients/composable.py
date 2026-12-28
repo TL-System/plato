@@ -375,6 +375,7 @@ class ComposableClient:
         if new_run and self.context.trainer is not None:
             self._forget_previous_run()
         self.context.current_round = response["current_round"]
+        self.context.current_global_round = response.get("current_global_round", 0)
         self.context.client_id = response["id"]
         self._sync_owner_from_context(("current_round", "client_id"))
 

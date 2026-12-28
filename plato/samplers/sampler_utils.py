@@ -5,6 +5,18 @@ Utility functions that samples local datasets
 import numpy as np
 
 
+def shuffle_for_round(sampler, *rounds: int) -> None:
+    """Give each round its own data order.
+
+    Plato samplers restart from one seed whenever they are asked for a PyTorch
+    sampler. It already holds the client's samples, so only their order changes.
+    """
+    generator = getattr(sampler, "generator", None)
+    if generator is not None:
+        seeds = np.random.SeedSequence([generator.initial_seed(), *rounds])
+        generator.manual_seed(int(seeds.generate_state(1)[0]))
+
+
 def extend_indices(indices, required_total_size):
     """Extend the indices to obtain the required total size
     by duplicating the indices"""

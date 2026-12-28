@@ -359,6 +359,7 @@ class DefaultTrainingStrategy(TrainingStrategy):
 
         if hasattr(context.trainer, "current_round"):
             context.trainer.current_round = context.current_round
+            context.trainer.current_global_round = context.current_global_round
         training_time = await asyncio.to_thread(
             context.trainer.train, context.trainset, context.sampler
         )

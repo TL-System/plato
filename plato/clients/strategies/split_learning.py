@@ -15,6 +15,7 @@ from typing import Any, Dict, Tuple
 
 from plato.clients.strategies.base import ClientContext, TrainingStrategy
 from plato.config import Config
+from plato.samplers.sampler_utils import shuffle_for_round
 from plato.utils import fonts
 
 
@@ -64,35 +65,22 @@ class SplitLearningTrainingStrategy(TrainingStrategy):
         return context.state.setdefault(self._STATE_KEY, {})
 
     def _load_context(self, context: ClientContext, state: dict[str, Any]) -> None:
-        """Restore model weights and samplers for the current client."""
-        client_id = context.client_id
-        contexts = state["contexts"]
-
-        if client_id in contexts:
-            weights, sampler = contexts[client_id]
-            context.algorithm.load_weights(weights)
-            state["static_sampler"] = sampler
-            return
-
+        """Restore the client's weights and give this turn its own data order."""
         if state["original_weights"] is None:
             state["original_weights"] = context.algorithm.extract_weights()
 
-        context.algorithm.load_weights(state["original_weights"])
+        weights = state["contexts"].get(context.client_id, state["original_weights"])
+        context.algorithm.load_weights(weights)
 
         sampler = getattr(context, "sampler", None)
         if sampler is not None and hasattr(sampler, "get"):
-            state["static_sampler"] = sampler.get()
-        else:
-            state["static_sampler"] = sampler
+            sampler = sampler.get()
+        shuffle_for_round(sampler, context.current_round)
+        state["static_sampler"] = sampler
 
     def _save_context(self, context: ClientContext, state: dict[str, Any]) -> None:
-        """Persist model weights and sampler for the current client."""
-        sampler = state["static_sampler"]
-        contexts = state["contexts"]
-        contexts[context.client_id] = (
-            context.algorithm.extract_weights(),
-            sampler,
-        )
+        """Persist model weights for the current client."""
+        state["contexts"][context.client_id] = context.algorithm.extract_weights()
 
     def _extract_features(
         self, context: ClientContext, state: dict[str, Any]

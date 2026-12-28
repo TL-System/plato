@@ -180,6 +180,12 @@
     Independent draws can still overlap. To reproduce the previous sampling
     behavior, use Plato 1.4.3.
 
+    Each round reads a client's samples in a new order. The order depends only on
+    this seed, the client and the round, so repeated and resumed runs use the same
+    orders. In split learning, each turn of a client has its own order. Private
+    training (`trainer.type = "diff_privacy"`) draws random batches instead. Test
+    samples keep one order.
+
 !!! example "partition_size"
     The number of samples in each client's dataset.
 
