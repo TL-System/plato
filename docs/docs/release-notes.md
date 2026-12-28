@@ -10,6 +10,15 @@ results come first.
     file, so also install the package versions you used at the time. Do not mix
     accuracy from 1.4.3 and from 2.0.0 in one comparison.
 
+## Changes since 2.0.0
+
+These changes are in the `main` branch, but not in the 2.0.0 release.
+
+- The FedAvg examples in `configs/MNIST/` send full updates, without pruning.
+- Plato stops at startup if `clients.per_round` is larger than
+  `clients.total_clients` or below 1.
+- Plato warns at startup about a setting that looks misspelled.
+
 ## Results that change
 
 The second column describes 1.4.3. Methods added after 1.4.3 are not listed.
