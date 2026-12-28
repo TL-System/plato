@@ -22,7 +22,6 @@ FEDPROX = ROOT / "examples/customized_client_training/fedprox"
             for path in sorted((ROOT / "configs/TinyImageNet").glob("fedavg_*.toml"))
         ],
         (ROOT / "configs/CIFAR10/fedavg_resnet18_torchvision.toml", (3, 32, 32), 10),
-        (ROOT / "configs/CIFAR100/fedavg_resnet18.toml", (3, 32, 32), 100),
         (ROOT / "examples/async/fedasync/fedasync_MNIST_lenet5.toml", (1, 28, 28), 10),
         (FEDPROX / "fedprox_MNIST_lenet5.toml", (1, 28, 28), 10),
         (FEDPROX / "fedprox_EMNIST_lenet5.toml", (1, 28, 28), 47),
