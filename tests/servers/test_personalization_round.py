@@ -1,0 +1,263 @@
+"""Every client takes part in the round after the regular ones."""
+
+import asyncio
+from collections import Counter, deque
+from types import SimpleNamespace
+from typing import Any
+from unittest.mock import AsyncMock
+
+import pytest
+
+from plato.config import Config
+from tests.servers.test_runtime_review_regressions import _complete, _report
+
+EVERYONE = list(range(1, 11))
+
+
+class Run:
+    """Drive the real round logic; only sockets, training and files are replaced."""
+
+    def __init__(self, server_type=None, workers=2, **server_settings):
+        from plato.servers import base, fedavg_personalized
+
+        Config().clients.total_clients = 10
+        Config().clients.per_round = 2
+        Config().trainer.rounds = 2
+        Config().server.random_seed = 5
+        for name, value in server_settings.items():
+            setattr(Config().server, name, value)
+        server: Any = (server_type or fedavg_personalized.Server)()
+        self.server = server
+        base.Server.configure(server)
+        server.comm_simulation = False
+        server.algorithm = SimpleNamespace(extract_weights=lambda: {"w": 0})
+        server.sio = SimpleNamespace(emit=AsyncMock(), disconnect=AsyncMock())
+        server.save_to_checkpoint = lambda: None
+        server._send = self._send
+        server._process_reports = self._aggregate
+        server._close = self._close
+        self.workers = [f"worker{i}" for i in range(1, workers + 1)]
+        self.sent = deque()
+        self.assigned = {}
+        self.aggregated = []
+        self.closed = False
+
+    async def _send(self, sid, payload, client_id):
+        self.sent.append((sid, client_id))
+        self.assigned.setdefault(self.server.current_round, []).append((sid, client_id))
+
+    async def _aggregate(self):
+        self.aggregated.append(sorted(u.client_id for u in self.server.updates))
+
+    async def _close(self):
+        self.closed = self.server._closing = True
+
+    async def register(self):
+        for client_id, sid in enumerate(self.workers, start=1):
+            await self.server.register_client(sid, client_id)
+
+    async def finish(self, until=None, duration=lambda client_id: client_id):
+        """Answer assignments in order until the run ends or nothing is left."""
+        while self.sent and self.server.current_round != until:
+            sid, client_id = self.sent.popleft()
+            await _complete(
+                self.server, sid, client_id, _report(client_id, duration(client_id))
+            )
+
+    def clients(self, current_round):
+        return [client_id for _, client_id in self.assigned[current_round]]
+
+
+@pytest.mark.parametrize("max_concurrency", [2, 1, None])
+@pytest.mark.parametrize("simulate_wall_time", [True, False])
+def test_local_workers_are_reused_until_every_client_is_personalized(
+    temp_config, max_concurrency, simulate_wall_time
+):
+    from plato.servers import fedavg
+
+    if max_concurrency is not None:
+        Config().trainer.max_concurrency = max_concurrency
+    workers = max_concurrency or 2
+
+    async def scenario():
+        settings = {"simulate_wall_time": simulate_wall_time}
+        plain = Run(fedavg.Server, workers, **settings)
+        run = Run(workers=workers, **settings)
+        for each in (plain, run):
+            await each.register()
+            await each.finish()
+            assert each.closed
+
+        assert [run.assigned[i] for i in (1, 2)] == [plain.assigned[i] for i in (1, 2)]
+        assert run.aggregated[:2] == plain.aggregated
+        assert sorted(run.clients(3)) == run.aggregated[2] == EVERYONE
+        assert {sid for sid, _ in run.assigned[3]} == set(run.workers)
+        assert list(run.assigned) == [1, 2, 3]
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("gpus", [2, 3])
+@pytest.mark.parametrize("max_concurrency", [1, None])
+def test_several_gpus_share_the_personalization_round(
+    monkeypatch, temp_config, gpus, max_concurrency
+):
+    if max_concurrency is not None:
+        Config().trainer.max_concurrency = max_concurrency
+    monkeypatch.setattr(Config, "gpu_count", staticmethod(lambda: gpus))
+
+    async def scenario():
+        run = Run()
+        await run.register()
+        await run.finish()
+        assert run.closed
+        assert run.aggregated[2] == EVERYONE
+
+    asyncio.run(scenario())
+
+
+def test_resumed_run_personalizes_once_with_the_usual_number_of_workers(temp_config):
+    Config().trainer.max_concurrency = 2
+
+    async def scenario():
+        run = Run()
+        run.server.current_round = 2
+        run.server.resumed_session = True
+        await run.register()
+        await run.finish()
+        assert run.closed
+        assert run.aggregated == [EVERYONE]
+        assert list(run.assigned) == [3]
+
+    asyncio.run(scenario())
+
+
+def test_every_connected_device_is_personalized_and_a_lost_one_is_left_out(
+    temp_config,
+):
+    async def scenario():
+        run = Run(workers=6, disable_clients=True)
+        await run.register()
+        await run.finish(until=3)
+        assert sorted(run.clients(3)) == [1, 2, 3, 4, 5, 6]
+        await run.server._client_disconnected("worker4")
+        run.sent.remove(("worker4", 4))
+        await run.finish()
+        assert run.closed
+        assert run.aggregated[2] == [1, 2, 3, 5, 6]
+
+    asyncio.run(scenario())
+
+
+def test_worker_lost_during_personalization_gives_its_client_to_another(temp_config):
+    Config().trainer.max_concurrency = 2
+    Config.general = SimpleNamespace(debug=False)
+
+    async def scenario():
+        run = Run()
+        await run.register()
+        await run.finish(until=3)
+        sid, client_id = run.sent.popleft()
+        await run.server._client_disconnected(sid)
+        await run.finish()
+        assert run.closed
+        assert run.aggregated[2] == EVERYONE
+        assert Counter(run.clients(3))[client_id] == 2
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("max_concurrency", [2, None])
+def test_simulated_asynchronous_run_drops_late_regular_updates(
+    temp_config, max_concurrency
+):
+    if max_concurrency is not None:
+        Config().trainer.max_concurrency = max_concurrency
+
+    async def scenario():
+        run = Run(
+            synchronous=False,
+            simulate_wall_time=True,
+            minimum_clients_aggregated=1,
+            staleness_bound=10,
+        )
+        await run.register()
+        await run.finish(until=3)
+        assert not run.server.reported_clients
+        assert not run.server._queued_payload_bytes
+        await run.finish()
+        assert run.closed
+        assert [len(clients) for clients in run.aggregated] == [1, 1, 10]
+        assert sorted(run.clients(3)) == run.aggregated[2] == EVERYONE
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("configured", [None, 700])
+def test_personalization_round_can_hold_an_update_from_every_client(
+    temp_config, configured
+):
+    Config().trainer.max_concurrency = 2
+    settings = {"max_payload_bytes": 1024**3, "max_report_bytes": 1024}
+    if configured is not None:
+        settings = {"max_buffered_bytes": configured * 1024**2}
+
+    async def scenario():
+        run = Run(**settings)
+        held = run.server.transport_limits
+        await run.register()
+        await run.finish(until=3)
+        limit = run.server.transport_limits.max_buffered_bytes
+        if configured is None:
+            assert held.max_buffered_bytes == 2 * (1024**3 + 1024)
+            assert limit == 10 * (1024**3 + 1024)
+        else:
+            assert limit == held.max_buffered_bytes == configured * 1024**2
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("synchronous,share", [(True, 50), (False, 100)])
+def test_all_clients_share_the_simulated_uplink(temp_config, synchronous, share):
+    Config().trainer.max_concurrency = 2
+
+    async def scenario():
+        run = Run(
+            synchronous=synchronous,
+            simulate_wall_time=True,
+            minimum_clients_aggregated=1,
+        )
+        assert run.server.uplink_bandwidth == share
+        await run.register()
+        await run.finish(until=3)
+        assert run.server.uplink_bandwidth == 10
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("max_concurrency", [2, None])
+def test_asynchronous_run_on_the_real_clock_hears_from_every_client_once(
+    temp_config, max_concurrency
+):
+    if max_concurrency is not None:
+        Config().trainer.max_concurrency = max_concurrency
+
+    async def scenario():
+        run = Run(synchronous=False, minimum_clients_aggregated=1, staleness_bound=10)
+        await run.register()
+        slow = run.sent.popleft()
+        for _ in range(2):
+            sid, client_id = run.sent.popleft()
+            await _complete(run.server, sid, client_id)
+            await run.server._periodic_task()
+        assert run.server.current_round == 3
+        # A client that is still busy with a regular round is not selected again.
+        assert slow[1] not in run.server.selected_clients
+        await _complete(run.server, *slow)
+        await run.server._periodic_task()
+        assert not run.closed
+        await run.finish()
+        assert run.closed
+        assert run.aggregated[2] == EVERYONE
+
+    asyncio.run(scenario())

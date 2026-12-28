@@ -18,6 +18,8 @@
     `server.disable_clients = true`, the first round waits for this many
     registered devices. Later rounds can use fewer after a disconnect.
 
+    The final round of the `fedavg_personalized` server selects every client.
+
 !!! example "do_test"
     Whether or not the clients compute test accuracies locally using local testsets. Computing test accuracies locally may be useful in certain cases, such as personalized federated learning.
 

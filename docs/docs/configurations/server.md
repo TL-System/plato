@@ -7,7 +7,7 @@
     - `fedavg_he` aggregates encrypted model updates with the public CKKS context. Set `server.do_test = false`, `clients.do_test = true` and enable the client processors `model_decrypt` (inbound) and `model_encrypt` (outbound). Follow the [key setup instructions](../examples/algorithms/2. Homomorphic Encryption.md) before starting.
     - `fedavg_personalized` a Federated Averaging server that supports all-purpose personalized federated learning by controlling when and which group of clients are to perform local personalization.
     - `split_learning` trains the server layers on one client's features at a time. Set `clients.per_round = 1`. Each client sends its activations and labels to the server. When the client sends weights, the server uses `update_weights_before_cut` to merge all parameters and buffers through the cut layer, tests the assembled model and advances to the next client.
-    - `fedavg_personalized` a personalized federated learning server that starts from a number of regular rounds of federated learning. In these regular rounds, only a subset of the total clients can be selected to perform the local update (the ratio of which is a configuration setting). After all regular rounds are completed, it starts a final round of personalization, where a selected subset of clients perform local training using their local dataset.
+    - `fedavg_personalized` a personalized federated learning server that starts from a number of regular rounds of federated learning. In these regular rounds, only a subset of the total clients can be selected to perform the local update (the ratio of which is a configuration setting). After all regular rounds are completed, it starts one final round of personalization, where every client performs local training using its local dataset. An asynchronous run waits for every client in this round. With `simulate_wall_time = true`, it drops updates from regular rounds that have not been aggregated yet. On the real clock, a client that is still busy with a regular round is not personalized, and its late update is averaged with the others.
     - `pfedgraph` a personalized federated learning server that aggregates models using an inferred collaboration graph and sends per-client aggregated weights.
 
 !!! example "address"
@@ -78,7 +78,8 @@
     the number of updates the server can hold times
     `max_payload_bytes + max_report_bytes`, and at least 1 GiB. This number is
     `clients.per_round`, or a silo's share of it on an edge server, or
-    `algorithm.total_silos` on the central server of a cross-silo run.
+    `algorithm.total_silos` on the central server of a cross-silo run. In the final
+    personalization round, it is `clients.total_clients`.
 
     The server may need that much memory while updates wait for aggregation, and
     releases it after each round. Set this key to protect a small machine.
