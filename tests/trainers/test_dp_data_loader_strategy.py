@@ -159,10 +159,10 @@ def _collect_dataset_indices(loader):
     return sorted(collected)
 
 
-def test_dp_strategy_handles_plato_sampler_get():
-    """DP data loader should resolve Plato sampler objects into subset indices."""
+def test_dp_strategy_drops_repeated_records_from_plato_sampler(caplog):
+    """Padding must not give a record multiple chances of Poisson selection."""
     dataset = TensorDataset(torch.arange(10), torch.arange(10))
-    sampler = _FakePlatoSampler([1, 3, 5, 7])
+    sampler = _FakePlatoSampler([1, 3, 5, 7, 1, 3])
     context = TrainingContext()
 
     loader = DPDataLoaderStrategy().create_train_loader(
@@ -170,6 +170,9 @@ def test_dp_strategy_handles_plato_sampler_get():
     )
 
     assert _collect_dataset_indices(loader) == [1, 3, 5, 7]
+    assert context.state["num_samples"] == 4
+    assert len(loader) == 2
+    assert "Dropped 2 repeated indices" in caplog.text
 
 
 def test_dp_strategy_handles_torch_sampler_directly():

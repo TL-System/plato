@@ -134,16 +134,20 @@ class DPDataLoaderStrategy(DataLoaderStrategy):
         """
         indices = self._extract_subset_indices(trainset, sampler)
 
-        # Create a Subset only when indices can be resolved.
         if indices is not None:
-            trainset_subset = Subset(trainset, indices)
-        else:
-            trainset_subset = trainset
+            # Opacus samples each entry independently, including padded copies.
+            distinct = list(dict.fromkeys(indices))
+            dropped = len(indices) - len(distinct)
+            if dropped:
+                logging.warning(
+                    "[Client #%s] Dropped %d repeated indices from the DP partition.",
+                    context.client_id,
+                    dropped,
+                )
+            trainset = Subset(trainset, distinct)
 
-        # Create DataLoader without sampler - Opacus will recreate it with poisson sampling
-        return DataLoader(
-            dataset=trainset_subset, shuffle=False, batch_size=batch_size, sampler=None
-        )
+        context.state["num_samples"] = len(trainset)
+        return DataLoader(trainset, batch_size=batch_size)
 
 
 class DPOptimizerStrategy(OptimizerStrategy):
@@ -492,29 +496,6 @@ class Trainer(ComposableTrainer):
 
         # Store train_loader in context
         self.context.state["train_loader"] = self.train_loader
-        sampled_size = 0
-
-        if sampler is not None and hasattr(sampler, "num_samples"):
-            try:
-                sampled_size = sampler.num_samples()
-            except TypeError:
-                sampled_size = 0
-
-        if sampled_size == 0 and self.train_loader is not None:
-            loader_sampler = getattr(self.train_loader, "sampler", None)
-            if loader_sampler is not None and hasattr(loader_sampler, "__len__"):
-                try:
-                    sampled_size = len(loader_sampler)
-                except TypeError:
-                    sampled_size = 0
-
-        if sampled_size == 0 and trainset is not None and hasattr(trainset, "__len__"):
-            try:
-                sampled_size = len(trainset)
-            except TypeError:
-                sampled_size = 0
-
-        self.context.state["num_samples"] = sampled_size
 
         # Create optimizer using strategy (wraps with PrivacyEngine)
         # This also updates train_loader with poisson sampling

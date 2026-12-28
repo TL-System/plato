@@ -139,9 +139,18 @@ def test_iid_padding_and_membership_reference(temp_config):
     assert first.num_samples() == second.num_samples() == 4
 
 
-def test_private_mnist_uses_each_training_record_once():
-    config = TomlConfigLoader(Path("configs/MNIST/fedavg_lenet5_dp.toml")).load()
-    source = Datasource(range(60_000))
+@pytest.mark.parametrize(
+    "path, size",
+    [
+        ("MNIST/fedavg_lenet5_dp.toml", 60_000),
+        ("EMNIST/fedavg_lenet5_dp.toml", 112_800),
+        ("CIFAR10/fedavg_resnet18_dp.toml", 50_000),
+        ("CIFAR10/fedavg_vgg16_dp.toml", 50_000),
+    ],
+)
+def test_private_configs_use_each_training_record_once(path, size):
+    config = TomlConfigLoader(Path("configs") / path).load()
+    source = Datasource(range(size))
     with configure_environment(config):
         seen = set()
         for client_id in range(1, Config.clients.total_clients + 1):

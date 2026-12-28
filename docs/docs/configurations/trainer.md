@@ -45,11 +45,12 @@ below describe the PyTorch path unless stated otherwise. See
         cover part of the run. Keep the original total round limit when
         resuming. Extra rounds or repeated runs require additional accounting.
 
-        Use stable, disjoint partitions with one entry per training record.
-        Duplicating a record creates multiple entries in the accountant's
-        input. The MNIST private example assigns 6,000 examples to each of
-        ten clients. Use Plato 1.4.3 to reproduce earlier results that
-        calibrated noise for a single round.
+        Before calibrating noise, the private loader keeps each dataset index
+        once per client and logs how many repeated indices it drops. Use stable,
+        disjoint partitions. If clients share a record, its use across clients
+        needs separate accounting. The MNIST private example assigns 6,000
+        distinct records to each of ten clients. Use Plato 1.4.3 to reproduce
+        earlier results that calibrated noise for a single round.
 
         Default value: `10.0`
 
