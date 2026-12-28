@@ -293,8 +293,11 @@ class Server(fedunlearning_server.Server):
                 self.clustered_test_accuracy.update(test_accuracy_per_cluster)
 
         if hasattr(Config().server, "do_test") and Config().server.do_test:
-            # Retrieve the model from the cluster with the highest accuracy
-            trainer.model.load_state_dict(self._aggregate_models(), strict=True)
+            self._select_evaluation_model()
+
+    def _select_evaluation_model(self) -> None:
+        trainer = self._require_trainer()
+        trainer.model.load_state_dict(self._aggregate_models(), strict=True)
 
     def clients_processed(self):
         """Determining the rollback round and roll back to that round, if retraining is needed
@@ -352,6 +355,7 @@ class Server(fedunlearning_server.Server):
                 for client_id, init_round in self.round_first_selected.items():
                     if (
                         client_id in clients_to_delete
+                        and init_round < data_deletion_round
                         and self.clusters[client_id] == cluster_id
                     ):
                         self.clustered_retraining[cluster_id] = True
@@ -397,27 +401,12 @@ class Server(fedunlearning_server.Server):
                         filename,
                     )
 
+        # wrap_up can save the final model before another round is aggregated.
+        if self.current_round == data_deletion_round and self.rollback_round:
+            self._select_evaluation_model()
+
         if self.current_round >= 2:
             self.initialize_optimization = False
-
-    def customize_server_response(self, server_response: dict, client_id) -> dict:
-        """Returns a customrized server response with any additional information."""
-        server_response = super().customize_server_response(
-            server_response, client_id=client_id
-        )
-
-        cluster_id = self.clusters[client_id]
-
-        if (
-            cluster_id is not None
-            and cluster_id in self.clustered_retraining
-            and self.clustered_retraining[cluster_id]
-        ):
-            # Each cluster has its own round number that it needs to roll back to during the
-            # retraining phase, which is the earliest round among clients in this cluster, minus 1
-            server_response["rollback_round"] = self.rollback_round[cluster_id]
-
-        return server_response
 
     def _select_clients_with_strategy(self, clients_pool, clients_count):
         """Delegate client selection to the configured strategy and update PRNG state."""
