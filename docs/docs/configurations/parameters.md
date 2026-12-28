@@ -10,6 +10,9 @@
 !!! example "model"
     All the parameter settings that need to be passed as keyword parameters when initializing the model, such as `num_classes` or `cut_layer`. The set of parameters permitted or needed depends on the model.
 
+    For example, `configs/CIFAR100/fedavg_resnet18.toml` sets `num_classes = 100`
+    under `[parameters.model]` so ResNet-18 produces one output per class.
+
 !!! example "optimizer"
     All the parameter settings that need to be passed as keyword parameters when initializing the optimizer, such as `lr`, `momentum`, or `weight_decay`. The set of parameters permitted or needed depends on the optimizer.
 

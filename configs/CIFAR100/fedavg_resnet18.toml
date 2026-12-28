@@ -29,9 +29,6 @@ partition_size = 500
 # IID or non-IID?
 sampler = "iid"
 
-# Number of classes
-num_classes = 100
-
 [trainer]
 
 # The type of the trainer
@@ -62,6 +59,9 @@ global_lr_scheduler = true
 type = "fedavg"
 
 [parameters]
+
+[parameters.model]
+num_classes = 100
 
 [parameters.optimizer]
 lr = 0.1

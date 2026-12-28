@@ -47,7 +47,10 @@
     Default value: `3600`
 
 !!! example "synchronous"
-    Whether training session should operate in synchronous (`true`) or asynchronous (`false`) mode.
+    Training is synchronous by default. Set `synchronous = false` under `[server]`
+    for asynchronous training, as in `configs/EMNIST/fedavg_async_lenet5.toml`.
+    The AsyncFilter examples also set `detector_type = "AsyncFilter"` in this
+    section to filter updates before aggregation.
 
 !!! example "periodic_interval"
     The time interval for a server operating in asynchronous mode to aggregate received updates. Any positive integer could be used for `periodic_interval`.
