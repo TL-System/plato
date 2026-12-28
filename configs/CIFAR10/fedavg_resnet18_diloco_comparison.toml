@@ -43,12 +43,17 @@ max_concurrency = 7
 # The target accuracy
 target_accuracy = 0.9
 
-# Match the original FedAvg local training shape while keeping 500 optimizer
-# steps per round, equal to DiLoCo's H.
-epochs = 5
+# The number of local optimizer steps in each round, as in diloco_resnet18.toml
+local_steps_per_round = 500
+
+# The same inner optimizer as in the DiLoCo run. As usual in FedAvg, clients
+# start each round with a new one.
 batch_size = 10
 optimizer = "AdamW"
 lr_scheduler = "LambdaLR"
+
+# Continue the schedule across rounds
+global_lr_scheduler = true
 
 # The machine learning model
 model_name = "resnet_18"
@@ -65,4 +70,5 @@ lr = 0.0004
 weight_decay = 0.1
 
 [parameters.learning_rate]
-warmup_steps = "1000it"
+# In optimizer steps, because local_steps_per_round is set
+warmup_steps = 1000

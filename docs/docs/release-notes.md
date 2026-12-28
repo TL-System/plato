@@ -209,6 +209,8 @@ alternatives. Most old config names stop with a message that points there.
   for personalized models.
 - [FedDF](<examples/algorithms/1. Server Aggregation Algorithms.md#feddf>), which combines
   client models by distillation on the server.
+- [DiLoCo](<examples/algorithms/1. Server Aggregation Algorithms.md#diloco>), with an outer
+  optimizer on the server and a fixed number of local steps in each round. ([#415])
 - LoRA fine-tuning of [Qwen3](<examples/case-studies/6. Qwen3 Federated LoRA.md>), and full
   fine-tuning of [SmolLM2](<examples/case-studies/4. Server-side Lighteval for SmolLM2.md>).
 - Training on [chat conversations](configurations/data.md) from Hugging Face datasets.
@@ -237,6 +239,7 @@ alternatives. Most old config names stop with a message that points there.
   [Deployment Guide](deployment.md).
 
 [#408]: https://github.com/TL-System/plato/pull/408
+[#415]: https://github.com/TL-System/plato/pull/415
 [#417]: https://github.com/TL-System/plato/pull/417
 [#418]: https://github.com/TL-System/plato/pull/418
 [#425]: https://github.com/TL-System/plato/pull/425

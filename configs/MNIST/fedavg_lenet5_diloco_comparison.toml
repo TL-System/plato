@@ -39,14 +39,19 @@ target_accuracy = 0.99
 # The machine learning model
 model_name = "lenet5"
 
-# Match the DiLoCo paper-style inner optimizer settings used by the DiLoCo run.
-# 5 epochs over 1000 samples at batch size 32 gives 160 optimizer steps per
-# round. With 63 rounds, FedAvg gets 10,080 local steps, closely matching
-# DiLoCo's 20 * H=500 = 10,000-step total budget.
-epochs = 5
+# The number of local optimizer steps in each round. FedAvg synchronizes more
+# often: 63 rounds of 160 steps are 10,080 steps, close to the 10,000 steps of
+# diloco_lenet5.toml.
+local_steps_per_round = 160
+
+# The same inner optimizer as in the DiLoCo run. As usual in FedAvg, clients
+# start each round with a new one.
 batch_size = 32
 optimizer = "AdamW"
 lr_scheduler = "LambdaLR"
+
+# Continue the schedule across rounds
+global_lr_scheduler = true
 
 [algorithm]
 
@@ -63,4 +68,5 @@ lr = 0.0004
 weight_decay = 0.1
 
 [parameters.learning_rate]
-warmup_steps = "1000it"
+# In optimizer steps, because local_steps_per_round is set
+warmup_steps = 1000

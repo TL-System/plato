@@ -29,6 +29,8 @@
     such as `decay_milestones = [80, 120]` with the same completed-epoch
     convention. See
     [trainer settings](trainer.md) for scheduling across communication rounds.
+    With `trainer.local_steps_per_round`, all durations count optimizer steps.
+    Write them as plain numbers, such as `warmup_steps = 1000`.
 
 !!! example "loss_criterion"
     All the parameter settings that need to be passed as keyword parameters when initializing the loss criterion, such as `size_average`. The set of parameters permitted or needed depends on the loss criterion.

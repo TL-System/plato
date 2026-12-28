@@ -47,19 +47,23 @@ target_accuracy = 0.99
 # The machine learning model
 model_name = "lenet5"
 
-# Number of local optimizer steps per DiLoCo synchronization.
+# The number of local optimizer steps in each round (H in the paper)
 local_steps_per_round = 500
+
+# Each client continues with the optimizer state of its last round
 preserve_optimizer_state = true
 
-# DiLoCo paper inner-optimizer settings.
-epochs = 5
+# The inner optimizer of the paper
 batch_size = 32
 optimizer = "AdamW"
 lr_scheduler = "LambdaLR"
 
+# Continue the schedule across rounds
+global_lr_scheduler = true
+
 [algorithm]
 
-# Weight extraction and model update path reused by DiLoCo.
+# Aggregation algorithm
 type = "fedavg"
 
 [parameters]
@@ -72,4 +76,5 @@ lr = 0.0004
 weight_decay = 0.1
 
 [parameters.learning_rate]
-warmup_steps = "1000it"
+# In optimizer steps, because local_steps_per_round is set
+warmup_steps = 1000

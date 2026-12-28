@@ -84,6 +84,36 @@ below describe the PyTorch path unless stated otherwise. See
 
 !!! example "epochs"
     The total number of epochs in local training in each communication round.
+    With `local_steps_per_round`, this setting is not needed.
+
+!!! example "local_steps_per_round"
+    The exact number of optimizer steps that a client takes in each round. It
+    replaces `epochs`: training stops in the middle of an epoch or goes through
+    the data again as needed. With gradient accumulation, only updates count,
+    not mini-batches. LG-FedAvg takes two steps per mini-batch, so use an even
+    number there.
+
+    Each round reads the client's data in a new order. Without this setting,
+    every round uses the same order.
+
+    Learning-rate schedules then count optimizer steps instead of epochs. Give
+    `warmup_steps`, `milestone_steps`, `T_max` and similar settings in steps.
+    With `global_lr_scheduler = true`, round `r` begins at
+    `(r - 1) × local_steps_per_round`.
+
+    A final personalization round still trains for its number of epochs.
+
+!!! example "preserve_optimizer_state"
+    Whether a client continues with the optimizer state of its last round, such
+    as AdamW's averages and step count. The state stays on the client, in
+    `<model_path>/private/<session ID>/optimizer/`. For AdamW, each file is
+    about twice as large as the trained parameters. The learning rate still
+    comes from the configuration and the schedule.
+
+    The trainers `diff_privacy`, `gan`, `mlx`, `self_supervised_learning` and
+    `split_learning` refuse this setting and `local_steps_per_round`.
+
+    Default value: `false`
 
 !!! example "batch_size"
     The size of the mini-batch of data in each step (iteration) of the training loop.
@@ -207,6 +237,7 @@ below describe the PyTorch path unless stated otherwise. See
     A personalization round after `rounds` starts its own schedule at epoch zero.
     The default cosine duration and the timm schedule use this full length.
     An explicit `T_max` sets the PyTorch cosine duration in epochs.
+    With `local_steps_per_round`, read "epochs" here as "optimizer steps".
 
     For example, to multiply the rate by 0.1 **after 80 rounds** of five
     epochs each, set the milestone to 400 epochs.
