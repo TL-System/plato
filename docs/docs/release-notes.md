@@ -25,7 +25,8 @@ under the stated conditions. They are not the results that 1.4.3 gives.
 | Tiny ImageNet test set | After its own download, Plato did not find the files and stopped. With the official files unpacked by hand, it read the `test` folder, which has no labels, so all images counted as one class. Test images were also cropped at random. | The labeled validation images are used, with a fixed crop. ([#417]) | Every Tiny ImageNet accuracy. If you prepared your own `test` folder with one folder per class, only the crop changes. |
 | `noniid`, `mixed`, `orthogonal` and `distribution_noniid` samplers | Clients could get the same samples. With `orthogonal` and equal class shares, all clients of a silo got exactly the same samples. With `random_seed = 0`, all `noniid` clients did. | Each client gets its own draw, which depends only on the seed and the client's number. Two clients can still share some samples by chance. ([#429]) | Every run with these samplers |
 | `data.random_seed` not set | The seed was the process number, so data changed between runs and could change between rounds. | The seed is 1. ([#429]) | Configs without `data.random_seed` |
-| Order of the training data | A client read its samples in the same order in every round. With MLX, every epoch also had the same order. In split learning, the order depended on which process trained the client. | Each round has a new order. In split learning, each turn has one, whichever process trains the client. With MLX, each epoch has one too. Each client keeps its samples, and the same seeds still give the same order. In MNIST runs with five seeds, this made no clear difference: accuracy after 20 rounds was 98.1% before and after the change. ([#NNN]) | Every run, except private training. The first round has a new order too, so runs of one round also change |
+| Order of the training data | A client read its samples in the same order in every round. With MLX, every epoch also had the same order. In split learning, the order depended on which process trained the client. | Each round has a new order. In split learning, each turn has one, whichever process trains the client. With MLX, each epoch has one too. Each client keeps its samples, and the same seeds still give the same order. In MNIST runs with five seeds, this made no clear difference: accuracy after 20 rounds was 98.1% before and after the change. ([#516]) | Every run, except private training. The first round has a new order too, so runs of one round also change |
+| `orthogonal` sampler in cross-silo training | Institutions took clients in turn, but each edge server has a block of consecutive clients. So an edge server also had clients with classes that it did not test on. | Clients have the classes of their own edge server. The global model can learn more slowly, because each silo now holds only its own classes. In MNIST runs with two silos and five clients (three seeds), the edge servers' mean accuracy after three global rounds rose from 94.8% to 99.0% and from 78.1% to 96.3%. That of the global model fell from 89.2% to 87.9%. ([#517]) | Runs with this sampler and more clients than silos, also without `cross_silo` |
 | Number of classes | Some configs built a model with too many outputs: 1,000 for Tiny ImageNet ShuffleNet and for CIFAR-10 in `fedavg_resnet18_torchhub.toml` (now `fedavg_resnet18_torchvision.toml`), 47 for FedAsync and FedProx on MNIST. CIFAR-100 ResNet-18 had 10 and stopped. | The outputs match the classes. ([#439], [#443]) | These configs |
 
 ### Training
@@ -62,6 +63,7 @@ under the stated conditions. They are not the results that 1.4.3 gives.
 | Asynchronous examples | The AsyncFilter configs for CIFAR-10 and CINIC-10 and the EMNIST config ran synchronously. The CIFAR-10 config also had no filter. | They run asynchronously, and the filter is on. ([#439]) | These configs |
 | AFL | The server chose clients by their mean loss. With `max_concurrency`, the loss before training was lost and a training loss took its place. | It uses the sum of the losses over the client's samples, measured before training. ([#433]) | Every AFL run |
 | Average client accuracy | A client that did not test counted as 0%. | It is left out. If no client tested, accuracy is `nan`. ([#444]) | Runs with `clients.do_test = true` where some clients skip tests. For runs without any test, see [Accuracy without tests](#what-you-may-have-to-change). |
+| `server.random_seed` in cross-silo training | Edge servers did not use it, so two equal runs selected different clients. | Each edge server has its own sequence from this seed. Equal synchronous runs select the same clients, also after `--resume`. ([#519]) | Cross-silo runs that set `server.random_seed` and select only some of a silo's clients |
 
 ### Attacks and defenses
 
@@ -147,7 +149,7 @@ With private training, the real privacy loss in 1.4.3 could be higher than
   `aggregate_weights` once for each report, with a list of one model. Before, it passed
   all models in one call. ([#515])
 - **Your own samplers.** To get a new order in each round, `get()` must return a PyTorch
-  sampler with a `generator`, such as `SubsetRandomSampler`. ([#NNN])
+  sampler with a `generator`, such as `SubsetRandomSampler`. ([#516])
 - **Your own client strategies.** `build_report()` must call `super().build_report()`.
   When a running device starts a new run, `context.state` is emptied and `setup` runs
   again. ([#470], [#472])
@@ -357,4 +359,7 @@ alternatives. Most old config names stop with a message that points there.
 [#510]: https://github.com/TL-System/plato/pull/510
 [#511]: https://github.com/TL-System/plato/pull/511
 [#515]: https://github.com/TL-System/plato/pull/515
+[#516]: https://github.com/TL-System/plato/pull/516
+[#517]: https://github.com/TL-System/plato/pull/517
+[#519]: https://github.com/TL-System/plato/pull/519
 [14ce22af]: https://github.com/TL-System/plato/commit/14ce22af
