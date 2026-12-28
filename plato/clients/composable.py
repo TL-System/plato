@@ -351,12 +351,26 @@ class ComposableClient:
         self.lifecycle_strategy.allocate_data(self.context)
         self._sync_owner_from_context()
 
+    def _forget_previous_run(self) -> None:
+        """Start over, keeping only the identity, connection and dataset."""
+        LOGGER.info("[%s] Starting without the state of the previous run.", self.owner)
+        self.context.trainer = self.context.algorithm = None
+        self._sync_owner_from_context(("trainer", "algorithm"))
+        self.context.state.clear()
+        for strategy in self._strategies:
+            strategy.setup(self.context)
+        self.context.state["initial_configure"] = self.owner.configure
+
     async def on_payload_to_arrive(self, response: dict) -> None:
         """Handle notification that a new payload is about to arrive."""
         self._sync_context_from_owner()
 
         self._check_device_id(response["id"])
-        Config.params["session_id"] = response.get("session_id")
+        session_id = response.get("session_id")
+        new_run = session_id != Config.params.get("session_id")
+        Config.params["session_id"] = session_id
+        if new_run and self.context.trainer is not None:
+            self._forget_previous_run()
         self.context.current_round = response["current_round"]
         self.context.client_id = response["id"]
         self._sync_owner_from_context(("current_round", "client_id"))

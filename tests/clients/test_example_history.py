@@ -13,6 +13,7 @@ from torch.utils.data import TensorDataset
 from plato.algorithms import fedavg
 from plato.callbacks.trainer import TrainerCallback
 from plato.clients.strategies.base import ClientContext
+from plato.config import Config
 from plato.processors.pipeline import Processor
 
 EXAMPLES = Path(__file__).resolve().parents[2] / "examples"
@@ -54,6 +55,10 @@ def test_moon_uses_only_the_clients_last_two_models(temp_config, monkeypatch):
     torch.testing.assert_close(
         observed, [[], [], [first], [first, third], [third, fourth], [second]]
     )
+    # The process can outlive the server and serve its next run.
+    Config.params["session_id"] = "new"
+    train(1)
+    assert observed[-1] == []
 
 
 def test_fedema_mixes_only_the_clients_own_snapshot(temp_config, monkeypatch):
@@ -85,6 +90,9 @@ def test_fedema_mixes_only_the_clients_own_snapshot(temp_config, monkeypatch):
     assert exchange(1, 9.0, other_worker) == 1.75
     # Personalization freezes the global encoder, also for a returning client.
     assert exchange(1, 9.0, round_=temp_config.trainer.rounds + 1) == 4.0
+    # The process can outlive the server and serve its next run.
+    Config.params["session_id"] = "new"
+    assert exchange(1, 2.0) == 4.0
 
 
 def test_history_is_shared_only_within_the_run(temp_config):
