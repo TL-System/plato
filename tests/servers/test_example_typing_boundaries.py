@@ -15,6 +15,7 @@ import torch
 from torch.utils.data import Dataset
 
 from plato.config import Config
+from plato.samplers import registry as samplers
 from plato.servers.strategies.aggregation.fedavg import FedAvgAggregationStrategy
 from tests.integration.utils import configure_environment
 
@@ -110,19 +111,24 @@ def knot_update(client_id, value, staleness=0, samples=1):
     )
 
 
-@pytest.mark.parametrize("example", ["knot", "fedunlearning"])
-def test_unlearning_rejects_resume_at_startup(knot_module, monkeypatch, example):
+@pytest.fixture(params=["knot", "fedunlearning"])
+def unlearning_modules(request, knot_module, monkeypatch):
+    example = request.param
+    folder = EXAMPLES / "unlearning" / example
     module = knot_module
     if example == "fedunlearning":
         # The optional membership inference dependencies are outside this test.
         from plato.servers import fedavg
 
-        monkeypatch.setitem(sys.modules, "lib_mia", SimpleNamespace(mia_server=fedavg))
-        module = load_module(
-            "fedunlearning_server",
-            EXAMPLES / "unlearning/fedunlearning/fedunlearning_server.py",
-        )
+        mia_client = load_module("mia_client", folder / "lib_mia/mia_client.py")
+        lib_mia = SimpleNamespace(mia_server=fedavg, mia_client=mia_client)
+        monkeypatch.setitem(sys.modules, "lib_mia", lib_mia)
+        module = load_module("fedunlearning_server", folder / "fedunlearning_server.py")
+    return module, load_module(f"{example}_client", folder / f"{example}_client.py")
 
+
+def test_unlearning_rejects_resume_at_startup(unlearning_modules):
+    module, _ = unlearning_modules
     Config().server.clusters = 2
     Config.args.resume = True
     with pytest.raises(
@@ -130,6 +136,83 @@ def test_unlearning_rejects_resume_at_startup(knot_module, monkeypatch, example)
     ):
         module.Server()
     assert not any(Path(Config.params["checkpoint_path"]).iterdir())
+
+
+@pytest.mark.parametrize("first_round", [1, 2, 3])
+def test_unlearning_filters_the_assigned_partition(
+    unlearning_modules, knot_module, first_round
+):
+    module, clients = unlearning_modules
+    Config().clients.comm_simulation = False
+    Config().clients.data_deletion_round = 2
+    Config().clients.clients_requesting_deletion = [1]
+    Config().clients.deleted_data_ratio = 0.25
+    Config().server.do_test = False
+    if module is knot_module:
+        Config().data.sampler = "noniid"
+        Config().data.partition_size = 8
+        server = configured_knot_server(module)
+    else:
+        # Like the shipped MNIST example, the IID partition repeats samples.
+        Config().data.partition_size = 16
+        server = module.Server(model=lambda: torch.nn.Linear(1, 1))
+        server.configure()
+        server.training_will_start()
+
+    data = SimpleNamespace(
+        get_train_set=lambda: range(16),
+        num_train_examples=lambda: 16,
+        targets=lambda: np.arange(16) % 2,
+        classes=lambda: range(2),
+    )
+    original = set(samplers.get(data, 1).get())
+    control = sorted(samplers.get(data, 2).get())
+
+    def worker():
+        return clients.create_client(
+            model=lambda: torch.nn.Linear(1, 1), datasource=lambda: data
+        )
+
+    def assign(client, client_id):
+        response = server.customize_server_response(
+            {"id": client_id, "current_round": server.current_round}, client_id
+        )
+        asyncio.run(client._payload_to_arrive(response))
+        return sorted(client.sampler.get())
+
+    server.current_round = 1
+    if first_round == 1:
+        server.clients_selected([1])
+        assert set(assign(worker(), 1)) == original
+    server.current_round = 2
+    at_deletion = None
+    if first_round <= 2:
+        server.clients_selected([1])
+        at_deletion = assign(worker(), 1)
+    server.clients_processed()
+    if first_round > 1:
+        assert server.current_round == 2
+        assert not getattr(server, "rollback_round", {})
+    elif module is knot_module:
+        assert server.rollback_round == {0: 0}
+    else:
+        assert server.current_round == 0
+
+    # A fresh worker can receive a replayed round below the deletion round.
+    server.current_round += 1
+    client = worker()
+    retained = assign(client, 1)
+    if at_deletion is not None:
+        assert retained == at_deletion
+    assert len(set(retained)) == 6
+    assert set(retained) < original
+    assert len(retained) == 0.75 * Config().data.partition_size
+    assert client.sampler.num_samples() == len(retained)
+    if module is not knot_module:
+        assert set(client.sampler.deleted_subset_indices) == original - set(retained)
+    assert assign(client, 2) == control
+    server.current_round += 1
+    assert assign(client, 1) == retained
 
 
 @pytest.mark.parametrize(
@@ -148,12 +231,21 @@ def test_knot_rollback_invalidates_cluster_scores(
     initial = server.algorithm.extract_weights()["weight"].item()
     server.current_round = 1
     server.clients_selected([1, 2])
+    server.algorithm.load_weights(knot_update(1, 9.0).payload, cluster_id=0)
     server.algorithm.load_weights(knot_update(2, 7.0).payload, cluster_id=1)
     server.clustered_test_accuracy = {0: scores[0], 1: scores[1]}
 
     server.current_round = 2
-    server.clients_processed()
     server.weights_aggregated([])
+    assert server.algorithm.extract_weights()["weight"].item() == 9.0
+    server.clients_processed()
+    # Stop at the round limit or because the unaffected cluster is stable.
+    Config().trainer.rounds = 2 if delete_all else 5
+    server.accuracy = scores[0]
+    server._close = AsyncMock(side_effect=server.trainer.save_model)
+    asyncio.run(server.wrap_up())
+    server._close.assert_awaited()
+    server.trainer.load_model()
     assert server.algorithm.extract_weights()["weight"].item() == (
         initial if delete_all else 7.0
     )
@@ -211,8 +303,10 @@ def test_knot_untrained_cluster_keeps_initial_weights(knot_module):
 def test_knot_late_update_uses_sent_model_unless_rolled_back(knot_module, rollback):
     server = configured_knot_server(knot_module)
     server.clusters[2] = 0
-    Config().clients.data_deletion_round = 1 if rollback else 4
+    Config().clients.data_deletion_round = 2 if rollback else 4
     server.current_round = 1
+    server.clients_selected([1])
+    server.current_round = 2
     first = knot_payload(server, 1)
     late = knot_payload(server, 2)
     server.clients_selected([1, 2])
@@ -221,7 +315,7 @@ def test_knot_late_update_uses_sent_model_unless_rolled_back(knot_module, rollba
     server.clients_processed()
     server.save_to_checkpoint()
 
-    server.current_round = 2
+    server.current_round = 3
     current = knot_payload(server, 1)
     server.updates = [
         knot_update(1, current + 2),
