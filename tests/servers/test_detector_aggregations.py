@@ -41,9 +41,15 @@ def aggregate(tmp_path, monkeypatch):
 )
 def test_half_precision_models_aggregate_as_in_float32(aggregate, name, dtype):
     generator = torch.Generator().manual_seed(7)
+    # Batch normalization counts batches, and clients have different numbers of them.
     half = [
-        {"weight": (1 + 0.1 * torch.randn(64, generator=generator)).to(dtype)}
-        for _ in range(100)
+        {
+            "weight": (1 + 0.1 * torch.randn(64, generator=generator)).to(dtype),
+            "batches": torch.tensor(5000 + client % 7),
+        }
+        for client in range(100)
     ]
-    full = [{"weight": model["weight"].float()} for model in half]
-    assert torch.equal(aggregate(name, half)["weight"], aggregate(name, full)["weight"])
+    full = [{**model, "weight": model["weight"].float()} for model in half]
+    half, full = aggregate(name, half), aggregate(name, full)
+    assert torch.equal(half["weight"], full["weight"])
+    assert torch.equal(half["batches"], full["batches"])
