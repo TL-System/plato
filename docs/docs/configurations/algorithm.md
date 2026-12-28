@@ -46,6 +46,33 @@
 
         Default value: `1.0`
 
+    !!! example "Settings of single methods"
+        Set these under `[algorithm]`. The
+        [chapter on personalized methods](<../examples/algorithms/8. Personalized Federated Learning Algorithms.md>)
+        describes the methods.
+
+        | Setting | Method | Meaning | Default |
+        | --- | --- | --- | --- |
+        | `adaptive_alpha` | APFL | Whether each client adjusts its mixing weight `alpha` once in every round. With `false`, `alpha` stays fixed. | `true` |
+        | `personalization_epochs` | Ditto | The number of epochs that the personal model trains in each round. | `trainer.epochs` |
+        | `local_epochs` | FedRep | In regular rounds, the number of epochs that train only the private layers. The remaining epochs of `trainer.epochs` train only the shared layers. | `1` |
+        | `train_local_first` | LG-FedAvg | Whether each batch trains the private layers before the shared layers. With `false`, the shared layers are first. | `true` |
+
+!!! example "data_transforms"
+    The self-supervised examples require `[algorithm.data_transforms.train_transform]`.
+    It selects how the training images are changed at random to form the views that the
+    encoder compares.
+
+    - `name` selects a transform from the Lightly library. Use `SimCLR`, `MoCoV1` or
+      `VICReg`: they make the two views that the examples need. The shipped
+      configurations use `SimCLR`. Plato also accepts `DINO`, `MAE`, `MSN`, `PIRL`,
+      `VICRegL` and `FastSiam` for your own models. They make another number or kind of
+      views, and SimCLR, BYOL and FedEMA stop with an error.
+    - `[algorithm.data_transforms.train_transform.parameters]` holds the arguments of
+      that transform. For `SimCLR`, `MoCoV1` and `VICReg`, set `input_size` to the
+      image size, such as 32 for CIFAR-10. The default is 224. Plato sets the normalization
+      for the dataset itself.
+
 !!! example "pfedgraph"
     Configuration for pFedGraph.
 
