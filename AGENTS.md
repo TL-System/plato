@@ -25,7 +25,7 @@ Pytest is the standard harness. Add focused unit tests alongside the closest exi
 Pytest discovers `test_*.py` automatically. Test behavior with real inputs.
 Adding, editing or deleting an example or config needs no test registration,
 checksums or inventory updates. Use a reasoned `skipif` for hardware constraints.
-The test group supplies Opacus, Kazoo and Gymnasium, which core runs require.
+The test group supplies Opacus and Kazoo, which core runs require.
 
 Pass `tests/mlx_native` or `tests/llm_eval` explicitly after following the
 [native MLX](docs/docs/mlx.md#run-native-checks) or
