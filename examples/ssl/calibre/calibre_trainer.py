@@ -16,6 +16,7 @@ from clustering import kmeans_clustering
 from plato.config import Config
 from plato.trainers import loss_criterion
 from plato.trainers.composable import ComposableTrainer
+from plato.trainers.self_supervised_learning import knn_reference_set
 from plato.trainers.strategies.base import (
     LossCriterionStrategy,
     ModelUpdateStrategy,
@@ -378,7 +379,7 @@ class Trainer(ComposableTrainer):
 
             # Get the training loader and test loader
             train_loader = torch.utils.data.DataLoader(
-                dataset=self.personalized_trainset,
+                dataset=knn_reference_set(self.personalized_trainset, testset),
                 shuffle=False,
                 batch_size=batch_size,
                 sampler=sampler,
