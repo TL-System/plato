@@ -25,10 +25,11 @@ class GlobalLocalDivergenceProcessor(base.Processor):
     and the local model.
     """
 
-    def __init__(self, client_id: int, model_path: Path) -> None:
+    def __init__(self, client_id: int, model_path: Path, personalizing: bool) -> None:
         super().__init__()
         self.client_id = client_id
         self.model_path = model_path
+        self.personalizing = personalizing
 
     def process(self, data: Any) -> Any:
         """Process the received payload by updating the layers using
@@ -61,7 +62,8 @@ class GlobalLocalDivergenceProcessor(base.Processor):
                 "Inbound payload must be a mapping or a sequence of payload components."
             )
 
-        if not self.model_path.is_file():
+        # Personalization trains a classifier on the frozen global encoder.
+        if self.personalizing or not self.model_path.is_file():
             return weights_payload
 
         divergence_scale = float(divergence_scale_raw)
