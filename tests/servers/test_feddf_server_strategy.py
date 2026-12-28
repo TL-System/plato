@@ -13,7 +13,8 @@ import torch
 import torch.nn.functional as F
 from torch.utils.data import TensorDataset
 
-from plato.config import Config
+from plato.config import Config, TomlConfigLoader
+from tests.integration.utils import configure_environment
 
 _TESTS_ROOT = Path(__file__).resolve().parent
 _FEDDF_DIR = (
@@ -227,3 +228,31 @@ def test_feddf_teacher_logits_average_uniformly_by_default(temp_config):
 
     expected = (teacher_logits_a + teacher_logits_b) / 2
     assert torch.allclose(aggregated, expected)
+
+
+def test_shipped_config_shares_training_images(tmp_path, monkeypatch):
+    """The server must not train on the images that it reports its accuracy on."""
+
+    class MNIST(torch.utils.data.Dataset):
+        def __init__(
+            self, root, train=True, transform=None, target_transform=None, download=False
+        ):
+            self.train = train
+
+        def __len__(self):
+            return 3000
+
+        def __getitem__(self, index):
+            return torch.full((1, 28, 28), float(self.train)), 0
+
+    monkeypatch.setattr("torchvision.datasets.MNIST", MNIST)
+    config = TomlConfigLoader(_FEDDF_DIR / "feddf_MNIST_lenet5.toml").load()
+    server = SimpleNamespace(datasource=None, custom_datasource=None)
+    context = SimpleNamespace(state={}, server=server)
+    strategy = feddf_server_strategy.FedDFAggregationStrategy()
+    with configure_environment(config, runtime_root=tmp_path):
+        shared = strategy._resolve_proxy_dataset(context)
+
+    assert len(shared) == 2048
+    assert all(image.eq(1).all() for image, _ in shared)
+    assert server.datasource.get_test_set()[0][0].eq(0).all()
