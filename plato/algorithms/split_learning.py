@@ -31,7 +31,6 @@ class SplitLearningTrainerProtocol(Protocol):
 
     device: Any
     client_id: int
-    optimizer: Any
 
     def get_train_samples(self, batch_size: int, dataset, sampler): ...
 
@@ -52,13 +51,6 @@ class Algorithm(fedavg.Algorithm):
     """The PyTorch-based split learning algorithm, used by both the client and the
     server.
     """
-
-    def load_weights(self, weights) -> None:
-        """A prompt loads a client's starting weights for a new round."""
-        super().load_weights(weights)
-        if self.client_id:
-            trainer = cast(SplitLearningTrainerProtocol, self.require_trainer())
-            trainer.optimizer = None
 
     def extract_features(self, dataset, sampler):
         """Extracting features using layers before the cut_layer."""

@@ -1,5 +1,6 @@
 """Tests for the split learning testing strategy."""
 
+import asyncio
 import copy
 from types import SimpleNamespace
 
@@ -7,6 +8,8 @@ import torch
 from torch.utils.data import TensorDataset
 
 from plato.algorithms.split_learning import Algorithm
+from plato.clients.strategies.base import ClientContext
+from plato.clients.strategies.split_learning import SplitLearningTrainingStrategy
 from plato.datasources import feature
 from plato.samplers import all_inclusive
 from plato.trainers.split_learning import SplitLearningTestingStrategy, Trainer
@@ -102,30 +105,45 @@ def test_split_features_use_training_statistics_and_send_labels(tmp_path):
         assert len(saved) == 2
 
 
-def test_split_client_updates_match_sgd_within_each_round(tmp_path):
+def test_split_prompts_isolate_client_momentum_with_custom_weight_loading(tmp_path):
+    class CustomAlgorithm(Algorithm):
+        def load_weights(self, weights):
+            self.require_model().load_state_dict(weights)
+
     config = build_minimal_config()
     config["parameters"]["optimizer"].update(lr=0.1, momentum=0.9)
     config["clients"]["iteration"] = 2
     with configure_environment(config, runtime_root=tmp_path):
         torch.manual_seed(1)
         model = SplitModel()
-        trainer = Trainer(model=model)
-        trainer.set_client_id(1)
-        client = Algorithm(trainer)
-        client.set_client_id(1)
-        reference = copy.deepcopy(model)
-        samples = TensorDataset(torch.eye(2), torch.tensor([0, 1]))
-        for _ in range(2):
-            client.load_weights(reference.state_dict())
+        references = {i: copy.deepcopy(model) for i in (1, 2)}
+        context = ClientContext()
+        context.trainer = Trainer(model=model)
+        context.algorithm = CustomAlgorithm(context.trainer)
+        context.trainset = TensorDataset(torch.eye(2), torch.tensor([0, 1]))
+        strategy = SplitLearningTrainingStrategy()
+        strategy.setup(context)
+
+        def receive(payload):
+            strategy.load_payload(context, payload)
+            return asyncio.run(strategy.train(context))
+
+        for client_id in (1, 2, 1):
+            context.client_id = client_id
+            context.trainer.set_client_id(client_id)
+            context.algorithm.set_client_id(client_id)
+            receive((None, "prompt"))
+            assert context.trainer.optimizer is None
+
+            reference = references[client_id]
             optimizer = torch.optim.SGD(reference.parameters(), lr=0.1, momentum=0.9)
             for _ in range(2):
-                client.extract_features(samples, range(2))
-                gradients = torch.tensor([[1.0, 2.0], [3.0, 4.0]])
-                client.complete_train([gradients])
+                gradients = client_id * torch.tensor([[1.0, 2.0], [3.0, 4.0]])
+                receive(([gradients], "gradients"))
                 optimizer.zero_grad()
-                reference.forward_to(samples.tensors[0]).backward(gradients)
+                reference.forward_to(context.trainset.tensors[0]).backward(gradients)
                 optimizer.step()
-                torch.testing.assert_close(model.state_dict(), reference.state_dict())
+            torch.testing.assert_close(model.state_dict(), reference.state_dict())
 
 
 def test_split_gradients_return_in_the_sent_sample_order(tmp_path):
