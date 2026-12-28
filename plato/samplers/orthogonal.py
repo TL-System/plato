@@ -35,7 +35,11 @@ class Sampler(base.Sampler):
             # This client is an edge server
             institution_id = client_id - 1 - max_client_id
         else:
-            institution_id = (client_id - 1) % int(Config().algorithm.total_silos)
+            # Edge servers own the same blocks of consecutive clients
+            blocks = np.array_split(
+                np.arange(1, max_client_id + 1), Config().algorithm.total_silos
+            )
+            institution_id = next(i for i, ids in enumerate(blocks) if client_id in ids)
 
         if hasattr(Config().data, "institution_class_ids"):
             institution_class_ids = Config().data.institution_class_ids

@@ -25,6 +25,8 @@ under the stated conditions. They are not the results that 1.4.3 gives.
 | Tiny ImageNet test set | After its own download, Plato did not find the files and stopped. With the official files unpacked by hand, it read the `test` folder, which has no labels, so all images counted as one class. Test images were also cropped at random. | The labeled validation images are used, with a fixed crop. ([#417]) | Every Tiny ImageNet accuracy. If you prepared your own `test` folder with one folder per class, only the crop changes. |
 | `noniid`, `mixed`, `orthogonal` and `distribution_noniid` samplers | Clients could get the same samples. With `orthogonal` and equal class shares, all clients of a silo got exactly the same samples. With `random_seed = 0`, all `noniid` clients did. | Each client gets its own draw, which depends only on the seed and the client's number. Two clients can still share some samples by chance. ([#429]) | Every run with these samplers |
 | `data.random_seed` not set | The seed was the process number, so data changed between runs and could change between rounds. | The seed is 1. ([#429]) | Configs without `data.random_seed` |
+| Order of the training data | A client read its samples in the same order in every round. With MLX, every epoch also had the same order. In split learning, the order depended on which process trained the client. | Each round has a new order. In split learning, each turn has one, whichever process trains the client. With MLX, each epoch has one too. Each client keeps its samples, and the same seeds still give the same order. In MNIST runs with five seeds, this made no clear difference: accuracy after 20 rounds was 98.1% before and after the change. ([#516]) | Every run, except private training. The first round has a new order too, so runs of one round also change |
+| `orthogonal` sampler in cross-silo training | Institutions took clients in turn, but each edge server has a block of consecutive clients. So an edge server also had clients with classes that it did not test on. | Clients have the classes of their own edge server. The global model can learn more slowly, because each silo now holds only its own classes. In MNIST runs with two silos and five clients (three seeds), the edge servers' mean accuracy on their own classes after three global rounds rose from 94.8% to 99.0% and from 78.1% to 96.3%. That of the global model on all classes fell from 89.2% to 87.9%. ([#517]) | Runs with this sampler and more clients than silos, also without `cross_silo` |
 | Number of classes | Some configs built a model with too many outputs: 1,000 for Tiny ImageNet ShuffleNet and for CIFAR-10 in `fedavg_resnet18_torchhub.toml` (now `fedavg_resnet18_torchvision.toml`), 47 for FedAsync and FedProx on MNIST. CIFAR-100 ResNet-18 had 10 and stopped. | The outputs match the classes. ([#439], [#443]) | These configs |
 
 ### Training
@@ -51,15 +53,17 @@ under the stated conditions. They are not the results that 1.4.3 gives.
 | Method | What was wrong | What happens now | Who is affected |
 | --- | --- | --- | --- |
 | FedSCR | The server used the average of the clients' weight changes as if it were the complete model. | The changes are added to the server's model. ([#426]) | Every FedSCR run. These results are not a FedAvg baseline. |
-| FedAsync, Port | Their own aggregation was never called. FedAsync ran as plain FedAvg. Port stopped with an error. | Each method runs its own aggregation. ([14ce22af], [#426]) | FedAsync started with `fedasync.py`, and every Port run |
+| FedAsync | Started with `fedasync.py`, it ran as plain FedAvg. Started with `fedasync_strategy.py`, it used only the first report when the server found several at once, and dropped the others without a message. | Both use FedAsync's own aggregation. It mixes in every report, one after another, each with its own staleness. In MNIST runs with 5 clients per round (three seeds), using every report raised accuracy after 10 rounds from 30.7% to 54.0%. ([14ce22af], [#426], [#515]) | Every run with `fedasync.py`. With `fedasync_strategy.py`, runs in which several reports arrived together, as in the CIFAR-10 config |
+| Port | Its own aggregation was never called, and the run stopped with an error. | It runs its own aggregation. ([14ce22af], [#426]) | Every Port run |
 | Polaris, Calibre | Their own server code for updates was skipped. Calibre's server averaged updates as in plain FedAvg. Polaris averages like FedAvg, but its client selection never saw how large the updates were. | It is used. Calibre now averages updates weighted by samples and divergence. ([#408], [#485]) | Every run of these methods |
 | FedBuff | A late update was measured against the current model, which cancelled the progress made since the client started. | It is measured against the model that the client received. In one asynchronous MNIST run with one seed and four rounds, accuracy went from 18.6% to 26.4%. ([#444]) | Runs with late updates |
 | `server.request_update = true` | When the server asked a late client for its model, the client could not load it, and the run did not continue. | The client sends the model it had at the requested time, or the one after its first epoch. ([#466], [#472]) | Runs in which the server asks a late client. Such a run had no results past that point. The FedBuff and Port configs for CIFAR-10 turn this setting on. |
-| `model_quantize` on the clients, without `model_dequantize` on the server | Together with `model_compress`, the server added the updates in 16 bits, which rounded away the small shares of many clients. Alone, `model_quantize` stopped the run. So did a list with only a pruning processor. | These lists work. The server and the detector example's aggregations add in 32 bits. In MNIST runs with 100 clients per round (one seed), adding in 16 bits gave 88.3%, and `model_dequantize` on the server gave 93.0%. ([#491], [#500]) | Runs with these processors and many clients per round. No shipped config is affected. |
+| `model_quantize` on the clients, without `model_dequantize` on the server | Together with `model_compress`, the server added the updates in 16 bits, which rounded away the small shares of many clients. In the detector example, AsyncFilter then stopped with an error, and the Min-Sum and Gaussian attacks were less exact. Alone, `model_quantize` stopped the run. So did a list with only a pruning processor. | These lists work. The server and the detector example compute in 32 bits. In MNIST runs with 100 clients per round (one seed), adding in 16 bits gave 88.3%, and `model_dequantize` on the server gave 93.0%. ([#491], [#500], [#511]) | Runs with these processors and many clients per round, or with the detector example. No shipped config is affected. |
 | Models with one tensor for the input embedding and the output layer, such as GPT-2 | The tensor was sent twice, and methods that compare whole updates counted it twice. | It is sent and counted once. A GPT-2 update shrinks from 622 to 475 MiB. FedAvg gives the same results. ([#465]) | Knot, FedAdp, Tempo and the detector example with such models |
 | Asynchronous examples | The AsyncFilter configs for CIFAR-10 and CINIC-10 and the EMNIST config ran synchronously. The CIFAR-10 config also had no filter. | They run asynchronously, and the filter is on. ([#439]) | These configs |
 | AFL | The server chose clients by their mean loss. With `max_concurrency`, the loss before training was lost and a training loss took its place. | It uses the sum of the losses over the client's samples, measured before training. ([#433]) | Every AFL run |
 | Average client accuracy | A client that did not test counted as 0%. | It is left out. If no client tested, accuracy is `nan`. ([#444]) | Runs with `clients.do_test = true` where some clients skip tests. For runs without any test, see [Accuracy without tests](#what-you-may-have-to-change). |
+| `server.random_seed` in cross-silo training | Edge servers did not use it, so two equal runs selected different clients. | Each edge server has its own sequence from this seed. Equal synchronous runs select the same clients, also after `--resume`. ([#519]) | Cross-silo runs that set `server.random_seed` and select only some of a silo's clients |
 
 ### Attacks and defenses
 
@@ -141,6 +145,11 @@ With private training, the real privacy loss in 1.4.3 could be higher than
   Read a round's updates from `self.updates` in `weights_received()`, because the server
   frees them after the round. In `select_clients()`, `context.updates` is empty. Use
   `on_reports_received()` instead. ([#426], [#464])
+- **Your own algorithm for FedAsync.** `FedAsyncAggregationStrategy` now calls your
+  `aggregate_weights` once for each report, with a list of one model. Before, it passed
+  all models in one call. ([#515])
+- **Your own samplers.** To get a new order in each round, `get()` must return a PyTorch
+  sampler with a `generator`, such as `SubsetRandomSampler`. ([#516])
 - **Your own client strategies.** `build_report()` must call `super().build_report()`.
   When a running device starts a new run, `context.state` is emptied and `setup` runs
   again. ([#470], [#472])
@@ -348,4 +357,9 @@ alternatives. Most old config names stop with a message that points there.
 [#508]: https://github.com/TL-System/plato/pull/508
 [#509]: https://github.com/TL-System/plato/pull/509
 [#510]: https://github.com/TL-System/plato/pull/510
+[#511]: https://github.com/TL-System/plato/pull/511
+[#515]: https://github.com/TL-System/plato/pull/515
+[#516]: https://github.com/TL-System/plato/pull/516
+[#517]: https://github.com/TL-System/plato/pull/517
+[#519]: https://github.com/TL-System/plato/pull/519
 [14ce22af]: https://github.com/TL-System/plato/commit/14ce22af

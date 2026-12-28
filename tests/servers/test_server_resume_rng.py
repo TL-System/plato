@@ -4,7 +4,7 @@ import asyncio
 import pickle
 import random
 from pathlib import Path
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import numpy as np
 import pytest
@@ -12,6 +12,7 @@ import torch
 from safetensors import SafetensorError
 
 from plato.config import Config
+from plato.servers import fedavg_cs
 from plato.trainers.composable import ComposableTrainer
 from tests.integration.utils import build_minimal_config, configure_environment
 
@@ -456,3 +457,39 @@ def test_regular_rounds_of_a_personalized_run_ignore_the_target(monkeypatch, tmp
         monkeypatch.setattr(resumed, "start", lambda: None)
         resumed.run()
         assert launches
+
+
+def test_each_edge_server_selects_clients_from_the_configured_seed(
+    temp_config, monkeypatch
+):
+    """Selections follow the seed, the silo and the global round, also on resume."""
+    Config().clients.total_clients = 40
+    Config().clients.per_round = 8
+    Config().algorithm.update(cross_silo=True, total_silos=2, local_rounds=2)
+    Config().args.port = 8001
+
+    async def select(server, for_next_batch=False):
+        server.current_round += 1
+        selections.append(server.choose_clients(range(20), 4))
+
+    def selected(edge, *global_rounds, seed=1):
+        """Return the positions in the silo's pool that one process selects."""
+        Config().args.id = 40 + edge
+        Config().server.random_seed = seed
+        server = fedavg_cs.Server()
+        selections.clear()
+        for server.current_global_round in global_rounds:
+            server.current_round = 0
+            server.new_global_round_begins = AsyncMock(clear=Mock())
+            for _ in range(2):
+                asyncio.run(server._select_clients())
+        return list(selections)
+
+    selections = []
+    monkeypatch.setattr(fedavg_cs.fedavg.Server, "_select_clients", select)
+    first = selected(1, 1, 2)
+    assert len({tuple(clients) for clients in first}) == 4
+    assert selected(1, 1, 2) == first
+    assert selected(1, 2) == first[2:]
+    assert selected(2, 1, 2) != first
+    assert selected(1, 1, 2, seed=2) != first

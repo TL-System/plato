@@ -27,6 +27,11 @@ datasource = "Torchvision"
 dataset_name = "MNIST"
 download = true
 data_path = "data"
+
+# The images that the server shares with the clients. MNIST has no unlabeled split:
+# `true` selects its training images. Without this setting, they are test images.
+unlabeled_split = true
+
 partition_size = 200
 sampler = "noniid"
 concentration = 0.5

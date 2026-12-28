@@ -120,7 +120,7 @@
 
             Default value: `1`
 
-    - `orthogonal` Each institution's clients have data of different classes. Could have *institution_class_ids* and *label_distribution* attributes. Institutions take clients in turn: with two silos, clients 1, 3 and 5 belong to the first institution. This does not match the edge servers, which take consecutive clients.
+    - `orthogonal` Each institution's clients have data of different classes. Could have *institution_class_ids* and *label_distribution* attributes. Each institution has the clients of one edge server, which are consecutive: with two silos and five clients, clients 1 to 3 belong to the first institution and clients 4 and 5 to the second.
 
         !!! example "institution_class_ids"
             If the sampler is `orthogonal`, the indices of classes of local data of each institution's clients can be specified. e.g., `0, 1; 2, 3` (the first institution's clients only have data of class #0 and #1; the second institution's clients only have data of class #2 and #3).
