@@ -25,7 +25,7 @@ under the stated conditions. They are not the results that 1.4.3 gives.
 | Tiny ImageNet test set | After its own download, Plato did not find the files and stopped. With the official files unpacked by hand, it read the `test` folder, which has no labels, so all images counted as one class. Test images were also cropped at random. | The labeled validation images are used, with a fixed crop. ([#417]) | Every Tiny ImageNet accuracy. If you prepared your own `test` folder with one folder per class, only the crop changes. |
 | `noniid`, `mixed`, `orthogonal` and `distribution_noniid` samplers | Clients could get the same samples. With `orthogonal` and equal class shares, all clients of a silo got exactly the same samples. With `random_seed = 0`, all `noniid` clients did. | Each client gets its own draw, which depends only on the seed and the client's number. Two clients can still share some samples by chance. ([#429]) | Every run with these samplers |
 | `data.random_seed` not set | The seed was the process number, so data changed between runs and could change between rounds. | The seed is 1. ([#429]) | Configs without `data.random_seed` |
-| Order of the training data | A client read its samples in the same order in every round. With MLX, every epoch also had the same order. | Each round has a new order, and in split learning each turn. With MLX, each epoch has one too. Each client keeps its samples, and the same seeds still give the same order. In MNIST runs with five seeds, this made no clear difference: accuracy after 20 rounds was 98.1% before and after the change. ([#NNN]) | Every run of more than one round, except private training. With MLX, also runs of one round with several epochs |
+| Order of the training data | A client read its samples in the same order in every round. With MLX, every epoch also had the same order. In split learning, the order depended on which process trained the client. | Each round has a new order. In split learning, each turn has one, whichever process trains the client. With MLX, each epoch has one too. Each client keeps its samples, and the same seeds still give the same order. In MNIST runs with five seeds, this made no clear difference: accuracy after 20 rounds was 98.1% before and after the change. ([#NNN]) | Every run, except private training. The first round has a new order too, so runs of one round also change |
 | Number of classes | Some configs built a model with too many outputs: 1,000 for Tiny ImageNet ShuffleNet and for CIFAR-10 in `fedavg_resnet18_torchhub.toml` (now `fedavg_resnet18_torchvision.toml`), 47 for FedAsync and FedProx on MNIST. CIFAR-100 ResNet-18 had 10 and stopped. | The outputs match the classes. ([#439], [#443]) | These configs |
 
 ### Training
@@ -146,6 +146,8 @@ With private training, the real privacy loss in 1.4.3 could be higher than
 - **Your own algorithm for FedAsync.** `FedAsyncAggregationStrategy` now calls your
   `aggregate_weights` once for each report, with a list of one model. Before, it passed
   all models in one call. ([#515])
+- **Your own samplers.** To get a new order in each round, `get()` must return a PyTorch
+  sampler with a `generator`, such as `SubsetRandomSampler`. ([#NNN])
 - **Your own client strategies.** `build_report()` must call `super().build_report()`.
   When a running device starts a new run, `context.state` is emptied and `setup` runs
   again. ([#470], [#472])
