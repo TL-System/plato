@@ -68,6 +68,7 @@ under the stated conditions. They are not the results that 1.4.3 gives.
 | History of the detector example | A second run in the same directory continued from the first run's history. This always happened with AFA, and with AsyncFilter and FLDetector when the server got the same process ID again, which is common in containers. After `--resume`, AFA could count one round twice. AsyncFilter stopped with an error when an update was 20 or more rounds late. | Each run starts with an empty history, and AFA counts each round once. AsyncFilter accepts updates of any age. ([#479], [#494]) | Repeated runs in the same directory, above all with AFA, resumed AFA runs, and AsyncFilter with a large `staleness_bound` |
 | `Fang` attack in the detector example | It stopped with an error. | It follows its paper: the attacker knows the updates of all clients. With *c* attackers, it needs more than 2*c* + 2 updates in a round. In one MNIST run with Krum and 2 attackers among 10 clients, accuracy after 8 rounds was 8.5%, against 69.1% without the attack. ([#501]) | Every run with `Fang` |
 | Oblivion attacks in the detector example | All three stopped with an error. | They run, but need an importance map that Plato does not provide. [Chapter 12](<examples/algorithms/12. Poisoning Detection Algorithms.md>) lists how they differ from the paper. ([#482], [#502]) | Every run with these attacks |
+| Defenses in the gradient leakage example | **`Outpost` had no effect.** It computed the protected gradients, but the attack and the training used the original ones. Without `algorithm.noise_random_seed`, the run stopped with an error. `GradDefense` without `clip = true` stopped on every GPU. | `Outpost` protects the gradients again and does not need the seed. Both defenses run on a GPU. In one attack on an MNIST image with LeNet, the quality of the attacker's reconstruction (PSNR; lower means better protection) was 25.3 dB without a defense, 23.9 dB with the old `Outpost` and 16.5 dB now. ([#508]) | **Every result with `Outpost` from code since 18 September 2024. It shows no defense, so repeat the experiment.** |
 
 ### Unlearning
 
@@ -157,6 +158,9 @@ With private training, the real privacy loss in 1.4.3 could be higher than
 - **Split learning.** Momentum now works, so the steps are larger and you may need a
   lower learning rate. `trainer.epochs` has no effect: each batch
   is trained once. `ReduceLROnPlateau` and timm's `plateau` stop with an error. ([#496])
+  The server saves a checkpoint at the end of each client's turn and in the last round,
+  not after every batch. Over its full length, the CIFAR-10 example writes about 21 GB
+  instead of 2 TB. `--resume` repeats a turn that was interrupted. ([#507])
 - **FedEMA.** The setting `compute_scale_before_round` is gone. A config that still sets
   it runs, but the setting has no effect. ([#497])
 - **Settings with the value `false`.** `server.use_https = false` and
@@ -334,4 +338,6 @@ alternatives. Most old config names stop with a message that points there.
 [#504]: https://github.com/TL-System/plato/pull/504
 [#505]: https://github.com/TL-System/plato/pull/505
 [#506]: https://github.com/TL-System/plato/pull/506
+[#507]: https://github.com/TL-System/plato/pull/507
+[#508]: https://github.com/TL-System/plato/pull/508
 [14ce22af]: https://github.com/TL-System/plato/commit/14ce22af
