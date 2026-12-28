@@ -134,15 +134,21 @@ def test_cross_silo_evaluation_preserves_torch_context_in_worker(temp_config, ed
         assert not torch.is_grad_enabled()
         return torch.rand(()).item()
 
+    processed = []
+
+    def record_result():
+        processed.append((threading.get_ident(), server.accuracy))
+
     server.trainer = SimpleNamespace(test=evaluate)
-    server.clients_processed = Mock()
-    torch.manual_seed(7)
-    expected = torch.rand(2).tolist()
-    torch.manual_seed(7)
-    with torch.inference_mode() if edge else torch.no_grad():
-        asyncio.run(server._process_reports())
-    assert [server.accuracy, torch.rand(()).item()] == expected
-    server.clients_processed.assert_called_once()
+    server.clients_processed = Mock(side_effect=record_result)
+    with torch.random.fork_rng(devices=[]):
+        torch.manual_seed(7)
+        expected = torch.rand(2).tolist()
+        torch.manual_seed(7)
+        with torch.inference_mode() if edge else torch.no_grad():
+            asyncio.run(server._process_reports())
+        assert [server.accuracy, torch.rand(()).item()] == expected
+    assert processed == [(caller, expected[0])]
 
 
 @pytest.mark.parametrize("batched", [False, True])
