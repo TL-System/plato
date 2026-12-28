@@ -166,6 +166,16 @@ def _applied_rates(config, name, params, global_schedule):
         ("CosineAnnealingLR", {}, None),
         ("CosineAnnealingLR", {"T_max": 8, "eta_min": 0.01}, None),
         ("timm", {"sched": "cosine", "warmup_epochs": 0}, None),
+        (
+            "timm",
+            {
+                "sched": "multistep",
+                "warmup_epochs": 0,
+                "decay_milestones": [2, 4],
+                "decay_rate": 0.5,
+            },
+            [1, 1, 0.5, 0.5, 0.25, 0.25],
+        ),
     ],
 )
 def test_applied_rates_by_completed_epoch(
@@ -184,6 +194,14 @@ def test_applied_rates_by_completed_epoch(
     if not global_schedule:
         expected = expected[:2] * 3
     assert actual == pytest.approx([rate for rate in expected for _ in range(2)])
+
+
+def test_local_timm_schedule_starts_at_epoch_zero(temp_config):
+    rates = _applied_rates(
+        temp_config, "timm", {"sched": "tanh", "warmup_epochs": 0}, False
+    )
+    first_rate = 0.1 * (1 - math.tanh(-7)) / 2
+    assert rates[::4] == pytest.approx([first_rate] * 3, abs=1e-10)
 
 
 @pytest.mark.parametrize(

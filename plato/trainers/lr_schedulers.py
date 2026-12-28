@@ -79,11 +79,16 @@ def get(
         if params.get("sched_on_updates") or not params.get("t_in_epochs", True):
             raise ValueError("timm schedules must use epochs.")
         if "sched" not in params:
-            raise ValueError("A timm scheduler requires parameters.learning_rate.sched.")
+            raise ValueError("timm requires parameters.learning_rate.sched.")
         args = SimpleNamespace(**params)
         args.epochs = _duration(trainer_config)
-        args.eval_metric = "loss"
-        result, _ = scheduler.create_scheduler(args=args, optimizer=optimizer)
+        options = scheduler.scheduler_kwargs(args, decreasing_metric=True)
+        if args.sched == "multistep":
+            # timm compares milestones against t + 1 instead of completed epochs.
+            options["decay_milestones"] = [
+                epoch + 1 for epoch in options["decay_milestones"]
+            ]
+        result, _ = scheduler.create_scheduler_v2(optimizer, **options)
         if result is None:
             raise ValueError(f"Unknown timm learning rate scheduler {args.sched!r}.")
         return result

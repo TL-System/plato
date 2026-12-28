@@ -20,7 +20,9 @@
     or `"80, 120"`. At each milestone the rate is multiplied by `gamma`.
     `LambdaLR` also accepts a linear warmup, for example `warmup_steps = "3ep"`
     starts at zero and reaches the base rate after three epochs. Iteration
-    suffixes such as `3it` are invalid. See
+    suffixes such as `3it` are invalid. For timm's `multistep`, use a list
+    such as `decay_milestones = [80, 120]` with the same completed-epoch
+    convention. See
     [trainer settings](trainer.md) for scheduling across communication rounds.
 
 !!! example "loss_criterion"

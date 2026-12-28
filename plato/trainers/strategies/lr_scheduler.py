@@ -33,20 +33,23 @@ def create_scheduler(
 ) -> Any:
     """Position a fresh optimizer at the start of this communication round."""
     scheduler = strategy.create_scheduler(optimizer, context)
+    offset = _past_epochs(context)
+    if isinstance(scheduler, TimmScheduler) and not isinstance(
+        scheduler, PlateauLRScheduler
+    ):
+        scheduler.step(offset)
+        return scheduler
     if not context.config.get("global_lr_scheduler"):
         return scheduler
     if isinstance(
         scheduler, (torch.optim.lr_scheduler.ReduceLROnPlateau, PlateauLRScheduler)
     ):
         raise ValueError(
-            "Plateau schedules require metric history and cannot use global_lr_scheduler."
+            "Plateau schedules need metric history and cannot use global_lr_scheduler."
         )
-    offset = _past_epochs(context)
-    if isinstance(scheduler, TimmScheduler):
-        scheduler.step(offset)
-    elif not isinstance(scheduler, LRScheduler):
+    if not isinstance(scheduler, LRScheduler):
         raise ValueError("global_lr_scheduler requires an epoch-based scheduler.")
-    elif offset:
+    if offset:
         # The optimizer is new, but these epochs have already been trained.
         with warnings.catch_warnings():
             warnings.filterwarnings(
