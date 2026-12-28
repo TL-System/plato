@@ -332,6 +332,35 @@ else:
     assert result.returncode == 0, result.stderr
 
 
+@pytest.mark.parametrize("testing", [False, True])
+@pytest.mark.parametrize(
+    "total_clients,total_silos", [(2, 2), (3, 2), (4, 2), (7, 3), (10, 4), (2, 3)]
+)
+def test_orthogonal_clients_have_the_classes_of_their_edge_server(
+    temp_config, total_clients, total_silos, testing
+):
+    from plato.servers import fedavg_cs
+
+    Config.clients.update(total_clients=total_clients, per_round=total_clients)
+    Config.algorithm.update(cross_silo=True, total_silos=total_silos)
+    Config.data.partition_size = 20
+    Config.args.port = 8101
+    source = Datasource()
+    dataset = source.testset if testing else source.trainset
+
+    def classes(client_id):
+        sampler = orthogonal.Sampler(source, client_id, testing)
+        return {dataset.targets[index] for index in sampler.get()}
+
+    seen = []
+    for edge_id in range(total_clients + 1, total_clients + total_silos + 1):
+        Config.args.id = edge_id
+        pool = fedavg_cs.Server().clients_pool
+        assert [classes(client) for client in pool] == [classes(edge_id)] * len(pool)
+        seen += pool
+    assert seen == list(range(1, total_clients + 1))
+
+
 def test_orthogonal_rejects_size_exceeding_assigned_classes(temp_config):
     Config.algorithm.total_silos = 2
     Config.data.institution_class_ids = "0,1;2,3"
