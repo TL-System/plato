@@ -4,9 +4,11 @@ import importlib
 from pathlib import Path
 
 import numpy as np
+import pytest
 import torch
 
 from plato.config import TomlConfigLoader
+from plato.datasources.self_supervised_learning import get_transforms
 from plato.trainers import loss_criterion
 from plato.trainers.strategies.base import TrainingContext
 from tests.integration.utils import configure_environment
@@ -75,3 +77,11 @@ def test_ntxent_loss_stores_the_second_view_in_its_memory_bank():
     torch.testing.assert_close(
         stored[:2], torch.nn.functional.normalize(second, dim=1)
     )
+
+
+def test_unknown_ssl_transform_is_named_in_the_error():
+    config = TomlConfigLoader(SSL / "configs/simclr_CIFAR10_resnet18.toml").load()
+    config["algorithm"]["data_transforms"]["train_transform"]["name"] = "SwaV"
+    with configure_environment(config):
+        with pytest.raises(ValueError, match="No such SSL transform: SwaV"):
+            get_transforms()
