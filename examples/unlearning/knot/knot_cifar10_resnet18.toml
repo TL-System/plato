@@ -57,8 +57,6 @@ do_test = true
 # Should we do the cluster accuracy test during learning?
 do_clustered_test = true
 
-# Should be false. Specified in knot
-do_global_test = false
 staleness_bound = 1000
 
 # ------------------- Need modification -------------------
@@ -86,7 +84,6 @@ partition_size = 1000
 
 # IID or non-IID?
 sampler = "noniid"
-test_sampler = "noniid"
 random_seed = 1
 
 [trainer]
@@ -127,5 +124,4 @@ type = "fedavg"
 include = "resnet18_params.toml"
 
 [results]
-results_path = "results/random_cifar10"
 types = "round, accuracy, clusters_accuracy, elapsed_time"

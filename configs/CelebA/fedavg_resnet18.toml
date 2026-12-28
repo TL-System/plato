@@ -25,9 +25,6 @@ download = true
 dataset_kwargs = { target_type = ["attr", "identity"] }
 celeba_img_size = 32
 
-# Number of identity in CelebA
-num_classes = 10178
-
 # Number of samples in each partition
 partition_size = 20000
 

@@ -49,10 +49,6 @@ staleness_bound = 10
 # Should we send urgent notifications to stale clients beyond the staleness bound?
 request_update = true
 
-# Hyperparameters in the Port algorithm
-similarity_weight = 1
-staleness_weight = 3
-
 # The paths for storing temporary checkpoints and models
 checkpoint_path = "models/cifar10"
 model_path = "models/cifar10"

@@ -67,19 +67,17 @@ cost_fn = "sim"
 total_variation = 0.01
 
 # Optimizer used for reconstructing data
+# ["Adam", "SGD", "LBFGS"]
 rec_optim = "Adam"
 
-# ["Adam", "SGD", "LBFGS"]
 # Learning rate of the optimizer to reconstruct data
 rec_lr = 0.1
 lr_decay = true
-cost_weights = "equal"
 
 # ["linear", "exp", "equal"]
-boxed = true
+cost_weights = "equal"
 
-# in a particular communication round (starting from 1)
-attack_round = 1
+boxed = true
 
 # One particular client, e.g., the first selected client
 victim_client = 0
@@ -91,9 +89,9 @@ target_eval = true
 dummy_eval = true
 
 # Dummy data initialization
+# ["randn", "rand", "zeros", "half"]
 init_data = "randn"
 
-# ["randn", "rand", "zeros", "half"]
 # Whether or not use customized initialization for model weights
 init_params = false
 
@@ -115,18 +113,18 @@ trials = 1
 defense = "no"
 
 # for Outpost
+# controls iteration decay speed
 beta = 0.125
 
-# controls iteration decay speed
+# the amount (%) of perturbation
 phi = 40
 
-# the amount (%) of perturbation
+# for pruning
 prune_base = 80
 
-# for pruning
+# controls scale for gaussian noise
 noise_base = 0.8
 
-# controls scale for gaussian noise
 # for GradDefense
 clip = true
 slices_num = 10
@@ -155,13 +153,10 @@ num_classes = 100
 lr = 0.01
 
 [results]
-result_path = "results/gradient_matching/vgg16_cifar100/untrained_eval"
+result_path = "results/gradient_matching/resnet18_cifar100/untrained_eval"
 
 # Write the following parameter(s) into a CSV
 types = "round, accuracy, elapsed_time, round_time"
-
-# Plot results (x_axis-y_axis)
-plot = "round-accuracy, elapsed_time-accuracy"
 
 # rows: 4
 cols = 2

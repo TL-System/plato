@@ -24,7 +24,7 @@ random_seed = 1
 [clients.simulation_distribution]
 distribution = "pareto"
 
-# zipf is used.
+# The shape parameter of the Pareto distribution
 alpha = 1
 
 [server]

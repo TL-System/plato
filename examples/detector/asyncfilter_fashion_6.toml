@@ -37,7 +37,6 @@ simulate_wall_time = true
 minimum_clients_aggregated = 40
 staleness_bound = 10
 
-# 20
 detector_type = "AsyncFilter"
 checkpoint_path = "results/fashion/test/checkpoint"
 model_path = "results/fashion/test/model"

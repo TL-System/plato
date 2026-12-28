@@ -417,12 +417,6 @@ class Config:
             else:
                 Config.params["result_types"] = "round, accuracy, elapsed_time"
 
-            # The set of pairs to be plotted
-            if hasattr(Config, "results") and hasattr(Config.results, "plot"):
-                Config.params["plot_pairs"] = Config().results.plot
-            else:
-                Config.params["plot_pairs"] = "round-accuracy, elapsed_time-accuracy"
-
             if hasattr(config, "parameters"):
                 Config.parameters = config.parameters
 

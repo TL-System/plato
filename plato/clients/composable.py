@@ -276,7 +276,10 @@ class ComposableClient:
         """Entry point that connects to the server and waits for events."""
         self._sync_context_from_owner()
 
-        if hasattr(Config().algorithm, "cross_silo") and not Config().is_edge_server():
+        if (
+            getattr(Config().algorithm, "cross_silo", False)
+            and not Config().is_edge_server()
+        ):
             self.owner.edge_server_id = self.owner.get_edge_server_id()
             LOGGER.info(
                 "[Client #%d] Contacting Edge Server #%d.",
@@ -299,14 +302,14 @@ class ComposableClient:
         if hasattr(Config().server, "s3_endpoint_url"):
             self.context.s3_client = s3.S3()
 
-        if hasattr(Config().server, "use_https"):
+        if getattr(Config().server, "use_https", False):
             uri = f"https://{Config().server.address}"
         else:
             uri = f"http://{Config().server.address}"
 
         if hasattr(Config().server, "port"):
             if (
-                hasattr(Config().algorithm, "cross_silo")
+                getattr(Config().algorithm, "cross_silo", False)
                 and not Config().is_edge_server()
             ):
                 uri = f"{uri}:{int(Config().server.port) + int(self.owner.edge_server_id)}"

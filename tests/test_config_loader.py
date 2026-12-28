@@ -492,3 +492,19 @@ def test_existing_custom_recipe_with_historical_name_still_loads(tmp_path, monke
     monkeypatch.setenv("config_file", str(target))
     monkeypatch.setattr(sys, "argv", ["plato", "--base", str(tmp_path)])
     assert Config().trainer.optimizer == "Adam"
+
+
+def test_settings_that_nothing_reads_still_load(tmp_path, monkeypatch):
+    from tests.integration.utils import build_minimal_config
+
+    config = build_minimal_config()
+    config["results"] = {"plot": "round-accuracy", "types": "round, accuracy"}
+    config["data"].update(test_partition_size=100, concurrent_download=True)
+    config["trainer"]["parallelized"] = False
+    config["algorithm"]["attack_round"] = 1
+    target = tmp_path / "config.toml"
+    toml_writer.dump(config, target)
+    monkeypatch.setenv("config_file", str(target))
+    monkeypatch.setattr(sys, "argv", ["plato", "--base", str(tmp_path)])
+    assert Config().params["result_types"] == "round, accuracy"
+    assert "plot_pairs" not in Config().params

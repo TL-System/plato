@@ -35,8 +35,6 @@ include = "basic_resnet18.toml"
 # Aggregation algorithm
 type = "fedavg_personalized"
 alpha = 0.01
-
-# 1e-2
 beta = 0.001
 
 [algorithm.personalization]
