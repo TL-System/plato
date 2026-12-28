@@ -301,7 +301,7 @@ class DLGTrainingCallbacks(TrainerCallback):
                         torch.norm(
                             deviation_f1_x.view(deviation_f1_x.size(0), -1), dim=1
                         )
-                        / feature_fc1_graph[:, f_index]
+                        / feature_fc1_graph.detach()[:, f_index]
                     )
                     trainer.model.zero_grad()
                     deviation_f1_target[:, f_index] = 0
@@ -345,9 +345,9 @@ class DLGTrainingCallbacks(TrainerCallback):
                     noise = np.random.laplace(
                         0, Config().algorithm.epsilon, size=grad_tensor.shape
                     )
-                    gradient_list[index] = torch.from_numpy(grad_tensor + noise).to(
-                        trainer.device
-                    )
+                    gradient_list[index] = torch.from_numpy(
+                        (grad_tensor + noise).astype(np.float32)
+                    ).to(trainer.device)
 
             elif (
                 defense_name == "Outpost"
