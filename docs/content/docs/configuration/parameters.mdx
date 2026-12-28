@@ -1,8 +1,90 @@
 ---
 title: "Parameter settings"
 navTitle: "parameters"
-description: "Arguments for the model, the optimizer, the schedule and the loss, in the section [parameters]."
+description: "Arguments for the model, the optimizer, the schedule, the loss and LoRA, in the section [parameters]."
 section: parameters
 ---
 
-{/* to be written */}
+This section passes arguments to what `[trainer]` names. Every run with PyTorch needs it, because the optimizer needs its arguments.
+
+```toml
+[parameters.model]
+num_classes = 10
+
+[parameters.optimizer]
+lr = 0.01
+momentum = 0.9
+```
+
+The names are those of the PyTorch class or of the library that you use. For example, `SGD` takes `lr`, `momentum` and `weight_decay`, and the schedule `CyclicLR` takes `base_lr`. Plato passes them on, and most classes stop with an error if they do not know a name.
+
+## Arguments by part
+
+<Setting name="model" type="table of arguments" default="none">
+
+The arguments of [`trainer.model_name`](/configuration/trainer#model_name).
+
+| Model | Arguments |
+| --- | --- |
+| `lenet5`, `resnet_…` | `num_classes` (default 10), `cut_layer` for [split learning](/methods/split-learning/) |
+| `vgg_…` | `num_classes` (default 10) |
+| `multilayer` | `input_dim` (default 600), `num_classes` (default 10) |
+| Models of Torchvision | Their own arguments, such as `num_classes`. `pretrained = true` loads the best weights that Torchvision has. |
+| `customized_mlp` | `input_dim`, `output_dim`, `hidden_layers_dim`, `batch_norms`, `activations`, `dropout_ratios` |
+
+`num_classes` must fit the data: 100 for CIFAR-100, 200 for TinyImageNet, 47 for EMNIST with the split `balanced`. The section `[data]` does not set it. A Torchvision model with `pretrained = true` must keep its 1,000 outputs for ImageNet.
+
+`framework = "mlx"` in this table chooses the MLX model, as [`trainer.framework`](/configuration/trainer#framework) does.
+
+</Setting>
+
+<Setting name="optimizer" type="table of arguments" default="none">
+
+The arguments of [`trainer.optimizer`](/configuration/trainer#optimizer), such as `lr`, `momentum` and `weight_decay`.
+
+</Setting>
+
+<Setting name="learning_rate" type="table of arguments" default="none">
+
+The arguments of [`trainer.lr_scheduler`](/configuration/trainer#lr_scheduler). The learning rate itself is `lr` in `[parameters.optimizer]`.
+
+Durations such as `step_size`, `total_iters` and `T_max` count epochs. These names are Plato's own:
+
+| Argument | Schedule | Meaning |
+| --- | --- | --- |
+| `milestone_steps` | `MultiStepLR`, `LambdaLR` | The epochs after which the rate is multiplied by `gamma`, as text: `"80ep,120ep"` or `"80, 120"`. |
+| `gamma` | `MultiStepLR`, `LambdaLR` | The factor. |
+| `warmup_steps` | `LambdaLR` | The rate rises from 0 to its full value in this many epochs, such as `"3ep"`. |
+
+- `CosineAnnealingLR` uses only `T_max` and `eta_min`. The default of `T_max` is the length of the schedule.
+- For timm, `sched` is required. Its `multistep` takes a list, such as `decay_milestones = [80, 120]`, with the same meaning.
+- A number of iterations such as `3it` is not valid.
+- With [`trainer.local_steps_per_round`](/configuration/trainer#local_steps_per_round), all durations count optimizer steps. Write plain numbers, such as `warmup_steps = 1000`. Plato refuses the ending `ep`.
+
+</Setting>
+
+<Setting name="loss_criterion" type="table of arguments" default="none">
+
+The arguments of [`trainer.loss_criterion`](/configuration/trainer#loss_criterion), such as `label_smoothing` for `CrossEntropyLoss` or `temperature` for `NTXentLoss`.
+
+</Setting>
+
+<Setting name="lora" type="table of arguments" default="none">
+
+The arguments of `LoraConfig` in the library PEFT, such as `r`, `lora_alpha` and `target_modules`. The algorithm `fedavg_lora` requires this table. See [LoRA](/guides/lora/).
+
+</Setting>
+
+<Setting name="personalization" type="table of arguments" default="none">
+
+The arguments for the personal round of the trainer `self_supervised_learning`. It has the tables `model`, `optimizer`, `learning_rate` and `loss_criterion`, which belong to the names in [`[algorithm.personalization]`](/configuration/algorithm#personalization). The model needs `num_classes`. An example is `examples/ssl/configs/resnet18_pers_params.toml`.
+
+</Setting>
+
+## Access to Hugging Face
+
+<Setting name="huggingface_token" type="text" default="none">
+
+An access token for models on Hugging Face that need permission. Write it directly below `[parameters]`. Do not commit a config file that has it.
+
+</Setting>

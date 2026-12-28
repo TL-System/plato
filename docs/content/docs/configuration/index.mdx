@@ -4,7 +4,123 @@ navTitle: "Overview"
 description: "How a configuration file is built, with a complete example and an index of all settings."
 ---
 
-{/* to be written */}
+A config file describes one run: the clients, the server, the data, the model and the results. It is a text file in the format [TOML](https://toml.io/). With the example below, you have a file that runs and that you can change step by step.
+
+## A complete example
+
+Save this as `my-run.toml` in the folder of the repository:
+
+```toml title="my-run.toml"
+[clients]
+type = "simple"
+total_clients = 10
+per_round = 2
+do_test = false
+
+[server]
+address = "127.0.0.1"
+port = 8000
+random_seed = 1
+
+[data]
+datasource = "MNIST"
+sampler = "iid"
+partition_size = 2000
+
+[trainer]
+type = "basic"
+rounds = 3
+epochs = 1
+batch_size = 32
+model_name = "lenet5"
+optimizer = "SGD"
+
+[algorithm]
+type = "fedavg"
+
+[parameters.model]
+num_classes = 10
+
+[parameters.optimizer]
+lr = 0.01
+momentum = 0.9
+
+[results]
+types = "round, accuracy, train_loss, elapsed_time"
+```
+
+```bash
+uv run plato.py -c my-run.toml
+```
+
+Plato downloads MNIST, trains for three rounds and writes a results file with one line per round to `runtime/results`.
+
+| Section | What it says here |
+| --- | --- |
+| [`[clients]`](/configuration/clients/) | There are 10 clients, and 2 of them train in each round. They do not test. |
+| [`[server]`](/configuration/server/) | The server runs on this computer at port 8000. The seed makes every run select the same clients. |
+| [`[data]`](/configuration/data/) | Each client has 2,000 images of MNIST with the same mix of digits. |
+| [`[trainer]`](/configuration/trainer/) | In each of 3 rounds, a client trains the model LeNet-5 for one epoch. |
+| [`[algorithm]`](/configuration/algorithm/) | The server averages the weights of the clients. |
+| [`[parameters]`](/configuration/parameters/) | The arguments of the model and of the optimizer. |
+| [`[results]`](/configuration/results/) | The columns of the results file. |
+
+Two more sections exist: [`[general]`](/configuration/general/) sets the folder for all files, and [`[evaluation]`](/configuration/evaluation/) runs benchmarks for language models.
+
+`[clients]`, `[server]`, `[data]`, `[trainer]` and `[algorithm]` are required. Training with PyTorch also needs `[parameters]`. If a required section is missing, the run stops with an `AttributeError` that names it.
+
+<Callout type="warn" title="Check the spelling of settings">
+Plato does not report a setting that it does not know. The run then uses the default without a message.
+</Callout>
+
+The folder `configs` has files for many data sets and models. Start from the one that is closest to your run, and change only what differs.
+
+## Options on the command line
+
+Some options take precedence over the config file. They are the same for `plato.py` and for the programs in `examples`.
+
+| Option | Effect |
+| --- | --- |
+| `-c`, `--config` | The config file. The default is `config.toml` in the current folder. |
+| `-b`, `--base` | The folder for data, models, checkpoints and results, instead of [`general.base_path`](/configuration/general#base_path). |
+| `-p`, `--port` | The port, instead of [`server.port`](/configuration/server#port). |
+| `-r`, `--resume` | Continues an interrupted run from its [checkpoint](/configuration/server#checkpoint_path). |
+| `-u`, `--cpu` | Uses the CPU even if there is a GPU. |
+| `-m`, `--mps` | Uses the GPU of a Mac. Without it, a Mac uses the CPU. |
+| `-l`, `--log` | How much the log shows: `debug`, `info` (the default), `warn`, `error` or `critical`. |
+| `-i`, `--id` | The number of a client that you [start yourself](/configuration/server#disable_clients). |
+| `-s`, `--server` | The address of the server for such a client, as `host:port`. |
+
+An NVIDIA GPU is used without an option. With several GPUs, the clients are divided among them.
+
+The environment variable `config_file` takes precedence over `-c`. Plato reads no other setting from the environment.
+
+## One file in another
+
+Several runs often share a section. Write it in its own file and include it with `include`:
+
+```toml title="data.toml"
+datasource = "MNIST"
+sampler = "iid"
+partition_size = 2000
+```
+
+```toml title="my-run.toml"
+[data]
+include = "data.toml"
+partition_size = 600
+```
+
+This run has 600 samples per client. The rules are:
+
+- `include` can stand in every table, and at the top of the file for all sections at once.
+- The path starts at the folder of the file that has the `include`.
+- What you write next to `include` wins over the included file. Tables are combined setting by setting.
+- **Lists are joined**, the included one first. To replace a list, leave it out of the included file.
+- `include = ["a.toml", "b.toml"]` includes several files. A later file wins over an earlier one.
+- Files that include each other stop the run with an error.
+
+TOML has no empty value. Write `{ null = true }` where a setting should be "none", such as `target_perplexity = { null = true }`. It cannot remove a value that comes from an included file.
 
 ## All settings
 

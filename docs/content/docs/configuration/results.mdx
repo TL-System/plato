@@ -5,4 +5,64 @@ description: "What Plato writes to the results file and where, in the section [r
 section: results
 ---
 
-{/* to be written */}
+This section is optional. The server writes one line after each round to a file with comma-separated values (CSV). [Quick start](/quickstart/) shows how to read it.
+
+```toml
+[results]
+types = "round, accuracy, train_loss, elapsed_time, comm_overhead"
+```
+
+<Setting name="types" type="text" default="round, accuracy, elapsed_time">
+
+The columns, separated by commas in one text. A name that Plato does not know gives an empty column.
+
+</Setting>
+
+<Setting name="result_path" type="path" default="results">
+
+The folder for the results, inside [`general.base_path`](/configuration/general#base_path). Each file has the process ID of the server as its name, such as `12345.csv`. The log shows the name at the start. A run that you resume writes a new file.
+
+</Setting>
+
+<Setting name="record_clients_accuracy" type="true or false" default="false">
+
+Whether to write a second file, such as `12345_accuracy.csv`, with one line for each client in each round. Its columns are `round`, `client_id` and `accuracy`. It needs [`clients.do_test`](/configuration/clients#do_test)`= true`. A client that did not test in a round has `nan`.
+
+</Setting>
+
+## Columns
+
+| Column | Meaning |
+| --- | --- |
+| `round` | The number of the round. |
+| `accuracy` | The accuracy of the global model from 0 to 1, or its perplexity for a language model. |
+| `accuracy_std` | The standard deviation of the clients' accuracy, if the server does not test. |
+| `train_loss` | The training loss of the clients, weighted by their number of samples. |
+| `elapsed_time` | Seconds since the start of the training. With [`server.simulate_wall_time`](/configuration/server#simulate_wall_time), this is simulated time. |
+| `round_time` | Seconds that the slowest client needed for training, processors and communication. |
+| `processing_time` | The longest time for processors on a client, in seconds. |
+| `comm_time` | The longest communication time of a client, in seconds. In a simulation, it is 0 without [`clients.compute_comm_time`](/configuration/clients#compute_comm_time). |
+| `comm_overhead` | All data sent in both directions since the start, in MB. |
+
+Cross-silo training has four more:
+
+| Column | Meaning |
+| --- | --- |
+| `global_round` | In the file of an edge server: the round of the central server. |
+| `average_accuracy` | The average accuracy that the clients or edge servers reported. |
+| `edge_agg_num` | The value of [`algorithm.local_rounds`](/configuration/algorithm#local_rounds). |
+| `local_epoch_num` | The value of [`trainer.epochs`](/configuration/trainer#epochs). |
+
+[`[evaluation]`](/configuration/evaluation#columns-in-the-results-file) adds columns that start with `evaluation_`.
+
+## Accuracy without a test on the server
+
+With `server.do_test = false`, `accuracy` is the average of the clients that tested, weighted by their number of samples. A client that skipped its test does not count, but a measured 0 does. If nobody tested, `accuracy` and `accuracy_std` are `nan`, and the round cannot reach a target.
+
+In cross-silo training, the central server does the same with its edge servers, so `accuracy_std` shows how much the silos differ.
+
+## Files of edge servers
+
+In cross-silo training, the central server and each edge server write their own file. For an edge server, `round` counts its own rounds within a global round, and `comm_overhead` starts at 0 again after each report to the central server.
+
+The last line of each global round has the number 0 in `round` and the number of the next global round in `global_round`. Its other values belong to the round that has just ended.

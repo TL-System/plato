@@ -1,8 +1,198 @@
 ---
 title: "Algorithm settings"
 navTitle: "algorithm"
-description: "The aggregation algorithm and its options, in the section [algorithm]."
+description: "The aggregation algorithm, cross-silo training and layers that stay on the client, in the section [algorithm]."
 section: algorithm
 ---
 
-{/* to be written */}
+This section is required. For federated averaging, one line is enough:
+
+```toml
+[algorithm]
+type = "fedavg"
+```
+
+## Kind of algorithm
+
+<Setting name="type" type="text" default="none">
+
+What a client takes out of its model to send, and how the server puts the updates into the global model. It is required, except with `framework = "mlx"`. It is also the default for [`server.type`](/configuration/server#type) and [`clients.type`](/configuration/clients#type).
+
+| Value | Algorithm |
+| --- | --- |
+| `fedavg` | Federated averaging of all weights. |
+| `fedavg_lora` | Federated averaging of LoRA adapters only. It needs [`[parameters.lora]`](/configuration/parameters#lora). See [LoRA](/guides/lora/). |
+| `fedavg_personalized` | Federated averaging in which some layers stay on the client. |
+| `fedavg_gan` | Federated averaging of the two networks of a generative adversarial network. |
+| `mlx_fedavg` | Federated averaging for the [MLX](/guides/mlx/) trainer. |
+| `pfedgraph` | [pFedGraph](/methods/personalized#pfedgraph), with its own settings in this section. |
+| `split_learning` | [Split learning](/methods/split-learning/). |
+
+Many methods use `fedavg` and change the server or the trainer. The settings of a single method are on the page of the method.
+
+</Setting>
+
+<Setting name="framework" type="text" default="none" values="mlx">
+
+A short way to choose `mlx_fedavg`: `framework = "mlx"`. Another `type` together with it is an error.
+
+</Setting>
+
+## Cross-silo training
+
+In cross-silo training, clients report to edge servers, and the edge servers report to a central server. [How Plato works](/how-plato-works/) explains the idea, and [Cross-silo training](/methods/cross-silo/) has the methods.
+
+```toml
+[clients]
+total_clients = 100
+per_round = 20
+
+[server]
+type = "fedavg_cross_silo"
+
+[algorithm]
+type = "fedavg"
+cross_silo = true
+total_silos = 5
+local_rounds = 2
+```
+
+Here each edge server has 20 clients and selects 4 of them in each of its rounds. After 2 rounds, it sends its model to the central server. A complete example is `configs/MNIST/fedavg_cross_silo_lenet5.toml`.
+
+<Setting name="cross_silo" type="true or false" default="false">
+
+Whether the server starts edge servers. The central server also needs [`server.type`](/configuration/server#type)`= "fedavg_cross_silo"`.
+
+</Setting>
+
+<Setting name="total_silos" type="integer" default="none">
+
+The number of edge servers. It is required with `cross_silo = true` and by the sampler [`orthogonal`](/configuration/data#sampler). `clients.total_clients` and `clients.per_round` are divided among the edge servers as equally as possible, in the order of the client numbers.
+
+</Setting>
+
+<Setting name="local_rounds" type="integer" default="none">
+
+The number of rounds that an edge server runs with its clients before it sends its model to the central server. It is required with `cross_silo = true`.
+
+</Setting>
+
+Tests on both levels have their own settings: [`server.do_test`](/configuration/server#do_test) and [`server.edge_do_test`](/configuration/server#edge_do_test).
+
+## Layers that stay on the client
+
+These settings are for `type = "fedavg_personalized"` and the methods in [Personalized training](/methods/personalized/), which explains [what the client keeps](/methods/personalized#what-the-client-keeps).
+
+```toml
+[clients]
+type = "fedavg_personalized"
+
+[server]
+type = "fedavg_personalized"
+
+[algorithm]
+type = "fedavg_personalized"
+local_layer_names = ["fc5"]
+```
+
+<Setting name="local_layer_names" type="list of names" default="none">
+
+The layers that stay on the client. Each entry must be a complete part of a parameter name between two dots: `"layer1"` covers `layer1.0.conv1.weight` and everything else in `layer1`. An entry that matches nothing stops the run, so that a spelling mistake does not send a private layer.
+
+Clients leave these layers out of every update. The server has its own values for them and sends a full model to start with. A client that returns puts its saved layers over that model.
+
+If a private layer shares its weights with another layer, the weights stay private under both names. In GPT-2, `"wte"` also covers `lm_head.weight`.
+
+</Setting>
+
+<Setting name="global_layer_names" type="list of names" default="none">
+
+The layers that the clients share, for the training of FedPer, FedRep, LG-FedAvg and FedBABU. These methods require it. An entry matches every parameter that has the text anywhere in its name. The other layers are the private ones for the training. What is sent depends only on `local_layer_names`, so the two lists must fit together.
+
+</Setting>
+
+<Setting name="personalization" type="table">
+
+The clients that take part, and the personal round after the regular rounds.
+
+<Setting name="participating_client_ratio" type="number from 0 to 1" default="1.0">
+
+The share of all clients that the server `fedavg_personalized` can select in the regular rounds. The others see the global model for the first time in the personal round. In a simulation, those with the lowest numbers take part. There are never fewer than `clients.per_round`.
+
+</Setting>
+
+<Setting name="epochs" type="integer" default="same as `trainer.epochs`">
+
+The number of epochs in the personal round, for FedPer and FedRep. The trainer `self_supervised_learning` requires it.
+
+</Setting>
+
+The trainer `self_supervised_learning` requires all of the following settings. In its personal round, every client trains a small classifier on the features of the shared encoder. The arguments are in [`[parameters.personalization]`](/configuration/parameters#personalization), and an example is `examples/ssl/configs/ssl_personalization.toml`.
+
+<Setting name="model_name" type="text" default="none">
+
+The classifier, such as `linear_mlp`.
+
+</Setting>
+
+<Setting name="model_type" type="text" default="none">
+
+The library of the classifier, such as `general_multilayer`.
+
+</Setting>
+
+<Setting name="batch_size" type="integer" default="none">
+
+The number of samples in each mini-batch.
+
+</Setting>
+
+<Setting name="optimizer" type="text" default="none">
+
+The optimizer, with the names of [`trainer.optimizer`](/configuration/trainer#optimizer).
+
+</Setting>
+
+<Setting name="lr_scheduler" type="text" default="none">
+
+The schedule, with the names of [`trainer.lr_scheduler`](/configuration/trainer#lr_scheduler).
+
+</Setting>
+
+<Setting name="loss_criterion" type="text" default="none">
+
+The loss, with the names of [`trainer.loss_criterion`](/configuration/trainer#loss_criterion).
+
+</Setting>
+
+</Setting>
+
+## Views for self-supervised learning
+
+[Self-supervised methods](/methods/self-supervised/) compare several random changes ("views") of an image. This table chooses the changes. The methods require it.
+
+```toml
+[algorithm.data_transforms.train_transform]
+name = "SimCLR"
+
+[algorithm.data_transforms.train_transform.parameters]
+input_size = 32
+```
+
+<Setting name="data_transforms.train_transform" type="table">
+
+The changes for the training images, from the library Lightly.
+
+<Setting name="name" type="text" required>
+
+The name of the transform. `SimCLR`, `MoCoV1` and `VICReg` make two views, which the examples need. For your own methods, there are also `DINO`, `MAE`, `MSN`, `PIRL`, `VICRegL` and `FastSiam`. They make another number or kind of views, and the examples for SimCLR, BYOL and FedEMA stop with an error.
+
+</Setting>
+
+<Setting name="parameters" type="table of arguments" default="none">
+
+The arguments of the transform. For `SimCLR`, `MoCoV1` and `VICReg`, set `input_size` to the size of the images, such as 32 for CIFAR-10. Lightly's default is 224. Plato sets the normalization for the data set.
+
+</Setting>
+
+</Setting>
