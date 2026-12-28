@@ -127,12 +127,8 @@ not provide an atomic snapshot while another process writes checkpoints.
     Default value: `false`
 
 !!! example "dtype"
-    Optional evaluation dtype override.
-
-    If omitted, Plato infers a sensible default from the trainer configuration:
-
-    - `trainer.bf16 = true` → `bfloat16`
-    - `trainer.fp16 = true` → `float16`
+    Optional dtype override for Lighteval, independent of training precision.
+    Omit it to let Lighteval choose the dtype.
 
 !!! example "device"
     Device string for evaluation, such as `cuda:0`, `cuda:1`, or `cpu`.

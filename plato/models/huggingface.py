@@ -51,6 +51,16 @@ class Model:
         if not isinstance(resolved_model_name, str) or not resolved_model_name:
             raise ValueError("A valid HuggingFace model name must be provided.")
 
+        lora_params = getattr(getattr(Config(), "parameters", None), "lora", None)
+        dtype = getattr(Config().trainer, "model_dtype", None)
+        if lora_params is None:
+            if dtype not in (None, "float32"):
+                raise ValueError(
+                    "trainer.model_dtype must be 'float32' for full fine-tuning. "
+                    "Lower precision requires [parameters.lora]."
+                )
+            dtype = "float32"
+
         identity = artifact_identity(resolved_model_name)
         seed = getattr(Config().trainer, "random_seed", None)
         if seed is not None:
@@ -60,7 +70,6 @@ class Model:
             cache_dir=Config().params["model_path"] + "/huggingface",
         )
         config = AutoConfig.from_pretrained(resolved_model_name, **load_kwargs)
-        dtype = getattr(Config().trainer, "model_dtype", None)
         model_kwargs = dict(load_kwargs)
         if dtype is not None:
             supported_dtypes = {
@@ -79,7 +88,6 @@ class Model:
             **model_kwargs,
         )
 
-        lora_params = getattr(getattr(Config(), "parameters", None), "lora", None)
         if lora_params is not None:
             if get_peft_model is None or LoraConfig is None:
                 raise ImportError(
@@ -91,6 +99,16 @@ class Model:
             logging.info("Configuring LoRA with parameters: %s", params_dict)
             lora_cfg = LoraConfig(**params_dict)
             model = get_peft_model(model, lora_cfg, revision=identity["model_revision"])
+            # PEFT upcasts adapters, but a trainable base layer (e.g. lm_head)
+            # also needs its input activations in the same dtype as its weights.
+            if any(
+                p.requires_grad and p.dtype != torch.float32 for p in model.parameters()
+            ):
+                logging.warning(
+                    "Using float32 for the whole model because LoRA left "
+                    "lower-precision parameters trainable."
+                )
+                model.float()
             model.print_trainable_parameters()
 
         if hasattr(model, "loss_type"):

@@ -98,12 +98,6 @@ below describe the PyTorch path unless stated otherwise. See
 
     This is especially useful for Hugging Face LLM fine-tuning.
 
-!!! example "bf16"
-    Whether bfloat16 should be used when supported by the runtime.
-
-!!! example "fp16"
-    Whether float16 should be used when supported by the runtime.
-
 !!! example "optimizer"
     The type of the optimizer. The following options are supported:
 
@@ -287,9 +281,16 @@ below describe the PyTorch path unless stated otherwise. See
     repository defaults to `main`; set its own immutable revision explicitly.
 
 !!! example "model_dtype"
-    The dtype used when loading a Hugging Face model. The
-    [Qwen3 reference](../examples/case-studies/6. Qwen3 Federated LoRA.md) uses
-    `float32` and the `--cpu` command-line flag for its CPU execution path.
+    Hugging Face fine-tuning keeps trainable weights in `float32` so small
+    optimizer updates survive rounding. For full fine-tuning, omit this key or
+    set it to `"float32"`, even when the checkpoint uses lower precision.
+
+    With `[parameters.lora]`, the frozen base can use `"float16"`,
+    `"bfloat16"`, or `"float32"`. Omitting the key lets Transformers select
+    the checkpoint dtype. If PEFT leaves a lower-precision base parameter
+    trainable, for example an output head in `modules_to_save`, Plato logs a
+    warning and promotes the whole model to `float32` to keep layer inputs and
+    weights compatible.
 
 !!! example "model_seed / training_seed (MLX)"
     Optional seeds for native model construction and local training respectively.

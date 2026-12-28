@@ -40,8 +40,6 @@ batch_size = 2
 gradient_accumulation_steps = 4
 optimizer = "AdamW"
 gradient_checkpointing = true
-bf16 = false
-fp16 = false
 # Keep perplexity as the trainer-local scalar metric while Lighteval adds
 # instruction-following summary metrics after each server-side evaluation.
 target_perplexity = 50

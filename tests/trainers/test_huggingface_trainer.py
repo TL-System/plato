@@ -201,7 +201,7 @@ def test_huggingface_trainer_uses_tokenizer_override_and_resizes_embeddings(
     assert model.resized_to == 12
 
 
-def test_huggingface_trainer_applies_gradient_checkpointing_and_precision_flags(
+def test_huggingface_trainer_applies_gradient_checkpointing(
     temp_config, monkeypatch
 ):
     from plato.trainers import huggingface as huggingface_trainer
@@ -210,8 +210,6 @@ def test_huggingface_trainer_applies_gradient_checkpointing_and_precision_flags(
     cfg.trainer.type = "HuggingFace"
     cfg.trainer.model_name = "base-model"
     cfg.trainer.gradient_checkpointing = True
-    cfg.trainer.bf16 = True
-    cfg.trainer.fp16 = False
 
     monkeypatch.setattr(
         huggingface_trainer.AutoConfig,
@@ -228,8 +226,6 @@ def test_huggingface_trainer_applies_gradient_checkpointing_and_precision_flags(
     trainer = huggingface_trainer.Trainer(model=model)
 
     assert trainer.training_args.gradient_checkpointing is True
-    assert trainer.training_args.bf16 is True
-    assert trainer.training_args.fp16 is False
     assert model.gradient_checkpointing_enabled is False
     assert model.config.use_cache is False
 
