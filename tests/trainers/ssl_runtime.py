@@ -65,6 +65,12 @@ def test_calibre_regularizers_cluster_the_encodings(monkeypatch):
             (encodings, projections), torch.zeros(20, dtype=torch.long), context
         )
         loss.backward()
+        clustering = importlib.import_module("clustering")
+        labels, _ = clustering.kmeans_clustering(torch.cat(encodings), n_clusters=10)
+    # The four encodings around each center share a label that no other center has.
+    labels = labels.view(4, 10)
+    assert torch.equal(labels, labels[:1].expand(4, 10))
+    assert labels[0].unique().numel() == 10
     # NTXentLoss reads only the projections, so an encoding gradient shows that
     # the cluster prototypes entered the loss.
     for view in encodings + projections:
