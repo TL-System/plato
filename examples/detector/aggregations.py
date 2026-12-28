@@ -26,7 +26,11 @@ WeightMapping = Mapping[str, torch.Tensor]
 
 def _flatten_single_weight(weight: WeightMapping) -> torch.Tensor:
     """Flatten a single model weight dictionary into a 1-D tensor."""
-    flattened_parts = [param.reshape(-1) for param in weight.values()]
+    # Half precision would round counters and the small shares of many clients.
+    flattened_parts = [
+        param.reshape(-1).to(torch.promote_types(param.dtype, torch.float32))
+        for param in weight.values()
+    ]
     if not flattened_parts:
         raise ValueError("Cannot flatten empty weight mapping.")
     return torch.cat(flattened_parts)

@@ -171,7 +171,9 @@ class PFedGraphAggregationStrategy(AggregationStrategy):
 
         aggregated_weights = [
             self._weighted_average(
-                weights_cpu, self.graph_matrix[index, selected_indices], weights_cpu[0]
+                weights_cpu,
+                self.graph_matrix[index, selected_indices],
+                baseline_weights,
             )
             for index in selected_indices
         ]
@@ -255,11 +257,13 @@ class PFedGraphAggregationStrategy(AggregationStrategy):
         coefficients: torch.Tensor,
         reference: dict[str, torch.Tensor],
     ) -> dict[str, torch.Tensor]:
-        """Accumulate fractional contributions before rounding integer buffers."""
+        """Average in at least 32 bits, then match the dtypes of the reference."""
         result = {}
         for name, tensor in reference.items():
+            # Half precision would round away the small shares of many clients.
             average = sum(
-                model[name] * weight
+                model[name].to(torch.promote_types(model[name].dtype, torch.float32))
+                * weight
                 for model, weight in zip(models, coefficients, strict=True)
             )
             result[name] = FedAvgAggregationStrategy._cast_tensor_like(
