@@ -153,8 +153,6 @@ def scenario(root, defect):
 
 
 if __name__ == "__main__":
-    from tests.integration.feddyn_rejection_worker import scenario as guarded_scenario
-
     root, output = map(Path, sys.argv[1:3])
     root.mkdir(parents=True, exist_ok=True)
-    output.write_text(json.dumps(guarded_scenario(root, sys.argv[3])))
+    output.write_text(json.dumps(scenario(root, sys.argv[3])))

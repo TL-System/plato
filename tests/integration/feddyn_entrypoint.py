@@ -198,6 +198,4 @@ def main():
 
 
 if __name__ == "__main__":
-    from tests.integration.feddyn_entrypoint import main as guarded_main
-
-    guarded_main()
+    main()

@@ -6,7 +6,7 @@ and callbacks to handle HuggingFace transformers in a split learning setting.
 """
 
 from collections import OrderedDict
-from typing import Any, Optional, Sized, cast
+from typing import Any, Sized, cast
 
 import evaluate
 from torch import Tensor, reshape
@@ -24,6 +24,7 @@ from plato.callbacks.trainer import TrainerCallback
 from plato.config import Config
 from plato.trainers import split_learning
 from plato.trainers.strategies.base import TestingStrategy, TrainingContext
+from plato.utils.huggingface import pretrained_kwargs
 
 # ============================================================================
 # Helper Functions
@@ -33,8 +34,7 @@ from plato.trainers.strategies.base import TestingStrategy, TrainingContext
 def preprocess_logits_for_metrics(logits, labels):
     """Preprocess the logits for calculating accuracy."""
     if isinstance(logits, tuple):
-        # Depending on the model and config, logits may contain extra tensors,
-        # like past_key_values, but logits always come first
+        # Some models return a cache after the logits.
         logits = logits[0]
     return logits.argmax(dim=-1)
 
@@ -182,16 +182,15 @@ class LLMTokenizerCallback(TrainerCallback):
 
     def on_trainer_initialized(self, trainer, **kwargs):
         """Initialize tokenizer and resize embeddings if needed."""
-        tokenizer_kwargs = {
-            "cache_dir": Config().params["data_path"],
-            "use_fast": True,
-            "revision": "main",
-            "use_auth_token": None,
-        }
+        tokenizer_kwargs = pretrained_kwargs(
+            revision="main", cache_dir=Config().params["data_path"]
+        )
         model_name = Config().trainer.model_name
         self.tokenizer = cast(
             PreTrainedTokenizerBase,
-            AutoTokenizer.from_pretrained(model_name, **tokenizer_kwargs),
+            AutoTokenizer.from_pretrained(
+                model_name, use_fast=True, **tokenizer_kwargs
+            ),
         )
 
         # Resize embeddings to avoid index errors

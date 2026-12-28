@@ -4,11 +4,11 @@ In `examples/`, we included a wide variety of examples that showed how federated
 
 ### Prepare the environment and assets
 
-Use Python 3.13 and the checked-in lockfile. From the repository root, the
+Use Python 3.14 and the checked-in lockfile. From the repository root, the
 base environment is provisioned with:
 
 ```bash
-uv sync --locked --python 3.13
+uv sync --locked --python 3.14
 ```
 
 Most examples inherit the root dependencies. Some are workspace members with

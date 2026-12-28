@@ -11,14 +11,14 @@ import os
 import sys
 import tempfile
 from pathlib import Path
-from typing import Iterator
+from typing import Generator
 
 from plato.config import Config
 from plato.utils import toml_writer
 
 
 @contextlib.contextmanager
-def isolated_config_state() -> Iterator[None]:
+def isolated_config_state() -> Generator[None]:
     """Detach test configuration and restore the caller's class state on exit."""
 
     def is_state(name, value):
@@ -95,7 +95,7 @@ def build_minimal_config(
 @contextlib.contextmanager
 def configure_environment(
     config_dict: dict, *, runtime_root: Path | None = None
-) -> Iterator[Config]:
+) -> Generator[Config]:
     """
     Context manager that writes the config to disk and initialises Config singleton.
     """

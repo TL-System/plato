@@ -13,7 +13,6 @@ from split_learning_llm_model import (
     get_lora_model,
     get_module,
 )
-from transformers import AutoModelForCausalLM
 
 from plato.config import Config
 
@@ -27,11 +26,7 @@ class ServerModelCurious(ServerModelHonest):
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
 
-        self.guessed_client_model = AutoModelForCausalLM.from_pretrained(
-            self.model_name,
-            config=self.config,
-            cache_dir=Config().params["model_path"] + "/huggingface",
-        )
+        self.guessed_client_model = self._load_model()
         # Construct a guessed client model with layers should be one the clients
         transformer_module = self.guessed_client_model
         for module_name in Config().parameters.model.transformer_module_name.split("."):
