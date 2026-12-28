@@ -1,0 +1,72 @@
+---
+title: "Homomorphic Encryption"
+---
+
+## Key setup for FedAvg HE and MaskCrypt
+
+Run setup **once** on a trusted machine for the whole group. For a local
+simulation, run all commands on this page from the repository root.
+
+```bash
+uv run --locked python -m plato.utils.homo_enc
+```
+
+Setup creates a matching CKKS pair under the current working directory.
+It refuses to overwrite an existing `.ckks_context` directory.
+
+| File | Who needs it | Purpose |
+| --- | --- | --- |
+| `.ckks_context/public` | Server and clients | Encrypt updates and combine ciphertexts. Contains no secret key. |
+| `.ckks_context/client` | Participating clients only | Decrypt the aggregate. All clients share the same secret key. |
+
+On separate hosts, provision these files from the same setup through a
+trusted channel. Keep the client file out of the server's filesystem. Each
+process looks under its working directory. Missing files cause an error.
+Running setup independently on each host produces incompatible keys.
+The old `.ckks_context/context` contains a secret key. Remove it from server
+access and provision a fresh pair before starting a new run.
+
+A local simulation shares a filesystem and user account. It demonstrates
+the protocol and its cost, without isolating the server from client files.
+
+## FedAvg with encrypted updates
+
+```bash
+uv run --locked python plato.py -c configs/MNIST/fedavg_lenet5_he.toml
+```
+
+Clients use `model_decrypt` for incoming models and `model_encrypt` for
+outgoing updates. The server starts with a plaintext initial model and sends
+the encrypted aggregate in subsequent rounds.
+
+**What the server can see:** the initial model, which client sent each update,
+and each client's report, with its number of samples, accuracy, training loss
+and times. **What it cannot see in this mode:** a client's update or the aggregate, because it
+does not have the secret key. This protects against the server alone. Anyone who
+has both the clients' key and a client's encrypted update can read that update.
+
+Both examples require `clients.do_test = true` and `server.do_test = false`.
+Clients evaluate after local training. The reported accuracy is their
+sample-weighted mean. It can differ from the accuracy of the global model.
+The server's checkpoints and final saved model retain the initial weights.
+For the MNIST example, this includes `models/pretrained/lenet5.safetensors`
+under the run's base directory. Encrypted runs cannot be resumed.
+
+## MaskCrypt
+
+```bash
+uv run --locked python examples/secure_aggregation/maskcrypt/maskcrypt.py -c examples/secure_aggregation/maskcrypt/maskcrypt_MNIST_lenet5.toml
+uv run --locked python examples/secure_aggregation/maskcrypt/maskcrypt.py -c examples/secure_aggregation/maskcrypt/maskcrypt_CIFAR10_resnet18.toml
+```
+
+Clients propose indices in one round and submit updates under the agreed mask
+in the next. `encrypt_ratio` is the share of the weights in each proposal: 0.05 for
+MNIST and 0.1 for CIFAR-10.
+Set `random_mask = true` to select indices randomly. Weights outside the
+agreed mask remain visible to the server.
+
+The MaskCrypt research example also saves plaintext client weights under
+the checkpoint directory for its attack study. Each client's estimate of the
+weights that the server has seen is in
+`<model_path>/private/<session ID>/maskcrypt/`. Use simulation data and
+restrict access to these files.

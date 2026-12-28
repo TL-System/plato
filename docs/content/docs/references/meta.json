@@ -1,0 +1,9 @@
+{
+  "title": "API Reference",
+  "pages": [
+    "clients",
+    "servers",
+    "trainers",
+    "evaluators"
+  ]
+}

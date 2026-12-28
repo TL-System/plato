@@ -1,0 +1,37 @@
+---
+title: "Model Pruning"
+---
+
+## FedSCR
+
+FedSCR reduces communication by pruning the update a client sends after
+local training. For each convolutional layer, the client sums the absolute
+weight changes by filter and by channel. It zeros out groups below
+`clients.update_threshold` and saves the omitted changes for the next
+update.
+
+Run the MNIST example from the repository root.
+
+```bash
+cd examples/model_pruning/fedscr
+uv run --locked fedscr.py -c fedscr_MNIST_lenet5.toml
+```
+
+The supplied recipe enables `clients.adaptive`. Each client reports its
+loss, model divergence and average update so the server can adjust its
+threshold. The new threshold is `clients.update_threshold` (default 0.3)
+multiplied by
+
+$$
+\mathrm{sigmoid}(\delta_1 \cdot \text{divergence} + \delta_2 \cdot
+\text{average update} + \delta_3 \cdot \text{loss variance}).
+$$
+
+Set the three weights with `clients.delta1`, `delta2` and `delta3` (all 1 by
+default).
+
+Look for `SCR ratio (pruned amount)` in the client logs. The
+server adds the sample-weighted mean of the client updates to the previous
+global model.
+
+**Reference:** Wu et al., "[FedSCR: Structure-Based Communication Reduction for Federated Learning](https://ieeexplore.ieee.org/document/9303442)," IEEE Trans. Parallel Distributed Syst., 2021.

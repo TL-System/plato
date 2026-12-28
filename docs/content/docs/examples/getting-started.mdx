@@ -1,0 +1,80 @@
+---
+title: "Getting Started"
+---
+
+In `examples/`, we included a wide variety of examples that showed how federated learning algorithms in the research literature can be implemented using Plato by customizing the `client`, `server`, `algorithm`, and `trainer` classes.
+
+### Prepare the environment and assets
+
+Use Python 3.14 and the checked-in lockfile. From the repository root, the
+base environment is provisioned with:
+
+```bash
+uv sync --locked --python 3.14
+```
+
+Most examples inherit the root dependencies. Some are workspace members with
+additional packages in their local `pyproject.toml`; shared optional features
+use root extras. Follow [Installation](/install) for workspace selection
+and separate environments for incompatible extras such as `ssl` and `llm_eval`.
+Keep the selected extra on syncing `uv run --locked` commands.
+
+Follow the particular example's recipe for its working directory, entrypoint,
+config, datasets, and model checkpoints. Some data sources download assets on
+first use; others require preparation or external access before training.
+See the [Qwen3 reference](/examples/case-studies/qwen3-lora) and
+[Lighteval preparation](/install#optional-server-side-llm-evaluation-with-lighteval)
+for those specific workloads.
+
+CPU, CUDA, and Apple Silicon execution depend on the selected backend and
+workload. See [Quick Start](/quickstart) for device flags and
+[Native MLX](/mlx) for the bounded Apple CPU/Metal reference and checks.
+A chapter or config in this index does not establish validated support for
+every dataset, algorithm, or device combination; qualification applies to the
+specific workload and environment recorded in its validation evidence.
+
+---
+
+## Algorithms Using Plato
+
+- [Server Aggregation Algorithms](/examples/algorithms/server-aggregation)
+
+- [Homomorphic Encryption](/examples/algorithms/homomorphic-encryption)
+
+- [Asynchronous Federated Learning Algorithms](/examples/algorithms/asynchronous)
+
+- [Federated Unlearning](/examples/algorithms/unlearning)
+
+- [Algorithms with Customized Client Training Loops](/examples/algorithms/client-training)
+
+- [Client Selection Algorithms](/examples/algorithms/client-selection)
+
+- [Split Learning Algorithms](/examples/algorithms/split-learning)
+
+- [Personalized Federated Learning Algorithms](/examples/algorithms/personalized)
+
+- [Personalized Federated Learning Algorithms based on Self-Supervised Learning](/examples/algorithms/self-supervised)
+
+- [Algorithms based on Neural Architecture Search and Model Search](/examples/algorithms/model-search)
+
+- [Three-layer Federated Learning Algorithms](/examples/algorithms/three-layer)
+
+- [Poisoning Detection Algorithms](/examples/algorithms/poisoning-detection)
+
+- [Model Pruning Algorithms](/examples/algorithms/model-pruning)
+
+- [Gradient Leakage Attacks and Defences](/examples/algorithms/gradient-leakage)
+
+## Archived Research
+
+- [Archived research examples](/examples/archived)
+
+## Case Studies
+
+- [Qwen3 Federated LoRA](/examples/case-studies/qwen3-lora)
+
+- [Federated LoRA Fine-Tuning](/examples/case-studies/lora)
+
+- [Composable Trainer API](/examples/case-studies/composable-trainer)
+
+- [Server-side Lighteval for SmolLM2](/examples/case-studies/smollm2-lighteval)

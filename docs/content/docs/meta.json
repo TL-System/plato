@@ -1,0 +1,17 @@
+{
+  "title": "Plato",
+  "pages": [
+    "index",
+    "install",
+    "quickstart",
+    "mlx",
+    "examples",
+    "configurations",
+    "references",
+    "development",
+    "deployment",
+    "ccdb",
+    "release-notes",
+    "misc"
+  ]
+}

@@ -1,1 +1,8 @@
 site
+
+# Documentation website (Fumadocs)
+node_modules
+.source
+.tanstack
+.DS_Store
+/dist/
