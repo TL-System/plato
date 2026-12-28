@@ -7,6 +7,8 @@ final round of personalization, where every client performs local training using
 its local dataset.
 """
 
+import logging
+
 from plato.clients.transport import TransportLimits
 from plato.config import Config
 from plato.servers import fedavg
@@ -56,6 +58,7 @@ class Server(fedavg.Server):
             client_selection_strategy=client_selection_strategy,
         )
         self.personalization_rounds = personalization_rounds
+        self._waiting_for_busy_clients = False
 
     @property
     def _batched(self) -> bool:
@@ -65,10 +68,44 @@ class Server(fedavg.Server):
         )
 
     async def _select_clients(self, for_next_batch: bool = False) -> None:
-        """Select every client for the round that follows the regular ones."""
-        if not for_next_batch and self.current_round >= self.personalization_rounds:
+        """Select every client once the regular rounds are over and nobody is busy."""
+        if self._waiting_for_busy_clients or (
+            not for_next_batch and self.current_round >= self.personalization_rounds
+        ):
+            # Only an asynchronous run on the real clock leaves clients behind.
+            self._waiting_for_busy_clients = bool(self.training_clients)
+            if self._waiting_for_busy_clients:
+                logging.info(
+                    "[%s] Waiting for %d busy client(s) before the personalization "
+                    "round.",
+                    self,
+                    len(self.training_clients),
+                )
+                # Otherwise the periodic task would aggregate the last round again.
+                self.updates = self.context.updates = []
+                return
             self._include_every_client()
+            for_next_batch = False
         await super()._select_clients(for_next_batch)
+
+    async def _process_clients(self, client_info: tuple[float, int, dict]) -> None:
+        """Drop a regular update that arrives after the last regular round."""
+        if not self._waiting_for_busy_clients:
+            await super()._process_clients(client_info)
+            return
+        logging.info(
+            "[%s] Dropping the late regular update from client #%d.",
+            self,
+            client_info[1],
+        )
+        self._release_processed_payloads()
+        await self._select_clients()
+
+    async def _client_disconnected(self, sid: str) -> None:
+        """Stop waiting for a client whose worker or device is gone."""
+        await super()._client_disconnected(sid)
+        if self._waiting_for_busy_clients:
+            await self._select_clients()
 
     def _include_every_client(self) -> None:
         """Let the next round wait for, and hold, an update from every client."""
