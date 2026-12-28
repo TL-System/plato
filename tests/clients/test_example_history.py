@@ -104,6 +104,8 @@ def test_fedema_measures_each_client_once_after_its_first_round(
     temp_config.algorithm.encoder_layer_names = ["encoder"]
     temp_config.algorithm.adaptive_divergence_scale = True
     temp_config.algorithm.divergence_scale_tau = 0.5
+    # A retired key that old configs may still set. It has no effect.
+    temp_config.algorithm.compute_scale_before_round = 3
     model = torch.nn.Module()
     encoder = torch.nn.Linear(1, 1, bias=False)
     torch.nn.init.zeros_(encoder.weight)
