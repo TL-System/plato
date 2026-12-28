@@ -116,9 +116,9 @@ def test_personalized_accuracy_uses_the_head_trained_in_a_worker(tmp_path):
     # The head trains on the first four samples. The nearest neighbour of every
     # test image is the last one, which has the other label.
     reference = TensorDataset(
-        torch.tensor([[1.0, 1.0]] * 4 + [[1.1, 1.1]]), torch.tensor([0, 0, 0, 0, 1])
+        torch.tensor([[1.0, 1.0]] * 4 + [[1.1, 1.1]]), torch.tensor([1, 1, 1, 1, 0])
     )
-    testset = TensorDataset(torch.full((2, 2), 1.1), torch.tensor([0, 0]))
+    testset = TensorDataset(torch.full((2, 2), 1.1), torch.tensor([1, 1]))
     with configure_environment(config, runtime_root=tmp_path):
         torch.manual_seed(15)
         trainer = Trainer(model=EncoderModel())
@@ -129,6 +129,8 @@ def test_personalized_accuracy_uses_the_head_trained_in_a_worker(tmp_path):
         trainer.current_round = 1
         assert trainer.test_model(config["trainer"], testset) == 0.0
         trainer.current_round = 2
+        # The untrained head is wrong too, so only the trained one scores 1.
+        assert trainer.test_model(config["trainer"], testset) == 0.0
         trainer.train(reference, [0, 1, 2, 3])
         assert trainer.test(testset) == 1.0
 
