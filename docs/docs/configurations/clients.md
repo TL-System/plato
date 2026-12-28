@@ -107,6 +107,3 @@
 
     - `model_decompress` Decompress model parameters. Must be placed as the first processor if `model_compress` is applied on the server side.
     - `model_decrypt` Loads the shared client secret from `.ckks_context/client` and decrypts the incoming aggregate. Only clients can enable this processor. A missing key raises an error.
-
-!!! example "participating_clients_ratio"
-    Percentage of clients participating in federated training out of all clients. The value should range from 0 to 1.
