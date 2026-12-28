@@ -110,6 +110,59 @@ def knot_update(client_id, value, staleness=0, samples=1):
     )
 
 
+@pytest.mark.parametrize("example", ["knot", "fedunlearning"])
+def test_unlearning_rejects_resume_at_startup(knot_module, monkeypatch, example):
+    module = knot_module
+    if example == "fedunlearning":
+        # The optional membership inference dependencies are outside this test.
+        from plato.servers import fedavg
+
+        monkeypatch.setitem(sys.modules, "lib_mia", SimpleNamespace(mia_server=fedavg))
+        module = load_module(
+            "fedunlearning_server",
+            EXAMPLES / "unlearning/fedunlearning/fedunlearning_server.py",
+        )
+
+    Config().server.clusters = 2
+    Config.args.resume = True
+    with pytest.raises(
+        SystemExit, match="selection and rollback history.*without --resume"
+    ):
+        module.Server()
+    assert not any(Path(Config.params["checkpoint_path"]).iterdir())
+
+
+@pytest.mark.parametrize(
+    "metric, scores",
+    [("accuracy", (0.9, 0.6)), ("perplexity", (2, 4)), ("perplexity", (100, 1200))],
+)
+@pytest.mark.parametrize("delete_all", [False, True])
+def test_knot_rollback_invalidates_cluster_scores(
+    knot_module, metric, scores, delete_all
+):
+    Config().server.window_size = 1
+    server = configured_knot_server(knot_module)
+    setattr(Config().trainer, f"target_{metric}", 0.5 if metric == "accuracy" else 1500)
+    setattr(Config().trainer, f"target_{metric}_std", 0.01)
+    Config().clients.clients_requesting_deletion = [1, 2] if delete_all else [1]
+    initial = server.algorithm.extract_weights()["weight"].item()
+    server.current_round = 1
+    server.clients_selected([1, 2])
+    server.algorithm.load_weights(knot_update(2, 7.0).payload, cluster_id=1)
+    server.clustered_test_accuracy = {0: scores[0], 1: scores[1]}
+
+    server.current_round = 2
+    server.clients_processed()
+    server.weights_aggregated([])
+    assert server.algorithm.extract_weights()["weight"].item() == (
+        initial if delete_all else 7.0
+    )
+    remaining = 0 if delete_all else scores[1]
+    assert server.clustered_test_accuracy == {0: 0, 1: remaining}
+    assert server._did_stablize() == (not delete_all)
+    assert server.recent_global_accuracies[-1] == remaining
+
+
 @pytest.mark.parametrize("optimized", [False, True])
 def test_knot_aggregates_first_two_rounds(knot_module, optimized):
     server = configured_knot_server(knot_module, optimized)

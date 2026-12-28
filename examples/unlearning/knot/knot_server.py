@@ -108,6 +108,12 @@ class Server(fedunlearning_server.Server):
     """Train and roll back clusters independently after client assignment."""
 
     def __init__(self, model=None, datasource=None, algorithm=None, trainer=None):
+        if Config().args.resume:
+            raise SystemExit(
+                "Knot checkpoints omit client selection and rollback history. "
+                "Start the run again without --resume."
+            )
+
         super().__init__(
             model=model,
             datasource=datasource,
@@ -382,6 +388,7 @@ class Server(fedunlearning_server.Server):
                     )
 
                     self._load_model(cluster_id, filename, checkpoint_path)
+                    self.clustered_test_accuracy[cluster_id] = 0
 
                     logging.info(
                         "[Server #%d] Model in cluster #%s's retraining phase loaded from %s.",
@@ -444,7 +451,7 @@ class Server(fedunlearning_server.Server):
         return logged_items
 
     def save_to_checkpoint(self) -> None:
-        """Save a checkpoint for resuming the training session."""
+        """Save the global and cluster models for rollback during this run."""
         super().save_to_checkpoint()
 
         for cluster_id in range(self.num_clusters):
@@ -614,7 +621,7 @@ class Server(fedunlearning_server.Server):
         }
 
         if hasattr(Config().trainer, "target_perplexity"):
-            best_cluster_acc = 1000
+            best_cluster_acc = math.inf
         else:
             best_cluster_acc = 0
 
@@ -677,7 +684,11 @@ class Server(fedunlearning_server.Server):
         if hasattr(Config().trainer, "target_perplexity"):
             target_perplexity = Config().trainer.target_perplexity
 
-            global_acc = min(self.clustered_test_accuracy.values())
+            # Zero marks a cluster with no current measurement.
+            global_acc = min(
+                (score for score in self.clustered_test_accuracy.values() if score > 0),
+                default=0,
+            )
             # Update the histories of recent global test accuracies
             self.recent_global_accuracies.append(global_acc)
 
