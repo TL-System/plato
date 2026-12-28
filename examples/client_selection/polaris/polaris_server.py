@@ -26,10 +26,6 @@ class Server(fedavg.Server):
 
         aggregation_strategy = PolarisAggregationStrategy(
             alpha=getattr(server_cfg, "polaris_alpha", 10.0),
-            initial_gradient_bound=getattr(
-                server_cfg, "polaris_initial_gradient_bound", 0.5
-            ),
-            initial_staleness=getattr(server_cfg, "polaris_initial_staleness", 0.01),
         )
 
         selection_strategy = PolarisSelectionStrategy(
