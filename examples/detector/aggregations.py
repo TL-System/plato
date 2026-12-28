@@ -15,6 +15,7 @@ from typing import Mapping, Sequence
 
 import numpy as np
 import torch
+from detector_state import state_path
 from scipy.stats import norm
 
 from plato.config import Config
@@ -287,7 +288,7 @@ def afa(updates, baseline_weights, weights_attacked):
     delta_ep = 0.5
 
     # Load from the history or create new ones
-    file_path = "./parameters.pkl"
+    file_path = state_path("afa")
     if os.path.exists(file_path):
         with open(file_path, "rb") as file:
             good_hist = pickle.load(file)
