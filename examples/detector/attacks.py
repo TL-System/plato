@@ -14,7 +14,6 @@ from typing import Mapping, Sequence
 import numpy as np
 import torch
 import torch.nn.functional as F
-from aggregations import configured_attacker_count
 from detector_state import state_path
 from scipy.stats import norm
 
@@ -119,15 +118,7 @@ def compute_sali_indicator():
 
 
 def smoothing(keywords, value):
-    total_clients = Config().clients.total_clients
-    num_attackers = configured_attacker_count()
-    clients_per_round = Config().clients.per_round
-
-    malicious_expectation = (num_attackers / total_clients) * clients_per_round
-    if num_attackers < malicious_expectation:
-        momentum = Config().algorithm.high_momentum
-    else:
-        momentum = Config().algorithm.low_momentum
+    momentum = Config().algorithm.low_momentum
     # Smooth poison value
     file_path = state_path(f"{keywords}_updates")
     if os.path.exists(file_path):

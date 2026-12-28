@@ -21,6 +21,7 @@ ATTACKS = [
     "Oblivion-minmax",
     "Oblivion-minsum",
 ]
+OBLIVION = [name for name in ATTACKS if "Oblivion" in name]
 
 
 @pytest.fixture
@@ -31,15 +32,15 @@ def attack(tmp_path, monkeypatch):
     monkeypatch.syspath_prepend(str(DETECTOR))
     server_class = importlib.import_module("detector_server").Server
 
-    def run(name, attackers, **settings):
+    def run(name, attackers, clients=4, **settings):
         torch.manual_seed(1)
         baseline = {"weight": torch.zeros(4)}
-        weights = [{"weight": torch.rand(4)} for _ in range(4)]
+        weights = [{"weight": torch.rand(4)} for _ in range(clients)]
         received = [weight["weight"].clone() for weight in weights]
         config = build_minimal_config()
         config["clients"].update(
-            total_clients=4,
-            per_round=4,
+            total_clients=clients,
+            per_round=clients,
             attack_type=name,
             attacker_ids=",".join(map(str, attackers)),
             lambada_value=2,
@@ -51,7 +52,7 @@ def attack(tmp_path, monkeypatch):
         )
         server = SimpleNamespace(
             attacker_list=attackers,
-            updates=[SimpleNamespace(client_id=client) for client in (1, 2, 3, 4)],
+            updates=[SimpleNamespace(client_id=i + 1) for i in range(clients)],
             _require_algorithm=lambda: algorithm,
         )
         with configure_environment(config, runtime_root=tmp_path) as current:
@@ -86,7 +87,25 @@ def test_server_runs_the_configured_attack(attack, tmp_path, name, attackers):
             assert not torch.equal(before, after)
 
 
-@pytest.mark.parametrize("name", [name for name in ATTACKS if "Oblivion" in name])
+@pytest.mark.parametrize("name", OBLIVION)
+def test_seven_attackers_of_a_hundred_need_no_other_setting(attack, tmp_path, name):
+    importance = tmp_path / "map.pt"
+    torch.save(torch.tensor([0.1, 0.2, 0.3, 0.4]), importance)
+    received, attacked = attack(
+        name,
+        list(range(1, 8)),
+        clients=100,
+        map_path=str(importance),
+        sparsity=0.5,
+        shrink_level=0.5,
+        inflation_level=2.0,
+        low_momentum=0.5,
+    )
+    changed = [not torch.equal(a, b) for a, b in zip(received, attacked)]
+    assert changed == [True] * 7 + [False] * 93
+
+
+@pytest.mark.parametrize("name", OBLIVION)
 def test_a_missing_importance_map_is_named(attack, name):
     with pytest.raises(AttributeError, match="map_path"):
         attack(name, [1, 2], low_momentum=0.5)
