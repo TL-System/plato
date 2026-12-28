@@ -1,0 +1,91 @@
+"""Inspect the bytes that shipped personalized clients put on the socket."""
+
+import asyncio
+import importlib
+import pickle
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+import torch
+from torch.utils.data import TensorDataset
+
+from plato.clients import fedavg_personalized as personalized_client
+from plato.config import TomlConfigLoader
+from plato.models import registry
+from plato.serialization.safetensor import deserialize_tree, serialize_tree
+from tests.integration.utils import configure_environment
+
+EXAMPLES = Path(__file__).resolve().parents[2] / "examples/personalized_fl"
+BODY = {"conv1", "bn1", "layer1", "layer2", "layer3", "layer4"}
+
+
+class Images:
+    """Four random CIFAR-sized images."""
+
+    def __init__(self):
+        self.data = TensorDataset(torch.randn(4, 3, 32, 32), torch.arange(4))
+
+    def num_train_examples(self):
+        return len(self.data)
+
+    def get_train_set(self):
+        return self.data
+
+
+@pytest.mark.parametrize(
+    ("method", "private_layers"),
+    [
+        ("fedper", {"linear"}),
+        ("fedrep", {"linear"}),
+        ("fedbabu", {"linear"}),
+        ("lgfedavg", BODY),
+    ],
+)
+def test_client_never_sends_private_layers(
+    method, private_layers, tmp_path, monkeypatch
+):
+    path = EXAMPLES / f"configs/{method}_CIFAR10_resnet18.toml"
+    config = TomlConfigLoader(path).load()
+    config["clients"].update(comm_simulation=False, do_test=False)
+    config["data"].update(sampler="iid", partition_size=4)
+    del config["data"]["testset_sampler"]
+    config["trainer"].update(epochs=2)
+    del config["trainer"]["max_concurrency"]
+    monkeypatch.syspath_prepend(str(EXAMPLES / method))
+    trainer = importlib.import_module(f"{method}_trainer").Trainer
+
+    async def participate(client, current_round, weights):
+        """Train through the client's own handlers and return its model and events."""
+        core, uploads = client._composable, [AsyncMock(), AsyncMock()]
+        sio = SimpleNamespace(sid="session", emit=uploads[0])
+        client.sio = core.context.sio = sio
+        await core.on_payload_to_arrive({"id": 1, "current_round": current_round})
+        await core.handle_server_payload(serialize_tree(weights))
+        # An asynchronous server can also ask for a snapshot of the model.
+        sio.emit = uploads[1]
+        core.context.trainer.obtain_model_at_time = lambda *_: client.trainer.model
+        await core.on_request_update({"client_id": 1, "time": 0})
+        events = [[call.args for call in emit.await_args_list] for emit in uploads]
+        return client.trainer.model.state_dict(), events
+
+    with configure_environment(config, runtime_root=tmp_path):
+        baseline = registry.get().state_dict()
+        private = {k for k in baseline if private_layers & set(k.split("."))}
+        client = personalized_client.Client(trainer=trainer, datasource=Images)
+        for current_round in (1, config["trainer"]["rounds"] + 1):
+            state, uploads = asyncio.run(participate(client, current_round, baseline))
+            trained = [
+                state[key].numpy().tobytes()
+                for key in private
+                if state[key].numel() > 1 and not state[key].equal(baseline[key])
+            ]
+            # FedBABU trains its head only in the final round.
+            assert trained or (method, current_round) == ("fedbabu", 1)
+            for events in uploads:
+                raw = b"".join(data["data"] for name, data in events if name == "chunk")
+                payload = deserialize_tree(pickle.loads(raw))
+                assert payload.keys() == baseline.keys() - private
+                sent = b"".join(pickle.dumps(event) for event in events) + raw
+                assert not any(value in sent for value in trained)

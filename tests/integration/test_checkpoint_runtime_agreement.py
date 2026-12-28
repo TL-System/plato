@@ -23,6 +23,8 @@ from plato.clients.strategies.fedavg_personalized import (
     FedAvgPersonalizedPayloadStrategy,
 )
 from plato.config import Config
+from plato.servers.strategies.aggregation.fedavg import FedAvgAggregationStrategy
+from plato.servers.strategies.base import ServerContext
 from plato.trainers.composable import ComposableTrainer
 from plato.utils.checkpoint_paths import checkpoint_name
 from tests.integration.utils import build_minimal_config, configure_environment
@@ -252,6 +254,75 @@ def test_simulated_client_writer_and_server_reader_do_not_alias_names(tmp_path):
             assert pickle.load(file)["weight"].item() == 7
 
 
+def _personalized_upload(algorithm):
+    context = ClientContext()
+    context.client_id = algorithm.client_id
+    context.owner = SimpleNamespace(outbound_ready=lambda *_: None)
+    context.algorithm = algorithm
+    payload = algorithm.extract_weights()
+    FedAvgPersonalizedPayloadStrategy().outbound_ready(context, None, payload)
+    return payload
+
+
+def test_personalized_exchange_keeps_private_parameters_and_buffers_local(tmp_path):
+    config = build_minimal_config()
+    config["algorithm"]["local_layer_names"] = ["head"]
+    with configure_environment(config, runtime_root=tmp_path):
+
+        def make_algorithm(client_id):
+            model = torch.nn.ModuleDict(
+                {"body": torch.nn.Linear(2, 2), "head": torch.nn.BatchNorm1d(2)}
+            )
+            trainer = ComposableTrainer(model=model)
+            trainer.set_client_id(client_id)
+            algorithm = fedavg_personalized.Algorithm(trainer)
+            algorithm.set_client_id(client_id)
+            return algorithm
+
+        server, client = make_algorithm(0), make_algorithm(1)
+        baseline = server.extract_weights()
+        client.load_weights(baseline)
+        torch.testing.assert_close(client.require_model().state_dict(), baseline)
+        model = client.require_model()
+        with torch.no_grad():
+            model.body.weight.fill_(2)
+            model.head.bias.fill_(3)
+            model.head.running_mean.fill_(4)
+        payload = _personalized_upload(client)
+        assert set(payload) == {"body.weight", "body.bias"}
+        assert set(client.extract_weights(model)) == set(payload)
+        update = SimpleNamespace(report=SimpleNamespace(num_samples=2))
+        average = asyncio.run(
+            FedAvgAggregationStrategy().aggregate_weights(
+                [update], baseline, [payload], ServerContext()
+            )
+        )
+        server.load_weights(average)
+        assert torch.all(server.require_model().body.weight == 2)
+        for key, value in baseline.items():
+            if key.startswith("head."):
+                torch.testing.assert_close(
+                    server.require_model().state_dict()[key], value
+                )
+        restored = make_algorithm(1)
+        restored.load_weights(server.extract_weights())
+        torch.testing.assert_close(
+            restored.require_model().state_dict(), model.state_dict()
+        )
+
+
+@pytest.mark.parametrize("unknown", ["hed", "running_mean"])
+def test_unmatched_private_parameter_is_an_error(tmp_path, unknown):
+    config = build_minimal_config()
+    config["algorithm"]["local_layer_names"] = ["bias", unknown]
+    with configure_environment(config, runtime_root=tmp_path):
+        trainer = ComposableTrainer(model=torch.nn.BatchNorm1d(2))
+        with pytest.raises(ValueError, match=unknown):
+            algorithm = fedavg_personalized.Algorithm(trainer)
+            algorithm.set_client_id(1)
+            algorithm.extract_weights()
+
+
 @pytest.mark.parametrize("trailing_separator", [False, True])
 def test_actual_personalized_outbound_hook_to_local_layer_reader(
     tmp_path, trailing_separator
@@ -267,11 +338,7 @@ def test_actual_personalized_outbound_hook_to_local_layer_reader(
         algorithm.set_client_id(7)
         assert trainer.model is not None
         trainer.model.bias.data.fill_(4)
-        context = ClientContext()
-        context.client_id = 7
-        context.owner = SimpleNamespace(outbound_ready=lambda *_: None)
-        context.algorithm = algorithm
-        FedAvgPersonalizedPayloadStrategy().outbound_ready(context, None, None)
+        _personalized_upload(algorithm)
         root = Path(Config.params["model_path"])
         assert (
             root

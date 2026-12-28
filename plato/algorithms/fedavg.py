@@ -275,6 +275,13 @@ class Algorithm(base.Algorithm):
 
         return updated_weights
 
+    def _weight_names(
+        self, model: Module, state_dict: Mapping[str, torch.Tensor]
+    ) -> Iterable[str]:
+        """Select keys before copying tensors and enforcing the transport limit."""
+        adapter_names = self._resolve_adapter_parameter_names(model, state_dict)
+        return adapter_names or state_dict.keys()
+
     def extract_weights(self, model: Module | None = None):
         """Extracts weights from the model."""
         target_model: Module
@@ -284,15 +291,12 @@ class Algorithm(base.Algorithm):
             target_model = model
 
         state_dict = target_model.state_dict()
-        adapter_names = self._resolve_adapter_parameter_names(target_model, state_dict)
-        keys_to_exchange = adapter_names or list(state_dict.keys())
-
         payload = OrderedDict(
             (
                 name,
                 self._to_transport_tensor(state_dict[name], name),
             )
-            for name in keys_to_exchange
+            for name in self._weight_names(target_model, state_dict)
         )
         self._assert_payload_size(payload, source="Extracted")
         return payload

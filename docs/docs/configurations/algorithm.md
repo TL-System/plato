@@ -18,10 +18,17 @@
         The number of local aggregation rounds on edge servers before sending aggregated weights to the central server. The input could be any positive integer.
 
 !!! example "fedavg_personalized"
-    Whether or not the personalized training should be used.
+    Set `algorithm.type = "fedavg_personalized"` for personalized FedAvg.
 
     !!! example "local_layer_names"
-        Local layers in a model should remain local at the clients during personalized FL training, and should not be aggregated at the server.
+        Each entry must match a complete dot-separated component of at least
+        one parameter name. For example, `["layer1"]` covers
+        `layer1.0.conv1.weight` and the buffers under `layer1`. A misspelling
+        stops the run before the client can upload a private layer.
+
+        Clients omit these keys from every upload. The server retains its own
+        values for them and sends a full starting model. A returning client
+        restores its saved local layers over that model.
 
     !!! example "participating_clients_ratio"
         A float to show the proportion of clients participating in the federated training process. It is under `personalization`, which is a sub-config path that contains other personalized training parameters.
