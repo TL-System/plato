@@ -47,7 +47,7 @@
     Plato uses the login in `~/.aws/credentials`. You can set `access_key` and `secret_key` instead, but do not commit them.
 
 !!! example "random_seed"
-    The random seed for selecting clients. The samples that `data.testset_size` picks follow `data.random_seed`.
+    The random seed for selecting clients. In cross-silo training, each edge server selects its clients with its own sequence from this seed. The samples that `data.testset_size` picks follow `data.random_seed`.
 
 !!! example "ping_interval"
     The time interval in seconds at which the server pings the client.
