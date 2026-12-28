@@ -14,6 +14,7 @@ below describe the PyTorch path unless stated otherwise. See
       clips each example's gradient and adds Gaussian noise to the aggregate.
       The protected unit is one training example. This gives neither local
       differential privacy for a client's message nor a client-level guarantee.
+      See `configs/CIFAR10/fedavg_resnet18_dp.toml` for a ResNet-18 example.
     - `HuggingFace` a trainer for Hugging Face causal language models and tokenizers.
     - `split_learning` a trainer that supports the split learning framework.
     - `self_supervised_learning` a trainer that supports personalized federated learning based on self supervised learning.

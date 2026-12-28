@@ -344,3 +344,33 @@ def test_dp_memory_splitting_matches_logical_batch_parameter_reference():
     assert results == [[True, True], [False, True, False, True]]
     for actual, expected in zip(split_model.parameters(), reference.parameters()):
         torch.testing.assert_close(actual, expected, rtol=1e-6, atol=1e-7)
+
+
+def test_cifar10_resnet18_private_step():
+    """Opacus can backpropagate through the shipped ResNet residual blocks."""
+    from pathlib import Path
+
+    from plato.config import TomlConfigLoader
+    from plato.trainers import registry
+    from tests.integration.utils import configure_environment
+
+    root = Path(__file__).resolve().parents[2]
+    path = root / "configs/CIFAR10/fedavg_resnet18_dp.toml"
+    config = TomlConfigLoader(path).load()
+    with configure_environment(config):
+        torch.manual_seed(7)
+        trainer = registry.get()
+        trainer.set_client_id(1)
+        assert isinstance(trainer.model, torch.nn.Module)
+        before = trainer.model.state_dict()["conv1.weight"].clone()
+        data = TensorDataset(torch.randn(2, 3, 32, 32), torch.tensor([1, 9]))
+
+        trainer.train_model(config["trainer"], data, range(len(data)))
+
+        assert isinstance(trainer.optimizer_strategy, DPOptimizerStrategy)
+        engine = trainer.optimizer_strategy.privacy_engine
+        assert engine is not None
+        assert sum(entry[2] for entry in engine.accountant.history) == 1
+        after = trainer.model.state_dict()["conv1.weight"]
+        assert torch.isfinite(after).all()
+        assert not torch.equal(before, after)
