@@ -1,6 +1,7 @@
-"""Tests for the split learning client selection strategy."""
+"""Tests for the split learning server and its client selection strategy."""
 
 import asyncio
+import copy
 import random
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -8,12 +9,18 @@ from unittest.mock import Mock
 import pytest
 import torch
 from torch import nn
+from torch.utils.data import TensorDataset
 
+from plato.algorithms.split_learning import Algorithm
+from plato.clients.strategies.base import ClientContext
+from plato.clients.strategies.split_learning import SplitLearningTrainingStrategy
 from plato.config import Config
 from plato.servers.strategies.base import ServerContext
 from plato.servers.strategies.client_selection import (
     SplitLearningSequentialSelectionStrategy,
 )
+from plato.trainers import lr_schedulers
+from plato.trainers.split_learning import Trainer
 
 
 def _build_context(seed: int = 1234) -> ServerContext:
@@ -153,3 +160,128 @@ def test_split_server_keeps_trained_layers_tests_and_advances(
     assert server.accuracy == 0.75
     assert server.customize_server_payload(None) == (None, "prompt")
     assert server.choose_clients([1, 2], 1) != first
+
+
+class TwoLayers(nn.Module):
+    layers = ["front", "back"]
+    cut_layer = "front"
+
+    def __init__(self):
+        super().__init__()
+        self.front = nn.Linear(3, 4)
+        self.back = nn.Linear(4, 2)
+
+    def forward_to(self, inputs):
+        return torch.tanh(self.front(inputs))
+
+    def forward_from(self, inputs):
+        return self.back(inputs)
+
+    def forward(self, inputs):
+        return self.back(self.forward_to(inputs))
+
+
+class Partition:
+    """Eight samples in a new order for every pass."""
+
+    def num_samples(self):
+        return 8
+
+    def get(self):
+        return torch.utils.data.RandomSampler(range(8))
+
+
+@pytest.mark.parametrize(
+    "schedule,params,run_wide",
+    [
+        (None, {}, False),
+        *(
+            (*schedule, run_wide)
+            for schedule in [
+                ("CosineAnnealingLR", {}),
+                ("StepLR", {"step_size": 1, "gamma": 0.5}),
+                ("MultiStepLR", {"milestone_steps": "1ep,4ep", "gamma": 0.1}),
+                ("LambdaLR", {"warmup_steps": "2ep"}),
+            ]
+            for run_wide in (False, True)
+        ),
+    ],
+)
+def test_split_training_equals_joint_training(
+    temp_config, fake_datasource_cls, monkeypatch, schedule, params, run_wide
+):
+    """Two turns of three epochs, with a new optimizer for each turn."""
+    from plato.servers.split_learning import Server
+
+    config = temp_config
+    config.clients.per_round = config.clients.total_clients = 1
+    config.clients.iteration = 6
+    config.server.do_test = False
+    config.trainer.type = config.algorithm.type = "split_learning"
+    # Each turn takes a round for every batch and one for the weights.
+    config.trainer.update(rounds=14, batch_size=4, global_lr_scheduler=run_wide)
+    config.parameters.optimizer.update(lr=0.2, momentum=0.9, weight_decay=0.01)
+    config.parameters.learning_rate = params
+    if schedule:
+        config.trainer.lr_scheduler = schedule
+
+    torch.manual_seed(5)
+    joint = TwoLayers()
+    models = [copy.deepcopy(joint) for _ in range(2)]
+    server = Server(model=lambda: models[0], datasource=fake_datasource_cls)
+    server.configure()
+    monkeypatch.setattr(server.require_trainer(), "test", Mock(return_value=0.5))
+
+    context = ClientContext()
+    context.client_id = 1
+    context.sampler = Partition()
+    context.trainset = TensorDataset(torch.randn(8, 3), torch.arange(8) % 2)
+    context.trainer = Trainer(model=models[1])
+    context.trainer.set_client_id(1)
+    context.algorithm = Algorithm(context.trainer)
+    client = SplitLearningTrainingStrategy()
+    client.setup(context)
+
+    batches: list[tuple[torch.Tensor, torch.Tensor]] = []
+    for server.current_round in range(1, 15):
+        context.current_round = server.current_round
+        client.load_payload(context, server.customize_server_payload(None))
+        report, payload = asyncio.run(client.train(context))
+        report.processing_time = 0
+        if report.type == "features":
+            samples = context.trainer.training_samples
+            assert samples is not None
+            batches.append(samples)
+        server.updates = [SimpleNamespace(client_id=1, report=report, payload=payload)]
+        asyncio.run(server._process_reports())
+
+    # Rates of ordinary training, for three epochs in each of two rounds.
+    clock = torch.optim.SGD([nn.Parameter(torch.zeros(1))], lr=0.2)
+    ordinary = {"epochs": 3, "rounds": 2, "global_lr_scheduler": run_wide}
+    ordinary["lr_scheduler"] = schedule or "ConstantLR"
+    scheduler = lr_schedulers.get(
+        clock,
+        lr_scheduler=ordinary["lr_scheduler"],
+        lr_params=params if schedule else {"factor": 1.0},
+        trainer_config=ordinary,
+    )
+    rates = []
+    for _ in range(6 if run_wide else 3):
+        rates.append(clock.param_groups[0]["lr"])
+        clock.step()
+        scheduler.step()
+
+    assert len(batches) == 12
+    for index, (inputs, labels) in enumerate(batches):
+        if index % 6 == 0:
+            optimizer = torch.optim.SGD(
+                joint.parameters(), lr=0.2, momentum=0.9, weight_decay=0.01
+            )
+        optimizer.param_groups[0]["lr"] = rates[index // 2 % len(rates)]
+        optimizer.zero_grad()
+        nn.functional.cross_entropy(joint(inputs), labels).backward()
+        optimizer.step()
+
+    trained = server.require_algorithm().extract_weights()
+    for name, expected in joint.state_dict().items():
+        torch.testing.assert_close(trained[name], expected, rtol=1e-5, atol=1e-6)

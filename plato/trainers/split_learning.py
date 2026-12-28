@@ -15,6 +15,7 @@ https://arxiv.org/pdf/2112.01637.pdf
 """
 
 import logging
+import math
 import os
 
 import torch
@@ -257,10 +258,51 @@ class Trainer(ComposableTrainer):
         # Server side variables
         self.cut_layer_grad = []
 
+        # Position in the learning rate schedule
+        self._batches = 0
+        self._epoch_batches = 1
+        self._epochs = 1
+
+    def start_turn(self, current_round: int, num_samples: int) -> None:
+        """Start a client's turn: a new optimizer and its place in the schedule.
+
+        The server and the client call this in the same round, so both halves of
+        the model always use the same learning rate.
+        """
+        config = Config()
+        iterations = getattr(config.clients, "iteration", 1)
+        turn, turns = 0, 1
+        if getattr(config.trainer, "global_lr_scheduler", False):
+            # A turn takes one round for each batch and one for the weights.
+            turn = max(current_round - 1, 0) // (iterations + 1)
+            turns = math.ceil(config.trainer.rounds / (iterations + 1))
+        self.optimizer = None
+        self._batches = turn * iterations
+        self._epoch_batches = max(math.ceil(num_samples / config.trainer.batch_size), 1)
+        self._epochs = math.ceil(turns * iterations / self._epoch_batches)
+
+    def train_model(self, config, trainset, sampler, **kwargs):
+        """Train on one batch, once, at the rate of the epoch it belongs to."""
+        config = {**config, "epochs": 1}
+        if "lr_scheduler" in config:
+            # Each call builds the schedule anew. A run-wide schedule with one
+            # round per epoch then puts this batch at its place.
+            config.update(global_lr_scheduler=True, rounds=self._epochs)
+        self.current_round = self._batches // self._epoch_batches + 1
+        self._batches += 1
+        try:
+            return super().train_model(config, trainset, sampler, **kwargs)
+        finally:
+            # A process that tests the model cannot receive every schedule.
+            self.lr_scheduler = None
+            self.context.state.pop("optimizer", None)
+
     def _round_optimizer(self, model: torch.nn.Module) -> torch.optim.Optimizer:
-        if self.client_id and self.optimizer is not None:
-            return self.optimizer
-        return optimizers.get(model)
+        if self.optimizer is None:
+            return optimizers.get(model)
+        for group in self.optimizer.param_groups:
+            group["lr"] = group.get("initial_lr", group["lr"])
+        return self.optimizer
 
     def get_train_samples(self, batch_size, trainset, sampler):
         """

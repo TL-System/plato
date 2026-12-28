@@ -42,8 +42,6 @@ class SplitLearningTrainerProtocol(Protocol):
 
     def update_weights_before_cut(self, current_weights, weights): ...
 
-    def train(self, trainset, sampler): ...
-
     def train_model(self, config, trainset, sampler): ...
 
 
@@ -110,12 +108,8 @@ class Algorithm(fedavg.Algorithm):
         if isinstance(sampler, all_inclusive.Sampler):
             # A returned gradient must correspond to the same row of the sent batch.
             sampler = SequentialSampler(dataset)
-        if trainer.client_id:
-            # Consume each gradient once, in the process holding the forward graph.
-            config = {**Config().trainer._asdict(), "epochs": 1}
-            trainer.train_model(config, dataset, sampler)
-        else:
-            trainer.train(dataset, sampler)
+        # This process holds the client's forward graph and both sides' optimizers.
+        trainer.train_model(Config().trainer._asdict(), dataset, sampler)
 
     def update_weights_before_cut(self, weights):
         """Update the weights before cut layer, called when testing accuracy."""
