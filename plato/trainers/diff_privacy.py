@@ -5,12 +5,12 @@ This module provides a differential privacy trainer that uses the composable
 trainer pattern with custom strategies and callbacks instead of inheritance.
 """
 
-import copy
+import json
 import logging
+import os
 import time
 from collections.abc import Callable, Iterable
 from functools import lru_cache
-from typing import Any
 
 import torch
 import torch.nn as nn
@@ -22,6 +22,7 @@ from opacus.utils.batch_memory_manager import BatchMemoryManager
 from opacus.validators import ModuleValidator
 from torch.utils.data import DataLoader, Subset
 
+from plato.algorithms.private_state import private_state_path
 from plato.callbacks.trainer import TrainerCallback
 from plato.config import Config
 from plato.trainers.composable import ComposableTrainer
@@ -37,6 +38,19 @@ from plato.utils.checkpoint_paths import checkpoint_name
 
 # The noise search depends only on public training parameters, not client state.
 _noise_multiplier = lru_cache()(get_noise_multiplier)
+
+
+def _distinct(indices: Iterable, client_id: int) -> list:
+    """Keep each record once: Opacus samples padded copies independently."""
+    indices = list(indices)
+    distinct = list(dict.fromkeys(indices))
+    if dropped := len(indices) - len(distinct):
+        logging.warning(
+            "[Client #%s] Dropped %d repeated indices from the DP partition.",
+            client_id,
+            dropped,
+        )
+    return distinct
 
 
 class DifferentialPrivacyCallback(TrainerCallback):
@@ -135,16 +149,7 @@ class DPDataLoaderStrategy(DataLoaderStrategy):
         indices = self._extract_subset_indices(trainset, sampler)
 
         if indices is not None:
-            # Opacus samples each entry independently, including padded copies.
-            distinct = list(dict.fromkeys(indices))
-            dropped = len(indices) - len(distinct)
-            if dropped:
-                logging.warning(
-                    "[Client #%s] Dropped %d repeated indices from the DP partition.",
-                    context.client_id,
-                    dropped,
-                )
-            trainset = Subset(trainset, distinct)
+            trainset = Subset(trainset, _distinct(indices, context.client_id))
 
         context.state["num_samples"] = len(trainset)
         return DataLoader(trainset, batch_size=batch_size)
@@ -259,60 +264,52 @@ class DPOptimizerStrategy(OptimizerStrategy):
 
 
 class DPAccountingStateStrategy(ModelUpdateStrategy):
-    """Return Opacus accounting from successful workers to their logical client.
+    """Keep each client's Opacus accounting in its private state on the client.
 
-    Each client process keeps its own history for each logical client.
-    Reassignment to another process or a restart can leave that history incomplete.
+    Another process may train the client in its next round, also after a restart.
+    So each training run first loads the saved history.
     """
 
     def __init__(self, optimizer_strategy: DPOptimizerStrategy):
         self.optimizer_strategy = optimizer_strategy
-        self._client_id = 0
-        self._client_states: dict[int, Any] = {}
+        self._path: str | None = None
 
-    @property
-    def requires_worker_state(self) -> bool:
-        return True
+    def on_client_id_changed(self, context: TrainingContext) -> None:
+        """Resolve the path here: training processes have no session ID."""
+        self._path = private_state_path(
+            "diff_privacy", context.client_id, "accountant", suffix=".json"
+        )
+        self.optimizer_strategy.privacy_engine = None
+
+    def on_train_start(self, context: TrainingContext) -> None:
+        if self._path is not None and os.path.exists(self._path):
+            engine = PrivacyEngine(accountant="rdp", secure_mode=False)
+            with open(self._path, encoding="utf-8") as state_file:
+                engine.accountant.load_state_dict(json.load(state_file))
+            self.optimizer_strategy.privacy_engine = engine
 
     def on_train_end(self, context: TrainingContext) -> None:
-        """Report this process's sample-level spend for the logical client."""
+        """Report the sample-level spend of the client's whole run."""
         engine = self.optimizer_strategy.privacy_engine
         if engine is None:
             raise RuntimeError("DP worker has no privacy accountant.")
         delta = context.config.get("dp_delta", self.optimizer_strategy.target_delta)
         logging.info(
-            "[Client #%s] Round %s epsilon=%.6f at delta=%s for rounds "
-            "trained in this process only. The client's total may be higher.",
+            "[Client #%s] Round %s cumulative epsilon=%.6f at delta=%s "
+            "for all rounds this client has trained.",
             context.client_id,
             context.current_round,
             engine.get_epsilon(delta),
             delta,
         )
 
-    def get_worker_state(self, context: TrainingContext) -> Any:
+    def save(self) -> None:
+        """Keep the spend, including the steps of an interrupted round."""
         engine = self.optimizer_strategy.privacy_engine
-        if engine is None:
-            raise RuntimeError("DP worker has no privacy accountant.")
-        return copy.deepcopy(engine.accountant.state_dict())
-
-    def load_worker_state(self, state: Any, context: TrainingContext) -> None:
-        if not isinstance(state, dict):
-            raise ValueError("DP worker accounting state is missing.")
-        engine = self.optimizer_strategy.privacy_engine
-        if engine is None:
-            engine = PrivacyEngine(accountant="rdp", secure_mode=False)
-            self.optimizer_strategy.privacy_engine = engine
-        # Use Opacus' supported decoder, including its mechanism check.
-        engine.accountant.load_state_dict(copy.deepcopy(state))
-
-    def on_client_id_changed(self, context: TrainingContext) -> None:
-        if self.optimizer_strategy.privacy_engine is not None:
-            self._client_states[self._client_id] = self.get_worker_state(context)
-        self.optimizer_strategy.privacy_engine = None
-        self._client_id = context.client_id
-        context.state.pop("privacy_engine_metadata", None)
-        if context.client_id in self._client_states:
-            self.load_worker_state(self._client_states[context.client_id], context)
+        if self._path is not None and engine is not None:
+            with open(self._path + ".tmp", "w", encoding="utf-8") as state_file:
+                json.dump(engine.accountant.state_dict(), state_file)
+            os.replace(self._path + ".tmp", self._path)
 
 
 class DPTrainingStepStrategy(TrainingStepStrategy):
@@ -405,6 +402,7 @@ class Trainer(ComposableTrainer):
             max_physical_batch_size=max_physical_batch_size
         )
         dp_training_step_strategy = DPTrainingStepStrategy()
+        self._accounting = DPAccountingStateStrategy(dp_optimizer_strategy)
 
         # Create DP callback
         dp_callback = DifferentialPrivacyCallback()
@@ -422,7 +420,7 @@ class Trainer(ComposableTrainer):
             optimizer_strategy=dp_optimizer_strategy,
             training_step_strategy=dp_training_step_strategy,
             lr_scheduler_strategy=None,  # Uses DefaultLRSchedulerStrategy
-            model_update_strategy=DPAccountingStateStrategy(dp_optimizer_strategy),
+            model_update_strategy=self._accounting,
             data_loader_strategy=dp_data_loader_strategy,
         )
 
@@ -454,11 +452,18 @@ class Trainer(ComposableTrainer):
         finally:
             self.model_state_dict = previous_state
 
+    def train(self, trainset, sampler, **kwargs) -> float:
+        """Drop repeated records here: the client reports this sampler's size."""
+        if hasattr(sampler, "subset_indices"):
+            sampler.subset_indices = _distinct(sampler.subset_indices, self.client_id)
+        return super().train(trainset, sampler, **kwargs)
+
     def train_model(self, config, trainset, sampler, **kwargs):
         """Train one round with run-wide noise calibration and reusable hooks."""
         try:
             return self._train_model_private(config, trainset, sampler, **kwargs)
         finally:
+            self._accounting.save()
             if isinstance(self.context.model, GradSampleModule):
                 self.model = self.context.model.to_standard_module()
             elif isinstance(self.model, GradSampleModule):
