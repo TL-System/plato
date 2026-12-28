@@ -18,31 +18,6 @@ import os
 
 from plato.config import Config
 from plato.servers import fedavg
-from plato.servers.strategies.aggregation.fedavg import FedAvgAggregationStrategy
-
-
-class KnotRetrainingAggregationStrategy(FedAvgAggregationStrategy):
-    """Aggregation strategy that ignores stale updates during retraining."""
-
-    async def aggregate_deltas(self, updates, deltas_received, context):
-        server = getattr(context, "server", None)
-        if server is None or not getattr(server, "retraining", False):
-            return await super().aggregate_deltas(updates, deltas_received, context)
-
-        current_round = getattr(server, "current_round", 0)
-        filtered_pairs = [
-            (update, delta)
-            for update, delta in zip(updates, deltas_received)
-            if getattr(update, "staleness", 0) <= current_round
-        ]
-
-        if not filtered_pairs:
-            return await super().aggregate_deltas(updates, deltas_received, context)
-
-        filtered_updates, filtered_deltas = map(list, zip(*filtered_pairs))
-        return await super().aggregate_deltas(
-            filtered_updates, filtered_deltas, context
-        )
 
 
 class Server(fedavg.Server):
@@ -68,7 +43,6 @@ class Server(fedavg.Server):
         trainer=None,
         **kwargs,
     ):
-        kwargs.setdefault("aggregation_strategy", KnotRetrainingAggregationStrategy())
         super().__init__(
             model=model,
             datasource=datasource,
