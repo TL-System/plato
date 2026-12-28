@@ -1,6 +1,7 @@
 import logging
 import os
 import pickle
+import uuid
 from collections import OrderedDict
 from typing import Mapping, Sequence, cast
 
@@ -13,6 +14,9 @@ from sklearn.cluster import AgglomerativeClustering, KMeans
 from plato.config import Config
 
 WeightMapping = Mapping[str, torch.Tensor]
+
+# Process IDs repeat in containers, so they cannot tell two processes apart.
+PROCESS_NAME = uuid.uuid4().hex
 
 
 def get():
@@ -282,8 +286,8 @@ def async_filter(
         global_num_record = []
 
     reference_weight = flattened_weights_attacked[0]
-    weight_groups = {i: [] for i in range(20)}
-    id_groups = {i: [] for i in range(20)}
+    weight_groups = {i: [] for i in range(max(received_staleness) + 1)}
+    id_groups = {i: [] for i in weight_groups}
     for i, (staleness, weights) in enumerate(
         zip(received_staleness, flattened_weights_attacked)
     ):
@@ -371,7 +375,7 @@ def fl_detector(
 
     # A resumed server is a new process and starts without this history. It may
     # repeat a round that is already in it, and that round would count twice.
-    file_path = state_path(f"fl_detector_{os.getpid()}")
+    file_path = state_path(f"fl_detector_{PROCESS_NAME}")
     if os.path.exists(file_path):
         logging.info(f"loading parameters from file.")
         with open(file_path, "rb") as file:
