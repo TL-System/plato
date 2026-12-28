@@ -9,13 +9,11 @@ class Algorithm(fedavg.Algorithm):
     async def aggregate_weights(
         self, baseline_weights, weights_received, mixing=0.9, **kwargs
     ):
-        """Aggregates the weights received into baseline weights."""
-        # Actually update the global model's weights
-        updated_weights = OrderedDict()
-
-        for name, weight in baseline_weights.items():
+        """Mix received weights and keep the baseline for omitted keys."""
+        updated_weights = OrderedDict(baseline_weights)
+        for name, weight in weights_received[0].items():
             updated_weights[name] = (
-                weight * (1 - mixing) + weights_received[0][name] * mixing
+                baseline_weights[name] * (1 - mixing) + weight * mixing
             )
 
         return updated_weights
