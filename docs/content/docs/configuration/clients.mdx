@@ -1,8 +1,251 @@
 ---
 title: "Client settings"
 navTitle: "clients"
-description: "How many clients there are, which ones train and how they behave, in the section [clients]."
+description: "How many clients there are, how they test, and how their speed is simulated, in the section [clients]."
 section: clients
 ---
 
-{/* to be written */}
+This section is required. Most runs need only the first four settings.
+
+```toml
+[clients]
+type = "simple"
+total_clients = 100
+per_round = 10
+do_test = false
+```
+
+## Clients in each round
+
+<Setting name="total_clients" type="integer" required>
+
+The number of clients in the run. They have the IDs 1 to `total_clients`.
+
+In a simulation, a local worker process plays one client after another. With [`server.disable_clients`](/configuration/server#disable_clients)`= true`, every device has its own ID, which you give it with `-i`. The server refuses an ID outside the range. If two devices use the same ID, the newest connection takes over. The other device gets an explanation, exits with a nonzero status and does not reconnect.
+
+</Setting>
+
+<Setting name="per_round" type="integer" required>
+
+The number of clients that the server selects in each round. It must not be larger than `total_clients`: Plato does not check this, and the server then waits in the first round without an error.
+
+With `server.disable_clients = true`, the first round waits until this many devices are connected. Later rounds can use fewer after a device is lost.
+
+The server `split_learning` needs the value 1. The server `diloco` needs `per_round` equal to `total_clients`. The last round of the server `fedavg_personalized` selects every client, whatever this setting says.
+
+</Setting>
+
+<Setting name="type" type="text" default="same as `algorithm.type`">
+
+The kind of client. If `algorithm.type` is not the name of a client, as with `fedavg`, set this to `simple`: the run stops at startup without it.
+
+| Value | Client |
+| --- | --- |
+| `simple` | Trains the global model on its data and sends the result. |
+| `fedavg_personalized` | Keeps the layers in [`algorithm.local_layer_names`](/configuration/algorithm#local_layer_names) on the client and shares the others. |
+| `pfedgraph` | Trains with the similarity term of [pFedGraph](/methods/personalized#pfedgraph). |
+| `self_supervised_learning` | Also prepares labeled data for the last, personal round of [self-supervised learning](/methods/self-supervised/). |
+| `split_learning` | Trains the first layers of a model in [split learning](/methods/split-learning/). Set `do_test = false`; the server tests the model. |
+
+The value can also be the full path of your own class, such as `my_package.my_module.MyClient`. See [Write a client](/extend/clients/).
+
+</Setting>
+
+## Test on the clients
+
+<Setting name="do_test" type="true or false" default="false">
+
+Whether each selected client tests the model that it has trained. This is useful when clients keep different models, as in personalized methods.
+
+Without [`data.testset_sampler`](/configuration/data#testset_sampler), every client uses the whole test set. If the server does not test ([`server.do_test`](/configuration/server#do_test)`= false`), the accuracy in the results file is the clients' average. To get one row for each client, set [`results.record_clients_accuracy`](/configuration/results#record_clients_accuracy).
+
+The data set `FEMNIST` and the client `split_learning` refuse `true`.
+
+</Setting>
+
+<Setting name="test_interval" type="number of rounds" default="none">
+
+With `do_test = true`, clients test only in rounds that are a multiple of this number. Without it, they test in every round. In cross-silo training, the rounds of the edge server count.
+
+In the other rounds they report `nan`, which cannot reach a target accuracy or perplexity. The last round of a run is tested only if it is a multiple, except for the personal round of the server `fedavg_personalized`, which is always tested.
+
+</Setting>
+
+## Processors for the model
+
+A processor changes the model before it is sent or after it is received. The server has the same two settings in [its own section](/configuration/server#outbound_processors).
+
+<Setting name="outbound_processors" type="list of names" default="a list with `safetensor_encode`">
+
+The processors that a client applies to its update before sending, in this order. Your list replaces the default.
+
+</Setting>
+
+<Setting name="inbound_processors" type="list of names" default="a list with `safetensor_decode`">
+
+The processors that a client applies to the model that it receives, in this order. Your list replaces the default.
+
+</Setting>
+
+What one side does, the other side has to undo. If a client lists a processor from the first column in `outbound_processors`, list its partner in the server's `inbound_processors`, and the other way round.
+
+| To send | To receive | Effect |
+| --- | --- | --- |
+| `safetensor_encode` | `safetensor_decode` | Packs the weights in the safetensors format. |
+| `model_compress` | `model_decompress` | Compresses the weights with Zstandard. It must be the last processor to send and the first to receive. |
+| `model_quantize` | `model_dequantize` | Sends 16-bit values (bfloat16) and restores 32-bit values. |
+| `model_quantize_qsgd` | `model_dequantize_qsgd` | Sends 4 or 8 bits for each value with QSGD. See [`quantization_level`](#quantization_level). |
+| `unstructured_pruning` | none | Sets the smallest 20% of the weights to zero, counted over all layers together. |
+| `structured_pruning` | none | Sets the smallest 20% of the columns of each layer to zero. |
+| `model_encrypt` | `model_decrypt` | Encrypts the weights for [homomorphic encryption](/methods/homomorphic-encryption/). Only clients can decrypt, and they need the key. |
+| `model_deepcopy` | none | Copies the weights, so that later processors do not change the client's model. |
+| `compress` | `decompress` | Compresses the payload with Zstandard as one block. |
+
+The two pruning processors treat the weights of `Conv2d` and `Linear` layers. If there are none, they log a warning and change nothing. The share of 20% is fixed. Zeros save traffic only when `model_compress` follows:
+
+```toml
+[clients]
+outbound_processors = ["unstructured_pruning", "model_compress"]
+
+[server]
+inbound_processors = ["model_decompress"]
+```
+
+<Setting name="quantization_level" type="integer from 2 to 128" default="64">
+
+The number of levels to which `model_quantize_qsgd` rounds the size of a value. Fewer levels give smaller updates and larger rounding errors. With 8 levels or fewer, two values share one byte. With more, each value takes one byte.
+
+Tensors with fewer than two dimensions, such as biases, are sent without rounding. The receiver reads the level from the message, so set it only in the section that sends. Any other number stops the server at startup.
+
+</Setting>
+
+## Simulate slow clients
+
+In a simulation, all clients are equally fast. These settings give each client its own delay, which shows how [asynchronous training](/how-plato-works/) behaves. Each client draws one delay in seconds per epoch and keeps it for the whole run.
+
+There are two ways to use the delay:
+
+- **Real waiting.** Set `speed_simulation = true`. The clients sleep after every epoch.
+- **Computed time.** Set `sleep_simulation = true` and `avg_training_time`. Nobody sleeps, and the reported training times are the same on every computer. Also set [`server.simulate_wall_time`](/configuration/server#simulate_wall_time)`= true`, so that the elapsed time in the results uses them.
+
+```toml
+[clients]
+speed_simulation = true
+sleep_simulation = true
+avg_training_time = 10
+max_sleep_time = 30
+
+[clients.simulation_distribution]
+distribution = "pareto"
+alpha = 1.0
+```
+
+<Setting name="speed_simulation" type="true or false" default="false">
+
+Whether clients have different training speeds. With `sleep_simulation = false`, they sleep.
+
+</Setting>
+
+<Setting name="sleep_simulation" type="true or false" default="false">
+
+Whether the delay is only added to the reported training time. The reported time of a round is then `(avg_training_time + delay) × trainer.epochs`. The delay is used even with `speed_simulation = false`.
+
+It needs `avg_training_time` and cannot be combined with [`trainer.local_steps_per_round`](/configuration/trainer#local_steps_per_round).
+
+</Setting>
+
+<Setting name="avg_training_time" type="number of seconds" default="none">
+
+The training time of one epoch without the delay. It is required with `sleep_simulation = true`, because the measured time is then not used.
+
+</Setting>
+
+<Setting name="max_sleep_time" type="number of seconds" default="60">
+
+The longest delay. Larger values from the distribution are cut to this number.
+
+</Setting>
+
+<Setting name="random_seed" type="integer" default="1">
+
+The seed for the delays. It has no other effect. The seed for [selecting clients](/configuration/server#random_seed) and the seed for [dividing the data](/configuration/data#random_seed) are separate settings.
+
+</Setting>
+
+<Setting name="simulation_distribution" type="table">
+
+The distribution of the delays.
+
+<Setting name="distribution" type="text" default="pareto" values="pareto, normal, zipf, uniform">
+
+The name of the distribution. Plato does not report an unknown name: it uses `pareto` with `alpha = 1`.
+
+</Setting>
+
+<Setting name="alpha" type="number" default="1.0">
+
+For `pareto`: how heavy the tail is. A smaller value gives more very slow clients.
+
+</Setting>
+
+<Setting name="mean" type="number of seconds" default="0.0">
+
+For `normal`: the mean.
+
+</Setting>
+
+<Setting name="sd" type="number of seconds" default="1.0">
+
+For `normal`: the standard deviation.
+
+</Setting>
+
+<Setting name="s" type="number" default="2.0">
+
+For `zipf`: the exponent. This distribution gives whole seconds.
+
+</Setting>
+
+<Setting name="low" type="number of seconds" default="0.0">
+
+For `uniform`: the shortest delay.
+
+</Setting>
+
+<Setting name="high" type="number of seconds" default="same as `max_sleep_time`">
+
+For `uniform`: the longest delay.
+
+</Setting>
+
+</Setting>
+
+## Communication and connection
+
+<Setting name="comm_simulation" type="true or false" default="true">
+
+How a server and clients on the same computer exchange models. With `true`, they use files in [`server.checkpoint_path`](/configuration/server#checkpoint_path). With `false`, they send them over the network connection or [S3 storage](/configuration/server#s3_endpoint_url).
+
+Clients that you start yourself (`server.disable_clients = true`) always use the network.
+
+</Setting>
+
+<Setting name="compute_comm_time" type="true or false" default="false">
+
+With `comm_simulation = true`, whether Plato computes how long each transfer would take. It uses the size of the model and the [bandwidth of the server](/configuration/server#downlink_bandwidth). Without it, the communication time in the results is 0.
+
+</Setting>
+
+<Setting name="enable_reconnect" type="true or false" default="false">
+
+Whether a device that you started yourself tries again after it loses the connection. It announces its ID again and can be selected in the next round, or when the server retries a round without participants. A finished update from the old connection stays valid. Unfinished work and waiting messages of the old connection are dropped.
+
+A device that loses the connection and does not reconnect exits with a nonzero status. After a normal end of the training, the status is zero.
+
+</Setting>
+
+<Setting name="shutdown_delay" type="number of seconds" default="1.0">
+
+How long a client waits before it stops after the server has closed the connection.
+
+</Setting>
