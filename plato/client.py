@@ -118,7 +118,7 @@ def _startup_loop(loop: asyncio.AbstractEventLoop | None, *, client_runner=False
 
 
 @contextmanager
-def _startup_task(loop, coroutine, *, stop_on_failure=True):
+def _startup_task(loop, coroutine, *, stop_on_failure=True, stop_on_success=False):
     """Retain only the periodic/edge task, or a borrowed client's main task."""
     task = loop.create_task(coroutine)
     active_error = None
@@ -134,6 +134,15 @@ def _startup_task(loop, coroutine, *, stop_on_failure=True):
         observed = True
         error = done.exception()
         if error is None:
+            # The upstream connection owns the edge server's lifetime.
+            if (
+                stop_on_success
+                and armed
+                and not done.cancelling()
+                and loop.is_running()
+            ):
+                stopped = True
+                loop.stop()
             return
         # aiohttp cancels tasks before returning from run_app. A finalizer may
         # replace CancelledError, so cancelled() alone cannot detect teardown.
@@ -240,7 +249,7 @@ def run(
             client.configure()
 
             logging.info("Starting an edge server as client #%d", Config().args.id)
-            with _startup_task(loop, client.start_client()):
+            with _startup_task(loop, client.start_client(), stop_on_success=True):
                 logging.info(
                     "Starting an edge server as server #%d on port %d",
                     os.getpid(),

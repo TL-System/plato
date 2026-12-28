@@ -4,8 +4,16 @@
     Default value: `./runtime`
 
 !!! example "debug"
-    When `debug` is turned off, the server will try to recover from a failed client by using client processes that are still alive for training. If it's turned on, the server will terminate itself immediately when a client fails.
+    In simulation, a worker crash stops the server with an error and a nonzero
+    exit status. Set `debug = false` to allow surviving workers to retry
+    unfinished logical clients when training in batches with
+    `trainer.max_concurrency`. A failure that cannot be recovered still ends the run.
+
+    Separately started devices follow the same disconnect policy for either
+    value. The server keeps completed reports, drops unfinished work from the
+    disconnected device and aggregates when the remaining participants finish.
+    See [device wait settings](server.md) for an empty round.
 
     Valid values: `true` or `false`
 
-    Default value: `false`
+    Default value: `true`

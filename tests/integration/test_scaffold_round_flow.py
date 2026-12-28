@@ -9,7 +9,6 @@ import shlex
 import subprocess
 import sys
 import tomllib
-from collections import OrderedDict
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -324,7 +323,7 @@ def run_failed_worker_scenario(root, mode):
                 "stale": StaleStateTrainer,
                 "model-save": ModelSaveFailureTrainer,
             }[mode]
-        with pytest.raises(RuntimeError, match="successful"):
+        with pytest.raises(ValueError, match="Training .*client 1"):
             local_round(
                 client,
                 [scalar_controls(1.0), scalar_controls(3.0)],
@@ -332,10 +331,8 @@ def run_failed_worker_scenario(root, mode):
                 target=0.0,
                 samples=2,
             )
-        # The default client records its training error; outbound processing must
-        # refuse the failed worker result instead of sending the old delta.
+        # The training error propagates before the old delta can be sent.
         assert client.trainer.context.state.get("client_control_variate_delta") is None
-        assert isinstance(client._context.state.get("training_error"), ValueError)
         with pytest.raises(RuntimeError, match="successful"):
             SendControlVariateProcessor(1, client.trainer).process(scalar_controls(1.0))
         assert canonical.read_bytes() == accepted_bytes

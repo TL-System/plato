@@ -36,7 +36,6 @@ def _assign(server, sid, client_id):
         "start_time": 0,
         "update_requested": False,
     }
-    server.training_sids.append(sid)
     server._assign_client(sid, client_id)
 
 
@@ -62,7 +61,7 @@ def test_partial_urgency_preserves_heap_order(temp_config, minimum):
         server.staleness_bound = 10
         server.minimum_clients = minimum
         finishes = [9, 20, 58, 31, 28, 94]
-        server.clients = {i: {"sid": f"s{i}", "client_id": i} for i in finishes}
+        server.clients = {f"s{i}": i for i in finishes}
         server.selected_clients = finishes[:]
         server.current_reported_clients = dict.fromkeys(finishes, True)
         server.reported_clients = [
@@ -100,7 +99,7 @@ def test_earlier_response_never_rewinds_simulated_time(temp_config):
         server.asynchronous_mode = server.simulate_wall_time = True
         server.current_round = 3
         server.wall_time = 50
-        server.clients = {1: {"sid": "worker", "client_id": 7}}
+        server.clients = {"worker": 7}
         server.selected_clients = [7]
         server._process_reports = AsyncMock()
         server.wrap_up = AsyncMock()
@@ -127,7 +126,7 @@ def test_batched_shared_worker_completes_every_urgent_response(temp_config):
         server.clients_per_round = 3
         server.total_clients = 10
         server.wall_time = 0
-        server.clients = {100: {"sid": "worker", "client_id": 1}}
+        server.clients = {"worker": 1}
         server.choose_clients = lambda pool, count: [7, 2, 9] if count == 3 else [9]
         server.sio = SimpleNamespace(emit=AsyncMock())
         server.algorithm = SimpleNamespace(extract_weights=lambda: {"w": 0})
@@ -144,17 +143,15 @@ def test_batched_shared_worker_completes_every_urgent_response(temp_config):
 
         async def send(sid, payload, client_id):
             normal.append((server.current_round, client_id))
-            if server.current_round <= 3:
-                await _complete(
-                    server,
-                    sid,
-                    client_id,
-                    _report(client_id, {7: 100, 2: 101, 9: 1}[client_id]),
-                )
 
         server._send = send
         await server._select_clients()
-        assert normal == [(1, 7), (1, 2), (1, 9), (2, 9), (3, 9)]
+        expected = [(1, 7), (1, 2), (1, 9), (2, 9), (3, 9)]
+        for number, client_id in expected:
+            assert normal[-1] == (number, client_id)
+            duration = {7: 100, 2: 101, 9: 1}[client_id]
+            await _complete(server, "worker", client_id, _report(client_id, duration))
+        assert normal == expected
 
         def requests():
             return [
@@ -165,7 +162,6 @@ def test_batched_shared_worker_completes_every_urgent_response(temp_config):
 
         assert len(requests()) == 1
         first = requests()[0]
-        assert server.training_sids == ["worker"]
         assert server._session_assignments == {"worker": first}
         # The other stale report remains retained until its worker is available.
         pending = next(info for info in server.reported_clients if info[1] in (7, 2))
@@ -176,12 +172,11 @@ def test_batched_shared_worker_completes_every_urgent_response(temp_config):
         assert len(requests()) == 2 and set(requests()) == {7, 2}
         second = requests()[1]
         assert server._session_assignments == {"worker": second}
-        assert server.training_sids == ["worker"]
         await _complete(server, "worker", second, _report(second, 2, True))
         assert server.current_round == 4
         assert {7, 2}.issubset(aggregated[-1][1])
         assert not any(c["update_requested"] for c in server.training_clients.values())
-        assert len(server.training_sids) == len(set(server.training_sids))
+        assert len(server.training_clients) == len(server._session_assignments)
 
     asyncio.run(asyncio.wait_for(scenario(), 2))
 
@@ -198,8 +193,8 @@ def test_distinct_workers_remain_concurrent_during_urgency(temp_config):
         server.staleness_bound = 1
         server.minimum_clients = 2
         server.clients = {
-            1: {"sid": "first", "client_id": 7},
-            2: {"sid": "second", "client_id": 2},
+            "first": 7,
+            "second": 2,
         }
         server.selected_clients = [7, 2]
         server.sio = SimpleNamespace(emit=AsyncMock())
@@ -210,12 +205,11 @@ def test_distinct_workers_remain_concurrent_during_urgency(temp_config):
             _assign(server, sid, client_id)
             await _complete(server, sid, client_id, _report(client_id, 100))
         assert server._session_assignments == {"first": 7, "second": 2}
-        assert set(server.training_sids) == {"first", "second"}
         await _complete(server, "first", 7, _report(7, 2, True))
         server._process_reports.assert_not_awaited()
         await _complete(server, "second", 2, _report(2, 2, True))
         server._process_reports.assert_awaited_once()
-        assert server.training_sids == []
+        assert not server._session_assignments
         assert {u.client_id for u in server.updates} == {7, 2}
 
     asyncio.run(scenario())
@@ -231,9 +225,9 @@ def test_distinct_retained_transfers_survive_worker_reuse_and_cleanup(temp_confi
         server.clients_per_round = 3
         server.total_clients = 10
         server.clients = {
-            1: {"sid": "first", "client_id": 1},
-            2: {"sid": "second", "client_id": 7},
-            3: {"sid": "third", "client_id": 3},
+            "first": 1,
+            "second": 7,
+            "third": 3,
         }
         for sid, client_id in [("first", 1), ("second", 7)]:
             _assign(server, sid, client_id)
@@ -242,7 +236,7 @@ def test_distinct_retained_transfers_survive_worker_reuse_and_cleanup(temp_confi
         server._release_processed_payloads()
         assert server._buffered_inbound_bytes() == 2 * wire_size
         server.choose_clients = lambda pool, count: [7, 8]
-        server.sio = SimpleNamespace(emit=AsyncMock())
+        server.sio = SimpleNamespace(emit=AsyncMock(), disconnect=AsyncMock())
         server.algorithm = SimpleNamespace(extract_weights=lambda: {"w": 0})
         server._process_reports = AsyncMock()
 
@@ -269,8 +263,8 @@ def test_distinct_retained_transfers_survive_worker_reuse_and_cleanup(temp_confi
             )
         # Malformed ingress cleanup cannot release the first worker's queued update.
         assert server._buffered_inbound_bytes() == wire_size
-        server._close = AsyncMock()
-        await server._client_disconnected("first")
+        with pytest.raises(RuntimeError, match="disconnected"):
+            await server._client_disconnected("first")
         # Its unprocessed update still owns its bytes after completion cache removal.
         assert server._buffered_inbound_bytes() == wire_size
         assert server.updates[0].payload == {"w": 7}

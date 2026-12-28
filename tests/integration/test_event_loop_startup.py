@@ -376,8 +376,10 @@ def test_post_launch_failure_keeps_primary_error_and_contains_children(tmp_path)
 @pytest.mark.startup_containment
 def test_stalled_real_client_is_contained_without_round_success(tmp_path):
     result = run_probe(tmp_path / "stalled", "socket_stall", timeout=90)
-    assert result["timed_out"] and result["forced"], result
-    assert result["survivors"] == [], result
+    assert_natural(result)
+    assert result["returncode"] > 0, result
+    (error,) = [e for e in result["events"] if e["event"] == "caller_error"]
+    assert "disconnected" in error["message"], result
     assert result["elapsed"] < 100, result
     assert any(e["event"] == "client_stall_entered" for e in result["events"]), result
     assert not any(e["event"] == "server_aggregate" for e in result["events"]), result

@@ -9,14 +9,16 @@ clients.
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import math
 import pickle
 import re
 import sys
 import time
 import uuid
 from types import SimpleNamespace
-from typing import Any, Dict, Optional, Tuple
+from typing import Any
 
 from plato.algorithms import registry as algorithms_registry
 from plato.clients.strategies.base import (
@@ -100,6 +102,16 @@ class DefaultLifecycleStrategy(LifecycleStrategy):
                     model=context.model, callbacks=context.trainer_callbacks
                 )
 
+            if getattr(Config().trainer, "type", None) == "mlx" or getattr(
+                Config().trainer, "framework", ""
+            ).lower() == "mlx":
+                import mlx.core as mx
+
+                # Model loading and training run on different threads.
+                context.trainer.context.stream = mx.new_thread_local_stream(
+                    context.trainer.device
+                )
+
         if context.trainer is not None:
             context.trainer.set_client_id(context.client_id)
 
@@ -153,9 +165,16 @@ class DefaultPayloadStrategy(PayloadStrategy):
         self._clear_transfer(context)
         super().reset_payload(context)
         if not context.comm_simulation:
-            transfer = InboundTransfer(
-                TransportLimits.from_config(), lambda: self._clear_transfer(context)
-            )
+
+            def expire() -> None:
+                self._clear_transfer(context)
+                error = TimeoutError("Server payload transfer timed out.")
+                LOGGER.error("[%s] %s", context, error)
+                if context.sio is not None:
+                    context.state["socket_error"] = error
+                    asyncio.create_task(context.sio.disconnect())
+
+            transfer = InboundTransfer(TransportLimits.from_config(), expire)
             context.state["inbound_transfer"] = transfer
             context.chunks = transfer.chunks
 
@@ -294,8 +313,14 @@ class DefaultPayloadStrategy(PayloadStrategy):
             processed_inbound = server_payload
         context.processing_time = time.perf_counter() - tic
 
-        training.load_payload(context, processed_inbound)
+        session = getattr(context.sio, "sid", None)
+        await asyncio.to_thread(training.load_payload, context, processed_inbound)
+        if session != getattr(context.sio, "sid", None):
+            return
         report, outbound_payload = await training.train(context)
+        if session != getattr(context.sio, "sid", None):
+            LOGGER.info("[%s] Discarding a result from a closed session.", context)
+            return
 
         if callbacks is not None:
             callbacks.call_event("on_inbound_processed", owner, processed_inbound)
@@ -342,24 +367,11 @@ class DefaultTrainingStrategy(TrainingStrategy):
             )
         )
 
-        training_time = 0
-
-        training_error = None
-
-        try:
-            if hasattr(context.trainer, "current_round"):
-                context.trainer.current_round = context.current_round
-            training_time = context.trainer.train(context.trainset, context.sampler)
-        except ValueError as err:
-            LOGGER.info(
-                fonts.colourize(f"[{context}] Error occurred during training: {err}")
-            )
-            if context.sio is not None:
-                await context.sio.disconnect()
-            training_error = err
-
-        if training_error is not None:
-            context.state["training_error"] = training_error
+        if hasattr(context.trainer, "current_round"):
+            context.trainer.current_round = context.current_round
+        training_time = await asyncio.to_thread(
+            context.trainer.train, context.trainset, context.sampler
+        )
 
         weights = context.algorithm.extract_weights()
 
@@ -369,18 +381,14 @@ class DefaultTrainingStrategy(TrainingStrategy):
             interval is None or context.current_round % interval == 0
         )
 
-        accuracy = 0
+        accuracy = math.nan
         if run_test:
-            accuracy = context.trainer.test(context.testset, context.testset_sampler)
+            accuracy = await asyncio.to_thread(
+                context.trainer.test, context.testset, context.testset_sampler
+            )
 
             if accuracy == -1:
-                LOGGER.info(
-                    fonts.colourize(
-                        f"[{context}] Accuracy is -1 when testing. Disconnecting."
-                    )
-                )
-                if context.sio is not None:
-                    await context.sio.disconnect()
+                raise ValueError(f"[{context}] Client testing failed (accuracy -1).")
 
             if hasattr(Config().trainer, "target_perplexity"):
                 LOGGER.info("[%s] Test perplexity: %.2f", context, accuracy)

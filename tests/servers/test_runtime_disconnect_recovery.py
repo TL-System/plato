@@ -21,8 +21,8 @@ async def _batched_urgent_server():
     server.clients_per_round = 4
     server.total_clients = 10
     server.clients = {
-        100: {"sid": "lost", "client_id": 1},
-        200: {"sid": "survivor", "client_id": 2},
+        "lost": 1,
+        "survivor": 2,
     }
 
     def choose(pool, count):
@@ -32,7 +32,7 @@ async def _batched_urgent_server():
 
     server.choose_clients = choose
     server.algorithm = SimpleNamespace(extract_weights=lambda: {"w": 0})
-    server.sio = SimpleNamespace(emit=AsyncMock())
+    server.sio = SimpleNamespace(emit=AsyncMock(), disconnect=AsyncMock())
     server.wrap_up = AsyncMock()
     aggregates = []
 
@@ -46,19 +46,18 @@ async def _batched_urgent_server():
 
     async def send(sid, payload, client_id):
         normal.append((server.current_round, sid, client_id))
-        if server.current_round <= 4:
-            duration = (
-                {7: 100, 2: 101, 8: 102, 9: 1}[client_id]
-                if server.current_round <= 3
-                else 1
-            )
-            await _complete(server, sid, client_id, _report(client_id, duration))
 
     server._send = send
     await server._select_clients()
-    assert [client_id for _, _, client_id in normal] == [7, 2, 8, 9, 9, 9]
+    # A worker answers after the assignment has been dispatched.
+    expected = [7, 2, 8, 9, 9, 9]
+    for index, client_id in enumerate(expected):
+        _, sid, assigned = normal[index]
+        assert assigned == client_id
+        duration = {7: 100, 2: 101, 8: 102, 9: 1}[client_id]
+        await _complete(server, sid, client_id, _report(client_id, duration))
+    assert len(normal) == len(expected)
     assert server._session_assignments == {"lost": 7, "survivor": 2}
-    assert server.training_sids == ["lost", "survivor"]
     return server, normal, aggregates
 
 
@@ -109,7 +108,7 @@ def test_batched_urgent_loss_recovers_with_completed_reports(
                 await _complete(server, "survivor", 2, _report(2, 2, True))
                 assert server.current_round == 3
             await server._client_disconnected("lost")
-            assert not any(peer["sid"] == "lost" for peer in server.clients.values())
+            assert "lost" not in server.clients
             assert "lost" not in server.reports
             assert "lost" not in server._inbound_transfers
             if not survivor_first:
@@ -118,6 +117,9 @@ def test_batched_urgent_loss_recovers_with_completed_reports(
                 assert deferred_token in server._queued_payload_bytes
                 assert server._buffered_inbound_bytes() == retained
                 await _complete(server, "survivor", 2, _report(2, 2, True))
+            for client_id in [7, 2, 8, 9]:
+                assert server._session_assignments == {"survivor": client_id}
+                await _complete(server, "survivor", client_id)
             state = {
                 "survivor_first": survivor_first,
                 "round": server.current_round,
@@ -149,7 +151,7 @@ def test_batched_urgent_loss_recovers_with_completed_reports(
             assert deferred_token not in server._queued_payload_bytes
             assert state["urgent_requests"] == [("lost", 7), ("survivor", 2)]
             assert set(server._session_assignments) == {"survivor"}
-            assert server.training_sids == ["survivor"]
+            assert len(server.training_clients) == 1
             assert not any(
                 c["update_requested"] for c in server.training_clients.values()
             )
@@ -179,19 +181,14 @@ def test_default_disconnect_policy_closes_batched_urgent_work(temp_config, debug
     async def scenario():
         server, normal, aggregates = await _batched_urgent_server()
         old_rounds = len(aggregates)
-        closed = []
-
-        async def close():
-            closed.append(server.current_round)
-            await server._close_connections()
-
-        server._close = close
         await server._client_report_arrived(
             "lost", 7, pickle.dumps(_report(7, 2, True))
         )
         await server._client_chunk_arrived("lost", b"partial")
-        await server._client_disconnected("lost")
-        assert closed == [3]
+        with pytest.raises(RuntimeError, match="disconnected"):
+            await server._client_disconnected("lost")
+        assert server.current_round == 3
+        await server._close_connections()
         assert len(aggregates) == old_rounds and len(normal) == 6
         assert server._buffered_inbound_bytes() == 0
         assert not server.reported_clients and not server.updates and not server.reports

@@ -2,8 +2,12 @@
 
 import asyncio
 import importlib.util
+import os
+import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 import torch
@@ -109,8 +113,6 @@ def test_cross_silo_invalid_hook_output_preserves_trainer_identity(temp_config):
 
 @pytest.mark.parametrize("batched", [False, True])
 def test_async_partial_round_replaces_only_idle_workers(temp_config, batched):
-    from unittest.mock import AsyncMock
-
     from plato.servers import fedavg
 
     if batched:
@@ -124,8 +126,8 @@ def test_async_partial_round_replaces_only_idle_workers(temp_config, batched):
         server.total_clients = 4
         server.clients_per_round = 3 if batched else 2
         server.clients = {
-            100: {"sid": "slow", "client_id": 1},
-            200: {"sid": "idle", "client_id": 2},
+            "slow": 1,
+            "idle": 2,
         }
         server.current_round = 1
         server.selected_clients = [1, 2]
@@ -137,7 +139,6 @@ def test_async_partial_round_replaces_only_idle_workers(temp_config, batched):
                 "update_requested": False,
             }
         }
-        server.training_sids = ["slow"]
         server._assign_client("slow", 1)
         server.updates = [SimpleNamespace(client_id=2)]
         setattr(server, "sio", SimpleNamespace(emit=AsyncMock()))
@@ -150,8 +151,112 @@ def test_async_partial_round_replaces_only_idle_workers(temp_config, batched):
         assert server.training_clients[1]["starting_round"] == 1
         assert 1 not in server.selected_clients
         assert len(server.selected_clients) == server.clients_per_round - 1
-        assert server.training_sids == ["slow", "idle"]
+        assert list(server._session_assignments) == ["slow", "idle"]
         assert server._send.await_count == 1
         assert server._send.call_args.args[0] == "idle"
+
+    asyncio.run(scenario())
+
+
+def test_import_server_needs_no_config(tmp_path):
+    env = os.environ.copy()
+    env.pop("config_file", None)
+    result = subprocess.run(
+        [sys.executable, "-c", "import plato.servers.base"],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    assert not list(tmp_path.iterdir())
+
+
+def test_start_reads_the_port_at_startup(temp_config, monkeypatch):
+    from plato.servers import base, fedavg
+
+    server = fedavg.Server()
+    Config().server.port = 8123
+    run_app = Mock()
+    monkeypatch.setattr(base.web, "run_app", run_app)
+    server.start()
+    assert run_app.call_args.kwargs["port"] == 8123
+    server.start(port=0)
+    assert run_app.call_args.kwargs["port"] == 0
+
+
+@pytest.mark.parametrize("target", ["target_accuracy", "target_perplexity"])
+def test_unmeasured_value_does_not_meet_a_target(temp_config, target):
+    from plato.servers import fedavg
+
+    server = fedavg.Server()
+    Config().trainer.rounds = 3
+    Config().trainer[target] = 0.5
+    server.current_round = 1
+    server.save_to_checkpoint = Mock()
+    server._close = AsyncMock()
+    asyncio.run(server.wrap_up())
+    server._close.assert_not_awaited()
+
+    # Even a numeric placeholder from a legacy report is not a measurement.
+    Config().server.do_test = False
+    server.accuracy = 1.0 if target == "target_accuracy" else 0.0
+    asyncio.run(server.wrap_up())
+    server._close.assert_not_awaited()
+    Config().server.do_test = True
+    asyncio.run(server.wrap_up())
+    server._close.assert_awaited_once()
+
+
+def test_no_sample_weight_cannot_meet_client_metric_target(temp_config):
+    from plato.servers import fedavg
+
+    Config().server.do_test = False
+    Config().clients.do_test = True
+    Config().trainer.rounds = 3
+    Config().trainer.target_perplexity = 5
+    server = fedavg.Server()
+    server.current_round = 1
+    server.save_to_checkpoint = Mock()
+    server._close = AsyncMock()
+    report = SimpleNamespace(num_samples=0, accuracy=float("nan"))
+    server.updates = [SimpleNamespace(report=report)]
+    server.accuracy, _ = server.get_accuracy_mean_std(server.updates)
+    asyncio.run(server.wrap_up())
+    server._close.assert_not_awaited()
+
+    report.num_samples = 1
+    report.accuracy = 3
+    server.accuracy, _ = server.get_accuracy_mean_std(server.updates)
+    asyncio.run(server.wrap_up())
+    server._close.assert_awaited_once()
+
+
+def test_central_server_does_not_launch_edges_in_device_mode(temp_config, monkeypatch):
+    Config().server.disable_clients = True
+    Config().algorithm.cross_silo = True
+    Config().algorithm.total_silos = 2
+    from plato.servers import base, fedavg
+
+    server = fedavg.Server()
+    monkeypatch.setattr(fedavg.Server, "configure", base.Server.configure)
+    server.clients_per_round = 2
+    server.start = Mock()
+    launch = Mock()
+    monkeypatch.setattr(base.Server, "_start_clients", launch)
+    server.run()
+    launch.assert_not_called()
+    server.start.assert_called_once_with()
+
+
+def test_worker_exit_before_registration_fails_the_run(temp_config):
+    from plato.servers import fedavg
+
+    async def scenario():
+        server = fedavg.Server()
+        server._workers = [Mock(pid=17, exitcode=19)]
+        with pytest.raises(RuntimeError, match="19"):
+            await server._periodic_task()
 
     asyncio.run(scenario())

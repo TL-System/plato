@@ -185,6 +185,7 @@ def bootstrap():
 
     class ProbeServer(base.Server):
         def __init__(self, trainer=None):
+            super().__init__()
             self.disable_clients = True
             self.periodic_interval = 0.01
             self.ping_interval = 20

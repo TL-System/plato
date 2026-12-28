@@ -41,7 +41,7 @@ def make_server():
     server = Server()
     server.trainer = trainer
     server.algorithm = fedavg.Algorithm(trainer)
-    server.clients = {100: {"sid": "worker", "client_id": 1}}
+    server.clients = {"worker": 1}
     setattr(server, "sio", SimpleNamespace(emit=AsyncMock()))
     return server
 
@@ -117,10 +117,7 @@ def test_server_simulated_writer_to_actual_supplied_filename_reader(tmp_path):
         assert client.client_id == 1
 
 
-@pytest.mark.parametrize("legacy_sender", [False, True])
-def test_client_simulated_writers_and_server_reader_do_not_alias_names(
-    tmp_path, legacy_sender
-):
+def test_simulated_client_writer_and_server_reader_do_not_alias_names(tmp_path):
     config = build_minimal_config(model_name="org/model", total_clients=1)
     with configure_environment(config, runtime_root=tmp_path):
         paths = []
@@ -132,20 +129,11 @@ def test_client_simulated_writers_and_server_reader_do_not_alias_names(
             # has already been reassigned to another logical client.
             context.client_id = 2
             context.state["outbound_client_id"] = 1
-            if legacy_sender:
-                client = BoundaryClient()
-                client.client_id = 1
-                asyncio.run(client._send(payload))
-            else:
-                asyncio.run(
-                    DefaultCommunicationStrategy().send_payload(context, payload)
-                )
+            asyncio.run(DefaultCommunicationStrategy().send_payload(context, payload))
             root = Path(Config.params["checkpoint_path"])
             paths.append(root / checkpoint_name(name, "client", 1, suffix=".pkl"))
             server = make_server()
-            server.clients[100]["client_id"] = 1
             server.training_clients[1] = {"id": 1, "starting_round": 1, "start_time": 0}
-            server.training_sids = ["worker"]
             server._assign_client("worker", 1)
             server.process_client_info = AsyncMock()
             report = SimpleNamespace(client_id=1, num_samples=2)

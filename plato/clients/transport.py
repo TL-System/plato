@@ -18,6 +18,13 @@ import aiohttp
 from plato.config import Config
 
 
+def use_file_transport() -> bool:
+    """Only locally launched workers can share the server's checkpoint files."""
+    return not getattr(Config().server, "disable_clients", False) and getattr(
+        Config().clients, "comm_simulation", True
+    )
+
+
 @dataclass(frozen=True)
 class TransportLimits:
     """Limits configured in the server section, shared by both socket peers."""
@@ -52,12 +59,19 @@ class TransportLimits:
         return 2 * max(self.max_report_bytes, self.max_chunk_bytes) + 65536
 
 
+class TransferError(ValueError):
+    """A peer sent invalid data for the current transfer."""
+
+
 def load_pickle(data: bytes) -> Any:
     """Decode one complete pickle from a trusted peer, rejecting trailing bytes."""
     stream = io.BytesIO(data)
-    result = pickle.Unpickler(stream).load()
+    try:
+        result = pickle.Unpickler(stream).load()
+    except Exception as exc:
+        raise TransferError("Invalid payload pickle.") from exc
     if stream.read(1):
-        raise ValueError("Trailing bytes after payload pickle.")
+        raise TransferError("Trailing bytes after payload pickle.")
     return result
 
 
@@ -83,24 +97,24 @@ class InboundTransfer:
 
     def check_active(self) -> None:
         if self.closed or asyncio.get_running_loop().time() >= self.deadline:
-            raise ValueError("Payload transfer expired or already completed.")
+            raise TransferError("Payload transfer expired or already completed.")
 
     def reserve(self, count: int) -> None:
         self.check_active()
         if self.byte_count + count > self.limits.max_payload_bytes:
-            raise ValueError("Payload exceeds maximum byte limit.")
+            raise TransferError("Payload exceeds maximum byte limit.")
         if self.buffered_bytes + count > self.limits.max_buffered_bytes:
-            raise ValueError("Payload buffered byte limit exceeded.")
+            raise TransferError("Payload buffered byte limit exceeded.")
         self.byte_count += count
 
     def append(self, data: bytes) -> None:
         self.check_active()
         if not isinstance(data, bytes) or not data:
-            raise ValueError("Payload chunk must be nonempty bytes.")
+            raise TransferError("Payload chunk must be nonempty bytes.")
         if len(data) > self.limits.max_chunk_bytes:
-            raise ValueError("Payload chunk exceeds maximum byte limit.")
+            raise TransferError("Payload chunk exceeds maximum byte limit.")
         if self.chunk_count >= self.limits.max_payload_chunks:
-            raise ValueError("Payload exceeds maximum chunk count.")
+            raise TransferError("Payload exceeds maximum chunk count.")
         self.reserve(len(data))
         self.chunk_count += 1
         self.chunks.append(data)
@@ -108,9 +122,9 @@ class InboundTransfer:
     def commit(self) -> Any:
         self.check_active()
         if not self.chunks:
-            raise ValueError("Payload part has no chunks.")
+            raise TransferError("Payload part has no chunks.")
         if self.part_count >= self.limits.max_payload_parts:
-            raise ValueError("Payload exceeds maximum part count.")
+            raise TransferError("Payload exceeds maximum part count.")
         data = load_pickle(b"".join(self.chunks))
         self.chunks.clear()
         self.part_count += 1
@@ -125,7 +139,7 @@ class InboundTransfer:
     def finish(self) -> Any:
         self.check_active()
         if self.chunks or self.payload is None:
-            raise ValueError("Payload completion arrived with incomplete data.")
+            raise TransferError("Payload completion arrived with incomplete data.")
         return self.payload
 
     def close(self) -> None:
@@ -147,6 +161,8 @@ async def receive_s3_payload(
     unbounded receive_from_s3 is not used by runtime ingress.
     """
     transfer.check_active()
+    # The HTTP read enforces the same absolute deadline and reports its own error.
+    transfer.timer.cancel()
     prefix = storage.key_prefix.strip("/")
     namespace = prefix + "/"
     object_key = key if not prefix or key.startswith(namespace) else namespace + key
@@ -167,14 +183,14 @@ async def receive_s3_payload(
     ):
         async with session.get(URL(url, encoded=True)) as response:
             if response.status != 200:
-                raise ValueError(
+                raise TransferError(
                     f"S3 payload request failed: status {response.status}."
                 )
             length = response.content_length
             if length is not None and (
                 length > transfer.limits.max_payload_bytes - transfer.byte_count
             ):
-                raise ValueError("S3 payload exceeds maximum byte limit.")
+                raise TransferError("S3 payload exceeds maximum byte limit.")
             buffer = bytearray()
             async for chunk in response.content.iter_chunked(64 * 1024):
                 reserve(len(chunk))
