@@ -21,46 +21,6 @@ import torch
 from lib_mia import mia_server
 
 from plato.config import Config
-from plato.servers.strategies.aggregation.fedavg import FedAvgAggregationStrategy
-
-
-class RetrainingAwareAggregationStrategy(FedAvgAggregationStrategy):
-    """Aggregation strategy that skips stale updates during retraining."""
-
-    def __init__(self, *, fallback_to_original: bool):
-        super().__init__()
-        self._fallback_to_original = fallback_to_original
-
-    async def aggregate_deltas(self, updates, deltas_received, context):
-        server = getattr(context, "server", None)
-        if server is None or not getattr(server, "retraining", False):
-            return await super().aggregate_deltas(updates, deltas_received, context)
-
-        current_round = getattr(server, "current_round", 0)
-        filtered_pairs = [
-            (update, delta)
-            for update, delta in zip(updates, deltas_received)
-            if getattr(update, "staleness", 0) <= current_round
-        ]
-
-        if not filtered_pairs:
-            if self._fallback_to_original:
-                return await super().aggregate_deltas(updates, deltas_received, context)
-
-            zero_delta = self._zero_delta(
-                context, deltas_received[0] if deltas_received else None
-            )
-            if zero_delta is not None:
-                return zero_delta
-            return {}
-
-        filtered_updates, filtered_deltas = map(list, zip(*filtered_pairs))
-
-        return await super().aggregate_deltas(
-            filtered_updates,
-            filtered_deltas,
-            context,
-        )
 
 
 class Server(mia_server.Server):
@@ -92,10 +52,6 @@ class Server(mia_server.Server):
             trainer=trainer,
             callbacks=callbacks,
         )
-        self.aggregation_strategy = RetrainingAwareAggregationStrategy(
-            fallback_to_original=False
-        )
-
         self.retraining = False
 
         # A dictionary that maps client IDs to the first round when the server selected it
