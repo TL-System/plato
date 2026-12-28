@@ -301,3 +301,25 @@ def test_device_finds_local_silo_by_registered_id(temp_config):
     client = _build_client()
     client.client_id = 5
     assert client.get_edge_server_id() == 7
+
+
+@pytest.mark.parametrize(
+    ("use_https", "scheme"), [(None, "http"), (False, "http"), (True, "https")]
+)
+@pytest.mark.parametrize("cross_silo", [None, False])
+def test_disabled_settings_keep_the_plain_server_address(
+    temp_config, monkeypatch, use_https, scheme, cross_silo
+):
+    Config().server.update(address="127.0.0.1", port=8123)
+    if use_https is not None:
+        Config().server.use_https = use_https
+    if cross_silo is not None:
+        Config().algorithm.cross_silo = cross_silo
+    client = _build_client()
+    sio = Mock(connect=AsyncMock(), wait=AsyncMock(), disconnect=AsyncMock())
+    monkeypatch.setattr("socketio.AsyncClient", Mock(return_value=sio))
+    monkeypatch.setattr("asyncio.sleep", AsyncMock())
+
+    asyncio.run(client.start_client())
+
+    assert sio.connect.await_args.args == (f"{scheme}://127.0.0.1:8123",)

@@ -39,7 +39,10 @@ class Client:
 
         self.comm_simulation = use_file_transport()
 
-        if hasattr(Config().algorithm, "cross_silo") and not Config().is_edge_server():
+        if (
+            getattr(Config().algorithm, "cross_silo", False)
+            and not Config().is_edge_server()
+        ):
             self.edge_server_id = None
 
             assert hasattr(Config().algorithm, "total_silos")
