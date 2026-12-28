@@ -1,8 +1,8 @@
 # Changes since 1.4.3
 
 This page lists what changed on the `main` branch since the 1.4.3 release (tag
-[`v1.4.3`](https://github.com/TL-System/plato/tree/v1.4.3)). Changes that affect
-results come first.
+[`v1.4.3`](https://github.com/TL-System/plato/tree/v1.4.3)). The version on `main` is
+`2.0.0.dev0`, which is not a release. Changes that affect results come first.
 
 !!! warning "Many results are different"
     We fixed these faults without a switch that brings back the old behavior.
