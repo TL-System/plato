@@ -2,6 +2,7 @@
 The base class for all federated learning clients on edge devices or edge servers.
 """
 
+import contextlib
 import logging
 import os
 from abc import abstractmethod
@@ -230,7 +231,9 @@ class Client:
             if details is not None and details[0] == self.client_id:
                 file_path = os.path.join(model_path, filename)
                 if not os.path.isdir(file_path):
-                    os.remove(file_path)
+                    # Another worker may be clearing the same client's files.
+                    with contextlib.suppress(FileNotFoundError):
+                        os.remove(file_path)
 
     def add_callbacks(self, callbacks):
         """Adds a list of callbacks to the client callback handler."""
