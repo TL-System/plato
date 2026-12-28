@@ -81,7 +81,7 @@ def test_fedbuff_measures_late_updates_from_the_sent_model(temp_config, delay, m
     assert algorithm.extract_weights()["weight"].item() == delay + (3 if mixed else 2)
 
 
-def test_fedasync_actual_example_preserves_staleness_mixing(temp_config):
+def _fedasync_algorithm():
     path = (
         Path(__file__).resolve().parents[2]
         / "examples/async/fedasync/fedasync_algorithm.py"
@@ -90,8 +90,24 @@ def test_fedasync_actual_example_preserves_staleness_mixing(temp_config):
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    return module.Algorithm(trainer=None)
+
+
+def test_fedasync_keeps_omitted_private_weights(temp_config):
+    baseline = {"body": torch.tensor([10.0]), "head": torch.tensor([7.0])}
+    update = {"body": torch.tensor([2.0])}
+    result = asyncio.run(
+        _fedasync_algorithm().aggregate_weights(baseline, [update], mixing=0.25)
+    )
+    assert result.keys() == baseline.keys()
+    assert result["body"].item() == 8.0
+    assert torch.equal(result["head"], baseline["head"])
+    assert baseline["body"].item() == 10.0
+
+
+def test_fedasync_actual_example_preserves_staleness_mixing(temp_config):
     context = ServerContext()
-    context.algorithm = module.Algorithm(trainer=None)
+    context.algorithm = _fedasync_algorithm()
     strategy = FedAsyncAggregationStrategy(
         mixing_hyperparameter=0.9,
         adaptive_mixing=True,
