@@ -1,7 +1,6 @@
 """Local training by optimizer steps, and optimizer state between rounds."""
 
 import math
-from importlib import import_module
 
 import pytest
 import torch
@@ -11,6 +10,7 @@ from plato.config import Config
 from plato.samplers.iid import Sampler
 from plato.trainers.composable import ComposableTrainer
 from plato.trainers.strategies import GradientAccumulationStepStrategy
+from plato.trainers.strategies.algorithms import LGFedAvgStepStrategy
 from plato.trainers.strategies.base import OptimizerStrategy
 
 
@@ -81,9 +81,23 @@ def test_number_of_steps_decides_not_epochs(settings, steps, window):
     assert optimizer_steps(trainer) == {steps}
 
 
+def test_epochs_are_not_needed(settings):
+    del settings["epochs"]
+    trainer = make_trainer()
+    trainer.train(RecordedData(), list(range(8)))
+    assert optimizer_steps(trainer) == {3}
+
+
 def test_epoch_without_an_update_stops_training(settings):
-    with pytest.raises(ValueError, match="local_steps_per_round"):
+    with pytest.raises(ValueError, match="with 0 in this epoch"):
         make_trainer().train(RecordedData(0), [])
+
+
+def test_two_steps_per_batch_cannot_take_an_odd_number(settings):
+    trainer = make_trainer(training_step_strategy=LGFedAvgStepStrategy(["0"], ["1"]))
+    trainer.model = torch.nn.Sequential(torch.nn.Linear(3, 3), torch.nn.Linear(3, 2))
+    with pytest.raises(ValueError, match="cannot take exactly"):
+        trainer.train(RecordedData(), list(range(8)))
 
 
 def test_personalization_round_trains_for_epochs(settings):
@@ -218,7 +232,9 @@ def test_trainers_that_ignore_local_steps_refuse_them(
     temp_config, module, name, option
 ):
     Config().trainer.update(option)
-    trainer_class = getattr(import_module(f"plato.trainers.{module}"), name)
+    # A base installation has no Opacus.
+    trainers = pytest.importorskip(f"plato.trainers.{module}", exc_type=ImportError)
+    trainer_class = getattr(trainers, name)
     # Construction needs optional packages. Every trainer starts with this check.
     trainer = object.__new__(trainer_class)
     with pytest.raises(ValueError, match="does not support"):

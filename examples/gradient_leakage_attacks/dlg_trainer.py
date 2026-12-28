@@ -472,6 +472,8 @@ class Trainer(ComposableTrainer):
     and callbacks instead of inheritance and hooks.
     """
 
+    supports_local_steps = False
+
     def __init__(self, model=None, callbacks=None):
         """
         Initializing the trainer with the provided model.

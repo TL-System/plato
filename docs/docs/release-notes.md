@@ -165,8 +165,8 @@ if it does not answer the server for 150 seconds (`server.ping_timeout`). See
 [Server settings](configurations/server.md). ([#427], [#458])
 
 **Private client state.** Clients keep personal models, private layers and classifiers,
-SCAFFOLD's corrections, Hermes masks, FedSCR's omitted changes and MaskCrypt's weight
-estimates in `<model_path>/private/<session ID>/<method>/`. Each new run gets its own
+SCAFFOLD's corrections, Hermes masks, FedSCR's omitted changes, MaskCrypt's weight
+estimates and kept optimizer states in `<model_path>/private/<session ID>/<method>/`. Each new run gets its own
 session ID. Files saved by 1.4.3 are ignored. **Finish a run with the version that
 started it.** You can delete the folder of a finished run. ([#462], [#475]) See
 [What the client keeps](<examples/algorithms/8. Personalized Federated Learning Algorithms.md#what-the-client-keeps>).

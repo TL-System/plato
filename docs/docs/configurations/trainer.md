@@ -90,8 +90,9 @@ below describe the PyTorch path unless stated otherwise. See
     The exact number of optimizer steps that a client takes in each round. It
     replaces `epochs`: training stops in the middle of an epoch or goes through
     the data again as needed. With gradient accumulation, only updates count,
-    not mini-batches. LG-FedAvg takes two steps per mini-batch, so use an even
-    number there.
+    not mini-batches.
+    LG-FedAvg takes two steps per mini-batch, so an odd number stops with an
+    error there.
 
     Each round reads the client's data in a new order. Without this setting,
     every round uses the same order.
@@ -111,7 +112,8 @@ below describe the PyTorch path unless stated otherwise. See
     comes from the configuration and the schedule.
 
     The trainers `diff_privacy`, `gan`, `mlx`, `self_supervised_learning` and
-    `split_learning` refuse this setting and `local_steps_per_round`.
+    `split_learning` refuse this setting and `local_steps_per_round`. So do the
+    Calibre and gradient leakage examples.
 
     Default value: `false`
 

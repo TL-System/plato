@@ -36,6 +36,13 @@ class Server(fedavg.Server):
                 "DiLoCo clients keep their optimizer state between rounds. "
                 "Set trainer.preserve_optimizer_state = true to follow the paper."
             )
+        if hasattr(config.trainer, "lr_scheduler") and not getattr(
+            config.trainer, "global_lr_scheduler", False
+        ):
+            logging.warning(
+                "The learning-rate schedule starts again in every round. "
+                "Set trainer.global_lr_scheduler = true to continue it."
+            )
 
     def _momentum_path(self) -> str:
         """Locate the outer momentum next to the checkpoint of this round."""

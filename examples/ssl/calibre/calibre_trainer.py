@@ -242,6 +242,8 @@ class Trainer(ComposableTrainer):
     and the centroid.
     """
 
+    supports_local_steps = False
+
     def __init__(self, model=None, callbacks=None):
         """
         Initialize the Calibre trainer with composition-based strategies.

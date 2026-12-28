@@ -868,15 +868,17 @@ class ComposableTrainer(base.Trainer):
             self.context.state.pop("hf_optimizer_step_index", None)
 
             # LR scheduler step
+            steps = self.context.state["local_optimizer_steps"]
             if not local_steps:
                 self.lr_scheduler_strategy.step(self.lr_scheduler, self.context)
-            elif self.context.state["local_optimizer_steps"] >= local_steps:
-                training_stop_requested = True
-            elif self.context.state["local_optimizer_steps"] == steps_before_epoch:
+            elif steps > local_steps or steps == steps_before_epoch:
                 raise ValueError(
-                    f"[Client #{self.client_id}] An epoch without an optimizer step "
-                    f"cannot reach local_steps_per_round = {local_steps}."
+                    f"[Client #{self.client_id}] Training cannot take exactly "
+                    f"local_steps_per_round = {local_steps} optimizer steps. It has "
+                    f"taken {steps}, with {steps - steps_before_epoch} in this epoch."
                 )
+            elif steps == local_steps:
+                training_stop_requested = True
 
             # Handle optimizer params state update if needed
             if hasattr(self.optimizer, "params_state_update"):
@@ -936,10 +938,14 @@ class ComposableTrainer(base.Trainer):
         """
         config = Config().trainer._asdict()
         config["run_id"] = Config().params["run_id"]
-        if self.current_round > config.get("rounds", self.current_round):
+        personalizing = self.current_round > config.get("rounds", self.current_round)
+        if personalizing:
             # The final personalization trains for its own number of epochs.
             config.pop("local_steps_per_round", None)
-        elif config.get("preserve_optimizer_state"):
+        if config.get("local_steps_per_round"):
+            # The steps decide, but some trainers read this setting.
+            config.setdefault("epochs", 1)
+        if config.get("preserve_optimizer_state") and not personalizing:
             # Training processes have no session ID, so resolve the path here.
             config["optimizer_state_path"] = private_state_path(
                 "optimizer", self.client_id, "state"
