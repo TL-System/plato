@@ -39,11 +39,11 @@ below describe the PyTorch path unless stated otherwise. See
         sampling rate.
         A client that participates less often usually spends less.
 
-        After each training round the log shows the client's cumulative
-        epsilon and delta. The accountant tracks successful training in memory.
-        Restarting the process can lose its history, so a new log may only
-        cover part of the run. Keep the original total round limit when
-        resuming. Extra rounds or repeated runs require additional accounting.
+        The logged epsilon counts only the rounds this client trained in the
+        current process. It can be lower than the client's true total if the
+        server assigns the client to a different process or a process restarts.
+        Keep the original total round limit when resuming. Extra rounds or
+        repeated runs require additional accounting.
 
         Before calibrating noise, the private loader keeps each dataset index
         once per client and logs how many repeated indices it drops. Use stable,

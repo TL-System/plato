@@ -261,8 +261,8 @@ class DPOptimizerStrategy(OptimizerStrategy):
 class DPAccountingStateStrategy(ModelUpdateStrategy):
     """Return Opacus accounting from successful workers to their logical client.
 
-    Each accountant tracks actual participation in memory across rounds and
-    reassignment. Its history does not survive application restarts.
+    Each client process keeps its own history for each logical client.
+    Reassignment to another process or a restart can leave that history incomplete.
     """
 
     def __init__(self, optimizer_strategy: DPOptimizerStrategy):
@@ -275,13 +275,14 @@ class DPAccountingStateStrategy(ModelUpdateStrategy):
         return True
 
     def on_train_end(self, context: TrainingContext) -> None:
-        """Report cumulative sample-level spend for this logical client."""
+        """Report this process's sample-level spend for the logical client."""
         engine = self.optimizer_strategy.privacy_engine
         if engine is None:
             raise RuntimeError("DP worker has no privacy accountant.")
         delta = context.config.get("dp_delta", self.optimizer_strategy.target_delta)
         logging.info(
-            "[Client #%s] Round %s cumulative epsilon=%.6f at delta=%s.",
+            "[Client #%s] Round %s epsilon=%.6f at delta=%s for rounds "
+            "trained in this process only. The client's total may be higher.",
             context.client_id,
             context.current_round,
             engine.get_epsilon(delta),

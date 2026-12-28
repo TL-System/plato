@@ -49,8 +49,9 @@ def test_run_budget_and_spent_epsilon_per_round(temp_config, caplog, cross_silo)
     assert spent[-1] == pytest.approx(config.dp_epsilon, abs=0.01)
     for round_id, epsilon in zip(round_ids, spent, strict=True):
         assert (
-            f"[Client #7] Round {round_id} cumulative epsilon={epsilon:.6f} "
-            f"at delta={config.dp_delta}."
+            f"[Client #7] Round {round_id} epsilon={epsilon:.6f} at "
+            f"delta={config.dp_delta} for rounds trained in this process only. "
+            "The client's total may be higher."
         ) in caplog.messages
 
 
