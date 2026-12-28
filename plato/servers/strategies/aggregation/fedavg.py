@@ -196,6 +196,10 @@ class FedAvgAggregationStrategy(AggregationStrategy):
             value_tensor = value
             if not torch.is_floating_point(value_tensor):
                 value_tensor = value_tensor.to(torch.get_default_dtype())
+            # Half precision would round away the small shares of many clients.
+            value_tensor = value_tensor.to(
+                torch.promote_types(value_tensor.dtype, torch.float32)
+            )
 
             if isinstance(target, torch.Tensor):
                 base_tensor = target

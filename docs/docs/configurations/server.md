@@ -168,8 +168,8 @@
     A list of processors to apply on the payload before sending it out to the clients. Multiple processors are permitted.
 
     - `model_quantize_qsgd` Quantize model parameters with QSGD. The clients need the inbound processor `model_dequantize_qsgd`.
-    - `unstructured_pruning` Apply unstructured pruning only to weights in the payload. Omitted layers stay out of the payload. Follow with `model_compress` to reduce communication overhead.
-    - `structured_pruning` Apply structured pruning only to weights in the payload. Omitted layers stay out of the payload. Follow with `model_compress` to reduce communication overhead.
+    - `unstructured_pruning` Apply unstructured pruning only to weights in the payload. Omitted layers stay out of the payload. If the payload has no weights of `Conv2d` or `Linear` layers, nothing is pruned and a warning is logged. Follow with `model_compress` to reduce communication overhead.
+    - `structured_pruning` Apply structured pruning only to weights in the payload. Omitted layers stay out of the payload. If the payload has no weights of `Conv2d` or `Linear` layers, nothing is pruned and a warning is logged. Follow with `model_compress` to reduce communication overhead.
     - `model_compress` Compress model parameters with `Zstandard` compression algorithm. Must be placed as the last processor if applied.
 
 !!! example "inbound_processors"

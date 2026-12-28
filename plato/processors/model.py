@@ -65,6 +65,16 @@ class Processor(base.Processor):
         state = model.state_dict(keep_vars=True)
         return {state[name]: name for name in data if name in state}
 
+    def _warn_nothing_pruned(self) -> None:
+        """Tell the user that no layer of the payload can be pruned."""
+        logging.warning(
+            "[%s] Pruning changed nothing: the payload has no weights of "
+            "Conv2d or Linear layers.",
+            f"Server #{self.server_id}"
+            if self.client_id is None
+            else f"Client #{self.client_id}",
+        )
+
     def _process_layer(self, layer: torch.Tensor) -> torch.Tensor:
         """Processes an individual layer of the model."""
         return layer

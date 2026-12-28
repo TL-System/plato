@@ -55,6 +55,7 @@ class Processor(model.Processor):
                 selected[key] = (module, name)
         output = data.copy()
         if not selected:
+            self._warn_nothing_pruned()
             return output
 
         prune.global_unstructured(

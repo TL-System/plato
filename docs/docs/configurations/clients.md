@@ -99,8 +99,8 @@
     - `model_deepcopy` Return a deepcopy of the state_dict to prevent changing internal parameters of the model within clients.
     - `model_quantize` Quantize model parameters.
     - `model_quantize_qsgd` Quantize model parameters with QSGD, to 4 or 8 bits per value. See `quantization_level` below. The server needs the inbound processor `model_dequantize_qsgd`.
-    - `unstructured_pruning` Apply unstructured pruning only to weights in the payload. Omitted layers stay out of the payload. Follow with `model_compress` to reduce communication overhead.
-    - `structured_pruning` Apply structured pruning only to weights in the payload. Omitted layers stay out of the payload. Follow with `model_compress` to reduce communication overhead.
+    - `unstructured_pruning` Apply unstructured pruning only to weights in the payload. Omitted layers stay out of the payload. If the payload has no weights of `Conv2d` or `Linear` layers, nothing is pruned and a warning is logged. Follow with `model_compress` to reduce communication overhead.
+    - `structured_pruning` Apply structured pruning only to weights in the payload. Omitted layers stay out of the payload. If the payload has no weights of `Conv2d` or `Linear` layers, nothing is pruned and a warning is logged. Follow with `model_compress` to reduce communication overhead.
     - `model_compress` Compress model parameters with `Zstandard` compression algorithm. Must be placed as the last processor if applied.
     - `model_encrypt` Encrypts model parameters using the public CKKS context at `.ckks_context/public`.
 

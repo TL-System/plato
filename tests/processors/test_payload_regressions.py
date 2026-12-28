@@ -241,6 +241,49 @@ def test_client_rejects_retired_privacy_processor_at_configuration(name):
             client.configure()
 
 
+@pytest.mark.parametrize(
+    "sender, receiver", [("Client", "Server"), ("Server", "Client")]
+)
+@pytest.mark.parametrize(
+    "name",
+    ["model_deepcopy", "model_quantize", "structured_pruning", "unstructured_pruning"],
+)
+def test_default_receiver_reads_a_payload_without_safetensors(name, sender, receiver):
+    config = build_minimal_config()
+    section = "clients" if sender == "Client" else "server"
+    config[section]["outbound_processors"] = [name]
+    model = torch.nn.Sequential(torch.nn.Conv2d(1, 2, 3), torch.nn.Linear(4, 4))
+    trainer = SimpleNamespace(model=model)
+    ids = {"Client": {"client_id": 1}, "Server": {"server_id": 1}}
+    with configure_environment(config):
+        outbound, _ = registry.get(sender, trainer=trainer, **ids[sender])
+        _, inbound = registry.get(receiver, trainer=trainer, **ids[receiver])
+        sent = outbound.process(model.state_dict())
+        received = inbound.process(sent)
+    assert received.keys() == model.state_dict().keys()
+    for key, value in received.items():
+        assert torch.equal(value, sent[key])
+
+
+@pytest.mark.parametrize("processor", [structured_pruning, unstructured_pruning])
+@pytest.mark.parametrize("ids", [{"client_id": 1}, {"server_id": 2}])
+def test_pruning_warns_only_if_no_layer_matches(processor, ids, caplog):
+    model = torch.nn.Sequential(torch.nn.Embedding(4, 4), torch.nn.Linear(4, 4))
+    prune = processor.Processor(trainer=SimpleNamespace(model=model), **ids)
+
+    def warnings(payload):
+        caplog.clear()
+        with caplog.at_level("INFO"):
+            prune.process(payload)
+        assert len(caplog.records) == 1
+        return [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+
+    assert warnings(model.state_dict()) == []
+    (warning,) = warnings({"0.weight": torch.ones(4, 4)})
+    assert "Pruning changed nothing" in warning
+    assert warning.startswith("[Client #1]" if "client_id" in ids else "[Server #2]")
+
+
 @pytest.mark.parametrize("processor", [structured_pruning, unstructured_pruning])
 def test_pruning_respects_the_payload_boundary(processor):
     body, head = torch.nn.Linear(2, 2), torch.nn.Linear(2, 2)

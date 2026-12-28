@@ -143,6 +143,48 @@ def test_fedavg_aggregation_weighted_mean(temp_config):
     assert torch.allclose(aggregated["bias"], expected_bias)
 
 
+def _average_many(dtype, baseline_dtype=None):
+    """Average 100 unequal clients, as weights if a baseline dtype is given."""
+    generator = torch.Generator().manual_seed(7)
+    values = 1 + 0.1 * torch.randn(100, 64, generator=generator)
+    payloads = [{"weight": value.to(dtype)} for value in values]
+    updates = [
+        SimpleNamespace(report=SimpleNamespace(num_samples=count))
+        for count in range(1, 101)
+    ]
+    strategy, context = FedAvgAggregationStrategy(), ServerContext()
+    if baseline_dtype is None:
+        run = strategy.aggregate_deltas(updates, payloads, context)
+    else:
+        baseline = {"weight": torch.zeros(64, dtype=baseline_dtype)}
+        run = strategy.aggregate_weights(updates, baseline, payloads, context)
+    result = asyncio.run(run)
+    assert result is not None
+    # The plain sum, at the precision of the payload but at least 32 bits.
+    wide = torch.promote_types(dtype, torch.float32)
+    expected = torch.zeros(64, dtype=wide)
+    for payload, count in zip(payloads, range(1, 101), strict=True):
+        expected = expected + payload["weight"].to(wide) * (count / 5050)
+    return result["weight"], expected
+
+
+@pytest.mark.parametrize("dtype", [torch.bfloat16, torch.float16])
+def test_many_half_precision_updates_average_in_float32(dtype):
+    for baseline_dtype in (torch.float32, dtype, None):
+        average, expected = _average_many(dtype, baseline_dtype)
+        # Deltas have no model to follow, so they keep the dtype they came in.
+        assert average.dtype == (baseline_dtype or dtype)
+        assert torch.equal(average, expected.to(average.dtype))
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+def test_full_precision_updates_average_bit_for_bit_as_a_plain_sum(dtype):
+    for baseline_dtype in (dtype, None):
+        average, expected = _average_many(dtype, baseline_dtype)
+        assert average.dtype == dtype
+        assert torch.equal(average, expected)
+
+
 def test_fedavg_aggregation_skips_feature_payloads(temp_config):
     """Feature updates should be ignored by the FedAvg aggregator."""
     trainer = ComposableTrainer(model=lambda: torch.nn.Linear(2, 1))
