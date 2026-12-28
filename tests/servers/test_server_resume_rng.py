@@ -1,8 +1,10 @@
-"""Checkpoint RNG continuation through the synchronous server entrypoint."""
+"""Checkpoint continuation through the synchronous server entrypoint."""
 
+import asyncio
 import pickle
 import random
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import numpy as np
 import pytest
@@ -33,6 +35,7 @@ def preserve_rng_states():
 def runtime_config(central, seed):
     config = build_minimal_config(total_clients=10, clients_per_round=2)
     config["server"].update(do_test=False, disable_clients=False)
+    config["trainer"]["rounds"] = 5
     if seed is None:
         del config["server"]["random_seed"]
     else:
@@ -337,3 +340,53 @@ def test_malformed_resume_propagates_before_process_or_socket_start(
         assert not marker.exists()
         assert launches == []
         assert external_starts == []
+
+
+@pytest.mark.parametrize(
+    "personalized,rounds,starts",
+    [
+        (False, 2, False),
+        (False, 3, True),  # interrupted, stopped early, or given more rounds
+        (True, 1, False),
+        (True, 2, True),  # only the personalization round is left
+        (True, 3, True),
+    ],
+)
+def test_resume_starts_only_an_unfinished_run(
+    monkeypatch, tmp_path, caplog, personalized, rounds, starts
+):
+    from plato.servers import fedavg, fedavg_personalized
+
+    config = runtime_config(False, 17)
+    config["trainer"]["rounds"] = rounds
+    with configure_environment(config, runtime_root=tmp_path):
+        save_committed_round()
+        server = make_server(
+            fedavg_personalized.Server if personalized else fedavg.Server
+        )
+        launches = intercept_process_launches(monkeypatch)
+        Config.args.resume = True
+        started = []
+        monkeypatch.setattr(server, "start", lambda: started.append(True))
+        server.run()
+        assert bool(launches) == bool(started) == starts
+        assert ("already finished" in caplog.text) == (not starts)
+
+
+@pytest.mark.parametrize("resumed", [False, True])
+def test_personalization_takes_one_round_after_the_last_regular_one(tmp_path, resumed):
+    from plato.servers import fedavg_personalized
+
+    config = runtime_config(False, 17)
+    config["trainer"]["rounds"] = 2
+    with configure_environment(config, runtime_root=tmp_path):
+        server = make_server(fedavg_personalized.Server)
+        server.configure()
+        server._close = AsyncMock()
+        if not resumed:
+            for server.current_round in (1, 2):
+                asyncio.run(server.wrap_up())
+        server._close.assert_not_awaited()
+        server.current_round = 3
+        asyncio.run(server.wrap_up())
+        server._close.assert_awaited_once()

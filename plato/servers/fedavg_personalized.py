@@ -54,18 +54,15 @@ class Server(fedavg.Server):
             aggregation_strategy=aggregation_strategy,
             client_selection_strategy=client_selection_strategy,
         )
-        # Personalization starts after the final regular round of training
-        self.personalization_started = False
         self.personalization_rounds = personalization_rounds
+
+    def _last_round(self) -> int:
+        """Return the personalization round, which follows the regular rounds."""
+        return self.personalization_rounds + 1
 
     async def wrap_up(self) -> None:
         """Wraps up when each round of training is done."""
-        if self.personalization_started:
+        if self.current_round > self.personalization_rounds:
             await super().wrap_up()
         else:
-            # If the target number of training rounds has been reached, start
-            # the final round of training for personalization on the clients
             self.save_to_checkpoint()
-
-            if self.current_round >= self.personalization_rounds:
-                self.personalization_started = True
