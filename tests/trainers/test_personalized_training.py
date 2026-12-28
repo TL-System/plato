@@ -10,6 +10,7 @@ from torch.utils.data import DataLoader, TensorDataset
 from plato.algorithms.fedavg_personalized import Algorithm
 from plato.models import registry
 from plato.trainers.strategies.algorithms import (
+    APFLUpdateStrategy,
     DittoUpdateStrategy,
     FedALAUpdateStrategy,
 )
@@ -38,12 +39,56 @@ def test_apfl_tests_mixed_predictions_with_current_alpha(tmp_path, monkeypatch):
         trainer.set_client_id(1)
         dataset = TensorDataset(torch.ones(2, 1), torch.ones(2, dtype=torch.long))
         assert trainer.test(dataset) == 0.0
-        trainer.model_update_strategy.on_train_start(trainer.context)
+        strategy = trainer.model_update_strategy
+        strategy.on_train_start(trainer.context)
+        strategy.personalized_model.load_state_dict(classifier().state_dict())
         for alpha, accuracy in [(0.6, 0.0), (0.8, 1.0)]:
             trainer.context.state["apfl_alpha"] = alpha
             assert trainer.test(dataset) == accuracy
             assert trainer.model is model
         torch.testing.assert_close(model.bias, torch.tensor([2.0, 0.0]))
+
+
+@pytest.mark.parametrize("family", [APFLUpdateStrategy, DittoUpdateStrategy])
+def test_personal_model_starts_from_received_weights_once(tmp_path, family):
+    def network(value):
+        model = torch.nn.Sequential(torch.nn.Linear(1, 2), torch.nn.BatchNorm1d(2))
+        for tensor in model.state_dict().values():
+            tensor.fill_(value)
+        return model
+
+    def start(client_id, received):
+        # A new strategy each time, like a client that moves to another worker.
+        strategy = family(model_fn=lambda: network(1))
+        context = TrainingContext()
+        context.model, context.client_id = network(received), client_id
+        context.state["train_loader"] = []
+        strategy.setup(context)
+        strategy.on_train_start(context)
+        assert strategy.personalized_model is not None
+        return strategy, context, strategy.personalized_model.state_dict()
+
+    with configure_environment(build_minimal_config(), runtime_root=tmp_path):
+        strategy, context, personal = start(1, received=5)
+        received = dict(network(5).state_dict())
+        torch.testing.assert_close(personal, received)
+        if isinstance(strategy, APFLUpdateStrategy):
+            assert strategy.alpha == 0.5
+            assert "apfl_personalized_optimizer" not in context.state
+
+        # Training the personal model must not move what the client received.
+        for tensor in personal.values():
+            tensor.fill_(7)
+        torch.testing.assert_close(dict(context.model.state_dict()), received)
+        if isinstance(strategy, DittoUpdateStrategy):
+            torch.testing.assert_close(dict(strategy.initial_global_weights), received)
+        strategy.on_train_end(context)
+
+        # The returning client keeps its own model, a new client does not get it.
+        torch.testing.assert_close(start(1, received=9)[2], personal)
+        torch.testing.assert_close(
+            start(2, received=9)[2], dict(network(9).state_dict())
+        )
 
 
 def test_ditto_final_test_uses_private_model_but_uploads_global(tmp_path, monkeypatch):
@@ -58,6 +103,11 @@ def test_ditto_final_test_uses_private_model_but_uploads_global(tmp_path, monkey
         trainer.set_client_id(1)
         trainer.current_round = 2
         dataset = TensorDataset(torch.ones(2, 1), torch.ones(2, dtype=torch.long))
+        # A returning client, whose own model differs from the shared one.
+        torch.save(
+            classifier().state_dict(),
+            trainer.model_update_strategy.personalized_model_path,
+        )
         trainer.train_model(config["trainer"], dataset, [0, 1])
         algorithm = Algorithm(trainer)
         algorithm.set_client_id(1)

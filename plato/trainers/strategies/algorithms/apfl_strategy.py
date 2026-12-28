@@ -194,6 +194,11 @@ class APFLUpdateStrategy(ModelUpdateStrategy):
         personalized_model = self.personalized_model
         if personalized_model is None:
             raise RuntimeError("APFL personalized model has not been initialised.")
+        if context.model is None:
+            raise ValueError("Training context must provide a model for APFL.")
+        # A new client starts from the global model it has just received.
+        # A returning client then loads its own model over it.
+        personalized_model.load_state_dict(context.model.state_dict())
         if os.path.exists(self.personalized_model_path):
             try:
                 personalized_model.load_state_dict(

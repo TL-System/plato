@@ -171,6 +171,9 @@ class DittoUpdateStrategy(ModelUpdateStrategy):
                 "Ditto personalized model path has not been initialised."
             )
 
+        # A new client starts from the global model it has just received.
+        # A returning client then loads its own model over it.
+        personalized_model.load_state_dict(self.initial_global_weights)
         if os.path.exists(personalized_model_path):
             try:
                 personalized_model.load_state_dict(
