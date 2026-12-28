@@ -49,7 +49,9 @@ below describe the PyTorch path unless stated otherwise. See
         start the server with `--resume`. The epsilon is never sent. If you
         delete this folder, the log no longer includes the earlier rounds.
         Keep the original total round limit when resuming. Extra or repeated
-        rounds can spend more than the target, and the log then shows it.
+        rounds can spend more than the target, and the log then shows it. If a
+        training process is killed, for example because memory ran out, the
+        logged epsilon does not include its steps of that round.
 
         Before calibrating noise, the private trainer keeps each dataset index
         once per client and logs how many repeated indices it drops. The client

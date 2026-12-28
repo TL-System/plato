@@ -46,6 +46,30 @@
 
         Default value: `1.0`
 
+    !!! example "Settings of single methods"
+        Set these under `[algorithm]`. The
+        [chapter on personalized methods](<../examples/algorithms/8. Personalized Federated Learning Algorithms.md>)
+        describes the methods.
+
+        | Setting | Method | Meaning | Default |
+        | --- | --- | --- | --- |
+        | `adaptive_alpha` | APFL | Whether each client adjusts its mixing weight `alpha` once in every round. With `false`, `alpha` stays fixed. | `true` |
+        | `personalization_epochs` | Ditto | The number of epochs that the personal model trains in each round. | `trainer.epochs` |
+        | `local_epochs` | FedRep | In regular rounds, the number of epochs that train only the private layers. The remaining epochs of `trainer.epochs` train only the shared layers. | `1` |
+        | `train_local_first` | LG-FedAvg | Whether each batch trains the private layers before the shared layers. With `false`, the shared layers are first. | `true` |
+
+!!! example "data_transforms"
+    The self-supervised examples require `[algorithm.data_transforms.train_transform]`.
+    It selects how the training images are changed at random to form the views that the
+    encoder compares.
+
+    - `name` selects a transform from the Lightly library: `SimCLR`, `DINO`, `MAE`,
+      `MoCoV1`, `MSN`, `PIRL`, `VICReg`, `VICRegL` or `FastSiam`. The shipped
+      configurations use `SimCLR`.
+    - `[algorithm.data_transforms.train_transform.parameters]` holds the arguments of
+      that transform, such as `input_size = 32` for CIFAR-10. Plato sets the
+      normalization for the dataset itself.
+
 !!! example "pfedgraph"
     Configuration for pFedGraph.
 

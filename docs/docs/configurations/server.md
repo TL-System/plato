@@ -127,7 +127,7 @@
     average of the personalized clients. It is `nan` if `clients.do_test` is `false`.
 
     !!! note "Structured evaluators"
-        The optional `[evaluation]` section runs as part of this server-side test flow. If you want Lighteval metrics, keep `server.do_test = true`.
+        The optional [`[evaluation]`](evaluation.md) section runs after every model test, on the server and on each client that tests its model. For Lighteval metrics from the server, keep `server.do_test = true`. Set `clients.do_test = false` to evaluate only on the server.
 
 !!! example "model_path"
     The path to the pretrained and trained models.
