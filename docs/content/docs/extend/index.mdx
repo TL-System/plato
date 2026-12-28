@@ -10,22 +10,24 @@ then follow the example to a program that runs your version of it.
 
 ## Choose the part
 
-| I want to change ... | Write a class based on | Page |
-| --- | --- | --- |
-| how the server combines the updates | `AggregationStrategy` | [Servers](/extend/servers#aggregation-strategies) |
-| which clients train in a round | `ClientSelectionStrategy` | [Servers](/extend/servers#client-selection) |
-| what a client sends, or what it does before and after training | `TrainingStrategy` of the client | [Clients](/extend/clients) |
-| the form of everything that is sent, for example to compress it | `Processor` | [Clients](/extend/clients#processors) |
-| the loss | `LossCriterionStrategy` | [Trainers](/extend/trainers#loss) |
-| the optimizer or the learning rate | `OptimizerStrategy`, `LRSchedulerStrategy` | [Trainers](/extend/trainers#optimizer) |
-| one step of training | `TrainingStepStrategy` | [Trainers](/extend/trainers#training-step) |
-| what a client keeps between rounds | `ModelUpdateStrategy` | [Trainers](/extend/trainers#model-update) |
-| how the model is tested | `TestingStrategy` | [Trainers](/extend/trainers#testing) |
-| which other numbers are measured in a test | `Evaluator` | [Evaluators](/extend/evaluators) |
-| the data | `DataSource` | [Data, samplers and models](/extend/data-and-models#data-sources) |
-| how the data is divided among the clients | `Sampler` | [Data, samplers and models](/extend/data-and-models#samplers) |
-| the model | any `torch.nn.Module` | [Data, samplers and models](/extend/data-and-models#models) |
-| nothing, only watch and log | a callback | [Servers](/extend/servers#callbacks), [clients](/extend/clients#callbacks), [trainers](/extend/trainers#callbacks) |
+| I want to change ... | Write a class based on |
+| --- | --- |
+| how the server combines the updates | [`AggregationStrategy`](/extend/servers#aggregation-strategies) |
+| which clients train in a round | [`ClientSelectionStrategy`](/extend/servers#client-selection) |
+| what a client sends, or what it does before and after training | [`TrainingStrategy`](/extend/clients) of the client |
+| the form of everything that is sent, for example to compress it | [`Processor`](/extend/clients#processors) |
+| the loss | [`LossCriterionStrategy`](/extend/trainers#loss) |
+| the optimizer | [`OptimizerStrategy`](/extend/trainers#optimizer) |
+| the learning rate during the training | [`LRSchedulerStrategy`](/extend/trainers#learning-rate) |
+| one step of training | [`TrainingStepStrategy`](/extend/trainers#training-step) |
+| what a client keeps between rounds | [`ModelUpdateStrategy`](/extend/trainers#model-update) |
+| how batches are made | [`DataLoaderStrategy`](/extend/trainers#data-loader) |
+| how the model is tested | [`TestingStrategy`](/extend/trainers#testing) |
+| which other numbers are measured in a test | [`Evaluator`](/extend/evaluators) |
+| the data | [`DataSource`](/extend/data-and-models#data-sources) |
+| how the data is divided among the clients | [`Sampler`](/extend/data-and-models#samplers) |
+| the model | [any `torch.nn.Module`](/extend/data-and-models#models) |
+| nothing, only watch and log | a callback of the [server](/extend/servers#callbacks), the [client](/extend/clients#callbacks) or the [trainer](/extend/trainers#callbacks) |
 
 Look at [all examples](/examples) first. If a method close to yours is there, start from its
 folder.

@@ -157,7 +157,7 @@ if __name__ == "__main__":
 ```
 
 Three rounds pass before the losses matter. This config file therefore trains longer, with short rounds
-and without a target accuracy that would end the run early:
+and a target accuracy that does not end the run early:
 
 ```toml title="highest_loss.toml"
 include = "configs/MNIST/fedavg_lenet5_noniid.toml"

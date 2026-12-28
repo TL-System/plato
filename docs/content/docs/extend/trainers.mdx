@@ -112,18 +112,14 @@ A trainer class replaces the one that [`trainer.type`](/configuration/trainer#ty
 
 ## What happens in one training
 
-```mermaid The order of the calls in one local training, with a loop over epochs and batches
-flowchart TD
-  A["on_train_start: training step, model update, loss"] --> B["create_train_loader"]
-  B --> C["create_optimizer, create_scheduler"]
-  C --> D["before_step"]
-  D --> E["training_step, with compute_loss"]
-  E --> F["on_optimizer_step, after_step"]
-  F -->|next batch| D
-  F -->|end of the epoch| G["step of the scheduler"]
-  G -->|next epoch| D
-  G --> H["on_train_end"]
-```
+The trainer calls the strategies in this order:
+
+1. `on_train_start` of the training step, the model update and the loss.
+2. `create_train_loader`, `create_optimizer` and `create_scheduler`.
+3. For each batch: `before_step`, then `training_step`, which calls `compute_loss`, then `on_optimizer_step` and
+   `after_step`.
+4. After each epoch: `step` of the learning rate.
+5. After the last epoch: `on_train_end` of the model update, then of the training step.
 
 The model moves to the training device after `create_scheduler`. A copy that you make in `on_train_start` is therefore on
 the device that the model had before. Use `.to(...)` when you compare the two, as the program above does.

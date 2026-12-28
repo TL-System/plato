@@ -182,7 +182,7 @@ outbound_processors = ["rounding", "safetensor_encode"]
 
 Without a list, Plato uses `safetensor_encode` for sending and `safetensor_decode` for
 receiving. Your list replaces this default, so include the two if you want the same format. The processors run in the order
-of the list. What the clients do to a payload, the server must undo with
+of the list. If the clients encode or compress a payload, the server must undo it with
 [`server.inbound_processors`](/configuration/server#inbound_processors), in the opposite order.
 [Client settings](/configuration/clients#outbound_processors) lists the processors that exist.
 
