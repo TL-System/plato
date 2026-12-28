@@ -12,16 +12,28 @@ import logging
 from plato.clients.transport import TransportLimits
 from plato.config import Config
 from plato.servers import fedavg
+from plato.servers.strategies.aggregation import FedAvgAggregationStrategy
 from plato.servers.strategies.client_selection import (
     PersonalizedRatioSelectionStrategy,
 )
+
+
+class KeepGlobalModelStrategy(FedAvgAggregationStrategy):
+    """Leave the global model as it is, whatever the clients send."""
+
+    async def aggregate_weights(
+        self, updates, baseline_weights, weights_received, context
+    ):
+        """Return the current global model."""
+        return baseline_weights
 
 
 class Server(fedavg.Server):
     """
     A personalized FL server that controls how many clients will participate in
     the training process, and that adds a final personalization round with all
-    clients sampled.
+    clients sampled. That round personalizes and measures the clients. It does not
+    change the global model.
     """
 
     def __init__(
@@ -107,8 +119,26 @@ class Server(fedavg.Server):
         if self._waiting_for_busy_clients:
             await self._select_clients()
 
+    async def _evaluate_model(self) -> None:
+        """Report the clients' accuracy in the personalization round."""
+        await super()._evaluate_model()
+        if self.current_round > self.personalization_rounds and getattr(
+            Config().server, "do_test", True
+        ):
+            # The server tested its own model, which is not personalized.
+            self.accuracy, self.accuracy_std = self._client_accuracy()
+            logging.info(
+                "[%s] The server tested what is still the global model of round %d. "
+                "Average personalized client accuracy: %.2f%%.",
+                self,
+                self.personalization_rounds,
+                100 * self.accuracy,
+            )
+
     def _include_every_client(self) -> None:
         """Let the next round wait for, and hold, an update from every client."""
+        # The updates of that round are personalized, so they are not averaged.
+        self.aggregation_strategy = KeepGlobalModelStrategy()
         sharing = self.clients_per_round
         if self.asynchronous_mode:
             # Late updates come from regular rounds, so they are not personalized.

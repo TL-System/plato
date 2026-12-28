@@ -367,8 +367,13 @@ class DefaultTrainingStrategy(TrainingStrategy):
 
         should_test = hasattr(Config().clients, "do_test") and Config().clients.do_test
         interval = getattr(Config().clients, "test_interval", None)
+        # Only a personalization round comes after trainer.rounds. Edge servers count
+        # their own rounds, which can be more.
+        personalizing = context.current_round > Config().trainer.rounds and not getattr(
+            Config().algorithm, "cross_silo", False
+        )
         run_test = should_test and (
-            interval is None or context.current_round % interval == 0
+            interval is None or personalizing or context.current_round % interval == 0
         )
 
         accuracy = math.nan

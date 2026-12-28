@@ -102,6 +102,22 @@ def test_skipped_test_does_not_report_zero(temp_config):
     assert math.isnan(report.accuracy)
 
 
+@pytest.mark.parametrize("cross_silo", [False, True])
+def test_interval_does_not_skip_the_personalization_round(temp_config, cross_silo):
+    """An edge server counts its own rounds, which can exceed trainer.rounds."""
+    Config().clients.do_test = True
+    Config().clients.test_interval = 2
+    Config().trainer.rounds = 2
+    client = _build_client()
+    client.configure()
+    Config().algorithm.cross_silo = cross_silo
+    client._context.current_round = 3
+    client.trainer.train = Mock(return_value=1)
+    client.trainer.test = Mock(return_value=0.5)
+    report, _ = asyncio.run(client._train())
+    assert math.isnan(report.accuracy) if cross_silo else report.accuracy == 0.5
+
+
 def test_device_never_adopts_another_identity(temp_config):
     Config().server.disable_clients = True
     Config().clients.comm_simulation = True

@@ -393,14 +393,21 @@ def test_accuracy_weights_only_measured_clients_including_zero(temp_config):
     )
 
 
-@pytest.mark.parametrize("edge", [False, True])
-def test_client_test_interval_uses_the_training_round(temp_config, edge):
+@pytest.mark.parametrize(
+    "edge, rounds, expected",
+    [(False, 3, (0.8, 0.0)), (True, 1, (0.8, 0.0)), (False, 2, (0.4, 0.4))],
+)
+def test_client_test_interval_uses_the_training_round(
+    temp_config, edge, rounds, expected
+):
+    """Only the personalization round, after trainer.rounds, is always tested."""
     from plato.config import Config
     from plato.servers import fedavg, fedavg_cs
 
     Config().server.do_test = False
     Config().clients.do_test = True
     Config().clients.test_interval = 2
+    Config().trainer.rounds = rounds
     if edge:
         Config().algorithm.cross_silo = True
         Config().algorithm.total_silos = 1
@@ -415,7 +422,7 @@ def test_client_test_interval_uses_the_training_round(temp_config, edge):
         for age, score in [(0, 0), (1, 0.8)]
     ]
     asyncio.run(server._evaluate_model())
-    assert (server.accuracy, server.accuracy_std) == (0.8, 0.0)
+    assert (server.accuracy, server.accuracy_std) == pytest.approx(expected)
 
 
 @pytest.mark.parametrize("edge_test", [False, True])
