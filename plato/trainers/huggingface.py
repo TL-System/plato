@@ -361,8 +361,11 @@ class HuggingFaceTrainingStepStrategy(TrainingStepStrategy):
             optimizer.zero_grad()
 
             loss_total = context.state.get("grad_accum_loss_total", 0.0)
-            loss_count = max(context.state.get("grad_accum_loss_count", 0), 1)
-            context.state["hf_loss_for_step"] = loss_total / loss_count
+            loss_count = context.state.get("grad_accum_loss_count", 0)
+            # A window without target tokens has no loss; 0 would look perfect.
+            context.state["hf_loss_for_step"] = (
+                loss_total / loss_count if loss_count else math.nan
+            )
             context.state["grad_accum_loss_total"] = 0.0
             context.state["grad_accum_loss_count"] = 0
             context.state["optimizer_step_completed"] = True
@@ -400,8 +403,8 @@ class HuggingFaceTrainingStepStrategy(TrainingStepStrategy):
         optimizer.zero_grad()
 
         loss_total = context.state.get("grad_accum_loss_total", 0.0)
-        loss_count = max(context.state.get("grad_accum_loss_count", 0), 1)
-        average_loss = loss_total / loss_count if loss_count else 0.0
+        loss_count = context.state.get("grad_accum_loss_count", 0)
+        average_loss = loss_total / loss_count if loss_count else math.nan
         context.state["hf_loss_for_step"] = average_loss
         context.state["grad_accum_loss_total"] = 0.0
         context.state["grad_accum_loss_count"] = 0
