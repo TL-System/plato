@@ -163,7 +163,9 @@ of its rounds and the second selects one.
 uv run plato.py -c configs/MNIST/fedavg_cross_silo_lenet5.toml --cpu
 ```
 
-This command starts the central server, two edge servers and two client processes. Each edge
+This config writes its data, models and results to the folder `cross_silo` instead of `runtime`.
+
+The command starts the central server, two edge servers and two client processes. Each edge
 server uses a port of its own: `server.port` plus its ID, here 8004 and 8005. `max_concurrency`
 counts for each silo. All of them run on one machine; edge servers on other machines are not
 supported. The settings are under

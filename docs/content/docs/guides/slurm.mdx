@@ -9,7 +9,7 @@ the data on a login node first, and then submit a job that uses both.
 The commands are written for the clusters of the [Alliance](https://docs.alliancecan.ca/wiki/Technical_documentation),
 such as [Narval](https://docs.alliancecan.ca/wiki/Narval/en) and
 [Rorqual](https://docs.alliancecan.ca/wiki/Rorqual/en), and work the same way on other clusters with
-Slurm. Replace each part in angle brackets. We have not run them on a cluster for this version, so
+Slurm. Replace each part in angle brackets. We have not run them on a cluster, so
 follow the documentation of your cluster where it differs.
 
 ## Install Plato
@@ -53,8 +53,7 @@ downloads the data on the login node and does not train:
 Other data sets in `torchvision.datasets` work in the same way. Put them into the folder that
 [`data.data_path`](/configuration/data#data_path) names, by default `runtime/data`.
 
-Language models and their data sets are kept in `runtime/models/pretrained/huggingface` and
-`runtime/data/huggingface`. Set `HF_HUB_OFFLINE=1` and `HF_DATASETS_OFFLINE=1` in the job, so that it
+Language models and their data sets are kept below `runtime/models` and `runtime/data`. Set `HF_HUB_OFFLINE=1` and `HF_DATASETS_OFFLINE=1` in the job, so that it
 uses the downloaded files without asking Hugging Face.
 
 ## Write the job

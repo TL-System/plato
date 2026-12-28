@@ -58,7 +58,8 @@ stop. The results are in `runtime/server/results`.
 ## Move the clients to other machines
 
 1. [Install Plato](/install) in the same version on each machine, and copy the config to it. The
-   model, the algorithm and the processors must be the same everywhere. The data can differ.
+   model, the algorithm and the processors must be the same everywhere. The data can differ. If the
+   installation is killed on a small server, try `uv sync --no-cache`.
 2. On the server, set [`server.address`](/configuration/server#address) to the address of the network
    that the clients use. With `127.0.0.1`, only the same machine can connect.
 3. Allow the port, here 8000, in the firewall for the machines of the clients only.
@@ -69,7 +70,7 @@ stop. The results are in `runtime/server/results`.
 - **IDs.** Each client needs an ID of its own, from 1 to
   [`clients.total_clients`](/configuration/clients#total_clients). The server refuses other IDs. If a
   second client connects with the same ID, it takes the place of the first, which stops with an
-  error.
+  error. If a program starts stopped clients again, two clients with one ID keep replacing each other.
 - **Selection.** The server selects only among connected clients. The first round waits until
   [`clients.per_round`](/configuration/clients#per_round) clients are there. `trainer.max_concurrency`
   does not limit how many clients train at the same time.

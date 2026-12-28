@@ -16,7 +16,9 @@ Install uv 0.14.0 or newer, if you do not have it:
 curl -LsSf https://astral.sh/uv/install.sh | sh
 ```
 
-Then get the repository and create the environment:
+Then open a new terminal, or run `source "$HOME/.local/bin/env"`, so that the shell finds `uv`.
+
+Get the repository and create the environment:
 
 ```bash
 git clone --branch v2.0.0 https://github.com/TL-System/plato.git
@@ -34,7 +36,7 @@ Check the installation with a first run. It downloads MNIST and trains for about
 uv run plato.py -c configs/MNIST/fedavg_lenet5.toml --cpu
 ```
 
-The log ends with `Training concluded.` The [quick start](/quickstart) explains what you see.
+Near its end, the log says `Training concluded.` The [quick start](/quickstart) explains what you see.
 
 <Callout type="info" title="The package on PyPI">
 

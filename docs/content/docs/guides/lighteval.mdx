@@ -24,8 +24,10 @@ be in the same environment as [`ssl`](/install#extras).
 ## Run the example
 
 The example fine-tunes all weights of `HuggingFaceTB/SmolLM2-135M` on conversations from
-`HuggingFaceTB/smol-smoltalk`. It has two clients with 512 conversations each and runs for five
-rounds. It downloads the model, the conversations and the benchmarks.
+`HuggingFaceTB/smol-smoltalk`. It has two clients with 512 conversations each. The config
+allows five rounds, but the run stops earlier if the perplexity reaches `target_perplexity`, which is
+50. To train for all five rounds, copy the config and set `target_perplexity = { null = true }`. The
+first run downloads the model, the conversations and the benchmarks.
 
 ```bash
 uv run --extra llm_eval plato.py -c configs/HuggingFace/fedavg_smol_smoltalk_smollm2_135m.toml

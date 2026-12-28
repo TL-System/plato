@@ -4,7 +4,7 @@ description: "Run a first federated learning session, read its results and chang
 ---
 
 This page takes you from an [installed Plato](/install) to a finished run, its results file and
-a second run with one changed setting. Each run takes one to two minutes on a laptop.
+a second run with one changed setting. Each run takes one to two minutes.
 
 ## Run a first session
 
@@ -21,20 +21,20 @@ MNIST is downloaded when you run it for the first time.
 The log shows the steps of a round. Shortened, it looks like this:
 
 ```text
-[Server #96608] Logging runtime results to: ./runtime/results/96608.csv.
-[Server #96608] Started training on 10 clients with 2 per round.
+[Server #3344480] Logging runtime results to: ./runtime/results/3344480.csv.
+[Server #3344480] Started training on 10 clients with 2 per round.
 Training: 5 rounds or accuracy above 97.0%
 Starting client #1.
-[Server #96608] Starting round 1/5.
+[Server #3344480] Starting round 1/5.
 [Server] Selected clients: [3, 2]
 [Client #3] Started training in communication round #1.
-[Client #3] Epoch: [1/5][0/625]	Loss: 2.324943
+[Client #3] Epoch: [1/5][0/625]	Loss: 2.297273
 ...
-[Server #96608] All 2 client report(s) received. Processing.
-[Server #96608] Finished aggregating updated weights.
-[Server #96608] Global model accuracy: 97.79%
-[Server #96608] Target accuracy reached.
-[Server #96608] Training concluded.
+[Server #3344480] All 2 client report(s) received. Processing.
+[Server #3344480] Finished aggregating updated weights.
+[Server #3344480] Global model accuracy: 97.94%
+[Server #3344480] Target accuracy reached.
+[Server #3344480] Training concluded.
 ```
 
 The number after `Server` is the process ID of the server. `Client #3` is the third of the ten
@@ -48,13 +48,13 @@ the first round that reaches this accuracy. In our runs that was round 1.
 The server adds one row to a CSV file after each round. The file is named after the process ID
 of the server and is in `runtime/results`:
 
-```csv title="runtime/results/96608.csv"
+```csv title="runtime/results/3344480.csv"
 round,accuracy,elapsed_time
-1,0.9779,22.02352547645569
+1,0.9794,25.458245038986206
 ```
 
 - `accuracy` is the accuracy of the global model on the test set, from 0 to 1. The initial
-  weights of the model are random, so your number is a little different. We saw 97.8% and 98.3%.
+  weights of the model are random, so your number is a little different. We saw 97.9% twice.
 - `elapsed_time` is in seconds. This config sets `simulate_wall_time = true`, so it is the time
   that the run would take if both clients trained at the same moment. The run itself takes
   longer, because the two clients train one after the other. [How Plato works](/how-plato-works#simulated-time)
@@ -106,8 +106,8 @@ Our run needed two rounds instead of one to reach 97%, but each round was much s
 
 ```csv
 round,accuracy,elapsed_time
-1,0.9671,4.859945297241211
-2,0.9799,10.922260522842407
+1,0.969,9.32547926902771
+2,0.9806,19.266088247299194
 ```
 
 This is a basic trade-off of federated learning: less training on the clients needs more rounds
@@ -117,15 +117,6 @@ Other settings to try in the same file are [`clients.per_round`](/configuration/
 [`trainer.rounds`](/configuration/trainer#rounds) and the data that each client gets,
 [`data.sampler`](/configuration/data#sampler). [Configuration files](/configuration) has an index
 of all settings.
-
-<Callout type="info" title="This config changes the updates">
-
-`outbound_processors = ["unstructured_pruning", "model_compress"]` in its `[clients]` section
-sets the smallest 20% of each client's convolution and linear weights to zero and compresses the
-update before it is sent. For plain federated averaging, remove `"unstructured_pruning"` from
-the list.
-
-</Callout>
 
 ## Options on the command line
 

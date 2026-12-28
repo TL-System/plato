@@ -55,20 +55,10 @@ An example or an extra needs a package that is not installed. Start the example 
 installs the packages of the example. The command for each example is in
 [All examples](/examples).
 
-### The … was retired
-
-The config names a method, model or data set that Plato does not include. The message has a link.
-[Archived examples](/project/archived-examples) says where to find the code.
-
 ### FEMNIST clients have no test set
 
 FEMNIST has test data for the server only. Set
 [`clients.do_test = false`](/configuration/clients#do_test).
-
-### … is no longer a server hook
-
-Your own server class defines a method that Plato does not call. Put the aggregation into an
-[aggregation strategy](/extend/servers#aggregation-strategies).
 
 ## The run stops
 
@@ -131,8 +121,9 @@ seconds with clients that you start yourself. Measure the delay before you chang
 
 The global model reached
 [`trainer.target_accuracy`](/configuration/trainer#target_accuracy) or
-[`trainer.target_perplexity`](/configuration/trainer#target_perplexity). Remove the setting from the
-config to train for all rounds.
+[`trainer.target_perplexity`](/configuration/trainer#target_perplexity). Remove
+`target_accuracy` from the config to train for all rounds. For a language model, set
+`target_perplexity = { null = true }` instead, so that the log still shows the perplexity.
 
 ### The accuracy is nan
 
@@ -143,9 +134,10 @@ the clients.
 ### Two runs give different results
 
 Set [`server.random_seed`](/configuration/server#random_seed) and
-[`data.random_seed`](/configuration/data#random_seed). They fix which clients are selected and which
-samples each client has. The training itself has a random order of its own, so small differences
-remain. For language models, [LoRA](/guides/lora) describes seeds for the training as well.
+[`data.random_seed`](/configuration/data#random_seed). They fix which clients are selected, which
+samples each client has, and the order of the samples. The initial weights of a PyTorch model are
+random and have no seed, so small differences remain. [Language models](/guides/lora) and
+[MLX](/guides/mlx#repeat-a-run) have seeds for the weights as well.
 
 ### Two runs overwrite each other's files
 
@@ -154,7 +146,8 @@ Runs in the same folder share their models and checkpoints. Give each run a fold
 
 ## Start again with a clean folder
 
-Plato keeps data sets, models, checkpoints and results in the folder `runtime`. If a data set was
+Plato keeps data sets, models, checkpoints and results in the folder `runtime`, unless the config sets
+[`general.base_path`](/configuration/general#base_path) or you use `-b`. If a data set was
 only partly downloaded, delete its folder in `runtime/data` and start the run again.
 
 `uv run cleanup.py` empties every folder named `runtime` in the repository and deletes the Python
