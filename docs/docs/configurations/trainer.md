@@ -204,6 +204,7 @@ below describe the PyTorch path unless stated otherwise. See
     epochs. Set `global_lr_scheduler = true` for a schedule spanning
     `rounds × epochs`. Round `r` begins at `(r - 1) × epochs`, even if the
     client skipped earlier rounds or the run resumed from a checkpoint.
+    A personalization round after `rounds` starts its own schedule at epoch zero.
     The default cosine duration and the timm schedule use this full length.
     An explicit `T_max` sets the PyTorch cosine duration in epochs.
 

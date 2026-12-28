@@ -12,8 +12,9 @@
 !!! note "FEMNIST evaluation"
     The packaged dataset has a training partition per client and one held-out
     test set at `test/0`. Set `clients.do_test = false` and `server.do_test = true`
-    as in `configs/FEMNIST/FedAvg_LeNet.toml`. Only training images get random
-    crops and rotations. The server reshapes and normalizes the held-out images.
+    as in `configs/FEMNIST/FedAvg_LeNet.toml`. Plato rejects client-side testing
+    at startup because clients have no test split. Only training images get
+    random crops and rotations. The server reshapes and normalizes the held-out images.
     Use Plato 1.4.3 to reproduce older scores on augmented training data.
 
 !!! example "Hugging Face chat fine-tuning"

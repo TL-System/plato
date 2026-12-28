@@ -21,7 +21,10 @@ from plato.trainers.strategies.base import LRSchedulerStrategy, TrainingContext
 
 
 def _past_epochs(context: TrainingContext) -> int:
-    if not context.config.get("global_lr_scheduler"):
+    if (
+        not context.config.get("global_lr_scheduler")
+        or context.current_round > context.config["rounds"]
+    ):
         return 0
     return max(context.current_round - 1, 0) * context.config["epochs"]
 

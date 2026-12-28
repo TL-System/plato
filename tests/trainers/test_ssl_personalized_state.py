@@ -7,6 +7,7 @@ import pytest
 import torch
 from torch.utils.data import TensorDataset
 
+from plato.callbacks.trainer import TrainerCallback
 from plato.config import Config
 from plato.trainers.self_supervised_learning import Trainer
 from plato.utils.checkpoint_paths import checkpoint_name
@@ -36,6 +37,27 @@ def personal_config(*, spawn=False):
         "learning_rate": {"factor": 1.0, "total_iters": 1},
     }
     return config
+
+
+def test_personalization_head_starts_its_own_schedule():
+    config = personal_config()
+    config["trainer"].update(rounds=10, global_lr_scheduler=True)
+    config["algorithm"]["personalization"].update(epochs=5, lr_scheduler="StepLR")
+    head = config["parameters"]["personalization"]
+    head["optimizer"]["lr"] = 0.01
+    head["learning_rate"] = {"step_size": 10, "gamma": 0.1}
+    rates = []
+
+    class Recorder(TrainerCallback):
+        def on_train_step_start(self, trainer, config, batch, **kwargs):
+            rates.append(trainer.optimizer.param_groups[0]["lr"])
+
+    with configure_environment(config):
+        trainer = Trainer(model=EncoderModel(), callbacks=[Recorder()])
+        trainer.current_round = 11
+        data = TensorDataset(torch.eye(2), torch.tensor([0, 1]))
+        trainer.train_model({**config["trainer"], "run_id": "head"}, data, [0, 1])
+    assert rates == pytest.approx([0.01] * 5)
 
 
 @pytest.mark.slow
