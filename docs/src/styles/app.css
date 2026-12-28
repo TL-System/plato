@@ -200,6 +200,10 @@ body {
   .site-header {
     position: static;
   }
+  /* Headings have this distance from Fumadocs. An anchor in a table needs it too. */
+  #nd-page a[id] {
+    scroll-margin-top: 7rem;
+  }
 }
 
 /* The bars on a phone, without text shining through */

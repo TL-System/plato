@@ -157,6 +157,7 @@ async function use(context: BrowserContext, name: string, phone: boolean) {
       .waitForURL(`${origin}${path}`, { timeout: 5000 })
       .catch(() => fail(`${text} leads to ${address(page)}, not ${path}`));
     await settle(page);
+    where = `${name} after ${text}`;
   };
   const inView = (id: string) =>
     page.evaluate((anchor) => {
@@ -213,6 +214,9 @@ async function use(context: BrowserContext, name: string, phone: boolean) {
       await page.screenshot({ path: join(shots, `search-${name.replaceAll(' ', '-')}.png`) });
     await first.first().click();
     await at(`${base}${path}`, `the search for ${words}`);
+    // The link that is now below the mouse starts to load. Leaving at once would stop it.
+    await page.waitForTimeout(300);
+    await settle(page);
   };
   await search('privacy fixes', 'Privacy fixes', 'project/release-notes/#privacy-fixes');
   if (settings) {
