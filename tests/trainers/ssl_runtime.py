@@ -1,5 +1,6 @@
 """Real Lightly checks run explicitly with the Calibre workspace dependencies."""
 
+import copy
 import importlib
 from pathlib import Path
 
@@ -17,6 +18,10 @@ from plato.trainers.strategies.base import TrainingContext
 from tests.integration.utils import configure_environment
 
 SSL = Path(__file__).resolve().parents[2] / "examples" / "ssl"
+
+
+class FeatureEncoder(torch.nn.Sequential):
+    encoding_dim: int = 4
 
 
 def test_simclr_backpropagates_through_both_views(monkeypatch):
@@ -98,6 +103,30 @@ def test_calibre_knn_compares_with_every_training_image(monkeypatch):
         trainer = importlib.import_module("calibre_trainer").Trainer(model=model)
         trainer.set_personalized_datasets(reference, testset)
         assert trainer.test_model({"batch_size": 4}, testset, [0, 1, 2]) == 1.0
+
+
+def test_calibre_personalization_trains_only_the_classifier(monkeypatch, tmp_path):
+    config = TomlConfigLoader(SSL / "configs/calibre_CIFAR10_resnet18.toml").load()
+    del config["trainer"]["max_concurrency"]
+    monkeypatch.syspath_prepend(str(SSL / "calibre"))
+    with configure_environment(config, runtime_root=tmp_path) as cfg:
+        torch.manual_seed(17)
+        encoder = FeatureEncoder(torch.nn.Linear(8, 4), torch.nn.BatchNorm1d(4))
+        model = torch.nn.Sequential()
+        model.encoder = encoder
+        trainer = importlib.import_module("calibre_trainer").Trainer(model=model)
+        data = TensorDataset(torch.randn(20, 8), torch.arange(20) % 10)
+        trainer.set_personalized_datasets(data, data)
+        trainer.current_round = cfg.trainer.rounds + 1
+        # Includes the batch normalization statistics.
+        before = copy.deepcopy(encoder.state_dict())
+        trainer.train(data, list(range(20)))
+        head = copy.deepcopy(trainer.local_layers.state_dict())
+        trainer.train(data, list(range(20)))
+        for name, value in encoder.state_dict().items():
+            torch.testing.assert_close(value, before[name], rtol=0, atol=0)
+        for name, value in trainer.local_layers.state_dict().items():
+            assert not torch.equal(value, head[name])
 
 
 def test_ntxent_loss_stores_the_second_view_in_its_memory_bank():
