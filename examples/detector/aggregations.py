@@ -29,7 +29,9 @@ def _flatten_single_weight(weight: WeightMapping) -> torch.Tensor:
     flattened_parts = [param.reshape(-1) for param in weight.values()]
     if not flattened_parts:
         raise ValueError("Cannot flatten empty weight mapping.")
-    return torch.cat(flattened_parts)
+    flattened = torch.cat(flattened_parts)
+    # Half precision would round away the small shares of many clients.
+    return flattened.to(torch.promote_types(flattened.dtype, torch.float32))
 
 
 def flatten_weights(weights: Sequence[WeightMapping]) -> torch.Tensor:
