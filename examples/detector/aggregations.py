@@ -268,7 +268,7 @@ def afa_index_finder(target_weight, all_weights):
     return -1
 
 
-def afa(updates, baseline_weights, weights_attacked):
+def afa(updates, baseline_weights, weights_attacked, current_round):
     """Aggregate weight updates from the clients using AFA."""
     if len(weights_attacked) == 0:
         logging.info("AFA aggregation received no client updates.")
@@ -291,17 +291,13 @@ def afa(updates, baseline_weights, weights_attacked):
     file_path = state_path("afa")
     if os.path.exists(file_path):
         with open(file_path, "rb") as file:
-            good_hist = pickle.load(file)
-            bad_hist = pickle.load(file)
-            alpha = pickle.load(file)
-            beta = pickle.load(file)
+            saved_round, before, after = pickle.load(file)
+        # A resumed server may repeat the saved round, which must count once.
+        history = before if saved_round == current_round else after
     else:
-        good_hist = np.zeros(
-            getattr(Config().clients, "total_clients", len(clients_id))
-        )
-        bad_hist = np.zeros(getattr(Config().clients, "total_clients", len(clients_id)))
-        alpha = 3
-        beta = 3
+        total_clients = getattr(Config().clients, "total_clients", len(clients_id))
+        history = (np.zeros(total_clients), np.zeros(total_clients), 3, 3)
+    good_hist, bad_hist, alpha, beta = copy.deepcopy(history)
 
     for counter, client in enumerate(clients_id):
         ngood = good_hist[client - 1]
@@ -377,10 +373,8 @@ def afa(updates, baseline_weights, weights_attacked):
     for gd_id in good_set:
         good_hist[gd_id - 1] += 1
     with open(file_path, "wb") as file:
-        pickle.dump(good_hist, file)
-        pickle.dump(bad_hist, file)
-        pickle.dump(alpha, file)
-        pickle.dump(beta, file)
+        updated_history = (good_hist, bad_hist, alpha, beta)
+        pickle.dump((current_round, history, updated_history), file)
 
     # Perform aggregation
     p_sum = 0
@@ -523,7 +517,7 @@ class AfaAggregationStrategy(WeightsOnlyAggregationStrategy):
         weights_received: list[dict],
         context: ServerContext,
     ) -> dict:
-        return afa(updates, baseline_weights, weights_received)
+        return afa(updates, baseline_weights, weights_received, context.current_round)
 
 
 class FLTrustAggregationStrategy(WeightsOnlyAggregationStrategy):
