@@ -14,7 +14,8 @@ the global model already knows well. These methods give each client a score and 
 | [Polaris](#polaris) | The size of its last update and its lateness. | Training is asynchronous, and the clients should send nothing but their updates. |
 
 Each command downloads its dataset on the first run. The log shows the selected clients of each round and the `Global model accuracy`, and
-the server adds a line to the [results file](/configuration/results/) after each round.
+the server adds a line to the [results file](/configuration/results/) after each round. Some methods here are made for
+[asynchronous training](/methods/asynchronous/).
 
 Two things are the same for all four methods:
 

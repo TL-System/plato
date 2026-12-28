@@ -15,7 +15,8 @@ decide what such a late update is worth.
 
 [How Plato works](/how-plato-works/) explains asynchronous training and the simulated clock, and the
 [server settings](/configuration/server/) describe when the server aggregates. An update is $s$ rounds late if the server
-has aggregated $s$ times after it sent the model to this client.
+has aggregated $s$ times after it sent the model to this client. FedAvg and most methods compare a late model with the current global model. Only FedBuff compares it with the
+model that the client received.
 
 To compare with FedAvg in asynchronous training, use this config file:
 
