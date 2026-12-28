@@ -167,6 +167,7 @@
 !!! example "outbound_processors"
     A list of processors to apply on the payload before sending it out to the clients. Multiple processors are permitted.
 
+    - `model_quantize_qsgd` Quantize model parameters with QSGD. The clients need the inbound processor `model_dequantize_qsgd`.
     - `unstructured_pruning` Apply unstructured pruning only to weights in the payload. Omitted layers stay out of the payload. Follow with `model_compress` to reduce communication overhead.
     - `structured_pruning` Apply structured pruning only to weights in the payload. Omitted layers stay out of the payload. Follow with `model_compress` to reduce communication overhead.
     - `model_compress` Compress model parameters with `Zstandard` compression algorithm. Must be placed as the last processor if applied.
@@ -176,7 +177,12 @@
 
     - `model_decompress` Decompress model parameters. Must be placed as the first processor if `model_compress` is applied on the client side.
     - `model_dequantize` Dequantize model parameters back to the 32-bit floating number format.
-    - `model_dequantize_qsgd` Dequantize model parameters quantized with QSGD.
+    - `model_dequantize_qsgd` Dequantize model parameters quantized with QSGD. The number of levels is read from the message.
+
+!!! example "quantization_level"
+    The number of levels if the server's `outbound_processors` lists `model_quantize_qsgd`. See `quantization_level` in the [`clients` section](clients.md) for the values.
+
+    Default value: `64`
 
 !!! example "downlink_bandwidth"
     The server's estimated downlink capacity (server to clients or central server to edge servers in cross-silo training) in Mbps, used for computing the transmission time (see `compute_comm_time` in the `clients` section).

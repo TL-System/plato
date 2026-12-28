@@ -85,6 +85,13 @@ def get(
     else:
         config = Config().clients
 
+    # Check both sections here: the server gets here before it starts any client.
+    for section in (Config().server, Config().clients):
+        if hasattr(section, "quantization_level"):
+            model_quantize_qsgd.check_level(section.quantization_level)
+    if hasattr(config, "quantization_level"):
+        kwargs["quantization_level"] = config.quantization_level
+
     if hasattr(config, "outbound_processors") and isinstance(
         config.outbound_processors, list
     ):

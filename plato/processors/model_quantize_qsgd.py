@@ -1,9 +1,11 @@
 """
 Implements a Processor to quantize and compress upload models.
 
-In more detail, this processor first quantizes each upload parameter under
-the given quantization level. Next, compress and store each quantized value.
-Hence, these 32-bit parameters can be converted into 8-bit parameters.
+Each value is divided by the largest absolute value of its tensor and rounded at
+random to one of the two nearest levels, so that the result is right on average.
+A value takes 4 bits with up to 8 levels, and 8 bits with up to 128. Tensors with
+fewer than two dimensions stay as they are: they are small, and rounding a running
+variance of batch normalization to zero breaks a model.
 
 Reference:
 
@@ -15,7 +17,7 @@ https://proceedings.neurips.cc/paper/2017/file/6c340f25839e6acdc73414517203f5f0-
 """
 
 import random
-from struct import pack, unpack
+from struct import pack
 from typing import Any
 
 import torch
@@ -23,72 +25,55 @@ import torch
 from plato.processors import model
 
 
+def check_level(quantization_level: Any) -> int:
+    """Returns a valid number of levels, or raises an error."""
+    if not isinstance(quantization_level, int) or not 2 <= quantization_level <= 128:
+        raise ValueError(
+            "quantization_level must be an integer from 2 to 128, "
+            f"not {quantization_level!r}."
+        )
+    return quantization_level
+
+
 class Processor(model.Processor):
     """
     Implements a Processor to quantize model parameters with QSGD.
     """
 
-    def __init__(self, quantization_level=64, **kwargs) -> None:
+    def __init__(self, quantization_level: int = 64, **kwargs) -> None:
         super().__init__(**kwargs)
+        self.quantization_level = check_level(quantization_level)
+        self.generator: torch.Generator | None = None
 
-        if (
-            not isinstance(quantization_level, int)
-            or not 2 <= quantization_level <= 128
-        ):
-            raise ValueError(
-                "QSGD quantization level must be an integer from 2 to 128."
-            )
-        self.quantization_level = quantization_level  # must <= 128!
-
-    def _process_layer(self, layer: Any) -> Any:
+    def _process_layer(self, layer: torch.Tensor) -> Any:
         """Quantizes each individual layer of the model with QSGD."""
-
-        def add_prob(prob: Any) -> Any:
-            """Adds 1 to the corresponding positions with given probability."""
-            size = prob.size()
-            prob = prob.reshape(-1)
-            for count, value in enumerate(prob):
-                if random.random() <= value:
-                    prob[count] = 1
-                else:
-                    prob[count] = 0
-            return torch.reshape(prob, size)
-
-        def handler(tensor: Any) -> Any:
-            """Handler function for the compression of quantized values."""
-            content = b""
-            tensor = tensor.reshape(-1)
-            for _, value in enumerate(tensor):
-                num = value.item()
-                if num < 0:
-                    num = abs(num) ^ unpack("!i", b"\x00\x00\x00\x80")[0]
-                content += pack("!I", num)[3:4]  # present each parameter in 1 byte
-            return content
-
-        # Step 1: quantization
-        if not layer.is_floating_point():
+        if not layer.is_floating_point() or layer.ndim < 2:
             return layer
-        if not torch.isfinite(layer).all():
+
+        values = layer.detach().cpu().float()
+        if not torch.isfinite(values).all():
             raise ValueError("QSGD requires finite tensor values.")
-        if any(size > 32767 for size in layer.shape) or layer.ndim > 32767:
-            raise ValueError("QSGD tensor dimensions exceed the 16-bit wire header.")
-        tuning_param = self.quantization_level - 1  # tuning parameter
-        max_v = torch.max(abs(layer)) if layer.numel() else layer.new_tensor(0)
-        neg = (-1) * layer.lt(0) + 1 * layer.ge(0)
-        ratio = abs(layer) / max_v if max_v > 0 else torch.zeros_like(layer)
-        level = (ratio * tuning_param - 1).ceil()
-        zeta = level + add_prob(ratio * tuning_param - level)
-        zeta = zeta.mul(neg).to(int)
+        scale = values.abs().max().item() if values.numel() else 0.0
+        values = values / (scale or 1.0) * (self.quantization_level - 1)
 
-        # Step 2: handle the header
-        output = pack("!f", max_v.item())  # ! represents for big-endian
-        output += pack("!I", zeta.numel())
-        dimensions = len(zeta.size())
-        output += pack("!h", dimensions)
-        for i in range(dimensions):
-            output += pack("!h", zeta.size(i))
+        # A generator of its own leaves PyTorch's global random numbers to training.
+        # Seed it once: client selection sets `random` back in every round. Seed it
+        # here: the server applies `random_seed` after it builds its processors.
+        if self.generator is None:
+            self.generator = torch.Generator().manual_seed(random.getrandbits(32))
+        codes = values.floor()
+        codes += torch.rand(values.shape, generator=self.generator) < values - codes
+        codes = codes.to(torch.int8).flatten()
 
-        # Step 3: handle the content, each consists of 1 sign bit followed by 7 bits
-        output += handler(zeta)
+        if self.quantization_level <= 8:
+            pairs = torch.nn.functional.pad(codes, (0, codes.numel() % 2)).view(-1, 2)
+            codes = (pairs[:, 0] << 4) | (pairs[:, 1] & 15)
 
-        return output
+        header = pack(
+            f"!fBB{layer.ndim}I",
+            scale,
+            self.quantization_level,
+            layer.ndim,
+            *layer.shape,
+        )
+        return header + codes.numpy().tobytes()

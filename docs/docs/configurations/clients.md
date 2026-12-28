@@ -98,7 +98,7 @@
 
     - `model_deepcopy` Return a deepcopy of the state_dict to prevent changing internal parameters of the model within clients.
     - `model_quantize` Quantize model parameters.
-    - `model_quantize_qsgd` Quantize model parameters with QSGD.
+    - `model_quantize_qsgd` Quantize model parameters with QSGD, to 4 or 8 bits per value. See `quantization_level` below. The server needs the inbound processor `model_dequantize_qsgd`.
     - `unstructured_pruning` Apply unstructured pruning only to weights in the payload. Omitted layers stay out of the payload. Follow with `model_compress` to reduce communication overhead.
     - `structured_pruning` Apply structured pruning only to weights in the payload. Omitted layers stay out of the payload. Follow with `model_compress` to reduce communication overhead.
     - `model_compress` Compress model parameters with `Zstandard` compression algorithm. Must be placed as the last processor if applied.
@@ -108,4 +108,14 @@
     A list of processors for the client to apply on the payload before receiving it from the server.
 
     - `model_decompress` Decompress model parameters. Must be placed as the first processor if `model_compress` is applied on the server side.
+    - `model_dequantize_qsgd` Dequantize model parameters if `model_quantize_qsgd` is applied on the server side.
     - `model_decrypt` Loads the shared client secret from `.ckks_context/client` and decrypts the incoming aggregate. Only clients can enable this processor. A missing key raises an error.
+
+!!! example "quantization_level"
+    The number of levels that `model_quantize_qsgd` rounds the size of a value to, from 2 to 128. Any other value stops the server at startup, and a device that you start yourself when it is first selected. Fewer levels give smaller uploads and larger rounding errors. With 8 levels or fewer, two values share one byte, about an eighth of the size of 32-bit values. With more levels, each value takes one byte.
+
+    Tensors with fewer than two dimensions, such as biases and batch normalization statistics, are sent without quantization.
+
+    Set the level in the section whose `outbound_processors` lists `model_quantize_qsgd`. The receiver reads it from the message.
+
+    Default value: `64`
