@@ -146,7 +146,7 @@ def noise(
     # Flatten gradients
     gradients_flatten = []
     for layer in dy_dx:
-        layer_flatten = (torch.flatten(layer)).numpy()
+        layer_flatten = torch.flatten(layer).cpu().numpy()
         gradients_flatten.extend(layer_flatten)
 
     for sampled_slice in sorted(sampled_slices):

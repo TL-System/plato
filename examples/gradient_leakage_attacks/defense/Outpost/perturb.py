@@ -18,7 +18,8 @@ def compute_risk(model: nn.Module):
 
 def noise(dy_dx: list, risk: list):
     """Gradients perturbation using Outpost."""
-    torch.manual_seed(Config().algorithm.noise_random_seed)
+    if hasattr(Config().algorithm, "noise_random_seed"):
+        torch.manual_seed(Config().algorithm.noise_random_seed)
     # Calculate empirical FIM
     fim = []
     flattened_fim = None
@@ -46,13 +47,13 @@ def noise(dy_dx: list, risk: list):
         # noise
         noise_base = torch.normal(
             0, risk[i] * Config().algorithm.noise_base, grad.shape
-        )
+        ).to(grad.device)
         noise_mask = np.where(fim[i] < fim_thresh, 0, 1)
         noise_mask_tensor = torch.as_tensor(
             noise_mask, device=grad.device, dtype=grad.dtype
         )
         gauss_noise = noise_base * noise_mask_tensor
-        grad = (
+        dy_dx[i] = (
             torch.as_tensor(grad_tensor, device=grad.device, dtype=torch.float32)
             + gauss_noise
         )
