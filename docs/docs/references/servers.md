@@ -49,7 +49,7 @@ and [Oort](<../examples/algorithms/6. Client Selection Algorithms.md#oort>).
 | Aggregation | `SplitLearningAggregationStrategy` | Trains on features and merges only the client's layers before the cut. |
 | Aggregation | `PFedGraphAggregationStrategy` | Uses client similarities to personalize the next models. |
 | Aggregation | `FedAsyncAggregationStrategy` | Staleness-aware mixing for asynchronous training. |
-| Aggregation | `FedBuffAggregationStrategy` | Simple asynchronous aggregation strategy without using weights. |
+| Aggregation | `FedBuffAggregationStrategy` | Averages client changes since dispatch. |
 | Aggregation | `FedNovaAggregationStrategy` | Normalized FedNova variant for heterogeneous local epochs. |
 | Aggregation | `HermesAggregationStrategy` | Mask-aware aggregation used by the Hermes personalization algorithm. |
 | Aggregation | `FedAvgGanAggregationStrategy` | Generator/discriminator-aware averaging for GAN training. |

@@ -4,6 +4,7 @@ A simple federated learning server using federated averaging.
 
 import asyncio
 import logging
+import math
 import os
 
 from plato.algorithms import registry as algorithms_registry
@@ -283,12 +284,26 @@ class Server(base.Server):
     async def _evaluate_model(self) -> None:
         """Use client reports when server-side testing is disabled."""
         if not getattr(Config().server, "do_test", True):
-            self.accuracy, self.accuracy_std = self.get_accuracy_mean_std(self.updates)
+            self.accuracy, self.accuracy_std = self._client_accuracy()
             logging.info(
                 "[%s] Average client accuracy: %.2f%%.", self, 100 * self.accuracy
             )
             return
         await self._test_global_model()
+
+    def _client_accuracy(self) -> tuple[float, float]:
+        """Exclude the placeholder zero sent by clients that skipped testing."""
+        clients = Config().clients
+        updates = self.updates
+        if not getattr(clients, "do_test", False):
+            updates = []
+        elif interval := getattr(clients, "test_interval", None):
+            updates = [
+                update
+                for update in updates
+                if (self.current_round - update.staleness) % interval == 0
+            ]
+        return self.get_accuracy_mean_std(updates)
 
     async def _test_global_model(self) -> None:
         """Test the updated model on the server's test set."""
@@ -321,14 +336,19 @@ class Server(base.Server):
             "accuracy_std": self.accuracy_std,
             "elapsed_time": self.wall_time - self.initial_wall_time,
             "processing_time": max(
-                update.report.processing_time for update in self.updates
+                (update.report.processing_time for update in self.updates), default=0
             ),
-            "comm_time": max(update.report.comm_time for update in self.updates),
+            "comm_time": max(
+                (update.report.comm_time for update in self.updates), default=0
+            ),
             "round_time": max(
-                update.report.training_time
-                + update.report.processing_time
-                + update.report.comm_time
-                for update in self.updates
+                (
+                    update.report.training_time
+                    + update.report.processing_time
+                    + update.report.comm_time
+                    for update in self.updates
+                ),
+                default=0,
             ),
             "comm_overhead": self.comm_overhead,
         }
@@ -356,24 +376,25 @@ class Server(base.Server):
         return logged
 
     @staticmethod
-    def get_accuracy_mean_std(updates):
-        """Compute the accuracy mean and standard deviation across clients."""
-        # Get total number of samples
-        total_samples = sum(update.report.num_samples for update in updates)
-        if total_samples == 0:
-            return 0.0, 0.0
+    def get_accuracy_mean_std(
+        updates: list, *, accuracy_field: str = "accuracy"
+    ) -> tuple[float, float]:
+        """Weight measured accuracies by sample count, returning NaNs if absent."""
+        measured = []
+        for update in updates:
+            samples = update.report.num_samples
+            score = getattr(update.report, accuracy_field, None)
+            if samples > 0 and score is not None and math.isfinite(score):
+                measured.append((score, samples))
+        if not measured:
+            return float("nan"), float("nan")
 
-        # Perform weighted averaging
-        updates_accuracy = [update.report.accuracy for update in updates]
-        weights = [update.report.num_samples / total_samples for update in updates]
-
-        mean = sum(acc * weights[idx] for idx, acc in enumerate(updates_accuracy))
+        total = sum(samples for _, samples in measured)
+        mean = sum(score * (samples / total) for score, samples in measured)
         variance = sum(
-            (acc - mean) ** 2 * weights[idx] for idx, acc in enumerate(updates_accuracy)
+            (score - mean) ** 2 * (samples / total) for score, samples in measured
         )
-        std = variance**0.5
-
-        return mean, std
+        return mean, variance**0.5
 
     def weights_received(self, weights_received):
         """

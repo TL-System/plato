@@ -38,8 +38,8 @@ class Server(fedavg.Server):
         )
 
         self.current_global_round = 0
-        self.average_accuracy = 0
-        self.std_accuracy = 0
+        self.average_accuracy = float("nan")
+        self.std_accuracy = float("nan")
 
         if Config().is_edge_server():
             # An edge client waits for the event that a certain number of
@@ -179,31 +179,17 @@ class Server(fedavg.Server):
 
     async def _evaluate_model(self) -> None:
         """Evaluate the central or edge model at the configured tier."""
-        if (Config().is_edge_server() and Config().clients.do_test) or (
-            Config().is_central_server()
-            and hasattr(Config().server, "edge_do_test")
-            and Config().server.edge_do_test
+        edge_test = getattr(Config().server, "edge_do_test", False)
+        if getattr(Config().clients, "do_test", False) or (
+            Config().is_central_server() and edge_test
         ):
-            # Compute the average accuracy from client reports
-            (
-                self.average_accuracy,
-                self.std_accuracy,
-            ) = self.get_accuracy_mean_std(self.updates)
-            logging.info(
-                "[%s] Average client accuracy: %.2f%%.",
-                self,
-                100 * self.average_accuracy,
-            )
-        elif Config().is_central_server() and Config().clients.do_test:
-            # Compute the average accuracy from client reports
-            total_samples = sum(update.report.num_samples for update in self.updates)
-            self.average_accuracy = (
-                sum(
-                    update.report.average_accuracy * update.report.num_samples
-                    for update in self.updates
+            if Config().is_edge_server():
+                self.average_accuracy, self.std_accuracy = self._client_accuracy()
+            else:
+                self.average_accuracy, self.std_accuracy = self.get_accuracy_mean_std(
+                    self.updates,
+                    accuracy_field="accuracy" if edge_test else "average_accuracy",
                 )
-                / total_samples
-            )
 
             logging.info(
                 "[%s] Average client accuracy: %.2f%%.",
@@ -213,10 +199,7 @@ class Server(fedavg.Server):
 
         if (
             Config().is_central_server() and getattr(Config().server, "do_test", False)
-        ) or (
-            Config().is_edge_server()
-            and getattr(Config().server, "edge_do_test", False)
-        ):
+        ) or (Config().is_edge_server() and edge_test):
             await self._test_global_model()
         else:
             self.accuracy = self.average_accuracy
@@ -257,8 +240,11 @@ class Server(fedavg.Server):
 
         if Config().is_central_server():
             logged_items["comm_time"] = max(
-                update.report.comm_time + update.report.edge_server_comm_time
-                for update in self.updates
+                (
+                    update.report.comm_time + update.report.edge_server_comm_time
+                    for update in self.updates
+                ),
+                default=0,
             )
 
         return logged_items
