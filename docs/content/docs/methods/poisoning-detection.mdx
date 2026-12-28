@@ -14,7 +14,7 @@ name as attackers before the defense sees them. No client process sends a harmfu
 | Defense | Idea | When to use it |
 | --- | --- | --- |
 | [AsyncFilter](#asyncfilter) | Compare the updates that are equally late, and drop the outliers | Asynchronous training |
-| [FLDetector](#fldetector) | Predict each client's update from its past, and drop those that differ | Synchronous training, the same clients in every round |
+| [FLDetector](#fldetector) | Predict the next updates from the last round, and drop those that differ | Synchronous training, the same clients in every round |
 | [Robust averaging](#robust-averaging) | Combine the updates with a rule that outliers cannot move far | You need a baseline, or a second defense after a filter |
 
 ## AsyncFilter
@@ -66,14 +66,14 @@ attack and the filter, with the attack only, and without both.
 - AsyncFilter always drops at least one update from every group of three or more, also when there is
   no attack.
 - It does not filter groups with fewer than three updates.
-- If every update is dropped, the global model stays as it was.
 
 ## FLDetector
 
-FLDetector predicts the update of each client from the changes of the global model and the client's
-last update. An attacker's updates fit the prediction less well. The server averages the error of
-each client over the rounds, divides the clients into two clusters, and drops the cluster with the
-larger error. Use it for synchronous training in which every client takes part in every round.
+FLDetector makes one prediction for all clients, from the average update of the last round and the
+changes of the global model. It measures how far each update is from this prediction. The server
+averages this distance for each client over all rounds, divides the clients into two clusters, and
+drops the cluster with the larger distance. Use it for synchronous training in which every client
+takes part in every round.
 
 There is no config file for FLDetector. Copy one of the files above and change its section `[server]`.
 
@@ -106,7 +106,9 @@ first round the list is empty, because FLDetector has no history yet.
 
 **Differences from the paper.** The paper first tests whether there is an attack at all (with Gap
 statistics) and removes clients only then. Plato does not test this: from the second round on, it
-drops one of the two clusters in every round, also without an attack.
+drops one of the two clusters in every round, also without an attack. The paper predicts each client
+from its own last update and looks at the last ten rounds. Plato compares all clients with one
+prediction and uses all rounds. Honest clients with unusual data can therefore be dropped.
 
 **Limits.** After `--resume`, FLDetector starts again without its history.
 
@@ -158,7 +160,7 @@ The attack, written exactly as in this table. Without it, there is no attack.
 | Value | What the attackers send |
 | --- | --- |
 | `LIE` | Their updates, moved by a part of the standard deviation of their updates. Needs two attackers or more in a round. |
-| `Min-Max` | Their updates, moved against the direction of training, but not farther from the others than these are from each other. |
+| `Min-Max` | Their updates, moved against the direction of training. The average of the moved updates is not farther from the others than these are from each other; a single one can be. |
 | `Min-Sum` | As `Min-Max`, with a limit on the sum of the distances. See the limits below. |
 | `Gassian_attack` | Their updates plus random noise with a standard deviation of 1. The name is spelled this way. |
 | `Lambda_attack` | Their updates minus their average update times `clients.lambada_value`. |
@@ -181,7 +183,9 @@ from [Shejwalkar and Houmansadr](https://www.ndss-symposium.org/ndss-paper/manip
 **Differences from the papers.** In the [LIE paper](https://arxiv.org/abs/1902.06156), the size of the
 change comes from the inverse of the normal distribution. Plato uses the distribution itself, so the
 size is always between 0.69 and 0.84 standard deviations for up to half of the clients as attackers.
-With 24 attackers among 50 clients, the paper uses 1.75 and Plato 0.83.
+With 24 attackers among 50 clients, the arXiv version of the paper uses 1.75 (the NeurIPS version
+1.43) and Plato 0.83. In the papers of LIE, Min-Max and Min-Sum, all attackers send the same update.
+In Plato, each attacker moves its own.
 
 **Limits.** The search of `Min-Sum` starts from whole weights instead of updates. If it finds no
 strength, the attackers send their normal updates. If it finds one, they send values about as large as

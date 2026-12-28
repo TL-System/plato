@@ -158,8 +158,8 @@ the proposed positions and all weights outside the mask, for each client.
   positions fill the mask up to the ratio. In Plato, the mask is the union of all proposals.
 - In the paper, each client has its own pair of keys, and each part of the mask is encrypted
   for another client. A client that works with the server then exposes only a part of the
-  encrypted weights. In Plato, all clients share one key, so one such client exposes all of
-  them.
+  encrypted weights. In Plato, as in the implementation that the paper measures, all clients
+  share one key, so one such client exposes all of them.
 - In the paper, the server gets the decrypted average back from the clients. In Plato, the
   encrypted part of the average stays encrypted for the server.
 

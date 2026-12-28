@@ -251,12 +251,14 @@ The number of rows in the figures.
 ## Defenses
 
 A defense changes the gradients before the client uses them. The client trains with the changed
-gradients, and the server sees only those. A defense can therefore also lower the accuracy of the
-model, so test both.
+gradients, and the server sees only those. One exception: with `target_eval = false`, the running
+statistics of batch normalization come from the unprotected data and are sent as they are. A defense
+can also lower the accuracy of the model, so test both.
 
 <Setting name="algorithm.defense" type="text" default="no">
 
-The defense, from this table.
+The defense, written exactly as in this table. With an unknown name, the run has no defense and shows
+no error.
 
 | Value | Idea | Source |
 | --- | --- | --- |
@@ -296,7 +298,8 @@ The share of the gradients that are set to zero, smallest first. The examples us
 
 <Setting name="algorithm.noise_base" type="number" default="none">
 
-The size of the Gaussian noise. The examples use 0.8.
+The Gaussian noise has a standard deviation of this value times the variance of the layer's weights (at
+most 1), so it is usually much smaller than this value. The examples use 0.8.
 
 </Setting>
 

@@ -97,8 +97,8 @@ after the server has gone back, so choose a round that is trained after that.
 
 The attack compares the deleted samples with test images and prints three lines, such as
 `MIA Attacker accuracy = 0.5042`. The other two are the precision and the recall. An accuracy near
-0.5 means that the attack does no better than a guess. The attack learns from the global model itself,
-not from separate shadow models.
+0.5 means that the attack does no better than a guess. This does not prove that the data is forgotten.
+The attack learns from the global model itself, not from separate shadow models.
 
 **Differences from the paper.** The paper speeds up the new training with an approximation of the
 second derivatives. The example trains again with Adam.

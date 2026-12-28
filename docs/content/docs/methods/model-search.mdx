@@ -99,7 +99,8 @@ The width of the global model. All examples use 1.0.
 <Setting name="track" type="true or false" default="false">
 
 Whether batch normalization keeps running statistics. With `false`, it uses the statistics of each
-batch, also in tests. The HeteroFL example uses `true` for the global model.
+batch, also in tests. The HeteroFL example uses `true` for the global model. HeteroFL
+always tests with statistics that the server computes.
 
 </Setting>
 
@@ -222,17 +223,18 @@ have ten classes. The example trains for 400 rounds with 5 of 50 clients in each
 SysHeteroFL reads two more settings in the table [`parameters.limitation`](#budget), and two more
 tables.
 
-<Setting name="parameters.limitation.epsilon" type="number from 0 to 1" required>
+<Setting name="parameters.limitation.epsilon" type="number above 0 and up to 1" required>
 
-How often the server uses a known model that fits. In the other cases, it tries a new one. The example
-uses 0.8.
+How often the server uses a known model that fits. In the other cases, it tries a new one and then
+decides again. The example uses 0.8.
 
 </Setting>
 
 <Setting name="parameters.limitation.max_loop" type="integer" required>
 
-The most tries for one client. If there is still no model that fits, the run stops with an error. Raise
-this value or the budget then. The example uses 5.
+The most tries for one client. After that, the run stops with an error, even if a known model fits.
+With a low `epsilon`, raise this value, for example to 100. If no model fits, raise the budget. The
+example uses 5.
 
 </Setting>
 
