@@ -2,9 +2,8 @@
 Optimizer strategy for Calibre that handles both SSL training and personalization.
 
 During the SSL training phase (first rounds), the optimizer uses standard settings.
-During the personalization phase (after Config().trainer.rounds), the optimizer
-adds the encoder parameters as an additional parameter group, allowing the entire
-model (encoder + linear classifier) to be used during inference.
+During the personalization phase (after Config().trainer.rounds), the encoder is
+frozen and the optimizer updates only the linear classifier.
 """
 
 import torch.nn as nn
@@ -23,12 +22,7 @@ class CalibreOptimizerStrategy(OptimizerStrategy):
     - Creates optimizer from config for the main model
 
     During personalization (after Config().trainer.rounds):
-    - Creates optimizer for local layers (linear classifier)
-    - Adds encoder parameters as a separate parameter group
-    - Encoder is not trained but included for the complete model structure
-
-    This allows the trained SSL encoder to be combined with the locally trained
-    classifier during the personalization phase.
+    - Creates optimizer for local layers (linear classifier) only
     """
 
     def __init__(self):
@@ -104,11 +98,6 @@ class CalibreOptimizerStrategy(OptimizerStrategy):
         """
         Create optimizer for personalization phase.
 
-        During personalization:
-        1. Creates optimizer for local layers (the classifier)
-        2. Adds encoder parameters as an additional parameter group
-        3. This allows the complete model (encoder + classifier) to be used
-
         Args:
             model: The model to optimize
             context: Training context
@@ -136,17 +125,9 @@ class CalibreOptimizerStrategy(OptimizerStrategy):
                     optimizer_params=optimizer_params,
                 )
 
-        # Create optimizer for local layers
-        optimizer = optimizers.get(
+        # The encoder is frozen, so only the classifier is optimized.
+        return optimizers.get(
             local_layers,
             optimizer_name=optimizer_name,
             optimizer_params=optimizer_params,
         )
-
-        # Add encoder parameters as an additional parameter group
-        # Note: These are not trained but included to build the complete model structure
-        encoder = getattr(model, "encoder", None)
-        if isinstance(encoder, nn.Module):
-            optimizer.add_param_group({"params": encoder.parameters()})
-
-        return optimizer

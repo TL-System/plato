@@ -16,7 +16,10 @@ from clustering import kmeans_clustering
 from plato.config import Config
 from plato.trainers import loss_criterion
 from plato.trainers.composable import ComposableTrainer
-from plato.trainers.self_supervised_learning import SSLTestingStrategy
+from plato.trainers.self_supervised_learning import (
+    SSLTestingStrategy,
+    SSLTrainingStepStrategy,
+)
 from plato.trainers.strategies.base import (
     LossCriterionStrategy,
     ModelUpdateStrategy,
@@ -106,19 +109,7 @@ class CalibreLossStrategy(LossCriterionStrategy):
                     "Personalization loss is not configured but personalization "
                     "phase was triggered."
                 )
-            local_layers = context.state.get("local_layers")
-            if local_layers is None:
-                raise RuntimeError(
-                    "Local personalization layers are not available in context."
-                )
-            if not callable(local_layers):
-                raise TypeError("Local personalization layers must be callable.")
-            logits = local_layers(outputs)
-
-            personalization_loss = self._personalization_loss
-            if personalization_loss is None:
-                raise RuntimeError("Personalization loss criterion is unavailable.")
-            return personalization_loss(logits, labels)
+            return self._personalization_loss(outputs, labels)
 
         calibre_loss = self._calibre_loss
         if calibre_loss is None:
@@ -190,6 +181,10 @@ class CalibreDivergenceStrategy(ModelUpdateStrategy):
         encoder_module = getattr(model, "encoder", None)
         if not callable(encoder_module):
             raise AttributeError("Context model does not expose a callable encoder.")
+
+        if context.current_round > Config().trainer.rounds:
+            # Keep the batch normalization statistics of the frozen encoder.
+            model.eval()
 
         with torch.no_grad():
             for examples, _ in personalized_train_loader:
@@ -317,6 +312,7 @@ class Trainer(ComposableTrainer):
                 self.local_layers.to(self.device)
                 self.local_layers.train()
                 self.context.state["local_layers"] = self.local_layers
+                self.training_step_strategy = SSLTrainingStepStrategy(self.local_layers)
         else:
             self.context.state.pop("local_layers", None)
 
