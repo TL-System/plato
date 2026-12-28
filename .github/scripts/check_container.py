@@ -62,8 +62,6 @@ SOURCE_FILES = (
 )
 SENTINEL = ".plato-container-exclusion-sentinel"
 EXCLUDED_PATHS = (
-    "archives/retired",
-    "evidence/container-check",
     ".venv",
     ".venv-host",
     ".cache",
@@ -277,8 +275,6 @@ def inside_probe(expected_lock: str, mounted: bool) -> dict[str, object]:
     if not mounted:
         for name in EXCLUDED_PATHS:
             require(not (root / name / SENTINEL).exists(), f"Leaked context: {name}")
-        require(not (root / "archives").exists(), "Archives leaked into the image.")
-        require(not (root / "evidence").exists(), "Evidence leaked into the image.")
         require(not (root / ".git").exists(), "Git checkout leaked into the image.")
     modules = [
         "torch",
@@ -645,8 +641,6 @@ class LinuxCheck:
                 ignore=shutil.ignore_patterns(
                     ".git",
                     ".venv*",
-                    "archives",
-                    "evidence",
                     "__pycache__",
                     ".cache",
                 ),

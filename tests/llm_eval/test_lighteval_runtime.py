@@ -1,4 +1,4 @@
-"""Actual Lighteval Pipeline qualification; requires the llm_eval profile."""
+"""Real Lighteval pipeline tests using the llm_eval extra."""
 
 from __future__ import annotations
 

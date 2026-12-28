@@ -9,69 +9,19 @@ import torch
 
 from plato.config import Config
 from plato.utils.reinforcement_learning.policies import ddpg, sac, td3
-from tests.conftest import pytest_configure
-
-
-def resolve_action_space(request):
-    """Use effective mandatory Box or the optional numeric contract."""
-    profile = request.config.pluginmanager.get_plugin("plato-profile-checks")
-    if profile.qualify and not profile.base:
-        from gymnasium import spaces
-
-        return spaces.Box(-1, 1, shape=(2,), dtype=np.float32)
-    return SimpleNamespace(
-        shape=(2,),
-        low=np.full(2, -1, dtype=np.float32),
-        high=np.full(2, 1, dtype=np.float32),
-    )
 
 
 @pytest.fixture
-def action_space(request):
-    return resolve_action_space(request)
+def action_space():
+    if find_spec("gymnasium") is None:
+        return SimpleNamespace(
+            shape=(2,),
+            low=np.full(2, -1, dtype=np.float32),
+            high=np.full(2, 1, dtype=np.float32),
+        )
+    from gymnasium import spaces
 
-@pytest.mark.parametrize(
-    "scope, options, required",
-    [
-        pytest.param("tests", [], True, id="implicit-mandatory"),
-        pytest.param(
-            "tests", ["--test-profile=mandatory"], True, id="explicit-mandatory"
-        ),
-        pytest.param("tests", ["--test-profile=base"], False, id="explicit-base"),
-        pytest.param(
-            "tests/utils/test_rl_payload_utilities.py",
-            [],
-            False,
-            id="unprofiled-scoped",
-        ),
-    ],
-)
-def test_action_space_follows_effective_pytest_profile(
-    request, scope, options, required
-):
-    config = pytest.Config.fromdictargs(
-        {}, [str(request.config.rootpath / scope), "-p", "no:cacheprovider", *options]
-    )
-    try:
-        pytest_configure(config)
-        probe_request = SimpleNamespace(config=config)
-        if required and find_spec("gymnasium") is None:
-            with pytest.raises(ModuleNotFoundError, match="gymnasium"):
-                resolve_action_space(probe_request)
-            return
-        space = resolve_action_space(probe_request)
-        if required:
-            from gymnasium.spaces import Box
-
-            assert isinstance(space, Box)
-        else:
-            assert isinstance(space, SimpleNamespace)
-        assert space.shape == (2,)
-        assert space.low.dtype == space.high.dtype == np.dtype("float32")
-        np.testing.assert_array_equal(space.low, [-1, -1])
-        np.testing.assert_array_equal(space.high, [1, 1])
-    finally:
-        config._ensure_unconfigure()
+    return spaces.Box(-1, 1, shape=(2,), dtype=np.float32)
 
 
 @pytest.fixture

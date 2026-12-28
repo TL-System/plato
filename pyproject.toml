@@ -66,10 +66,7 @@ Documentation = "https://platodocs.netlify.app/"
 
 # Basic tool configuration
 [tool.ruff]
-exclude = [
-    "archives/retired",
-    ".venv",
-]
+exclude = [".venv"]
 include = [
     "pyproject.toml",
     "plato/**/*.py",
@@ -83,10 +80,8 @@ lint.select = ["I"]
 exclude = [
     ".venv-docs/**",
     ".venv-docs-bootstrap/**",
-    "archives/**",
     "ci-artifacts/**",
     "docs/site/**",
-    "evidence/2026-refresh/reproductions/**",
 ]
 
 [tool.hatch.build.targets.wheel]
@@ -154,22 +149,13 @@ audit = [
 [tool.ty]
 
 [tool.ty.src]
-# Historical source snapshots and sealed reproduction evidence are not maintained.
-exclude = [
-    "examples/outdated",
-    "archives",
-    "evidence",
-]
+exclude = ["examples/outdated"]
 
 [tool.ty.rules]
 "import-not-found" = "ignore"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-norecursedirs = [
-    ".*", "_darcs", "build", "CVS", "dist", "node_modules", "venv",
-    "{arch}", "*.egg", "archives/retired",
-]
 addopts = "--strict-markers"
 markers = [
     "llm_eval: explicit real CPU Lighteval qualification cases.",

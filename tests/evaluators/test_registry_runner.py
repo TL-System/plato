@@ -302,3 +302,33 @@ def test_composable_trainer_restores_grad_mode_after_evaluator_side_effect(
     finally:
         evaluator_registry.unregister("grad-disabler")
         _clear_evaluation_config()
+
+
+@pytest.mark.parametrize("allow_missing", [False, True])
+def test_retired_evaluator_cannot_silently_disappear(temp_config, allow_missing):
+    from plato.evaluators import registry as evaluator_registry
+
+    with pytest.raises(ValueError, match="retired.*examples/archived/#nanochat"):
+        evaluator_registry.get(
+            {"type": "nanochat_core"}, allow_missing=allow_missing
+        )
+
+
+def test_retired_evaluator_cannot_run_via_override(temp_config):
+    from plato.evaluators.runner import run_configured_evaluation
+    from plato.trainers.strategies.base import TrainingContext
+
+    Config().evaluation = ConfigNode.from_object({"type": "nanochat_core"})
+
+    class ObsoleteOverride:
+        config = {"type": "nanochat_core"}
+
+        def evaluate(self, request):
+            pytest.fail("A retired evaluator must fail before evaluation.")
+
+    with pytest.raises(ValueError, match="retired.*examples/archived/#nanochat"):
+        run_configured_evaluation(
+            model=nn.Linear(2, 1),
+            context=TrainingContext(),
+            evaluator_override=ObsoleteOverride(),
+        )

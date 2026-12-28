@@ -230,4 +230,7 @@ below describe the PyTorch path unless stated otherwise. See
     Optional global gradient norm limit for the default native training step.
     Must be finite and nonnegative; omitted means no clipping. Zero is valid.
 
-The former PyTorch Hub model adapter and AdaHessian optimizer variant are retired. Use the installed torchvision factory and the ordinary Adam unlearning recipe for the retained paths. Historical source and environments are in the [Torch Hub archive](https://github.com/TL-System/plato/tree/main/archives/retired/torch-hub) and [AdaHessian archive](https://github.com/TL-System/plato/tree/main/archives/retired/adahessian).
+Use the installed Torchvision factory in place of the retired
+[PyTorch Hub adapter](../examples/archived.md#torch-hub). The current unlearning
+recipe uses Adam for ordinary retraining. See the
+[AdaHessian entry](../examples/archived.md#adahessian) for the earlier variant.

@@ -10,7 +10,8 @@ Python 3.14 is the default. To check the supported minimum, pass
 - `uv sync --locked --python 3.14` provisions dependencies declared in `pyproject.toml` and `uv.lock`.
 - `source .venv/bin/activate` to activate the Python virtual environment after `uv sync`.
 - `uv run --locked python plato.py --config configs/MNIST/fedavg_lenet5.toml` launches a reference experiment; swap in different config paths as needed.
-- `uv run --locked --group test-model-search python -m pytest tests --test-profile=mandatory -ra` runs the mandatory core suite, including retained model-search tests.
+- `uv run --locked --group dev python -m pytest tests -m "not slow and (not runtime or integration)" -ra` matches pull request coverage, including a real two-client CPU socket round.
+- `uv run --locked --group test-model-search python -m pytest tests -ra` runs the full core suite, including slow training, runtime and model-search tests.
 - `uv run --locked --group test-model-search python -m pytest tests/trainers/test_lr_scheduler_registry.py -ra` runs focused scheduler coverage from the repository root.
 - `uv run ruff check . --select I --fix` enforces the repo's import-order policy before creating a pull request.
 - When running any shell commands, use `zsh -lc` to load the current `.zshrc` environment.
@@ -21,12 +22,17 @@ Follow PEP 8 with 4-space indentation and keep lines ≤88 characters (matching 
 ## Testing Guidelines
 Pytest is the standard harness. Add focused unit tests alongside the closest existing coverage (e.g., new server logic belongs near `tests/servers/test_fedavg_strategy.py`). Integration scenarios should exercise their TOML configs via lightweight smoke tests when practical. Use deterministic seeds (see `server.random_seed` in configs) to make failures reproducible, and include negative-path or degradation checks whenever behaviour may regress existing algorithms.
 
-Ordinary `pytest tests` and the mandatory profile exclude native MLX, Lighteval
-runtime, and Phase 4 example qualification directories. Follow the separate
-[native MLX checks](docs/docs/mlx.md#run-native-checks),
-[Lighteval runtime qualification](docs/docs/references/evaluators.md#optional-runtime-qualification),
-and [Phase 4 inventory](tests/examples_phase4/cases.json) with its collection
-policy in `tests/conftest.py`. A core suite pass does not qualify those workloads.
+Pytest discovers `test_*.py` automatically. Test behavior with real inputs.
+Adding, editing or deleting an example or config needs no test registration,
+checksums or inventory updates. Use a reasoned `skipif` for hardware constraints.
+The test group supplies Opacus, Kazoo and Gymnasium, which core runs require.
+
+Pass `tests/mlx_native` or `tests/llm_eval` explicitly after following the
+[native MLX](docs/docs/mlx.md#run-native-checks) or
+[Lighteval](docs/docs/references/evaluators.md#optional-runtime-qualification)
+setup. [Full qualification](docs/docs/development.md#fast-ci-and-full-qualification)
+runs weekly and on demand, including Lighteval, Lightly and image metrics.
+Run MLX locally on Apple Silicon.
 
 ## Commit & Pull Request Guidelines
 Match the Git history by writing sentence-style commit subjects with initial capitals and closing periods (e.g., “Refactored FedBuff for the new strategy API.”). Group related changes per commit, and include a brief body if context is non-obvious. Pull requests should outline the motivation, enumerate config or interface changes, link tracking issues, and attach experiment metrics or logs when altering training behaviour. Mention required follow-up work explicitly to aid other contributors.

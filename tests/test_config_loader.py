@@ -365,6 +365,27 @@ def test_speed_simulation_preserves_rng_and_seeded_values(temp_config):
     np.testing.assert_array_equal(Config.simulate_client_speed(), actual)
 
 
+def test_real_nested_list_null_and_include_errors(tmp_path):
+    (tmp_path / "base.toml").write_text(
+        "[trainer]\nitems = [1]\nnone = {null = true}\n"
+    )
+    (tmp_path / "middle.toml").write_text(
+        'include = "base.toml"\n[trainer]\nitems = [2]\n'
+    )
+    (tmp_path / "leaf.toml").write_text('include = ["middle.toml", "base.toml"]\n')
+    assert TomlConfigLoader(tmp_path / "leaf.toml").load()["trainer"] == {
+        "items": [1, 2, 1],
+        "none": None,
+    }
+    (tmp_path / "leaf.toml").write_text('include = "missing.toml"\n')
+    with pytest.raises(FileNotFoundError):
+        TomlConfigLoader(tmp_path / "leaf.toml").load()
+    (tmp_path / "base.toml").write_text('include = "leaf.toml"\n')
+    (tmp_path / "leaf.toml").write_text('include = "base.toml"\n')
+    with pytest.raises(ValueError, match="Circular include"):
+        TomlConfigLoader(tmp_path / "leaf.toml").load()
+
+
 def test_nested_include_order_deep_overrides_and_list_concatenation(tmp_path):
     included = tmp_path / "included"
     included.mkdir()
@@ -408,3 +429,32 @@ def test_environment_config_and_client_cli_overrides(temp_config, monkeypatch):
     assert Config.args.port == 9001
     assert config.server.port == 9002
     assert config.server.address == "127.0.0.2"
+
+
+@pytest.mark.parametrize(
+    "filename",
+    [
+        "fedunlearning_adahessian_MNIST_lenet5.toml",
+        "fedavg_resnet18_torchhub.toml",
+        "fedavg_shakespeare_bert.toml",
+        "split_learning_wikitext2_llama2.toml",
+        "split_learning_wikitext2_opt350m.toml",
+    ],
+)
+def test_missing_retired_recipe_has_archive_guidance(tmp_path, monkeypatch, filename):
+    monkeypatch.setenv("config_file", str(tmp_path / filename))
+    monkeypatch.setattr(sys, "argv", ["plato", "--base", str(tmp_path)])
+    with pytest.raises(ValueError, match="was retired.*examples/archived/#"):
+        Config()
+
+
+def test_existing_custom_recipe_with_historical_name_still_loads(tmp_path, monkeypatch):
+    from tests.integration.utils import build_minimal_config
+
+    config = build_minimal_config()
+    config["trainer"]["optimizer"] = "Adam"
+    target = tmp_path / "fedunlearning_adahessian_MNIST_lenet5.toml"
+    toml_writer.dump(config, target)
+    monkeypatch.setenv("config_file", str(target))
+    monkeypatch.setattr(sys, "argv", ["plato", "--base", str(tmp_path)])
+    assert Config().trainer.optimizer == "Adam"

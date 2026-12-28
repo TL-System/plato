@@ -1,5 +1,7 @@
 """Diagnostics for explicitly retired backend configuration names."""
 
+_ARCHIVE_INDEX = "https://platodocs.netlify.app/examples/archived/"
+
 
 def raise_if_retired(name: str, *, category: str) -> None:
     """Reject a retired backend and point to its archived provenance."""
@@ -19,10 +21,7 @@ def raise_if_retired(name: str, *, category: str) -> None:
     backend = retired_categories.get((category, name.lower()), backend)
     if backend is None:
         return
-    message = (
-        f"The {category} '{name}' was retired. Historical source and restoration "
-        f"instructions: archives/retired/{backend}/README.md."
-    )
+    message = f"The {category} '{name}' was retired."
     if backend == "nanochat":
         message += (
             " For supported text training, use "
@@ -30,7 +29,7 @@ def raise_if_retired(name: str, *, category: str) -> None:
         )
     if backend == "torch-hub":
         message += " Use model_type='torchvision' for installed torchvision models."
-    raise ValueError(message)
+    raise ValueError(f"{message} See {_ARCHIVE_INDEX}#{backend}")
 
 
 def raise_if_retired_config(filename: str) -> None:
@@ -46,6 +45,6 @@ def raise_if_retired_config(filename: str) -> None:
     }.get(Path(filename).name)
     if archive is not None:
         raise ValueError(
-            f"The configuration '{filename}' was retired. Historical source and "
-            f"replacement guidance: archives/retired/{archive}/README.md."
+            f"The configuration '{filename}' was retired. "
+            f"See {_ARCHIVE_INDEX}#{archive}"
         )
