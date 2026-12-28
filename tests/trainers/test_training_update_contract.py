@@ -2,6 +2,7 @@
 
 import copy
 import math
+from pathlib import Path
 
 import pytest
 import torch
@@ -9,6 +10,7 @@ from timm.scheduler.cosine_lr import CosineLRScheduler
 from torch.utils.data import TensorDataset
 
 from plato.callbacks.trainer import TrainerCallback
+from plato.config import TomlConfigLoader
 from plato.trainers.basic import TrainerWithTimmScheduler
 from plato.trainers.composable import ComposableTrainer
 from plato.trainers.strategies.algorithms.fedprox_strategy import FedProxLossStrategy
@@ -247,11 +249,21 @@ def test_timm_real_lr_sequence_epochs_rounds_and_accumulation(
             ]
 
 
+def test_shipped_cifar10_fedavg_trainers_build():
+    from plato.trainers import registry
+
+    for path in sorted(Path("configs/CIFAR10").glob("fedavg_*.toml")):
+        config = TomlConfigLoader(path).load()
+        if config["trainer"]["type"] == "basic":
+            with configure_environment(config), torch.device("meta"):
+                model = registry.get().model
+                assert model(torch.zeros(2, 3, 32, 32)).size(0) == 2, path
+
+
 def test_real_fedprox_reference_config_activates_proximal_training(
     tmp_path, monkeypatch
 ):
     import sys
-    from pathlib import Path
 
     from plato.config import Config
     from plato.trainers import registry

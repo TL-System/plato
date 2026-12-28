@@ -7,8 +7,8 @@
     "harness_design_sha256": "0b01acff4e03d725f239af1fcc8d6f778fb1817ce69cb313f947391fcd14d502",
     "harness_review_sha256": "e97e3149a52639c9d13c7507d2e946eec50e1b0c775675255579ad25bc8b62f0"
   },
-  "path_map_sha256": "404a1b8a1ef79bcf21c027d263ee93d81870df1b2dba4a80b71ee8c816988e91",
-  "config_bindings_sha256": "eb9c21afc4a9b9b8d9047e8c8e4eeac7802bbe0104a8b56faf2377d15ddfae39",
+  "path_map_sha256": "e8edeab1fe1cdc4e9f43779fd6803e765c0307ae0ead911b47be864b61f8d794",
+  "config_bindings_sha256": "f971652a65e18bcf06ed5fcebf4de798f5352028b124b999bc13102b9671f02c",
   "source_inventory": [
     {
       "path": "configs/CIFAR10/fedavg_resnet18.toml",
@@ -52,15 +52,6 @@
       "family": "configs/CIFAR10/fedavg_vgg16_dp.toml",
       "owner": "P4-privacy-hierarchy",
       "consumer_owner": "P4-privacy-hierarchy",
-      "role": "config",
-      "status": "internal-fix pending"
-    },
-    {
-      "path": "configs/CIFAR10/fedavg_wideresnet.toml",
-      "sha256": "2abb76485dd38b5336a83bdee68010353b441b2ae37e469d037e006c08ea1ebd",
-      "family": "configs/CIFAR10/fedavg_wideresnet.toml",
-      "owner": "P4-core",
-      "consumer_owner": "P4-core",
       "role": "config",
       "status": "internal-fix pending"
     },
@@ -3798,7 +3789,6 @@
         "configs/CIFAR10/fedavg_resnet18.toml",
         "configs/CIFAR10/fedavg_resnet18_torchvision.toml",
         "configs/CIFAR10/fedavg_vgg16.toml",
-        "configs/CIFAR10/fedavg_wideresnet.toml",
         "configs/CIFAR10/test_enhance_resnet18.toml",
         "configs/CIFAR100/fedavg_resnet18.toml",
         "configs/CINIC10/fedavg_vgg16.toml",
@@ -3862,16 +3852,6 @@
         },
         {
           "config": "configs/CIFAR10/fedavg_vgg16.toml",
-          "owner": "P4-core",
-          "entrypoint_candidates": [
-            "plato.py"
-          ],
-          "include_consumers": [],
-          "kind": "leaf-or-multi-mode-config",
-          "assignment": "Author resolves any multiple candidates into explicit case branches; all listed utilities/entrypoints remain inventoried. Include-only fragments inherit consuming leaf behavioral proof."
-        },
-        {
-          "config": "configs/CIFAR10/fedavg_wideresnet.toml",
           "owner": "P4-core",
           "entrypoint_candidates": [
             "plato.py"

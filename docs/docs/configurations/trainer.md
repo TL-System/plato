@@ -189,6 +189,10 @@ below describe the PyTorch path unless stated otherwise. See
     - `dcgan`
     - `multilayer`
 
+    For a CIFAR-10 FedAvg run, use `configs/CIFAR10/fedavg_resnet18.toml`.
+    The former Wide ResNet example was removed because its model had no
+    registered factory.
+
     !!! note "Note"
         If the `model_type` above specified a model repository, supply the name of the model, such as `gpt2`, `HuggingFaceTB/SmolLM2-135M`, or `Qwen/Qwen3-0.6B-Base`, here.
 
