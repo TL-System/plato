@@ -1,4 +1,4 @@
-"""FedProx trainer preserving Plato's legacy unsquared proximal objective."""
+"""FedProx trainer with a squared L2 penalty on local model drift."""
 
 from plato.trainers.composable import ComposableTrainer
 from plato.trainers.strategies.algorithms.fedprox_strategy import (

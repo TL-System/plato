@@ -7,7 +7,7 @@
     "harness_design_sha256": "0b01acff4e03d725f239af1fcc8d6f778fb1817ce69cb313f947391fcd14d502",
     "harness_review_sha256": "e97e3149a52639c9d13c7507d2e946eec50e1b0c775675255579ad25bc8b62f0"
   },
-  "path_map_sha256": "6cf3700df4eee74bf124d49fb6d806df3adfd1527877ec1ef5cd6b853a0e4356",
+  "path_map_sha256": "156ed498412ae927cc16e162c62ac4d77293cdd048bc1cfe8a8218f367c7e97e",
   "config_bindings_sha256": "f971652a65e18bcf06ed5fcebf4de798f5352028b124b999bc13102b9671f02c",
   "source_inventory": [
     {
@@ -318,7 +318,7 @@
     },
     {
       "path": "configs/MNIST/fedprox_lenet5.toml",
-      "sha256": "45da742c8daa0b616341edb5d03ecd19f9c4d5af1fc3436e1282dc2b9ddab2e8",
+      "sha256": "305deb8cbd0178e33168ec88eda0a6c0dd65cf776be8b098b53fab71a6e56b3a",
       "family": "configs/MNIST/fedprox_lenet5.toml",
       "owner": "P4-aggregation",
       "consumer_owner": "P4-aggregation",
@@ -1020,7 +1020,7 @@
     },
     {
       "path": "examples/customized_client_training/fedprox/fedprox_trainer.py",
-      "sha256": "266e14da78843bfd1130d25d25d306a45817d57baf08e13433c0a9e7941dc7a3",
+      "sha256": "5bca3aea6e1c942b8a4ada18ee125b62d41fdedc4919780e7b33d6afc191d44c",
       "family": "fedprox",
       "owner": "P4-aggregation",
       "consumer_owner": "P4-aggregation",

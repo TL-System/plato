@@ -13,6 +13,7 @@ import torch
 import torch.nn as nn
 
 from plato.config import Config
+from plato.trainers import loss_criterion
 from plato.trainers.strategies.base import (
     LossCriterionStrategy,
     ModelUpdateStrategy,
@@ -72,7 +73,7 @@ class PFedGraphLossStrategy(LossCriterionStrategy):
 
     def setup(self, context: TrainingContext) -> None:
         if self.base_loss_fn is None:
-            self._criterion = nn.CrossEntropyLoss()
+            self._criterion = loss_criterion.get()
         else:
             self._criterion = self.base_loss_fn
 

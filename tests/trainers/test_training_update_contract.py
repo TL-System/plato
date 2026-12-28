@@ -13,7 +13,11 @@ from plato.callbacks.trainer import TrainerCallback
 from plato.config import TomlConfigLoader
 from plato.trainers.basic import TrainerWithTimmScheduler
 from plato.trainers.composable import ComposableTrainer
+from plato.trainers.strategies.algorithms.feddyn_strategy import FedDynLossStrategy
 from plato.trainers.strategies.algorithms.fedprox_strategy import FedProxLossStrategy
+from plato.trainers.strategies.algorithms.pfedgraph_strategy import (
+    PFedGraphLossStrategy,
+)
 from plato.trainers.strategies.base import TrainingContext
 from plato.trainers.strategies.loss_criterion import (
     CompositeLossStrategy,
@@ -121,6 +125,25 @@ def test_accumulation_run_epoch_and_exception_cleanup(tmp_path):
         assert recorder.updates[-4:] == [(1, 1), (1, 2), (2, 1), (2, 2)]
 
 
+@pytest.mark.parametrize(
+    "strategy_cls", [FedProxLossStrategy, PFedGraphLossStrategy, FedDynLossStrategy]
+)
+def test_algorithm_task_loss_uses_config_unless_overridden(temp_config, strategy_cls):
+    temp_config.trainer.loss_criterion = "MSELoss"
+    temp_config.parameters.loss_criterion = temp_config.node_from_dict(
+        {"reduction": "sum"}
+    )
+    context = TrainingContext()
+    context.model = torch.nn.Linear(2, 2)
+    outputs = torch.tensor([[2.0, 3.0]], requires_grad=True)
+    labels = torch.tensor([[1.0, 0.0]])
+    for override, expected in [(None, 10.0), (torch.nn.L1Loss(), 2.0)]:
+        strategy = strategy_cls(base_loss_fn=override)
+        strategy.setup(context)
+        loss = strategy.compute_loss(outputs, labels, context)
+        assert loss.item() == pytest.approx(expected)
+
+
 @pytest.mark.parametrize("mu,norm", [(0.0, "l2"), (0.1, "l2"), (0.1, "l1")])
 def test_fedprox_origin_and_nonzero_analytical_gradient(mu, norm):
     model = torch.nn.Linear(2, 1, bias=False).double()
@@ -142,8 +165,8 @@ def test_fedprox_origin_and_nonzero_analytical_gradient(mu, norm):
     base_grad = torch.autograd.grad(base, model.weight)[0]
     total = strategy.compute_loss(model(x), y, context)
     delta = torch.tensor([[3.0, 4.0]], dtype=torch.double)
-    expected_penalty = mu * 2.5 if norm == "l2" else mu * 7
-    expected_grad = mu / 2 * delta / 5 if norm == "l2" else mu * delta.sign()
+    expected_penalty = mu * 25 / 2 if norm == "l2" else mu * 7
+    expected_grad = mu * delta if norm == "l2" else mu * delta.sign()
     assert (total - base).item() == pytest.approx(expected_penalty)
     torch.testing.assert_close(
         torch.autograd.grad(total, model.weight)[0], base_grad + expected_grad

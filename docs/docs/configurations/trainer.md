@@ -127,7 +127,12 @@ below describe the PyTorch path unless stated otherwise. See
     ```
 
 !!! example "loss_criterion"
-    The loss criterion. The following options are supported:
+    The default is `CrossEntropyLoss`. FedProx, pFedGraph, and FedDyn use
+    this setting and `[parameters.loss_criterion]` for their task loss before
+    adding their regularizers. An explicit `base_loss_fn` takes precedence.
+    Use Plato 1.4.3 to reproduce runs that ignored the configured task loss.
+
+    The following options are supported:
 
     - `L1Loss`
     - `MSELoss`
