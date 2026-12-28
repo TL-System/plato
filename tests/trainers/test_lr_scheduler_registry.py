@@ -154,6 +154,11 @@ def _applied_rates(config, name, params, global_schedule):
             [1 / 3, 1 / 3, 1 / 3, 2 / 3, 1, 1],
         ),
         (
+            "SequentialLR,LinearLR,CosineAnnealingLR",
+            {"start_factor": 0.5, "total_iters": 2},
+            [0.5, 0.75, 1, (1 + math.cos(math.pi / 6)) / 2, 0.75, 0.5],
+        ),
+        (
             "CyclicLR",
             {"base_lr": 0.05, "max_lr": 0.1, "step_size_up": 2},
             [0.5, 0.75, 1, 0.75, 0.5, 0.75],

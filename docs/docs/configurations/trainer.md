@@ -137,6 +137,12 @@ below describe the PyTorch path unless stated otherwise. See
     - `CyclicLR`
     - `CosineAnnealingWarmRestarts`
 
+    For two epochs of linear warmup before cosine decay, set
+    `lr_scheduler = "SequentialLR,LinearLR,CosineAnnealingLR"` and
+    `lr_sequential_milestones = 2`. In `[parameters.learning_rate]`, set
+    `start_factor = 0.5` and `total_iters = 2`. These options apply only to
+    the warmup.
+
     For a [timm](https://timm.fast.ai/schedulers) epoch schedule, use
     `timm_basic`. This example warms up for three epochs and uses a cosine
     schedule. Plato rejects `sched_on_updates = true`.

@@ -104,8 +104,10 @@ def get(
             raise ValueError(f"Unknown learning rate scheduler {name!r}.")
         constructor = cast(Callable[..., Any], registered_schedulers[name])
         options = dict(params)
-        if name == "CosineAnnealingLR" and "T_max" not in options:
-            options["T_max"] = _duration(trainer_config)
+        if name == "CosineAnnealingLR":
+            options = {k: params[k] for k in ("T_max", "eta_min") if k in params}
+            if "T_max" not in options:
+                options["T_max"] = _duration(trainer_config)
         elif name == "LambdaLR":
             options = {"lr_lambda": _lr_lambda(params)}
         elif name == "MultiStepLR":
