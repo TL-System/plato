@@ -8,7 +8,7 @@
     - `diloco` a Federated Averaging server that treats the clients' average change as a gradient for an outer optimizer. See the `diloco` settings below.
     - `fedavg_personalized` a Federated Averaging server that supports all-purpose personalized federated learning by controlling when and which group of clients are to perform local personalization.
     - `split_learning` trains the server layers on one client's features at a time. Set `clients.per_round = 1`. Each client sends its activations and labels to the server. When the client sends weights, the server uses `update_weights_before_cut` to merge all parameters and buffers through the cut layer, tests the assembled model and advances to the next client.
-    - `fedavg_personalized` a personalized federated learning server that starts from a number of regular rounds of federated learning. In these regular rounds, only a subset of the total clients can be selected to perform the local update (the ratio of which is a configuration setting). After all regular rounds are completed, it starts one final round of personalization, where every client performs local training using its local dataset. An asynchronous run also waits for every client in this round. Before the round starts, it waits until no client is busy with a regular round. There is no time limit, but a client whose worker or device disconnects is no longer waited for. Updates from regular rounds that have not been aggregated by then are dropped, so the final average holds only personalized updates.
+    - `fedavg_personalized` a personalized federated learning server that starts from a number of regular rounds of federated learning. In these regular rounds, only a subset of the total clients can be selected to perform the local update (the ratio of which is a configuration setting). After all regular rounds are completed, it starts one final round of personalization, where every client performs local training using its local dataset. An asynchronous run also waits for every client in this round. Before the round starts, it waits until no client is busy with a regular round. There is no time limit, but a client whose worker or device disconnects is no longer waited for. With the default `general.debug = true`, a lost local worker stops the run instead, as in every round. Updates from regular rounds that have not been aggregated by then are dropped, so the final average holds only personalized updates.
     - `pfedgraph` a personalized federated learning server that aggregates models using an inferred collaboration graph and sends per-client aggregated weights.
 
 !!! example "address"
@@ -129,7 +129,7 @@
 
     Default value: `<base_path>/models/pretrained`, where `<base_path>` is specified in the `general` section.
 
-    After a run, the final model is in this folder. The clients' last models are not kept, but with `server.request_update = true` saved epochs of some clients stay there.
+    After a run, the final model is in this folder. The clients' last models are not kept. With `server.request_update = true`, clients also save their epochs there, and these files are deleted when the run ends.
 
 !!! example "checkpoint_path"
     The path to temporary checkpoints used for resuming the training session.

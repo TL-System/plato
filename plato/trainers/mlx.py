@@ -1282,12 +1282,7 @@ class ComposableMLXTrainer(base.Trainer):
         config = Config().trainer._asdict()
         config["run_id"] = Config().params["run_id"]
 
-        accuracy = self.test_model(config, testset, sampler, **kwargs)
-
-        model_name = Config().trainer.model_name
-        filename = f"{model_name}_{self.client_id}_{config['run_id']}.acc"
-        self.save_accuracy(accuracy, filename)
-        return accuracy
+        return self.test_model(config, testset, sampler, **kwargs)
 
     def test_model(self, config, testset, sampler=None, **kwargs):
         model = self._require_model()
@@ -1320,14 +1315,11 @@ class ComposableMLXTrainer(base.Trainer):
             base_filename = f"{model_name}_{self.client_id}_{Config().params['run_id']}"
             model_file = f"{model_path}/{base_filename}.safetensors"
             history_file = f"{model_file}.pkl"
-            accuracy_file = f"{model_path}/{base_filename}.acc"
 
             if os.path.exists(model_file):
                 os.remove(model_file)
             if os.path.exists(history_file):
                 os.remove(history_file)
-            if os.path.exists(accuracy_file):
-                os.remove(accuracy_file)
 
     def obtain_model_at_time(self, client_id, requested_time):
         raise NotImplementedError(

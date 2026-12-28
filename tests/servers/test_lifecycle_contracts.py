@@ -360,3 +360,33 @@ def test_worker_exit_before_registration_fails_the_run(temp_config):
             await server._periodic_task()
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("request_update", [True, False])
+def test_saved_epochs_are_deleted_after_the_last_worker_ends(
+    temp_config, monkeypatch, request_update
+):
+    from plato.servers import base, fedavg
+
+    folder = Path(Config().params["model_path"])
+    epochs = {
+        f"{client}_1_0.5.safetensors{end}" for client in (1, 2) for end in ("", ".pkl")
+    }
+    kept = {"lenet5.safetensors", "notes.txt"}
+    for name in epochs | kept:
+        (folder / name).touch()
+    present = []
+
+    def join():
+        present.append({path.name for path in folder.iterdir()})
+
+    server = fedavg.Server()
+    Config().server.request_update = request_update
+    monkeypatch.setattr(fedavg.Server, "configure", base.Server.configure)
+    server.start = Mock()
+    monkeypatch.setattr(server, "_start_clients", lambda: None)
+    monkeypatch.setattr(server, "_workers", [SimpleNamespace(join=join)])
+    server.run()
+    assert present == [epochs | kept]
+    left = kept if request_update else epochs | kept
+    assert {path.name for path in folder.iterdir()} == left
