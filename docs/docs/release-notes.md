@@ -20,6 +20,12 @@ These changes are in the `main` branch, but not in the 2.0.0 release.
 - Plato stops at startup if `clients.per_round` is larger than
   `clients.total_clients` or below 1.
 - Plato warns at startup about a setting that looks misspelled.
+- Several clients can start with an empty data folder: one downloads the Torchvision
+  dataset and the others wait for it.
+- Plato stops at startup if `outbound_processors` or `inbound_processors` is not a
+  list, instead of ignoring the setting.
+- An unknown name of a model, client, processor, server or other part stops the run
+  with an error that names it.
 
 ## Results that change
 

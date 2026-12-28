@@ -8,8 +8,10 @@ parameters and constructor arguments taken from the experiment configuration.
 
 from __future__ import annotations
 
+import contextlib
 import inspect
 import logging
+import os
 from copy import deepcopy
 from typing import Any, Dict, List, Optional
 
@@ -553,7 +555,14 @@ class DataSource(base.DataSource):
         if download is not None and "download" not in kwargs:
             kwargs["download"] = download
 
-        dataset = dataset_cls(*args, **kwargs)
+        with contextlib.ExitStack() as guard:
+            if kwargs.get("download"):
+                # The data folder may be a link. If it is read-only, it must hold
+                # the files already, so load them without the lock.
+                root = os.path.realpath(os.path.expanduser(kwargs["root"]))
+                with contextlib.suppress(OSError):
+                    guard.enter_context(self._download_guard(root))
+            dataset = dataset_cls(*args, **kwargs)
         self._attach_metadata(dataset)
         return dataset
 
