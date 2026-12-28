@@ -37,6 +37,8 @@ simulate_wall_time = true
 minimum_clients_aggregated = 40
 detector_type = "AsyncFilter"
 staleness_bound = 20
+# The buffer must hold 100 VGG-16 updates of about 56 MB each before aggregation.
+max_buffered_bytes = 8589934592
 checkpoint_path = "results/CIFAR/test/checkpoint"
 model_path = "results/CIFAR/test/model"
 
