@@ -7,7 +7,7 @@
 //
 // --root has the files of the group site, with the fonts in plato/fonts. Without it, only
 // the fonts may be missing. The browsers come from `bunx playwright install chromium webkit`.
-import { globSync, readFileSync } from 'node:fs';
+import { globSync } from 'node:fs';
 import { join } from 'node:path';
 import { type BrowserContext, chromium, type Page, webkit } from 'playwright';
 import { serve } from './serve';
@@ -33,18 +33,8 @@ const SHOTS: Record<string, string> = {
   server: 'configuration/server/',
   asynchronous: 'methods/asynchronous/',
   math: 'methods/client-training/',
-  table: 'project/release-notes/',
+  table: 'extend/servers/',
 };
-
-/** The settings are only tried once their pages have a text. */
-const settings = ['server', 'trainer'].every(
-  (page) =>
-    !readFileSync(join(root, `content/docs/configuration/${page}.mdx`), 'utf8').includes(
-      '{/* to be written */}',
-    ),
-);
-if (!settings)
-  console.log('The pages of settings are to be written. Not tried: links to settings.');
 
 const problems: string[] = [];
 let where = '';
@@ -201,19 +191,19 @@ async function use(context: BrowserContext, name: string, phone: boolean) {
   await page.goBack();
   await at(base, 'back');
 
-  await open('Project', 'Changes in 2.0.0');
-  await at(`${base}project/release-notes/`, 'the menu');
-  await page.locator('article a[href$="archived-examples/#fedtp"]').click();
-  await at(`${base}project/archived-examples/#fedtp`, 'a link in the text');
+  await open('Extend Plato', 'Custom servers');
+  await at(`${base}extend/servers/`, 'the menu');
+  await page.locator('article a[href$="configuration/server/#staleness_bound"]').first().click();
+  await at(`${base}configuration/server/#staleness_bound`, 'a link in the text');
   await page.waitForTimeout(300);
-  expect(await inView('fedtp'), 'the page is not at the anchor');
+  expect(await inView('staleness_bound'), 'the page is not at the anchor');
   await page.reload();
   await settle(page);
-  expect(await inView('fedtp'), 'reload loses the anchor');
+  expect(await inView('staleness_bound'), 'reload loses the anchor');
 
-  await page.goto(`${home}project/release-notes#privacy-fixes`);
-  await at(`${base}project/release-notes/#privacy-fixes`, 'a deep link');
-  expect(await inView('privacy-fixes'), 'the anchor of a deep link is not in view');
+  await page.goto(`${home}extend/servers#client-selection`);
+  await at(`${base}extend/servers/#client-selection`, 'a deep link');
+  expect(await inView('client-selection'), 'the anchor of a deep link is not in view');
 
   const search = async (words: string, result: string, path: string) => {
     if (phone)
@@ -227,18 +217,15 @@ async function use(context: BrowserContext, name: string, phone: boolean) {
     await first.first().click();
     await at(`${base}${path}`, `the search for ${words}`);
   };
-  await search('privacy fixes', 'Privacy fixes', 'project/release-notes/#privacy-fixes');
-  if (settings) {
-    await search(
-      'trainer.max_concurrency',
-      'trainer.max_concurrency',
-      'configuration/trainer/#max_concurrency',
-    );
-    await page.goto(`${home}configuration/`);
-    await settle(page);
-    await page.locator('article a', { hasText: 'server.ping_interval' }).click();
-    await at(`${base}configuration/server/#ping_interval`, 'the index of all settings');
-  }
+  await search(
+    'trainer.max_concurrency',
+    'trainer.max_concurrency',
+    'configuration/trainer/#max_concurrency',
+  );
+  await page.goto(`${home}configuration/`);
+  await settle(page);
+  await page.locator('article a', { hasText: 'server.ping_interval' }).click();
+  await at(`${base}configuration/server/#ping_interval`, 'the index of all settings');
 
   const theme = () => page.evaluate(() => document.documentElement.classList.contains('dark'));
   const before = await theme();
@@ -253,10 +240,10 @@ async function use(context: BrowserContext, name: string, phone: boolean) {
 async function withoutScript(context: BrowserContext, name: string) {
   const page = await context.newPage();
   where = `${name} without JavaScript`;
-  await page.goto(`${home}project/release-notes/`);
+  await page.goto(`${home}configuration/server/`);
   const words = (await page.locator('article').innerText()).split(/\s+/).length;
   expect(words > 1500, `the page has only ${words} words`);
-  expect(await page.locator('#privacy-fixes').isVisible(), 'a heading is not visible');
+  expect(await page.locator('#ping_interval').isVisible(), 'a setting is not visible');
   const wide = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );
