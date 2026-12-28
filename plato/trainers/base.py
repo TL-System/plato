@@ -86,7 +86,7 @@ class Trainer(ABC):
             model_path = Config().params["model_path"]
             components = (model_name, self.client_id, Config().params["run_id"])
             primary = checkpoint_name(*components, suffix=".safetensors")
-            filenames = [primary, primary + ".pkl"]
+            filenames = [primary, primary + ".pkl", primary + ".hf"]
             filenames.extend(
                 checkpoint_name(*components, suffix=suffix)
                 for suffix in (".acc", ".eval.pkl", ".train.pkl")

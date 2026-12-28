@@ -21,10 +21,16 @@ def test_disconnect_removes_only_owned_temporary_checkpoints(temp_config, tmp_pa
     Config().clients.shutdown_delay = 0
     client = BoundaryClient()
     client.client_id = 1
-    owned = ["1_2_0.25.safetensors", "1_2_0.25.safetensors.pkl", "1_3_1.5.pth"]
+    owned = [
+        "1_2_0.25.safetensors",
+        "1_2_0.25.safetensors.pkl",
+        "1_2_0.25.safetensors.hf",
+        "1_3_1.5.pth",
+    ]
     preserved = [
         "2_2_0.25.safetensors",
         "2_2_0.25.safetensors.pkl",
+        "2_2_0.25.safetensors.hf",
         "checkpoint_lenet5_2.safetensors",
         "current_round.pkl",
         "random_state_2.pkl",
