@@ -5,15 +5,22 @@ import {
   Scripts,
   useRouterState,
 } from '@tanstack/react-router';
+import type { SharedProps } from 'fumadocs-ui/contexts/search';
 import { RootProvider } from 'fumadocs-ui/provider/tanstack';
-import { lazy } from 'react';
+import { lazy, useState } from 'react';
 import { Header } from '@/components/header';
 import { SiteLink } from '@/components/link';
 import { getSiteData } from '@/lib/site-data';
 import appCss from '@/styles/app.css?url';
 
-// Loaded when somebody opens the search: it is a third of the code of the site.
-const SearchDialog = lazy(() => import('@/components/search'));
+const Search = lazy(() => import('@/components/search'));
+
+/** The code of the search is a third of the site. It loads when somebody opens it. */
+function SearchDialog(props: SharedProps) {
+  const [used, setUsed] = useState(false);
+  if (props.open && !used) setUsed(true);
+  return used ? <Search {...props} /> : null;
+}
 
 export const Route = createRootRoute({
   loader: () => getSiteData(),

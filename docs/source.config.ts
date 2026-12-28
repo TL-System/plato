@@ -1,3 +1,4 @@
+import { rehypeCodeDefaultOptions } from 'fumadocs-core/mdx-plugins';
 import { pageSchema } from 'fumadocs-core/source/schema';
 import { defineConfig, defineDocs } from 'fumadocs-mdx/config';
 import rehypeKatex from 'rehype-katex';
@@ -20,6 +21,11 @@ export const docs = defineDocs({
 
 export default defineConfig({
   mdxOptions: {
+    rehypeCodeOptions: {
+      ...rehypeCodeDefaultOptions,
+      // The default themes have comments and names below a contrast of 4.5.
+      themes: { light: 'github-light-default', dark: 'github-dark-default' },
+    },
     remarkPlugins: [remarkMath, remarkSettings, remarkDiagrams],
     // Formulas first: the code highlighter would take them for code.
     rehypePlugins: (plugins) => [[rehypeKatex, { strict: true, throwOnError: true }], ...plugins],

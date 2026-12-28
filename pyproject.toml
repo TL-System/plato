@@ -76,6 +76,9 @@ exclude = [
     ".venv-docs-bootstrap/**",
     "ci-artifacts/**",
     "docs/site/**",
+    "docs/.source/**",
+    "docs/dist/**",
+    "docs/node_modules/**",
 ]
 
 [tool.hatch.build.targets.wheel]

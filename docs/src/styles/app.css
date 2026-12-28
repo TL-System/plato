@@ -189,6 +189,19 @@ body {
   box-shadow: inset 0 -3px var(--ink3);
 }
 
+/* On a phone, the two bars of the documentation stay and this header scrolls away. */
+@media (max-width: 47.99rem) {
+  :root {
+    --fd-banner-height: 0px;
+  }
+  html {
+    scroll-padding-top: 0;
+  }
+  .site-header {
+    position: static;
+  }
+}
+
 /* The bars on a phone, without text shining through */
 #nd-subnav,
 [data-toc-popover] > header {
@@ -332,4 +345,9 @@ body {
   background: none;
   font-size: 0.8125rem;
   color: inherit;
+}
+
+/* The only field of the search has the cursor in it; a second mark is not needed. */
+[role='dialog'] input:focus-visible {
+  outline: none;
 }

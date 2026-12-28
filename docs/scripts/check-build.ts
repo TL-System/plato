@@ -30,7 +30,8 @@ const links: [page: string, path: string, hash: string][] = [];
 for (const page of pages) {
   const html = readFileSync(join(build, page), 'utf8');
   const own = new Set<string>();
-  if (/ hidden(="")? id="S:/.test(html)) problems.push(`${page}: a part needs JavaScript.`);
+  if (/ hidden(="")? id="S:|<!--\$[!?]-->/.test(html))
+    problems.push(`${page}: a part needs JavaScript.`);
   for (const node of elements(parse(html))) {
     const id = attr(node, 'id');
     if (id && own.has(id) && !node.namespaceURI.endsWith('svg'))
