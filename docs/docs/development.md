@@ -97,6 +97,9 @@ A `Sampler` is responsible for sampling a dataset for local training or testing 
 
 For non-i.i.d. distributions, an example sampler that is based on the Dirichlet distribution (with a configurable concentration bias) is provided. Samplers are passed as one of the parameters to a `Dataloader` instance.
 
+To get a new order in each round, `get()` must return a PyTorch sampler with a
+`generator`, such as `SubsetRandomSampler`.
+
 ### Models
 
 Plato directly uses models from PyTorch. The model registry (`models/registry.py`) returns a suitable model based on the model type and model name supplied from the configuration file.

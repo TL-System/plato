@@ -131,6 +131,12 @@ class Server:
     """The base class for federated learning servers."""
 
     def __init__(self, callbacks=None, client_selection_strategy=None):
+        clients = Config().clients
+        if not 1 <= clients.per_round <= clients.total_clients:
+            raise ValueError(
+                f"clients.per_round ({clients.per_round}) must be between 1 and "
+                f"clients.total_clients ({clients.total_clients})."
+            )
         self.sio = None
         self.client = None
         self.clients: dict[str, int] = {}

@@ -7,11 +7,13 @@ from __future__ import annotations
 
 import argparse
 import logging
+import multiprocessing
 import os
 import tomllib
 from pathlib import Path
 from typing import Any, Optional
 
+from plato.utils.known_settings import warn_about_misspelled_settings
 from plato.utils.retired_backends import raise_if_retired_config
 
 _CLI_ARG_NOT_SUPPLIED = object()
@@ -300,6 +302,12 @@ class Config:
                     "Please provide a configuration file using the '-c' option.\n"
                     f"{usage}"
                 )
+
+            # Client processes load the same file. Only the server warns. A spawned
+            # process imports this before parent_process() knows its parent.
+            main = multiprocessing.current_process().name == "MainProcess"
+            if args.id is None and main:
+                warn_about_misspelled_settings(config)
 
             if (
                 config.data.get("datasource") == "FEMNIST"

@@ -19,7 +19,7 @@ pruning_amount = 0.2
 # Share of the model at which a client stops pruning, from 0 to 1
 pruning_target = 0.5
 
-# Target accuracy of each client's personalized model
+# A client prunes only if its test accuracy is at least this high
 accuracy_threshold = 0.6
 outbound_processors = ["model_compress"]
 compute_comm_time = true
