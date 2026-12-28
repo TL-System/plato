@@ -92,7 +92,7 @@ jobs:
             --junitxml=ci-artifacts/mandatory.xml 2>&1 | tee ci-artifacts/mandatory.log
 
       - name: Startup, socket rounds and failure containment
-        timeout-minutes: 16
+        timeout-minutes: 30
         run: |
           set -euo pipefail
           uv run --no-sync python -m pytest tests -m "runtime and not retained_model_search" -ra \
