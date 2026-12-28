@@ -1,14 +1,22 @@
 """Every client takes part in the round after the regular ones."""
 
 import asyncio
+import csv
+import logging
 from collections import Counter, deque
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
+import torch
+from safetensors.torch import load_file
 
 from plato.config import Config
+from plato.servers.strategies.aggregation import FedAvgAggregationStrategy
+from plato.trainers.composable import ComposableTrainer
+from tests.integration.utils import build_minimal_config, configure_environment
 from tests.servers.test_runtime_review_regressions import _complete, _report
 
 EVERYONE = list(range(1, 11))
@@ -323,3 +331,88 @@ def test_wait_ends_when_a_busy_device_leaves(temp_config):
         assert len(run.aggregated) == 3
 
     asyncio.run(scenario())
+
+
+class OneStepPerRound(FedAvgAggregationStrategy):
+    """A strategy with its own update rule, which must not run in the final round."""
+
+    async def aggregate_deltas(self, updates, deltas_received, context):
+        average = await super().aggregate_deltas(updates, deltas_received, context)
+        return {name: 0.5 * delta for name, delta in average.items()}
+
+
+@pytest.mark.parametrize("strategy", [None, OneStepPerRound])
+@pytest.mark.parametrize("server_test,client_test", [(0, 1), (1, 1), (1, 0)])
+def test_final_round_measures_clients_and_keeps_the_global_model(
+    tmp_path, monkeypatch, caplog, strategy, server_test, client_test
+):
+    from plato.servers import fedavg_personalized
+
+    caplog.set_level(logging.INFO)
+    config = build_minimal_config(rounds=2, clients_per_round=2)
+    config["server"]["do_test"] = bool(server_test)
+    config["clients"]["do_test"] = bool(client_test)
+    config["results"] = {"types": "round, accuracy, accuracy_std"}
+    with configure_environment(config, runtime_root=tmp_path):
+        server: Any = fedavg_personalized.Server(
+            model=lambda: torch.nn.Linear(2, 1),
+            trainer=ComposableTrainer,
+            datasource=lambda: SimpleNamespace(get_test_set=lambda: None),
+            aggregation_strategy=strategy and strategy(),
+        )
+        server.configure()
+        server._close = AsyncMock()
+        start = {k: v.clone() for k, v in server.trainer.model.state_dict().items()}
+        monkeypatch.setattr(server.trainer, "test", lambda *_: 0.75)
+        events = []
+        monkeypatch.setattr(server, "weights_received", lambda w: events.append(w) or w)
+        monkeypatch.setattr(server, "weights_aggregated", events.append)
+
+        async def scenario():
+            for server.current_round in (1, 2):
+                # No connected client: this starts a round without assignments.
+                await server._select_clients()
+                model = server.algorithm.extract_weights()
+                server.updates = [
+                    SimpleNamespace(
+                        client_id=client_id,
+                        payload={k: v + client_id for k, v in model.items()},
+                        report=SimpleNamespace(
+                            num_samples=1,
+                            accuracy=accuracy,
+                            processing_time=0,
+                            comm_time=0,
+                            training_time=0,
+                        ),
+                        staleness=0,
+                    )
+                    for client_id, accuracy in ((1, 0.2), (2, 0.6))
+                ]
+                await server._process_reports()
+                await server.wrap_up()
+
+        asyncio.run(scenario())
+        server._close.assert_awaited_once()
+        assert len(events) == 4
+        root = Path(Config.params["checkpoint_path"])
+        regular, final = (
+            load_file(root / f"checkpoint_lenet5_{number}.safetensors")
+            for number in (2, 3)
+        )
+        shift = 1.5 if strategy is None else 0.75
+        kept = server.trainer.model.state_dict()
+        for name, value in start.items():
+            torch.testing.assert_close(regular[name], value + shift)
+            assert torch.equal(final[name], regular[name])
+            assert torch.equal(kept[name], regular[name])
+
+        (path,) = Path(Config.params["result_path"]).glob("*.csv")
+        rows = list(csv.DictReader(path.open()))
+        assert [row["round"] for row in rows] == ["2", "3"]
+        # The final row is about the clients, also if the server tests its model.
+        expected = (0.4, 0.2) if client_test else (float("nan"), float("nan"))
+        actual = [float(rows[1][key]) for key in ("accuracy", "accuracy_std")]
+        assert actual == pytest.approx(expected, nan_ok=True)
+        if server_test:
+            assert float(rows[0]["accuracy"]) == 0.75
+        assert ("still the global model of round 2" in caplog.text) == bool(server_test)

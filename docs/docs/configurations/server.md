@@ -7,7 +7,7 @@
     - `fedavg_he` aggregates encrypted model updates with the public CKKS context. Set `server.do_test = false`, `clients.do_test = true` and enable the client processors `model_decrypt` (inbound) and `model_encrypt` (outbound). Follow the [key setup instructions](../examples/algorithms/2. Homomorphic Encryption.md) before starting.
     - `diloco` a Federated Averaging server that treats the clients' average change as a gradient for an outer optimizer. See the `diloco` settings below.
     - `split_learning` trains the server layers on one client's features at a time. Set `clients.per_round = 1`. Each client sends its activations and labels to the server. When the client sends weights, the server uses `update_weights_before_cut` to merge all parameters and buffers through the cut layer, tests the assembled model and advances to the next client.
-    - `fedavg_personalized` a personalized federated learning server that starts from a number of regular rounds of federated learning. In these regular rounds, only a subset of the total clients can be selected to perform the local update (the ratio of which is a configuration setting). After all regular rounds are completed, it starts one final round of personalization, where every client performs local training using its local dataset. An asynchronous run also waits for every client in this round. Before the round starts, it waits until no client is busy with a regular round. There is no time limit, but a client whose worker or device disconnects is no longer waited for. With the default `general.debug = true`, a lost local worker stops the run instead, as in every round. Updates from regular rounds that have not been aggregated by then are dropped, so the final average holds only personalized updates.
+    - `fedavg_personalized` a personalized federated learning server that starts from a number of regular rounds of federated learning. In these regular rounds, only a subset of the total clients can be selected to perform the local update (the ratio of which is a configuration setting). After all regular rounds are completed, it starts one final round of personalization, where every client performs local training using its local dataset. This round does not change the global model: the final model is the one of the last regular round. An asynchronous run also waits for every client in this round. Before the round starts, it waits until no client is busy with a regular round. There is no time limit, but a client whose worker or device disconnects is no longer waited for. With the default `general.debug = true`, a lost local worker stops the run instead, as in every round. Updates from regular rounds that have not been aggregated by then are dropped.
     - `pfedgraph` a personalized federated learning server that aggregates models using an inferred collaboration graph and sends per-client aggregated weights.
 
 !!! example "address"
@@ -121,6 +121,10 @@
     Whether the server tests the global model and computes the global accuracy or perplexity.
 
     Default value: `true`. In cross-silo training, the default is `false` on the central server. Set `edge_do_test = true` to let each edge server test its model.
+
+    The final round of the `fedavg_personalized` server does not change the global model.
+    The server still tests and logs it, but `accuracy` in the results file is then the
+    average of the personalized clients. It is `nan` if `clients.do_test` is `false`.
 
     !!! note "Structured evaluators"
         The optional `[evaluation]` section runs as part of this server-side test flow. If you want Lighteval metrics, keep `server.do_test = true`.
