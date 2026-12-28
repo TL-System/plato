@@ -443,6 +443,8 @@ class ComposableClient:
     async def handle_server_payload(self, server_payload: Any) -> None:
         """Process a fully received server payload."""
         self._sync_context_from_owner()
+        # An urgent request must never find a model from an earlier training.
+        self.owner._clear_checkpoint_files()
         await self.payload_strategy.handle_server_payload(
             self.context,
             server_payload,

@@ -459,6 +459,8 @@ class DefaultReportingStrategy(ReportingStrategy):
             final_report = customizer(report)
 
         context.latest_report = final_report
+        # One simulated worker trains many clients before an urgent request.
+        context.state.setdefault("reports", {})[context.client_id] = final_report
         return final_report
 
     async def obtain_model_at_time(
@@ -470,14 +472,15 @@ class DefaultReportingStrategy(ReportingStrategy):
         model = context.trainer.obtain_model_at_time(client_id, requested_time)
         weights = context.algorithm.extract_weights(model)
 
-        if context.latest_report is None:
-            raise RuntimeError("Latest report is not available for async update.")
+        report = context.state.get("reports", {}).get(client_id)
+        if report is None:
+            raise RuntimeError(f"Client {client_id} has no report to update.")
 
-        context.latest_report.comm_time = time.time()
-        context.latest_report.client_id = client_id
-        context.latest_report.update_response = True
+        report.comm_time = time.time()
+        report.client_id = client_id
+        report.update_response = True
 
-        return context.latest_report, weights
+        return report, weights
 
 
 class DefaultCommunicationStrategy(CommunicationStrategy):

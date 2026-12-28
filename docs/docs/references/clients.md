@@ -99,6 +99,8 @@ them in place (see `ComposableClient._sync_owner_from_context` for reference).
 - **`ReportingStrategy`** finalises metadata. Override `build_report` to enrich
   the report before it leaves the client, or customise
   `obtain_model_at_time` to serve asynchronous updates.
+  Call `super().build_report()` so that an urgent answer can send the report of
+  the requested client again.
 
 - **`CommunicationStrategy`** handles transport. The default emits Socket.IO
   events and optionally uploads to S3, but you can substitute a strategy for

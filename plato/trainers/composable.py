@@ -1074,13 +1074,8 @@ class ComposableTrainer(base.Trainer):
         if not snapshots:
             raise ValueError(f"[Client #{client_id}] Cannot find a saved epoch.")
 
-        # The server cannot know when an epoch ends, so it may ask too early. Files
-        # from the client's earlier selections remain, so take the newest one.
-        first = min(epoch for _, epoch, _ in snapshots)
-        return max(
-            (filename for _, epoch, filename in snapshots if epoch == first),
-            key=lambda filename: os.path.getmtime(checkpoint_path(root, filename)),
-        )
+        # The server cannot know when an epoch ends, so it may ask too early.
+        return min(snapshots)[2]
 
     def obtain_model_at_time(self, client_id, requested_time):
         """
