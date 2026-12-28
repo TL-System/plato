@@ -56,9 +56,9 @@ Whether Torchvision may download the data set.
 
 </Setting>
 
-<Setting name="download_url" type="address" default="a built-in address">
+<Setting name="download_url" type="address" default="none">
 
-Another address for the archive of `CINIC10` or `TinyImageNet`.
+Another address for the archive of `CINIC10` or `TinyImageNet`. Without it, Plato uses a built-in address.
 
 </Setting>
 
@@ -161,9 +161,9 @@ For `mixed`, where it is required: the clients with their own label mix. Text su
 
 The sampler `orthogonal` gives the clients of each edge server their own classes. The clients of a silo are consecutive: with two silos and five clients, clients 1 to 3 belong to the first silo and clients 4 and 5 to the second.
 
-<Setting name="institution_class_ids" type="text" default="the classes in equal parts">
+<Setting name="institution_class_ids" type="text" default="none">
 
-The classes of each silo, counted from 0. A semicolon separates silos: with `"0, 1; 2, 3"`, the first silo has the classes 0 and 1 and the second has 2 and 3.
+The classes of each silo, counted from 0. A semicolon separates silos: with `"0, 1; 2, 3"`, the first silo has the classes 0 and 1 and the second has 2 and 3. Without it, the classes are divided equally.
 
 </Setting>
 
@@ -312,21 +312,21 @@ The name of the argument that chooses the part of the data set.
 
 </Setting>
 
-<Setting name="train_split" type="text or true/false" default="the training part">
+<Setting name="train_split" type="text or true/false" default="none">
 
-The value of this argument for the training data. If the argument is true or false, `"train"` and `"test"` are also understood. For text from Hugging Face, this is the [name of the split](#text-from-hugging-face), and the default is `train`.
+The value of this argument for the training data. If the argument is true or false, `"train"` and `"test"` are also understood. Without it, Plato chooses the training part. For text from Hugging Face, this is the [name of the split](#text-from-hugging-face), and the default is `train`.
 
 </Setting>
 
-<Setting name="test_split" type="text or true/false" default="the test part">
+<Setting name="test_split" type="text or true/false" default="none">
 
-The value for the test data.
+The value for the test data. Without it, Plato chooses the test part.
 
 </Setting>
 
 <Setting name="unlabeled_split" type="text" default="none">
 
-The value for unlabeled data.
+The value for unlabeled data. For `STL10`, Plato chooses `unlabeled`.
 
 </Setting>
 
@@ -352,9 +352,9 @@ The number of samples to leave out at the beginning.
 
 </Setting>
 
-<Setting name="size" type="integer" default="all that remain">
+<Setting name="size" type="integer" default="none">
 
-The number of samples to keep.
+The number of samples to keep. Without it, all remaining samples are kept.
 
 </Setting>
 
@@ -515,7 +515,7 @@ To find the answers, Plato checks that the text up to each answer is also the be
 
 </Setting>
 
-<Setting name="max_seq_length" type="number of tokens" default="the limit of the tokenizer, at most 1024">
+<Setting name="max_seq_length" type="number of tokens" default="the limit of the tokenizer, at most `1024`">
 
 For `chat_sft`: the longest sample. From a longer conversation, the last tokens are kept.
 

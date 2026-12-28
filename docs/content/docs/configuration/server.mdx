@@ -20,16 +20,16 @@ random_seed = 1
 
 The kind of server, which decides how the updates of the clients become the next global model.
 
-| Value | Server | Needs |
-| --- | --- | --- |
-| `fedavg` | Averages the updates, weighted by the number of samples. `fedavg_lora` is another name for it. | |
-| `fedavg_personalized` | Runs the regular rounds, then one personal round. | See below. |
-| `fedavg_cross_silo` | Works with edge servers instead of clients. | [`algorithm.cross_silo`](/configuration/algorithm#cross_silo) and `algorithm.type = "fedavg"` |
-| `diloco` | Uses the average change as a gradient for a second optimizer. | [`trainer.local_steps_per_round`](/configuration/trainer#local_steps_per_round), all clients in every round, synchronous mode. See [DiLoCo](/methods/server-aggregation#diloco). |
-| `fedavg_he` | Averages encrypted updates. | `server.do_test = false`, `clients.do_test = true` and the processors for encryption. See [Homomorphic encryption](/methods/homomorphic-encryption/). |
-| `split_learning` | Trains the last layers of a model on the features of one client at a time. | `clients.per_round = 1`. See [Split learning](/methods/split-learning/). |
-| `pfedgraph` | Sends each client its own average, based on which clients are similar. | See [pFedGraph](/methods/personalized#pfedgraph). |
-| `fedavg_gan` | Averages the two networks of a generative adversarial network. | See [`network_to_sync`](#network_to_sync). |
+| Value | Server |
+| --- | --- |
+| `fedavg` | Averages the updates, weighted by the number of samples. `fedavg_lora` is another name for it. |
+| `fedavg_personalized` | Runs the regular rounds, then one personal round. See below. |
+| `fedavg_cross_silo` | Works with edge servers instead of clients. It needs [`algorithm.cross_silo`](/configuration/algorithm#cross_silo) and `algorithm.type = "fedavg"`. |
+| `diloco` | Uses the average change as a gradient for a second optimizer. It needs [`trainer.local_steps_per_round`](/configuration/trainer#local_steps_per_round), all clients in every round and synchronous mode. See [DiLoCo](/methods/server-aggregation#diloco). |
+| `fedavg_he` | Averages encrypted updates. It needs `server.do_test = false`, `clients.do_test = true` and the processors for encryption. See [Homomorphic encryption](/methods/homomorphic-encryption/). |
+| `split_learning` | Trains the last layers of a model on the features of one client at a time. It needs `clients.per_round = 1`. See [Split learning](/methods/split-learning/). |
+| `pfedgraph` | Sends each client its own average, based on which clients are similar. See [pFedGraph](/methods/personalized#pfedgraph). |
+| `fedavg_gan` | Averages the two networks of a generative adversarial network. See [`network_to_sync`](#network_to_sync). |
 
 **The personal round.** After [`trainer.rounds`](/configuration/trainer#rounds) regular rounds, the server `fedavg_personalized` selects every client once more, and each trains on its own data. This round does not change the global model.
 
@@ -264,7 +264,7 @@ The largest size of one model or update on its way over the network. The default
 
 </Setting>
 
-<Setting name="max_buffered_bytes" type="number of bytes" default="at least 1 GiB, and enough for all updates of a round">
+<Setting name="max_buffered_bytes" type="number of bytes" default="enough for all updates of a round, at least `1073741824`">
 
 The memory for updates that wait for aggregation. By default it is the number of updates in a round times (`max_payload_bytes` + `max_report_bytes`), and at least 1 GiB. The number of updates is `clients.per_round`, a silo's share of it on an edge server, `algorithm.total_silos` on a central server, and `clients.total_clients` in the personal round.
 
