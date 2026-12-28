@@ -34,8 +34,12 @@
         stays private under both names. For example, `["wte"]` also covers
         `lm_head.weight` in GPT-2.
 
-    !!! example "participating_clients_ratio"
-        A float to show the proportion of clients participating in the federated training process. It is under `personalization`, which is a sub-config path that contains other personalized training parameters.
+    !!! example "participating_client_ratio"
+        The share of all clients, from 0 to 1, that the personalized server can
+        select in regular rounds. In a simulation, these are the clients with the
+        lowest numbers. It never keeps fewer than `clients.per_round`. In the
+        final personalization round, it can select any client. Set this under
+        `[algorithm.personalization]`.
 
         Default value: `1.0`
 
