@@ -298,10 +298,13 @@ class Server(base.Server):
         if not getattr(clients, "do_test", False):
             updates = []
         elif interval := getattr(clients, "test_interval", None):
+            # The same rule as in the client's training strategy.
+            cross_silo = getattr(Config().algorithm, "cross_silo", False)
             updates = [
                 update
                 for update in updates
-                if (self.current_round - update.staleness) % interval == 0
+                if (trained := self.current_round - update.staleness) % interval == 0
+                or (trained > Config().trainer.rounds and not cross_silo)
             ]
         return self.get_accuracy_mean_std(updates)
 

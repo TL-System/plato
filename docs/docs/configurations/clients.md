@@ -31,7 +31,8 @@
 !!! example "test_interval"
     With `do_test = true`, test every specified number of rounds. By default
     clients test every round when testing is enabled. A skipped or disabled test
-    reports `NaN` and cannot satisfy a target accuracy or perplexity.
+    reports `NaN` and cannot satisfy a target accuracy or perplexity. The final round
+    of the `fedavg_personalized` server is always tested.
 
 !!! example "enable_reconnect"
     Retry after a lost connection. A reconnected device announces its ID again.
