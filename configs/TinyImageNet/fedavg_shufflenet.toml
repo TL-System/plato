@@ -62,6 +62,9 @@ type = "fedavg"
 
 [parameters]
 
+[parameters.model]
+num_classes = 200
+
 [parameters.optimizer]
 lr = 0.001
 momentum = 0.9
