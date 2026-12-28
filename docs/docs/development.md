@@ -73,7 +73,7 @@ These parameters include parameters specific to:
 - Server configuration
 - Cross-silo training parameters
 
-Either a command-line argument (`-c` or `--config`) or an environment variable `config_file` can be used to specify the location of the configuration file.
+Either a command-line argument (`-c` or `--config`) or an environment variable `config_file` can be used to specify the location of the configuration file. If both are given, the environment variable is used.
 
 Use `Config()` anywhere in the framework to access these configuration parameters.
 
@@ -85,9 +85,9 @@ This framework breaks commonly shared components in a federated learning trainin
 
 ### Data Sources
 
-A `Datasource` instance is used to obtain the dataset, labels, and any data augmentation. For example, the `DataLoader` class in `torch.utils.data` can be used to load the MNIST dataset; `Datasets` classes in the `HuggingFace` framework can also be used as a data source to load datasets.
+A `DataSource` instance is used to obtain the dataset, labels, and any data augmentation. For example, the `DataLoader` class in `torch.utils.data` can be used to load the MNIST dataset; `Datasets` classes in the `HuggingFace` framework can also be used as a data source to load datasets.
 
-A data source must subclass the `Datasource` abstract base classes in `datasources/base.py`. This class may use third-party frameworks to load datasets, and may add additional functionality to support build-in transformations.
+A data source must subclass the abstract base class `DataSource` in `datasources/base.py`. This class may use third-party frameworks to load datasets, and may add additional functionality to support build-in transformations.
 
 The external interface of this module is contained in `datasources/registry.py`. The registry contains a list of provided datasources in the framework, so that they can be discovered and loaded. Its most important function is `get()`, which returns a `DataSource` instance.
 
@@ -192,7 +192,7 @@ from plato.clients.strategies import (
     DefaultTrainingStrategy,
 )
 from plato.servers import fedavg
-from plato.servers.strategies.aggregation import FedNovaAggregationStrategy
+from plato.servers.strategies.aggregation import FedAvgAggregationStrategy
 from plato.trainers.composable import ComposableTrainer
 from plato.trainers.strategies.training_step import GradientClippingStepStrategy
 
@@ -220,13 +220,19 @@ trainer_factory = partial(
     training_step_strategy=GradientClippingStepStrategy(max_norm=1.0),
 )
 
-client = CustomClient(trainer_factory=trainer_factory)
-server = fedavg.Server(
-    aggregation_strategy=FedNovaAggregationStrategy(),
-)
 
-server.run(client)
+def main():
+    client = CustomClient(trainer_factory=trainer_factory)
+    server = fedavg.Server(aggregation_strategy=FedAvgAggregationStrategy())
+    server.run(client)
+
+
+if __name__ == "__main__":
+    main()
 ```
+
+Keep the last two lines. Plato starts client processes that import this file, and
+without the check they stop with an error.
 
 The example above:
 
@@ -234,8 +240,12 @@ The example above:
   time a client is instantiated,
 - subclasses the simple client to swap only the payload strategy while leaving
   the remaining defaults untouched, and
-- swaps the server aggregation logic for FedNova without touching the server
+- passes the server its aggregation strategy without touching the server
   subclass itself.
+
+A strategy can need more than the default client reports. For example,
+`FedNovaAggregationStrategy` needs a client that reports `epochs`, as in
+`examples/server_aggregation/fednova`.
 
 For custom aggregation, subclass `FedAvgAggregationStrategy` and pass it to
 `fedavg.Server(aggregation_strategy=...)`. Implement `aggregate_deltas()` to

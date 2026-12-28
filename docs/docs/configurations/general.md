@@ -1,5 +1,5 @@
 !!! example "base_path"
-    The path prefix for datasets, models, checkpoints, and results.
+    The path prefix for datasets, models, checkpoints, and results. The settings `data_path`, `model_path`, `checkpoint_path` and `result_path` are relative to it. The command-line argument `-b` takes precedence.
 
     Default value: `./runtime`
 

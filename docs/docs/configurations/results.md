@@ -12,9 +12,8 @@
     - `round_time`
     - `comm_overhead`
     - `train_loss`
-    - `local_epoch_num`
-    - `edge_agg_num`
     - `evaluation_primary_value`
+    - Cross-silo runs only: `global_round`, `average_accuracy`, `edge_agg_num`, `local_epoch_num`
 
     !!! note "Note"
         Use commas to separate them. The default is `round, accuracy, elapsed_time`.
@@ -36,7 +35,7 @@
         When `[evaluation]` is configured, Plato automatically appends any new `evaluation_*` columns that appear at runtime. You do **not** need to predeclare every Lighteval task metric in `results.types`, although predeclaring the summary columns can keep the CSV order stable.
 
 !!! example "result_path"
-    The path to the result `.csv` files.
+    The path to the result `.csv` files. Each file is named after the server's process ID, such as `12345.csv` or `12345_accuracy.csv`. The ID is in the log.
 
     Default value: `<base_path>/results/`, where `<base_path>` is specified in the `general` section.
 

@@ -1,12 +1,11 @@
 !!! example "type"
     The type of the server.
 
-    - `fedavg` a Federated Averaging (FedAvg) server.
+    - `fedavg` a Federated Averaging (FedAvg) server. `fedavg_lora` is another name for it.
     - `fedavg_cross_silo` a Federated Averaging server that handles cross-silo federated learning by interacting with edge servers rather than with clients directly. When this server is used, `algorithm.type` must be `fedavg`.
-    - `fedavg_gan` a Federated Averaging server that handles Generative Adversarial Networks (GANs).
+    - `fedavg_gan` a Federated Averaging server that handles Generative Adversarial Networks (GANs). See `network_to_sync` below.
     - `fedavg_he` aggregates encrypted model updates with the public CKKS context. Set `server.do_test = false`, `clients.do_test = true` and enable the client processors `model_decrypt` (inbound) and `model_encrypt` (outbound). Follow the [key setup instructions](../examples/algorithms/2. Homomorphic Encryption.md) before starting.
     - `diloco` a Federated Averaging server that treats the clients' average change as a gradient for an outer optimizer. See the `diloco` settings below.
-    - `fedavg_personalized` a Federated Averaging server that supports all-purpose personalized federated learning by controlling when and which group of clients are to perform local personalization.
     - `split_learning` trains the server layers on one client's features at a time. Set `clients.per_round = 1`. Each client sends its activations and labels to the server. When the client sends weights, the server uses `update_weights_before_cut` to merge all parameters and buffers through the cut layer, tests the assembled model and advances to the next client.
     - `fedavg_personalized` a personalized federated learning server that starts from a number of regular rounds of federated learning. In these regular rounds, only a subset of the total clients can be selected to perform the local update (the ratio of which is a configuration setting). After all regular rounds are completed, it starts one final round of personalization, where every client performs local training using its local dataset. An asynchronous run also waits for every client in this round. Before the round starts, it waits until no client is busy with a regular round. There is no time limit, but a client whose worker or device disconnects is no longer waited for. With the default `general.debug = true`, a lost local worker stops the run instead, as in every round. Updates from regular rounds that have not been aggregated by then are dropped, so the final average holds only personalized updates.
     - `pfedgraph` a personalized federated learning server that aggregates models using an inferred collaboration graph and sends per-client aggregated weights.
@@ -40,13 +39,15 @@
     Default value: `60`
 
 !!! example "s3_endpoint_url"
-    The endpoint URL for an S3-compatible storage service, used for transferring payloads between clients and servers.
+    The endpoint URL for an S3-compatible storage service, used for transferring payloads between clients and servers. It is used when payloads go over the network: with `clients.comm_simulation = false` or `server.disable_clients = true`.
 
 !!! example "s3_bucket"
-    The bucket name for an S3-compatible storage service, used for transferring payloads between clients and servers.
+    The bucket for these payloads, such as `my-bucket` or `s3://my-bucket/folder`. It is required with `s3_endpoint_url`, and Plato creates it if it does not exist.
+
+    Plato uses the login in `~/.aws/credentials`. You can set `access_key` and `secret_key` instead, but do not commit them.
 
 !!! example "random_seed"
-    The random seed used for selecting clients (and sampling the test dataset on the server, if needed) so that experiments are reproducible.
+    The random seed for selecting clients. The samples that `data.testset_size` picks follow `data.random_seed`.
 
 !!! example "ping_interval"
     The time interval in seconds at which the server pings the client.
@@ -119,7 +120,7 @@
 !!! example "do_test"
     Whether the server tests the global model and computes the global accuracy or perplexity.
 
-    Default value: `true`
+    Default value: `true`. In cross-silo training, the default is `false` on the central server. Set `edge_do_test = true` to let each edge server test its model.
 
     !!! note "Structured evaluators"
         The optional `[evaluation]` section runs as part of this server-side test flow. If you want Lighteval metrics, keep `server.do_test = true`.
@@ -168,8 +169,8 @@
     A list of processors to apply on the payload before sending it out to the clients. Multiple processors are permitted.
 
     - `model_quantize_qsgd` Quantize model parameters with QSGD. The clients need the inbound processor `model_dequantize_qsgd`.
-    - `unstructured_pruning` Apply unstructured pruning only to weights in the payload. Omitted layers stay out of the payload. If the payload has no weights of `Conv2d` or `Linear` layers, nothing is pruned and a warning is logged. Follow with `model_compress` to reduce communication overhead.
-    - `structured_pruning` Apply structured pruning only to weights in the payload. Omitted layers stay out of the payload. If the payload has no weights of `Conv2d` or `Linear` layers, nothing is pruned and a warning is logged. Follow with `model_compress` to reduce communication overhead.
+    - `unstructured_pruning` Set the 20% smallest weights in the payload to zero, over all its layers together. The share cannot be set in the configuration file. Omitted layers stay out of the payload. If the payload has no weights of `Conv2d` or `Linear` layers, nothing is pruned and a warning is logged. Follow with `model_compress` to reduce communication overhead.
+    - `structured_pruning` Set the 20% smallest columns of each `Conv2d` and `Linear` weight in the payload to zero. The share cannot be set in the configuration file. Omitted layers stay out of the payload. If the payload has no weights of `Conv2d` or `Linear` layers, nothing is pruned and a warning is logged. Follow with `model_compress` to reduce communication overhead.
     - `model_compress` Compress model parameters with `Zstandard` compression algorithm. Must be placed as the last processor if applied.
 
 !!! example "inbound_processors"
@@ -185,12 +186,12 @@
     Default value: `64`
 
 !!! example "downlink_bandwidth"
-    The server's estimated downlink capacity (server to clients or central server to edge servers in cross-silo training) in Mbps, used for computing the transmission time (see `compute_comm_time` in the `clients` section).
+    The server's estimated downlink capacity (server to clients, or central server to edge servers in cross-silo training) in Mbps, shared by the clients of a round. It is used for computing the transmission time (see `compute_comm_time` in the `clients` section).
 
     Default value: `100`
 
 !!! example "uplink_bandwidth"
-    The server's estimated uplink capacity (server to clients or central server to edge servers in cross-silo training) in Mbps, used for computing the transmission time (see `compute_comm_time` in the `clients` section).
+    The server's estimated uplink capacity (clients to server, or edge servers to central server in cross-silo training) in Mbps, shared by the clients of a round. In asynchronous mode, `minimum_clients_aggregated` clients (or `minimum_edges_aggregated` edge servers) share it. It is used for computing the transmission time (see `compute_comm_time` in the `clients` section).
 
     Default value: `100`
 
@@ -200,16 +201,26 @@
     Default value: same as `downlink_bandwidth`
 
 !!! example "edge_uplink_bandwidth"
-    The edge server's estimated uplink capacity (an edge server to its clients) in Mbps, used for computing the transmission time (see `compute_comm_time` in the `clients` section).
+    The edge server's estimated uplink capacity (clients to their edge server) in Mbps, used for computing the transmission time (see `compute_comm_time` in the `clients` section).
 
     Default value: same as `uplink_bandwidth`
 
-!!! example "do_personalization_interval"
-    The round interval for a server commanding when to perform personalization.
+!!! example "request_update"
+    In asynchronous mode with `simulate_wall_time = true`, ask clients that are further behind than `staleness_bound` for their current model instead of waiting for them to finish. In other runs, the server sends no such requests, but clients still save their model after every epoch, so leave this setting out.
 
-    Default value: `0`, meaning that no personalization will be performed.
+    Default value: `false`
 
-!!! example "do_personalization_group"
-    The group of clients that is required by the server to perform personalization. There are three options, including "total", "participant", and "nonparticipant".
+!!! example "network_to_sync"
+    With `type = "fedavg_gan"`, the networks that the server sends to the clients: `both`, `generator`, `discriminator` or `none`.
 
-    Default value: `participant`, meaning the clients participating in training will be used to perform personalization.
+    Default value: `both`
+
+!!! example "payload_timeout"
+    The time in seconds in which the transfer of one model must finish.
+
+    Default value: `120`
+
+!!! example "use_https"
+    Whether clients connect to the server with HTTPS. Set it to `true` for devices that reach the server through an HTTPS proxy, as in the [deployment guide](../deployment.md).
+
+    Default value: `false`

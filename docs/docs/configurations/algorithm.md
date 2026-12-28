@@ -4,6 +4,9 @@
     The input should be:
 
     - `fedavg` the federated averaging algorithm
+    - `fedavg_lora` federated averaging of LoRA adapters only. It requires [`[parameters.lora]`](parameters.md).
+    - `fedavg_gan` federated averaging for Generative Adversarial Networks (GANs)
+    - `mlx_fedavg` federated averaging for the [native MLX](../mlx.md) trainer
     - `split_learning` the Split Learning algorithm
     - `fedavg_personalized` the personalized federated learning algorithm
     - `pfedgraph` the Personalized Federated Learning with Inferred Collaboration Graphs algorithm

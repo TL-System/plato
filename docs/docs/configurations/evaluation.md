@@ -1,17 +1,20 @@
 # Evaluation
 
-Plato supports an optional `[evaluation]` section for **structured server-side evaluation**. This runs **after** the trainer's regular test metric (for example accuracy or perplexity) and records named benchmark metrics under the `evaluation_` prefix in the runtime CSV.
+Plato supports an optional `[evaluation]` section for **structured evaluation**. This runs **after** the trainer's regular test metric (for example accuracy or perplexity) and records named benchmark metrics under the `evaluation_` prefix in the runtime CSV.
 
 Use this section when you want benchmark-style outputs such as IFEval, ARC, HellaSwag, or PIQA instead of only a single scalar test metric.
 
 ## When evaluation runs
 
-Structured evaluation is triggered from the trainer's test flow, so it depends on server-side testing being enabled:
+Structured evaluation is triggered from the trainer's test flow, so server-side evaluation needs server-side testing:
 
 ```toml
 [server]
 do_test = true
 ```
+
+The evaluator also runs in each client that tests its model. Set
+`clients.do_test = false` to evaluate only on the server.
 
 If `[evaluation]` is omitted, Plato only records the trainer's normal scalar metric.
 

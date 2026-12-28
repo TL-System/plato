@@ -34,3 +34,9 @@
 
 !!! example "loss_criterion"
     All the parameter settings that need to be passed as keyword parameters when initializing the loss criterion, such as `size_average`. The set of parameters permitted or needed depends on the loss criterion.
+
+!!! example "lora"
+    The arguments of PEFT's `LoraConfig`, such as `r` and `lora_alpha`. The algorithm `fedavg_lora` requires this section.
+
+!!! example "huggingface_token"
+    An access token for gated Hugging Face models, set directly under `[parameters]`. Do not commit a configuration file that contains it.

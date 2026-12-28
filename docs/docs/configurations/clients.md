@@ -71,9 +71,9 @@
         Default value: `60`
 
     !!! example "simulation_distribution"
-        Parameters for simulating client heterogeneity in training speed. It has an embedded parameter `distribution`, which can be set to `normal` for the normal distribution, `zipf` for the Zipf distribution (which is discrete), or `pareto` for the Pareto distribution (which is continuous).
+        Parameters for simulating client heterogeneity in training speed. It has an embedded parameter `distribution`, which can be set to `normal` for the normal distribution, `zipf` for the Zipf distribution (which is discrete), `pareto` for the Pareto distribution (which is continuous), or `uniform` for the uniform distribution.
 
-        For the normal distribution, we can specify `mean` for its mean value and `sd` for its standard deviation; for the Zipf distribution, we can specify `s`; and for the Pareto distribution, we can specify `alpha` to adjust how heavy-tailed it is. Here is an example:
+        For the normal distribution, we can specify `mean` for its mean value and `sd` for its standard deviation; for the Zipf distribution, we can specify `s`; and for the Pareto distribution, we can specify `alpha` to adjust how heavy-tailed it is. `uniform` takes `low` (default `0`) and `high` (default `max_sleep_time`). Without this section, Plato uses `pareto` with `alpha = 1`. Here is an example:
 
         ```toml
         speed_simulation = true
@@ -91,7 +91,9 @@
     Simulating the sleep times — rather than letting clients go to sleep and measure the actual local training times including the sleep times — will be helpful to increase the speed of running the experiments, and to improve reproducibility, since every time the experiments run, the average training time will remain the same, and specified using the `avg_training_time` setting below.
 
     !!! example "avg_training_time"
-        If we are simulating client training times, what is the average training time? When we are simulating the sleep times rather than letting clients go to sleep, we will not be able to use the measured wall-clock time for local training. As a result, we need to specify this value in lieu of the measured training time.
+        The average training time in seconds **per epoch**. It is required with `sleep_simulation = true`. A client reports this time plus its sleep time, multiplied by `trainer.epochs`.
+
+        When we are simulating the sleep times rather than letting clients go to sleep, we will not be able to use the measured wall-clock time for local training. As a result, we need to specify this value in lieu of the measured training time.
 
 !!! example "outbound_processors"
     A list of processors for the client to apply on the payload before sending it out to the server. Multiple processors are permitted.
@@ -99,8 +101,8 @@
     - `model_deepcopy` Return a deepcopy of the state_dict to prevent changing internal parameters of the model within clients.
     - `model_quantize` Quantize model parameters.
     - `model_quantize_qsgd` Quantize model parameters with QSGD, to 4 or 8 bits per value. See `quantization_level` below. The server needs the inbound processor `model_dequantize_qsgd`.
-    - `unstructured_pruning` Apply unstructured pruning only to weights in the payload. Omitted layers stay out of the payload. If the payload has no weights of `Conv2d` or `Linear` layers, nothing is pruned and a warning is logged. Follow with `model_compress` to reduce communication overhead.
-    - `structured_pruning` Apply structured pruning only to weights in the payload. Omitted layers stay out of the payload. If the payload has no weights of `Conv2d` or `Linear` layers, nothing is pruned and a warning is logged. Follow with `model_compress` to reduce communication overhead.
+    - `unstructured_pruning` Set the 20% smallest weights in the payload to zero, over all its layers together. The share cannot be set in the configuration file. Omitted layers stay out of the payload. If the payload has no weights of `Conv2d` or `Linear` layers, nothing is pruned and a warning is logged. Follow with `model_compress` to reduce communication overhead.
+    - `structured_pruning` Set the 20% smallest columns of each `Conv2d` and `Linear` weight in the payload to zero. The share cannot be set in the configuration file. Omitted layers stay out of the payload. If the payload has no weights of `Conv2d` or `Linear` layers, nothing is pruned and a warning is logged. Follow with `model_compress` to reduce communication overhead.
     - `model_compress` Compress model parameters with `Zstandard` compression algorithm. Must be placed as the last processor if applied.
     - `model_encrypt` Encrypts model parameters using the public CKKS context at `.ckks_context/public`.
 
