@@ -109,6 +109,7 @@ def save_committed_round(unrelated_draws=0):
         "checkpoint_lenet5_2.safetensors",
         "checkpoint_lenet5_2.safetensors.pkl",
         "current_round.pkl",
+        "session_id.txt",
         "numpy_prng_state_2.pkl",
         "prng_state_2.pkl",
     }
@@ -124,6 +125,35 @@ def select_and_check_state(server):
     return selected
 
 
+def test_fresh_and_legacy_sessions_in_one_checkpoint_folder(tmp_path, caplog):
+    with configure_environment(runtime_config(False, 17), runtime_root=tmp_path):
+        first = make_server()
+        first.configure()
+        original = Config.params["session_id"]
+        first.save_to_checkpoint()
+        marker = Path(Config.params["checkpoint_path"]) / "session_id.txt"
+        assert marker.read_text() == original
+
+        fresh = make_server()
+        fresh.configure()
+        assert Config.params["session_id"] != original
+        marker.unlink()
+
+        restored = []
+        for _ in range(2):
+            resumed = make_server()
+            resumed.configure()
+            resumed._resume_from_checkpoint()
+            restored.append(Config.params["session_id"])
+        assert restored[0] == restored[1] == marker.read_text() != original
+        warnings = [
+            record
+            for record in caplog.records
+            if record.levelname == "WARNING" and "session" in record.message
+        ]
+        assert len(warnings) == 1
+
+
 @pytest.mark.parametrize("central", [False, True], ids=["ordinary", "central"])
 @pytest.mark.parametrize("seed", [17, None], ids=["configured-seed", "no-seed"])
 @pytest.mark.parametrize("unrelated_draws", [0, 1, 13], ids=["zero", "one", "many"])
@@ -134,6 +164,7 @@ def test_actual_checkpoint_continues_selection_through_run(
         weights, python_reference, numpy_reference, uninterrupted = (
             save_committed_round(unrelated_draws)
         )
+        session_id = Config.params["session_id"]
         expected = [python_reference.sample(POPULATION, 2) for _ in range(3)]
         assert expected[0] == [5, 3]
         assert uninterrupted == expected
@@ -147,6 +178,7 @@ def test_actual_checkpoint_continues_selection_through_run(
         def capture_start():
             assert server.current_round == 2
             assert server.resumed_session
+            assert Config.params["session_id"] == session_id
             assert server.prng_state == random.getstate()
             assert_numpy_state_equal(numpy_reference.get_state())
             for name, value in server.trainer.model.state_dict().items():
@@ -288,7 +320,10 @@ def test_malformed_resume_propagates_before_process_or_socket_start(
 ):
     with configure_environment(runtime_config(central, 17), runtime_root=tmp_path):
         save_committed_round()
-        (Path(Config.params["checkpoint_path"]) / filename).write_bytes(b"broken")
+        root = Path(Config.params["checkpoint_path"])
+        marker = root / "session_id.txt"
+        marker.unlink()  # A failed resume must leave the legacy checkpoint untouched.
+        (root / filename).write_bytes(b"broken")
         server = make_server()
         launches = intercept_process_launches(monkeypatch)
         Config.args.resume = True
@@ -299,5 +334,6 @@ def test_malformed_resume_propagates_before_process_or_socket_start(
         )
         with pytest.raises(error):
             server.run()
+        assert not marker.exists()
         assert launches == []
         assert external_starts == []

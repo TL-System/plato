@@ -134,6 +134,17 @@
 
     Default value: `<base_path>/checkpoints`, where `<base_path>` is specified in the `general` section.
 
+    The server gives each fresh training run a random `Config.params["session_id"]`.
+    It saves the ID in `session_id.txt` beside `current_round.pkl` and restores it
+    with `--resume`. An older checkpoint without the file gets a new ID and one
+    warning. The ID is a public run label, neither a secret nor an identity check.
+    `Config.params["run_id"]` remains the local process ID.
+
+    Each assignment carries the ID. Clients store it before loading data or
+    building a trainer, and edge servers forward the central server's ID.
+    Older clients ignore the field and newer clients use `None` when an older
+    server omits it.
+
 !!! example "mpc_data_path"
     Directory where MPC coordination artefacts (e.g., `round_info`) and optional debug payloads are stored when running locally. Defaults to `<base_path>/mpc_data`.
 

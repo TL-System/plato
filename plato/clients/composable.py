@@ -356,16 +356,20 @@ class ComposableClient:
         self._sync_context_from_owner()
 
         self._check_device_id(response["id"])
+        Config.params["session_id"] = response.get("session_id")
         self.context.current_round = response["current_round"]
         self.context.client_id = response["id"]
         self._sync_owner_from_context(("current_round", "client_id"))
 
         LOGGER.info("[Client #%d] Selected by the server.", self.owner.client_id)
 
+        session = getattr(self.context.sio, "sid", None)
+        # Some response hooks already need the trainer on the first assignment.
+        if configure := self.context.state.pop("initial_configure", None):
+            await asyncio.to_thread(configure)
         self.lifecycle_strategy.process_server_response(self.context, response)
         self._sync_owner_from_context()
 
-        session = getattr(self.context.sio, "sid", None)
         await asyncio.to_thread(self._load_data_and_model)
         if session != getattr(self.context.sio, "sid", None):
             return

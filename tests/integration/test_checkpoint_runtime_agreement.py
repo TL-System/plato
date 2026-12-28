@@ -2,8 +2,10 @@
 
 import asyncio
 import copy
+import importlib
 import pickle
 import random
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -12,7 +14,9 @@ import numpy as np
 import pytest
 import torch
 
+from plato import client as client_launcher
 from plato.algorithms import fedavg, fedavg_personalized
+from plato.clients import edge, simple
 from plato.clients.strategies.base import ClientContext
 from plato.clients.strategies.defaults import DefaultCommunicationStrategy
 from plato.clients.strategies.fedavg_personalized import (
@@ -24,6 +28,7 @@ from plato.utils.checkpoint_paths import checkpoint_name
 from tests.integration.utils import build_minimal_config, configure_environment
 from tests.test_utils.fakes import (
     BoundaryClient,
+    FakeDatasource,
     IdentityLifecycleStrategy,
     InMemoryReportingStrategy,
     NoOpCommunicationStrategy,
@@ -32,18 +37,117 @@ from tests.test_utils.fakes import (
 )
 
 
-def make_server():
+def make_server(server_type=None):
     from plato.servers.fedavg import Server
 
     trainer = ComposableTrainer(model=torch.nn.Linear(2, 2))
     trainer.device = "cpu"
     trainer.context.device = torch.device("cpu")
-    server = Server()
+    server = (server_type or Server)()
     server.trainer = trainer
     server.algorithm = fedavg.Algorithm(trainer)
     server.clients = {"worker": 1}
     setattr(server, "sio", SimpleNamespace(emit=AsyncMock()))
     return server
+
+
+def assignment(server, client_id):
+    server._send = AsyncMock()
+    asyncio.run(server._send_assignment("worker", client_id))
+    return server.sio.emit.await_args.args[1]["response"]
+
+
+def test_devices_get_the_server_session_before_initialization(tmp_path):
+    config = build_minimal_config()
+    config["server"]["disable_clients"] = True
+    with configure_environment(config, runtime_root=tmp_path):
+        server = make_server()
+        responses = [assignment(server, i) for i in (1, 2, 1)]
+        session_id = Config.params["session_id"]
+        assert session_id
+
+    # Each launch loads a new Config in the same folder, including device 1's restart.
+    for response in responses:
+        with configure_environment(config, runtime_root=tmp_path):
+            run_id = Config.params["run_id"]
+            seen = []
+
+            def trainer(**kwargs):
+                seen.append(("trainer", Config.params.get("session_id")))
+                return ComposableTrainer(**kwargs)
+
+            def data():
+                seen.append(("data", Config.params.get("session_id")))
+                return FakeDatasource()
+
+            def process_response(context, response):
+                # Strategies such as FedSCR use the trainer on the first response.
+                assert context.trainer is not None
+                seen.append(("response", Config.params["session_id"]))
+
+            client = simple.Client(
+                model=torch.nn.Linear(4, 2), trainer=trainer, datasource=data
+            )
+            client.lifecycle_strategy.process_server_response = process_response
+            client.start_client = partial(client._payload_to_arrive, response)
+            client_launcher.run(response["id"], None, client=client)
+            assert seen == [
+                ("trainer", session_id),
+                ("response", session_id),
+                ("data", session_id),
+            ]
+            assert Config.params["run_id"] == run_id
+
+
+def test_standalone_custom_client_waits_for_its_assignment(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[2] / "examples/customized"))
+    custom_client = importlib.import_module("custom_client")
+
+    config = build_minimal_config()
+    config["server"]["disable_clients"] = True
+    with configure_environment(config, runtime_root=tmp_path):
+        Config.args.id = 1
+
+        def connect(client):
+            assert client.trainer is None
+            response = {"id": 1, "current_round": 1, "session_id": "assigned"}
+            asyncio.run(client._payload_to_arrive(response))
+            assert Config.params["session_id"] == "assigned"
+            assert isinstance(client.trainer, custom_client.Trainer)
+
+        monkeypatch.setattr(custom_client, "DataSource", FakeDatasource)
+        monkeypatch.setattr(custom_client, "_run_client", connect)
+        custom_client.main()
+
+
+def test_edge_forwards_central_session_to_its_clients(tmp_path):
+    from plato.servers import fedavg_cs
+
+    config = build_minimal_config()
+    config["server"]["disable_clients"] = True
+    config["algorithm"].update(cross_silo=True, total_silos=1, local_rounds=1)
+    with configure_environment(config, runtime_root=tmp_path):
+        central = make_server(fedavg_cs.Server)
+        response = assignment(central, 3)
+        session_id = Config.params["session_id"]
+
+    with configure_environment(config, runtime_root=tmp_path):
+        Config.args.id, Config.args.port = 3, 8003
+        local = make_server(fedavg_cs.Server)
+        client = edge.Client(local)
+        asyncio.run(client._payload_to_arrive(response))
+        assert assignment(local, 1)["session_id"] == session_id
+
+
+def test_older_server_clears_previous_client_session(tmp_path):
+    config = build_minimal_config()
+    config["server"]["disable_clients"] = True
+    with configure_environment(config, runtime_root=tmp_path):
+        Config.args.id = 1
+        client = simple.Client(datasource=FakeDatasource)
+        Config.params["session_id"] = "previous"
+        asyncio.run(client._payload_to_arrive({"id": 1, "current_round": 1}))
+        assert Config.params.get("session_id") is None
 
 
 @pytest.mark.parametrize(
