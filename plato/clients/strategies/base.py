@@ -90,7 +90,7 @@ class ClientStrategy(ABC):
     """
 
     def setup(self, context: ClientContext) -> None:
-        """Optional hook executed when the strategy is attached to a client."""
+        """Prepare `context.state` when attached to a client and for each new run."""
 
     def teardown(self, context: ClientContext) -> None:
         """Optional hook executed when the client lifecycle finishes."""
