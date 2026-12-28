@@ -51,7 +51,7 @@ These methods change which clients train in a round. [Client selection](/methods
 | [AFL](/methods/client-selection) | Prefers clients whose data has a high loss.<br />Fashion-MNIST, LeNet-5.<br />`uv run examples/client_selection/afl/afl.py -c examples/client_selection/afl/afl_FashionMNIST_lenet5.toml` |
 | [Oort](/methods/client-selection#oort) | Prefers clients that are fast and have useful data.<br />MNIST, LeNet-5.<br />`uv run examples/client_selection/oort/oort.py -c examples/client_selection/oort/oort_MNIST_lenet5.toml` |
 | [Pisces](/methods/client-selection#pisces) | Selects by usefulness and expected staleness, in asynchronous training.<br />MNIST, LeNet-5.<br />`uv run examples/client_selection/pisces/pisces.py -c examples/client_selection/pisces/pisces_MNIST_lenet5.toml` |
-| [Polaris](/methods/client-selection#polaris) | Balances speed and data quality, in asynchronous training. Needs a Mosek license.<br />FEMNIST, LeNet-5.<br />`uv run examples/client_selection/polaris/polaris.py -c examples/client_selection/polaris/polaris_FEMNIST_LeNet5.toml` |
+| [Polaris](/methods/client-selection#polaris) | Balances speed and data quality, in asynchronous training.<br />FEMNIST, LeNet-5.<br />`uv run examples/client_selection/polaris/polaris.py -c examples/client_selection/polaris/polaris_FEMNIST_LeNet5.toml` |
 
 ## Client training
 
