@@ -119,7 +119,7 @@ As above. With `false`, the clients send no statistics.
 
 **Differences from the paper.** The paper computes the statistics of batch normalization by asking
 the clients. In Plato, the server computes them from the whole training set after each round. The
-server therefore needs the training data, and each round takes longer. The paper also hides the
+server therefore needs the training data, and without a GPU this adds minutes to each round. The paper also hides the
 classes that a client does not have from its loss; Plato does not.
 
 **Limits.** If no client of a round trained a part of the global model, the server sets the weights
