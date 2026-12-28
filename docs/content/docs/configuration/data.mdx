@@ -28,7 +28,7 @@ The source of the training and test data.
 | --- | --- |
 | `MNIST`, `FashionMNIST`, `EMNIST`, `CIFAR10`, `CIFAR100`, `CelebA`, `STL10` | Images from Torchvision. Each is a short name for `Torchvision` with this `dataset_name`. |
 | `Torchvision` | A data set of the library Torchvision. See [Torchvision data sets](#torchvision-data-sets). |
-| `CINIC10`, `TinyImageNet` | Images. |
+| `CINIC10`, `TinyImageNet` | Images. The test data of Tiny ImageNet are its labeled validation images. |
 | `FEMNIST` | Handwritten characters, with one file per client. See [FEMNIST](#femnist). |
 | `Purchase`, `Texas` | Tables of numbers with 100 classes, for the model `multilayer`. |
 | `HuggingFace` | Text from Hugging Face for language models. See [Text from Hugging Face](#text-from-hugging-face). |
@@ -463,7 +463,7 @@ partition_size = 512
 
 <Setting name="preprocessing_mode" type="text" default="corpus_lm" values="corpus_lm, chat_sft">
 
-How `HuggingFace` prepares the text. `format` is another name for this setting.
+How `HuggingFace` prepares the text.
 
 </Setting>
 
