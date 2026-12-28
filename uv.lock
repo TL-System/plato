@@ -1121,15 +1121,6 @@ wheels = [
 ]
 
 [[package]]
-name = "farama-notifications"
-version = "0.0.6"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/ec/91/14397890dde30adc4bee6462158933806207bc5dd10d7b4d09d5c33845cf/farama_notifications-0.0.6.tar.gz", hash = "sha256:b19acac4bb41d76e59e03394b5dd165f4761c86fa327f56307a35cbee3b60158", size = 2517, upload-time = "2026-04-24T08:43:57.603Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/7c/f0/21f81892e4ed10f4ec3ef2e7cf8635fb76e7c0907c55d0da66be50094760/farama_notifications-0.0.6-py3-none-any.whl", hash = "sha256:f84839188efa1ce5bb361c2a84881b2dc2c0d0d7fb661ff00421820170930935", size = 2897, upload-time = "2026-04-24T08:43:56.785Z" },
-]
-
-[[package]]
 name = "fastapi"
 version = "0.169.1"
 source = { registry = "https://pypi.org/simple" }
@@ -1438,21 +1429,6 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/f8/b3/3ac91e9be6b761a4b30d66ff165e54439dcd48b83f4e20d644867215f6ca/graphviz-0.21.tar.gz", hash = "sha256:20743e7183be82aaaa8ad6c93f8893c923bd6658a04c32ee115edb3c8a835f78", size = 200434, upload-time = "2025-06-15T09:35:05.824Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/91/4c/e0ce1ef95d4000ebc1c11801f9b944fa5910ecc15b5e351865763d8657f8/graphviz-0.21-py3-none-any.whl", hash = "sha256:54f33de9f4f911d7e84e4191749cac8cc5653f815b06738c54db9a15ab8b1e42", size = 47300, upload-time = "2025-06-15T09:35:04.433Z" },
-]
-
-[[package]]
-name = "gymnasium"
-version = "1.4.0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "cloudpickle" },
-    { name = "farama-notifications" },
-    { name = "numpy" },
-    { name = "typing-extensions" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/fb/3a/6713c8a92c259fd7619dc93ff19e6e435463f20d3d7b180b14ce99074c10/gymnasium-1.4.0.tar.gz", hash = "sha256:9754f630a32abfdbb76386abe1bc1e706c982db2d62dfa119c9952eb2de7697d", size = 350436, upload-time = "2026-10-05T11:02:16.217Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/38/4e/6a51be94ae8e9dc8eaddd6ea74a6dde754448c4c746b51a232681f81e41c/gymnasium-1.4.0-py3-none-any.whl", hash = "sha256:1cb947c59e7c72d8eabb2c2274c00cd20948e69f8452a9ef4092223be24fdf0e", size = 476306, upload-time = "2026-10-05T11:02:14.783Z" },
 ]
 
 [[package]]
@@ -3754,9 +3730,6 @@ mlx = [
 mpc = [
     { name = "kazoo" },
 ]
-rl = [
-    { name = "gymnasium" },
-]
 ssl = [
     { name = "hydra-core" },
     { name = "lightly" },
@@ -3771,7 +3744,7 @@ build = [
     { name = "hatchling" },
 ]
 dev = [
-    { name = "plato-learn", extra = ["dp", "mpc", "rl"] },
+    { name = "plato-learn", extra = ["dp", "mpc"] },
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "ruff" },
@@ -3782,7 +3755,7 @@ docs = [
     { name = "mkdocs-material" },
 ]
 test = [
-    { name = "plato-learn", extra = ["dp", "mpc", "rl"] },
+    { name = "plato-learn", extra = ["dp", "mpc"] },
     { name = "pytest" },
     { name = "pytest-cov" },
 ]
@@ -3791,7 +3764,7 @@ test-base = [
     { name = "pytest-cov" },
 ]
 test-model-search = [
-    { name = "plato-learn", extra = ["dp", "mpc", "rl"] },
+    { name = "plato-learn", extra = ["dp", "mpc"] },
     { name = "ptflops" },
     { name = "pytest" },
     { name = "pytest-cov" },
@@ -3805,7 +3778,6 @@ requires-dist = [
     { name = "datasets", specifier = ">=5.2.0" },
     { name = "evaluate", specifier = ">=0.4.6" },
     { name = "gdown", specifier = ">=7.0.1" },
-    { name = "gymnasium", marker = "extra == 'rl'", specifier = ">=1.4.0" },
     { name = "huggingface-hub", marker = "extra == 'llm-eval'", specifier = ">=1.33.0,<2" },
     { name = "hydra-core", marker = "extra == 'ssl'", specifier = ">=1.3.8" },
     { name = "kazoo", marker = "extra == 'mpc'", specifier = ">=2.11.0" },
@@ -3830,13 +3802,13 @@ requires-dist = [
     { name = "xxhash", marker = "extra == 'llm-eval'", specifier = ">=3.8.2,<4" },
     { name = "zstd", specifier = ">=1.5.7.2" },
 ]
-provides-extras = ["mpc", "rl", "dp", "mlx", "ssl", "llm-eval"]
+provides-extras = ["mpc", "dp", "mlx", "ssl", "llm-eval"]
 
 [package.metadata.requires-dev]
 audit = [{ name = "pip-audit", specifier = ">=2.10.1" }]
 build = [{ name = "hatchling", specifier = ">=1.33.0" }]
 dev = [
-    { name = "plato-learn", extras = ["dp", "mpc", "rl"], editable = "." },
+    { name = "plato-learn", extras = ["dp", "mpc"], editable = "." },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "pytest-cov", specifier = ">=7.1.0" },
     { name = "ruff", specifier = ">=0.17.8" },
@@ -3847,7 +3819,7 @@ docs = [
     { name = "mkdocs-material", specifier = ">=9.8.3" },
 ]
 test = [
-    { name = "plato-learn", extras = ["dp", "mpc", "rl"], editable = "." },
+    { name = "plato-learn", extras = ["dp", "mpc"], editable = "." },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "pytest-cov", specifier = ">=7.1.0" },
 ]
@@ -3856,7 +3828,7 @@ test-base = [
     { name = "pytest-cov", specifier = ">=7.1.0" },
 ]
 test-model-search = [
-    { name = "plato-learn", extras = ["dp", "mpc", "rl"], editable = "." },
+    { name = "plato-learn", extras = ["dp", "mpc"], editable = "." },
     { name = "ptflops", specifier = ">=0.7.5" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "pytest-cov", specifier = ">=7.1.0" },

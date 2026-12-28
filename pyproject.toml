@@ -36,9 +36,6 @@ dependencies = [
 mpc = [
     "kazoo>=2.11.0"
 ]
-rl = [
-    "gymnasium>=1.4.0"
-]
 dp = [
     "opacus>=1.6.0"
 ]
@@ -120,10 +117,9 @@ test-base = [
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
 ]
-# Mandatory DP, MPC and RL imports for the full test suite.
 test = [
     { include-group = "test-base" },
-    "plato-learn[dp,mpc,rl]",
+    "plato-learn[dp,mpc]",
 ]
 test-model-search = [
     { include-group = "test" },

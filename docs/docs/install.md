@@ -54,7 +54,7 @@ Useful extras in the current root package include:
 
 - `llm_eval` for server-side Lighteval evaluation
 - `mlx` for Apple Silicon MLX workloads
-- `dp`, `rl`, and `mpc` for specialized research workloads
+- `dp` and `mpc` for specialized research workloads
 
 Most example directories use the root project dependencies. Follow each
 example's instructions for its entrypoint and config; for example:

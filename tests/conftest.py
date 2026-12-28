@@ -44,7 +44,7 @@ def pytest_sessionstart(session: pytest.Session) -> None:
     """Only the explicit base-dependency CI run may omit the test extras."""
     if os.environ.get("PLATO_TEST_BASE") == "1":
         return
-    for package in ("opacus", "kazoo", "gymnasium"):
+    for package in ("opacus", "kazoo"):
         try:
             importlib.import_module(package)
         except ImportError as exc:
