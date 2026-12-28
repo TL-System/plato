@@ -19,6 +19,7 @@ from plato.trainers.composable import ComposableTrainer
 from plato.trainers.self_supervised_learning import (
     SSLTestingStrategy,
     SSLTrainingStepStrategy,
+    SSLTrainRunStartCallback,
 )
 from plato.trainers.strategies.base import (
     LossCriterionStrategy,
@@ -251,7 +252,8 @@ class Trainer(ComposableTrainer):
         """
         super().__init__(
             model=model,
-            callbacks=callbacks,
+            # Applies the shared personalization epochs and batch size.
+            callbacks=[SSLTrainRunStartCallback(), *(callbacks or [])],
             loss_strategy=CalibreLossStrategy(),
             optimizer_strategy=CalibreOptimizerStrategy(),
             lr_scheduler_strategy=CalibreLRSchedulerStrategy(),

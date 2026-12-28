@@ -11,6 +11,7 @@ from torch.utils.data import TensorDataset
 from torchvision import transforms
 from torchvision.datasets import FakeData
 
+from plato.callbacks.trainer import TrainerCallback
 from plato.config import TomlConfigLoader
 from plato.datasources.self_supervised_learning import get_transforms
 from plato.trainers import loss_criterion
@@ -150,6 +151,36 @@ def test_calibre_classifier_returns_from_the_worker(monkeypatch, tmp_path, devic
         trainer.train(data, list(range(20)))
         for name, value in trainer.local_layers.state_dict().items():
             assert not torch.equal(value, head[name])
+
+
+def test_calibre_personalization_uses_the_shared_settings(monkeypatch, tmp_path):
+    config = TomlConfigLoader(SSL / "configs/calibre_CIFAR10_resnet18.toml").load()
+    del config["trainer"]["max_concurrency"]
+    # Decay early enough to see the shared schedule within five epochs.
+    config["parameters"]["personalization"]["learning_rate"]["step_size"] = 2
+    monkeypatch.syspath_prepend(str(SSL / "calibre"))
+    steps = []
+
+    class Recorder(TrainerCallback):
+        def on_train_step_start(self, trainer, config, batch, **kwargs):
+            (group,) = trainer.optimizer.param_groups
+            steps.append((trainer.train_loader.batch_size, group["lr"]))
+            assert group["momentum"] == 0.9 and group["weight_decay"] == 0
+
+    with configure_environment(config, runtime_root=tmp_path) as cfg:
+        model = torch.nn.Sequential()
+        model.encoder = FeatureEncoder(torch.nn.Linear(8, 4), torch.nn.BatchNorm1d(4))
+        trainer = importlib.import_module("calibre_trainer").Trainer(
+            model=model, callbacks=[Recorder()]
+        )
+        data = TensorDataset(torch.randn(20, 8), torch.arange(20) % 10)
+        trainer.set_personalized_datasets(data, data)
+        trainer.current_round = cfg.trainer.rounds + 1
+        trainer.train(data, list(range(20)))
+    # One batch in each of the five epochs.
+    batch_sizes, rates = zip(*steps)
+    assert batch_sizes == (32,) * 5
+    assert rates == pytest.approx((0.01, 0.01, 0.003, 0.003, 0.0009))
 
 
 def test_ntxent_loss_stores_the_second_view_in_its_memory_bank():
