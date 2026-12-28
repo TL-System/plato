@@ -17,6 +17,11 @@ def raise_if_retired(name: str, *, category: str) -> None:
         ("optimizer", "adahessian"): "adahessian",
         ("sampler", "modality_iid"): "modality-samplers",
         ("sampler", "modality_quantity_noniid"): "modality-samplers",
+        ("client", "mpc"): "mpc",
+        ("server", "fedavg_mpc_additive"): "mpc",
+        ("server", "fedavg_mpc_shamir"): "mpc",
+        ("processor", "mpc_model_encrypt_additive"): "mpc",
+        ("processor", "mpc_model_encrypt_shamir"): "mpc",
     }
     backend = retired_categories.get((category, name.lower()), backend)
     if backend is None:
@@ -53,6 +58,8 @@ def raise_if_retired_config(filename: str) -> None:
         "fedavg_customized_multilayer.toml": "purchase100-custom",
         "fedavg_shakespeare_distilgpt2.toml": "shakespeare-distilgpt2",
         "fedavg_wikitext2_gpt2.toml": "wikitext2-gpt2",
+        "fedavg_lenet5_mpc_additive.toml": "mpc",
+        "fedavg_lenet5_mpc_shamir.toml": "mpc",
         # Self-supervised learning
         "mocov2_CIFAR10_resnet18.toml": "moco",
         "simsiam_CIFAR10_resnet18.toml": "simsiam",

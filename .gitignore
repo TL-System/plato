@@ -159,8 +159,5 @@ docs/_build/
 # Homomorphic encryption
 .ckks_context/
 
-# multi-party computation data
-mpc_data
-
 # models
 **/*.pt

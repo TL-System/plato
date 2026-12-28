@@ -125,12 +125,11 @@ def observed_client_run(
     edge_server: Callable[..., Any] | None = None,
     edge_client: Callable[..., Any] | None = None,
     trainer: Callable[[], Any] | None = None,
-    client_kwargs: dict[str, Any] | None = None,
 ) -> None:
     from plato.client import run
 
     try:
-        run(client_id, port, client, edge_server, edge_client, trainer, client_kwargs)
+        run(client_id, port, client, edge_server, edge_client, trainer)
     except BaseException as error:
         emit("child_error", type=type(error).__name__, message=str(error))
         raise

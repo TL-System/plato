@@ -464,6 +464,8 @@ def test_environment_config_and_client_cli_overrides(temp_config, monkeypatch):
         ("subcs_MNIST_lenet5.toml", "subcs"),
         ("attack_adaptive_MNIST_lenet5.toml", "attack-adaptive"),
         ("fedsaw_MNIST_lenet5.toml", "fedsaw"),
+        ("fedavg_lenet5_mpc_additive.toml", "mpc"),
+        ("fedavg_lenet5_mpc_shamir.toml", "mpc"),
     ],
 )
 def test_missing_retired_recipe_has_archive_guidance(

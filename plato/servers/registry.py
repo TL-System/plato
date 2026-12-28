@@ -13,12 +13,11 @@ from plato.servers import (
     fedavg,
     fedavg_cs,
     fedavg_gan,
-    fedavg_mpc_additive,
-    fedavg_mpc_shamir,
     fedavg_personalized,
     pfedgraph,
     split_learning,
 )
+from plato.utils.retired_backends import raise_if_retired
 
 if hasattr(Config().server, "type") and Config().server.type == "fedavg_he":
     # FedAvg server with homomorphic encryption supports PyTorch only
@@ -33,8 +32,6 @@ else:
         "fedavg_cross_silo": fedavg_cs.Server,
         "fedavg_gan": fedavg_gan.Server,
         "fedavg_personalized": fedavg_personalized.Server,
-        "fedavg_mpc_additive": fedavg_mpc_additive.Server,
-        "fedavg_mpc_shamir": fedavg_mpc_shamir.Server,
         "pfedgraph": pfedgraph.Server,
         "split_learning": split_learning.Server,
     }
@@ -54,4 +51,5 @@ def get(model=None, algorithm=None, trainer=None):
             model=model, algorithm=algorithm, trainer=trainer
         )
     else:
+        raise_if_retired(server_type, category="server")
         raise ValueError(f"No such server: {server_type}")

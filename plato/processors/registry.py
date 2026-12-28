@@ -21,14 +21,13 @@ from plato.processors import (
     model_dequantize_qsgd,
     model_quantize,
     model_quantize_qsgd,
-    mpc_model_encrypt_additive,
-    mpc_model_encrypt_shamir,
     pipeline,
     safetensor_decode,
     safetensor_encode,
     structured_pruning,
     unstructured_pruning,
 )
+from plato.utils.retired_backends import raise_if_retired
 
 registered_processors: dict[str, type[base.Processor]] = {
     "base": base.Processor,
@@ -43,8 +42,6 @@ registered_processors: dict[str, type[base.Processor]] = {
     "model_dequantize_qsgd": model_dequantize_qsgd.Processor,
     "structured_pruning": structured_pruning.Processor,
     "unstructured_pruning": unstructured_pruning.Processor,
-    "mpc_model_encrypt_additive": mpc_model_encrypt_additive.Processor,
-    "mpc_model_encrypt_shamir": mpc_model_encrypt_shamir.Processor,
     "safetensor_encode": safetensor_encode.Processor,
     "safetensor_decode": safetensor_decode.Processor,
 }
@@ -100,9 +97,9 @@ def get(
 
     if not outbound_processors:
         outbound_processors = ["safetensor_encode"]
-    elif "safetensor_encode" not in outbound_processors and (
+    elif (
         "model_encrypt" in outbound_processors
-        or outbound_processors[-1].startswith("mpc_model_encrypt_")
+        and "safetensor_encode" not in outbound_processors
     ):
         outbound_processors = [*outbound_processors, "safetensor_encode"]
 
@@ -133,6 +130,7 @@ def get(
         logging.info("%s: Using homomorphic encryption processors.", user)
 
     def map_f(name):
+        raise_if_retired(name, category="processor")
         if processor_kwargs is not None and name in processor_kwargs:
             this_kwargs = {**kwargs, **(processor_kwargs[name])}
         else:

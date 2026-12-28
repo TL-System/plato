@@ -12,7 +12,6 @@ import pytest
 import torch
 from torch.utils.data import TensorDataset
 
-from plato.mpc.round_store import RoundInfoStore
 from tests.integration.utils import (
     async_run,
     build_minimal_config,
@@ -119,40 +118,3 @@ def test_split_learning_smoke(monkeypatch):
             "on_train_run_end", trainer, {"model_name": "split_cnn"}
         )
         assert trainer.context.state["trainer"] is trainer
-
-
-@pytest.mark.integration
-def test_mpc_training_smoke(monkeypatch, tmp_path):
-    """Smoke test ensuring MPC training strategy registers sample counts."""
-    config = build_minimal_config(
-        trainer_type="basic",
-        rounds=1,
-        clients_per_round=1,
-        model_name="lenet5",
-        client_type="mpc",
-    )
-
-    with configure_environment(config):
-        round_store = RoundInfoStore(storage_dir=tmp_path)
-        round_store.initialise_round(1, [1])
-        strategy_mod = import_module("plato.clients.strategies.mpc")
-        strategy = strategy_mod.MPCTrainingStrategy(round_store)
-
-        async def fake_train(self, context):
-            report = SimpleNamespace(num_samples=3)
-            return report, {}
-
-        defaults = import_module("plato.clients.strategies.defaults")
-        monkeypatch.setattr(
-            defaults.DefaultTrainingStrategy,
-            "train",
-            fake_train,
-            raising=False,
-        )
-
-        context_mod = import_module("plato.clients.strategies.base")
-        client_context = context_mod.ClientContext()
-        client_context.client_id = 1
-
-        async_run(strategy.train(client_context))
-        assert round_store.load_state().client_samples == {1: 3}

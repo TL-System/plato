@@ -1,5 +1,5 @@
 """
-Lifecycle-oriented tests covering base, composable, split-learning, and MPC clients.
+Lifecycle-oriented tests covering base, composable and split-learning clients.
 """
 
 from __future__ import annotations
@@ -8,17 +8,13 @@ import asyncio
 import pickle
 from types import SimpleNamespace
 from typing import cast
-from unittest.mock import AsyncMock
 
 import pytest
 import torch
 
 from plato.callbacks.client import LogProgressCallback
-from plato.clients import base, mpc, split_learning
-from plato.clients.strategies.defaults import DefaultTrainingStrategy
-from plato.clients.strategies.mpc import MPCTrainingStrategy
+from plato.clients import base, split_learning
 from plato.config import Config
-from plato.mpc.round_store import RoundInfoStore
 from tests.test_utils.fakes import (
     IdentityLifecycleStrategy,
     InMemoryReportingStrategy,
@@ -357,56 +353,3 @@ def test_split_learning_client_state_management(temp_config):
         instance = getattr(Config, "_instance", None)
         if instance is not None:
             instance.clients = original_clients
-
-
-def test_mpc_client_round_store_configuration(temp_config, tmp_path):
-    original_clients = Config.clients
-    clients_dict = dict(original_clients._asdict())
-    clients_dict["outbound_processors"] = ["mpc_model_encrypt_aes"]
-    new_clients = Config.namedtuple_from_dict(clients_dict)
-    Config.clients = new_clients
-    instance = getattr(Config, "_instance", None)
-    if instance is not None:
-        instance.clients = new_clients
-
-    original_mpc_path = Config.params.get("mpc_data_path")
-    Config.params["mpc_data_path"] = str(tmp_path / "mpc_data")
-
-    try:
-        client = mpc.Client(debug_artifacts=True)
-        assert client._context.round_store is client.round_store
-        assert client._context.debug_artifacts is True
-
-        processor_kwargs = client.lifecycle_strategy._build_processor_kwargs(
-            client._context
-        )
-        encrypt_settings = processor_kwargs["mpc_model_encrypt_aes"]
-        assert encrypt_settings["client_id"] == client.client_id
-        assert encrypt_settings["round_store"] is client.round_store
-        assert encrypt_settings["debug_artifacts"] is True
-    finally:
-        Config.clients = original_clients
-        instance = getattr(Config, "_instance", None)
-        if instance is not None:
-            instance.clients = original_clients
-        if original_mpc_path is None:
-            Config.params.pop("mpc_data_path", None)
-        else:
-            Config.params["mpc_data_path"] = original_mpc_path
-
-
-def test_mpc_training_strategy_records_samples(temp_config, monkeypatch, tmp_path):
-    round_store = RoundInfoStore(storage_dir=tmp_path)
-    round_store.initialise_round(1, [7])
-    strategy = MPCTrainingStrategy(round_store)
-    context = SimpleNamespace(client_id=7)
-
-    async_mock = AsyncMock(
-        return_value=(SimpleNamespace(num_samples=11), {"weights": torch.ones(1)})
-    )
-    monkeypatch.setattr(DefaultTrainingStrategy, "train", async_mock)
-
-    report, payload = asyncio.run(strategy.train(context))
-    assert report.num_samples == 11
-    assert round_store.load_state().client_samples == {7: 11}
-    assert payload == {"weights": torch.ones(1)}

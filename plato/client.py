@@ -217,7 +217,6 @@ def run(
     edge_server: Callable[..., Any] | None = None,
     edge_client: Callable[..., Any] | None = None,
     trainer: Callable[[], Any] | None = None,
-    client_kwargs: dict[str, Any] | None = None,
 ) -> None:
     """Starting a client to connect to the server."""
     current_loop = _current_startup_loop()
@@ -267,8 +266,7 @@ def run(
 
         else:
             if client is None:
-                client_kwargs = client_kwargs or {}
-                client = client_registry.get(**client_kwargs)
+                client = client_registry.get()
 
                 logging.info(
                     "Starting a %s client #%d.", Config().clients.type, client_id

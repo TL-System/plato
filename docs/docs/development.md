@@ -28,7 +28,7 @@ module carries `runtime`. Other runtime tests and slow training run during
 full qualification.
 
 To run the whole core suite locally, include `test-model-search` for
-`ptflops`. This includes the `test` group with Opacus and Kazoo.
+`ptflops`. This includes the `test` group with Opacus.
 Pytest reports a missing core dependency as an error.
 
 ```sh

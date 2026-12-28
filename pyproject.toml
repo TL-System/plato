@@ -33,9 +33,6 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-mpc = [
-    "kazoo>=2.11.0"
-]
 dp = [
     "opacus>=1.6.0"
 ]
@@ -117,7 +114,7 @@ test-base = [
 ]
 test = [
     { include-group = "test-base" },
-    "plato-learn[dp,mpc]",
+    "plato-learn[dp]",
 ]
 test-model-search = [
     { include-group = "test" },
