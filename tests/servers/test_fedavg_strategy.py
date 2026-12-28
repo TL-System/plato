@@ -1,9 +1,12 @@
 """Tests for FedAvg aggregation and algorithm utilities."""
 
 import asyncio
+import csv
 import importlib
+import math
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 import torch
@@ -323,6 +326,115 @@ def _dispatch_server(kind):
         for index, count, accuracy, value in [(1, 0.25, 0.2, 1.0), (2, 0.75, 0.8, 4.0)]
     ]
     return server
+
+
+@pytest.mark.parametrize("samples", [[], [(0, 0.5)], [(2, float("nan"))], [(1, None)]])
+def test_no_measured_client_accuracy_is_nan(temp_config, samples):
+    from plato.servers import fedavg
+
+    updates = [
+        SimpleNamespace(report=SimpleNamespace(num_samples=n, accuracy=accuracy))
+        for n, accuracy in samples
+    ]
+    mean, std = fedavg.Server.get_accuracy_mean_std(updates)
+    assert math.isnan(mean) and math.isnan(std)
+
+
+def test_accuracy_weights_only_measured_clients_including_zero(temp_config):
+    server = _dispatch_server("ordinary")
+    server.updates[0].report.accuracy = 0.0
+    skipped = _runtime_update()
+    skipped.report.accuracy = float("nan")
+    server.updates.append(skipped)
+    assert server.get_accuracy_mean_std(server.updates) == pytest.approx(
+        (0.6, math.sqrt(0.12))
+    )
+
+
+@pytest.mark.parametrize("edge", [False, True])
+def test_client_test_interval_uses_the_training_round(temp_config, edge):
+    from plato.config import Config
+    from plato.servers import fedavg, fedavg_cs
+
+    Config().server.do_test = False
+    Config().clients.do_test = True
+    Config().clients.test_interval = 2
+    if edge:
+        Config().algorithm.cross_silo = True
+        Config().algorithm.total_silos = 1
+        Config().args.port = 8001
+        Config().args.id = 3
+    server = fedavg_cs.Server() if edge else fedavg.Server()
+    server.current_round = 3
+    server.updates = [
+        SimpleNamespace(
+            staleness=age, report=SimpleNamespace(num_samples=1, accuracy=score)
+        )
+        for age, score in [(0, 0), (1, 0.8)]
+    ]
+    server._evaluate_model()
+    assert (server.accuracy, server.accuracy_std) == (0.8, 0.0)
+
+
+@pytest.mark.parametrize("edge_test", [False, True])
+def test_central_accuracy_ignores_unmeasured_silos(temp_config, edge_test):
+    from plato.config import Config
+    from plato.servers import fedavg_cs
+
+    Config().algorithm.cross_silo = True
+    Config().algorithm.total_silos = 2
+    Config().algorithm.local_rounds = 1
+    Config().server.do_test = False
+    Config().server.edge_do_test = edge_test
+    Config().clients.do_test = not edge_test
+    server = fedavg_cs.Server()
+    server.updates = [_runtime_update(), _runtime_update()]
+    for update, score in zip(server.updates, [0.8, math.nan], strict=True):
+        update.report.accuracy = score
+        update.report.average_accuracy = math.nan if edge_test else score
+    server._evaluate_model()
+    assert (server.accuracy, server.accuracy_std) == (0.8, 0.0)
+    server.updates = []
+    server._evaluate_model()
+    logged = server.get_logged_items()
+    assert math.isnan(logged["accuracy"]) and math.isnan(logged["accuracy_std"])
+
+
+@pytest.mark.parametrize(
+    "target, filtered", [("target_accuracy", True), ("target_perplexity", False)]
+)
+def test_unmeasured_round_logs_nan_and_reaches_round_limit(
+    temp_config, monkeypatch, caplog, target, filtered
+):
+    from plato.config import Config
+
+    Config().server.do_test = False
+    Config().clients.do_test = False
+    Config().params["result_types"] = "round, accuracy, accuracy_std"
+    Config().trainer.rounds = 2
+    setattr(Config().trainer, target, 0.5)
+    server = _dispatch_server("ordinary")
+    server.current_round = 1
+    for update in server.updates:
+        update.report.accuracy = 0
+    if filtered:
+        server.updates = []
+    monkeypatch.setattr(server, "save_to_checkpoint", lambda: None)
+    close = AsyncMock()
+    monkeypatch.setattr(server, "_close", close)
+
+    with caplog.at_level("INFO"):
+        asyncio.run(server._process_reports())
+    assert "Average client accuracy: nan%" in caplog.text
+    results = next(Path(Config().params["result_path"]).glob("*.csv"))
+    with results.open() as stream:
+        row = next(csv.DictReader(stream))
+    assert row["accuracy"] == row["accuracy_std"] == "nan"
+    asyncio.run(server.wrap_up())
+    close.assert_not_awaited()
+    server.current_round += 1
+    asyncio.run(server.wrap_up())
+    close.assert_awaited_once()
 
 
 def test_detector_median_receives_absolute_weights(temp_config, monkeypatch):
