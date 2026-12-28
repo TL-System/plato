@@ -3,4 +3,304 @@ title: "Client training"
 description: "Methods that change how the clients train their models."
 ---
 
-{/* to be written */}
+When the clients have different data, each client moves its model toward its own data, and
+the average of these models is worse for everyone. The methods on this page correct this
+drift while the clients train.
+
+| Method | Idea | When to use it |
+| --- | --- | --- |
+| [SCAFFOLD](#scaffold) | Each client corrects every step with an estimate of its own drift. | You train with plain SGD and can send twice as much data. |
+| [FedProx](#fedprox) | The loss has a penalty for moving away from the global model. | You want the simplest method: one setting, nothing to store. |
+| [FedDyn](#feddyn) | The penalty also contains the past movement of each client. | You train with plain SGD, and the server can store one more copy of the model for each client. |
+| [MOON](#moon) | The features of the model stay close to those of the global model. | You train a classifier for images. |
+| [FedMoS](#fedmos) | Each step uses a momentum that corrects itself, and a pull to the global model. | You can afford almost two training passes for each batch. |
+
+Each command downloads its dataset on the first run. After each round, the log shows the
+`Global model accuracy`, and the server adds a line to the
+[results file](/configuration/results/).
+
+## SCAFFOLD
+
+SCAFFOLD keeps one correction for the server and one for each client. They are called
+control variates and have the shape of the model. A client uses the difference between the
+two to correct its steps. Use it when the drift of the clients is the main problem and your
+clients come back often enough for their corrections to stay useful.
+
+<MethodInfo
+  code="examples/customized_client_training/scaffold"
+  paper="S. P. Karimireddy et al. SCAFFOLD: Stochastic Controlled Averaging for Federated Learning. ICML 2020"
+  link="https://arxiv.org/abs/1910.06378"
+  settings="clients.total_clients, trainer.epochs, parameters.optimizer"
+>
+
+```bash
+uv run examples/customized_client_training/scaffold/scaffold.py -c examples/customized_client_training/scaffold/scaffold_MNIST_lenet5.toml
+```
+
+</MethodInfo>
+
+The example trains LeNet-5 on MNIST for at most five rounds, with two of five clients in each round.
+SCAFFOLD has no settings of its own.
+
+A client receives the model $x$ and the server's correction $c$. It has its own correction
+$c_i$ from its last visit, which is zero at the start. After each step of the optimizer with
+learning rate $\eta$, it adds $-\eta(c - c_i)$ to the model. After $K$ steps the local model is
+$y$, and the client computes its new correction (Option II of the paper):
+
+$$
+c_i^{\mathrm{new}} = c_i - c + \frac{x - y}{K\eta}
+$$
+
+The client sends its model and the change of its correction. The server averages the models and
+adds the sum of the changes, divided by the number of all clients, to $c$. The size of all
+messages therefore doubles.
+
+The learning rate must be positive, the same for all parameters, and constant within a round.
+A learning rate schedule may change it between two rounds. With gradient accumulation, $K$
+counts the steps of the optimizer, not the batches.
+
+**Differences from the paper.** The server weights the models by the number of samples; the
+paper gives each client the same weight. The example uses SGD with momentum 0.9, and the paper
+uses SGD without momentum. The log then shows a warning that starts with `SCAFFOLD uses an
+additive-control optimizer extension`. The paper's proof of convergence does not cover these
+two cases; for the method of the paper, set the momentum to 0 and give each client the same
+number of samples. Option I of the paper is not available.
+
+**Limits.** The clients save their corrections in `private/<session ID>/scaffold/` in the
+[model folder](/configuration/server#model_path), and `--resume` continues with them. The
+correction of the server is not saved and starts at zero again.
+
+## FedProx
+
+FedProx adds a penalty to the loss of each client. The penalty grows with the distance between
+the local model and the global model. Use it as a first step when plain averaging is unstable: it
+works with every optimizer, and clients and server exchange nothing extra.
+
+<MethodInfo
+  code="examples/customized_client_training/fedprox"
+  paper="T. Li et al. Federated Optimization in Heterogeneous Networks. MLSys 2020"
+  link="https://proceedings.mlsys.org/paper/2020/file/38af86134b65d0f10fe33d30dd76442e-Paper.pdf"
+  settings="trainer.type, trainer.loss_criterion"
+>
+
+```bash
+uv run examples/customized_client_training/fedprox/fedprox.py -c examples/customized_client_training/fedprox/fedprox_MNIST_lenet5.toml
+```
+
+</MethodInfo>
+
+The example trains LeNet-5 on MNIST for at most 20 rounds, with 10 of 1,000 clients in each round.
+`fedprox_EMNIST_lenet5.toml` in the same folder uses EMNIST and 100 clients in each round.
+
+<Setting name="clients.proximal_term_penalty_constant" type="number" default="0.01">
+
+The strength $\mu$ of the penalty. It must be 0 or larger; with 0, the clients train as in
+FedAvg. The MNIST example uses 1. If this setting is missing, Plato reads
+`algorithm.fedprox_mu`.
+
+</Setting>
+
+Client $k$ minimizes $F_k(w) + \frac{\mu}{2}\lVert w - w^t \rVert^2$, where $F_k$ is the loss that
+`trainer.loss_criterion` selects and $w^t$ is the global model at the start of the round.
+
+You can also use FedProx without the example: set `trainer.type = "fedprox"` in any config file.
+[`configs/MNIST/fedprox_lenet5.toml`](https://github.com/TL-System/plato/blob/main/configs/MNIST/fedprox_lenet5.toml)
+does this:
+
+```bash
+uv run plato.py -c configs/MNIST/fedprox_lenet5.toml
+```
+
+**Differences from the paper.** In the paper, slow clients may do less work in a round. Here,
+every client trains for `trainer.epochs`.
+
+## FedDyn
+
+FedDyn adds two terms to the loss of each client: a penalty as in FedProx, and a term that contains
+how far this client has moved in all its past rounds. The server keeps this history for every client
+and uses it to correct the average. Use it when you want the local solutions and the global solution
+to agree in the long run.
+
+<MethodInfo
+  code="examples/customized_client_training/feddyn"
+  paper="D. A. E. Acar et al. Federated Learning Based on Dynamic Regularization. ICLR 2021"
+  link="https://arxiv.org/abs/2111.04263"
+  settings="clients.total_clients, trainer.rounds, parameters.optimizer"
+>
+
+```bash
+uv run examples/customized_client_training/feddyn/feddyn.py -c examples/customized_client_training/feddyn/feddyn_MNIST_lenet5.toml
+```
+
+</MethodInfo>
+
+The example trains LeNet-5 on MNIST for at most three rounds, with 10 of 1,000 clients in each round and 20
+epochs for each client. Always start FedDyn with this script: it needs its own client, trainer and
+server.
+
+<Setting name="algorithm.alpha_coef" type="number" default="0.01">
+
+The strength $\alpha$ of the two terms. It must be larger than 0. `algorithm.feddyn_alpha` is another
+name; `alpha_coef` wins if both are present.
+
+</Setting>
+
+<Setting name="algorithm.feddyn_weighting" type="text" values="uniform, sample" default="uniform">
+
+With `uniform`, every client has the same $\alpha$. With `sample`, a client with more samples has a
+smaller one: $\alpha_i = \alpha / q_i$ with $q_i = N n_i / \sum_j n_j$, where $N$ is the number of
+all clients and $n_i$ the number of samples of client $i$.
+
+</Setting>
+
+<Setting name="algorithm.feddyn_sample_counts" type="list of integers" default="none">
+
+The number of samples of every client, in the order of the client IDs from 1. It is required
+with `sample` and not allowed with `uniform`. The numbers must match the samples that the clients
+train on.
+
+</Setting>
+
+Let $x$ be the global model that a client receives, $h_i$ the history of the client (zero at the start)
+and $y_i$ its model after training. The client minimizes
+
+$$
+F_i(w) + \alpha_i \langle h_i, w \rangle + \frac{\alpha_i}{2} \lVert w - x \rVert^2,
+$$
+
+and its history grows by $y_i - x$. The new global model is the plain average of the models of this round
+plus the average of the histories of **all** clients.
+
+**Differences from the paper.** Both terms are in the loss, and the optimizer has no weight decay. This
+gives the same gradient as the
+[code of the authors](https://github.com/alpemreacar/FedDyn), if that code uses no weight decay of its own
+and does not clip the gradient. The code of the authors also reports the accuracy of two other averages, one of the models of
+the round and one of the models of all clients. Plato reports only the global model.
+
+**Limits.** Plato stops with an error if one of these rules is broken:
+
+- Training is synchronous, without edge servers, and every selected client returns its model.
+- `trainer.type` is `"basic"` and `algorithm.type` is `"fedavg"`.
+- The optimizer is `"SGD"` with a constant learning rate: no momentum, no weight decay, no schedule.
+- There is no mixed precision, no gradient clipping and no differential privacy. Gradient accumulation
+  works.
+- The model has no state that changes in training, such as the averages of batch normalization, and no
+  shared parameters.
+
+FedDyn is tested on the CPU only. The server stores one history for each client and sends it with the
+model, so this method needs more memory and twice the download traffic.
+
+With `--resume`, the server continues after the last completed round. It needs the file
+`feddyn_<model name>.pth` from the [checkpoint folder](/configuration/server#checkpoint_path) and the same
+settings and data. To start from a model that you already have, call `warm_start_model(weights)` of the
+FedDyn server in your own script; there is no option for this on the command line.
+
+## MOON
+
+MOON compares what the local model and the global model see in the same image. An extra loss pulls the
+features of the local model toward those of the global model and away from those of the client's own earlier
+models. Use it for image classification when the clients have different classes.
+
+<MethodInfo
+  code="examples/server_aggregation/moon"
+  paper="Q. Li, B. He, D. Song. Model-Contrastive Federated Learning. CVPR 2021"
+  link="https://openaccess.thecvf.com/content/CVPR2021/papers/Li_Model-Contrastive_Federated_Learning_CVPR_2021_paper.pdf"
+  settings="trainer.model_name, server.synchronous"
+>
+
+```bash
+uv run examples/server_aggregation/moon/moon.py -c examples/server_aggregation/moon/moon_MNIST_lenet5.toml
+```
+
+</MethodInfo>
+
+The example trains LeNet-5 on MNIST for 20 rounds, with 10 of 100 clients at the same time. The example
+runs asynchronously.
+
+<Setting name="algorithm.mu" type="number" default="5.0">
+
+The weight $\mu$ of the extra loss. The other part of the loss is always cross-entropy.
+
+</Setting>
+
+<Setting name="algorithm.temperature" type="number" default="0.5">
+
+The temperature of the extra loss. A smaller value makes differences between the features count more.
+
+</Setting>
+
+<Setting name="algorithm.history_size" type="integer" default="1">
+
+How many of its own earlier models a client compares with. The example uses 2.
+
+</Setting>
+
+`trainer.model_name` selects the network: `resnet_18`, `resnet_34`, or a name that starts with `vgg_`, such as
+`vgg_16`. Every other name, also a misspelled one, selects LeNet-5 for images with one channel.
+
+In its first round, a client has no earlier models, so the extra loss is zero. The earlier models are in a
+temporary folder in the model folder and are deleted at the end of the run. A client that you start on
+another machine keeps its own earlier models.
+
+**Differences from the paper.** The extra loss compares the output of a small projection network, as in the
+paper. In the paper and in the [code of the authors](https://github.com/Xtra-Computing/MOON), the last layer
+also makes its predictions from this output. In Plato, it uses the features before the projection network, so
+only the extra loss trains that network. The server averages the models by the number of samples, as in FedAvg.
+
+**Limits.** ResNets with 50 or more layers do not work, because their features have another size. MOON also does not work with a model that
+shares one tensor between two layers, such as GPT-2.
+
+## FedMoS
+
+FedMoS replaces the gradient by a momentum that corrects itself, and pulls the local model back to the global
+model after each step. Use it to study how momentum on the clients reduces drift.
+
+<MethodInfo
+  code="examples/customized_client_training/fedmos"
+  paper="X. Wang et al. FedMoS: Taming Client Drift in Federated Learning with Double Momentum and Adaptive Selection. INFOCOM 2023"
+  link="https://ieeexplore.ieee.org/document/10228957"
+  settings="trainer.epochs, parameters.optimizer"
+>
+
+```bash
+uv run examples/customized_client_training/fedmos/fedmos.py -c examples/customized_client_training/fedmos/fedmos_MNIST_lenet5.toml
+```
+
+</MethodInfo>
+
+The example trains LeNet-5 on MNIST until the accuracy is 94%, for at most 10 rounds, with 10 of 1,000 clients in each round and 20 epochs for
+each client.
+
+<Setting name="algorithm.a" type="number from 0 to 1" default="0.9">
+
+How much of the momentum is forgotten in each step. With 1, the momentum is the gradient of the current
+batch. A small value can make the training diverge: with `a = 0.1`, a learning rate of 0.03 and 20 epochs,
+the loss can grow without limit.
+
+</Setting>
+
+<Setting name="algorithm.mu" type="number from 0 to 1" default="0.9">
+
+The strength $\mu$ of the pull to the global model. The example uses 0.001.
+
+</Setting>
+
+FedMoS has its own optimizer. It reads the learning rate (`parameters.optimizer.lr`, default 0.01) and the
+weight decay (`parameters.optimizer.weight_decay`, default 0), and ignores `trainer.optimizer` and all other
+settings of the optimizer.
+
+The momentum starts as the gradient of the first batch. In step $k$, the client computes the gradient $g$ of
+the current batch twice, for the current model $w_k$ and for the model before it:
+
+$$
+d_k = g(w_k) + (1 - a)\bigl(d_{k-1} - g(w_{k-1})\bigr)
+$$
+
+It then takes the step $v = w_k - \eta d_k$ and sets $w_{k+1} = (1 - \mu)v + \mu w^t$, where $w^t$ is the
+global model. The second gradient costs one more forward and backward pass for each batch after the first.
+
+**Differences from the paper.** Only the training of the clients is available. The momentum of the server and
+the adaptive selection of clients are not included; the server uses FedAvg. The paper computes the pull at
+$w_k$, and Plato computes it after the step, which also makes the step smaller by the factor $1 - \mu$. The
+[experiments of the paper](https://wangxionghome.github.io/MainFL-TR.pdf#page=8) use 5 or 10 steps in each
+round, and the paper gives no values for $a$ and $\mu$. The example makes 1,200 steps.
