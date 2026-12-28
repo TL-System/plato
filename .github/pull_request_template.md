@@ -1,25 +1,17 @@
-<!--- Provide a general summary of your changes in the Title above -->
+## What changed?
 
-## Description
-<!--- Describe your changes in detail -->
-<!--- Describe motivation and context -->
-<!--- Why is this change required? What problem does it solve? -->
-<!--- If it fixes an open issue, please link to the issue here. -->
+<!-- Explain the problem, the change and any config or interface changes.
+Link the relevant issue. Mention breaking changes and follow-up work. -->
 
-## How has this been tested?
-<!--- Please describe in detail how you tested your changes. -->
-<!--- Include details of your testing environment, tests ran to see how -->
-<!--- your change affects other areas of the code, etc. -->
+## How did you test it?
 
-## Types of changes
-<!--- What types of changes does your code introduce? Put an `x` in all the boxes that apply: -->
-- [ ] Bug fix (non-breaking change which fixes an issue) Fixes #
-- [ ] New feature (non-breaking change which adds functionality)
-- [ ] Breaking change (fix or feature that would cause existing functionality to not work as expected)
+<!-- Include the commands, environment and results. For training changes,
+include relevant metrics or logs. Mention checks you could not run. -->
 
-## Checklist:
-<!--- Go over all the following points, and put an `x` in all the boxes that apply. -->
-<!--- If you're unsure about any of these, don't hesitate to ask. We're here to help! -->
-- [ ] My code has been formatted using the Ruff formatter (`ruff format`) and checked using the Ruff linter (`ruff check --fix`). 
-- [ ] My change requires a change to the documentation.
-- [ ] I have updated the documentation accordingly.
+- [ ] I ran the relevant behavior tests and checked import order and types.
+- [ ] I updated the documentation for any changes to user-facing behavior or commands.
+
+Pytest discovers tests automatically. Changes to examples and configs need no
+test registration. The [developer guide](https://platodocs.netlify.app/development/#fast-ci-and-full-qualification)
+covers the pull request checks, including a two-client socket round, and the
+weekly and manual qualification runs.

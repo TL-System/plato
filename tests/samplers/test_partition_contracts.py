@@ -1,5 +1,6 @@
 """Partition, count, RNG and bounded failure regressions on real samplers."""
 
+import importlib.util
 import os
 import random
 import subprocess
@@ -286,8 +287,11 @@ def test_single_dirichlet_partition_can_use_entire_dataset():
 
 @pytest.mark.parametrize("name", ["modality_iid", "modality_quantity_noniid"])
 def test_retired_modality_masks_fail_before_datasource_access(temp_config, name):
-    with pytest.raises(ValueError, match="retired.*modality-samplers/README.md"):
+    with pytest.raises(
+        ValueError, match="retired.*examples/archived/#modality-samplers"
+    ):
         registry.get(object(), 1, sampler_type=name)
+    assert importlib.util.find_spec("plato.samplers." + name) is None
 
 
 def test_infeasible_dirichlet_minimum_fails_promptly():

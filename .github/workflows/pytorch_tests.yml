@@ -35,12 +35,11 @@ jobs:
           persist-credentials: false
 
       - name: Provision zsh
-        shell: python {0}
+        shell: bash
         timeout-minutes: 3
         run: |
-          import subprocess
-          subprocess.run(["sudo", "apt-get", "update"], check=True)
-          subprocess.run(["sudo", "apt-get", "install", "-y", "zsh"], check=True)
+          sudo apt-get update
+          sudo apt-get install -y zsh
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -59,27 +58,29 @@ jobs:
           set -eu
           mkdir -p ci-artifacts
           git rev-parse HEAD > ci-artifacts/commit.txt
-          git submodule status --recursive > ci-artifacts/submodules.txt
-          sha256sum uv.lock > ci-artifacts/lock.txt
           python --version > ci-artifacts/python.txt
           uv --version > ci-artifacts/uv.txt
           uv lock --check
 
-      - name: Sync mandatory profile
+      - name: Install development dependencies
         timeout-minutes: 5
         run: |
           set -eu
           uv sync --locked --python 3.14 --no-default-groups --group dev
           uv pip freeze --python "$UV_PROJECT_ENVIRONMENT/bin/python" > ci-artifacts/mandatory-packages.txt
 
-      - name: Fast mandatory core suite
+      - name: Fast core tests and two-client CPU socket round
         timeout-minutes: 10
         env:
           HF_HUB_OFFLINE: "1"
           HF_DATASETS_OFFLINE: "1"
         run: |
           set -euo pipefail
-          uv run --no-sync --python 3.14 python -m pytest tests --test-profile=mandatory -m "not runtime and not slow" -ra --durations=20 --basetemp="${{ runner.temp }}/plato-fast-tmp" --junitxml=ci-artifacts/mandatory.xml --cov=plato --cov-report=term --cov-report=json:ci-artifacts/coverage.json 2>&1 | tee ci-artifacts/mandatory.log
+          uv run --no-sync --python 3.14 python -m pytest tests \
+            -m "not slow and (not runtime or integration)" -ra --durations=20 \
+            --basetemp="${{ runner.temp }}/plato-fast-tmp" --junitxml=ci-artifacts/mandatory.xml \
+            --cov=plato --cov-report=term --cov-report=json:ci-artifacts/coverage.json \
+            2>&1 | tee ci-artifacts/mandatory.log
 
       - name: Ruff and fatal configured typing
         timeout-minutes: 3
