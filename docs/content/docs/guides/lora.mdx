@@ -1,6 +1,176 @@
 ---
 title: "Fine-tune language models with LoRA"
+navTitle: "Language models with LoRA"
 description: "Train LoRA adapters for a language model across clients."
 ---
 
-{/* to be written */}
+LoRA adds small trainable matrices, the *adapter*, to a language model and leaves the model itself
+unchanged. Clients and server exchange only the adapter. In the example below, an update has 2 MB,
+while the model itself has more than 1 GB.
+
+This guide runs a small example on the CPU, loads the trained adapter in Python, and then shows
+what to change for your own model and texts. `uv sync` has installed all packages you need.
+
+## Run the example
+
+```bash
+uv run plato.py -c configs/HuggingFace/fedavg_qwen3_06b_lora.toml --cpu
+```
+
+Two clients fine-tune `Qwen/Qwen3-0.6B-Base` for one round. The first run downloads the model, about
+1.2 GB. The texts are in the repository: five short training texts and two for the test. This is
+enough to see that everything works, but it says nothing about the quality of a model.
+
+The log shows how small the adapter is, and the perplexity of the global model on the two test
+texts. Lower is better:
+
+```text
+trainable params: 573,440 || all params: 596,623,360 || trainable%: 0.0961
+[Server #15869] Sent 2.22 MB of payload data to client #2.
+[Client #2] Sent 2.22 MB of payload data to the server.
+[Server #15869] Global model perplexity: 79.80
+```
+
+We ran this on a Mac with Apple silicon and two threads. It took 40 to 50 seconds without the download, and
+the perplexity was 79.80 both times. All random choices of this config have a seed.
+
+`accuracy` in the [results file](/quickstart#read-the-results-file) holds the perplexity, because
+the config sets [`trainer.target_perplexity`](/configuration/trainer#target_perplexity).
+
+## Use the trained adapter
+
+At the end, the server saves the adapter in the format of [PEFT](https://github.com/huggingface/peft)
+and logs the path:
+
+```text
+Saving PEFT adapter to runtime/models/pretrained/~75f93b266625...316718.adapter.
+```
+
+The name of the folder is computed from the name of the model. It holds the adapter only, so you also
+need the base model, with the same revision and precision. This program loads both:
+
+```python
+from pathlib import Path
+
+from peft import PeftConfig, PeftModel
+from transformers import AutoModelForCausalLM
+
+from plato.utils.checkpoint_paths import checkpoint_name
+
+root = Path("runtime/models/pretrained")
+adapter = root / checkpoint_name("Qwen/Qwen3-0.6B-Base", suffix=".adapter")
+config = PeftConfig.from_pretrained(str(adapter))
+base = AutoModelForCausalLM.from_pretrained(
+    config.base_model_name_or_path,
+    revision=config.revision,
+    cache_dir=root / "huggingface",
+    dtype="float32",
+)
+model = PeftModel.from_pretrained(base, str(adapter))
+```
+
+If you used [`-b`](/quickstart#options-on-the-command-line), replace `runtime` by that folder.
+The checkpoints after each round are in the format of Plato: a `.safetensors` file with a `.hf` file
+for the names of the model and tokenizer, and a `.pkl` file for the history. Keep the three together.
+The state of the optimizer is not saved.
+
+## Use your own model and data
+
+Copy the config and change these parts.
+
+### Model
+
+Any causal language model on Hugging Face that Transformers supports without code from the model's
+own repository can be used.
+
+```toml
+[trainer]
+type = "HuggingFace"
+model_type = "huggingface"
+model_name = "Qwen/Qwen3-0.6B-Base"
+model_revision = "da87bfb608c14b7cf20ba1ce41287e8de496c0cd"
+model_dtype = "float32"
+```
+
+- [`model_revision`](/configuration/trainer#model_revision) fixes the version of the model, so that
+  a later change on Hugging Face does not change your experiment. When you change the model, change
+  or remove the revision too. A tokenizer from another repository has its own
+  [`tokenizer_revision`](/configuration/trainer#tokenizer_revision).
+- [`model_dtype`](/configuration/trainer#model_dtype) sets the precision of the base model. `float16`
+  and `bfloat16` need half the memory. Without this setting, the precision is that of the saved model.
+  To train on the CPU, set `"float32"`: many models are saved in `float16`, which is very slow there.
+- For a model that requires a login, set
+  [`parameters.huggingface_token`](/configuration/parameters#huggingface_token). Do not commit it.
+
+### Texts
+
+The data source `LoRA` reads one text per row and tokenizes it. For local files, map each split to a
+JSON file. The paths start at the folder in which you run the command.
+
+```toml
+[data]
+datasource = "LoRA"
+dataset_name = "json"
+text_field = "text"
+max_length = 64
+
+[data.data_files]
+train = "tests/fixtures/qwen3/train.json"
+validation = "tests/fixtures/qwen3/validation.json"
+```
+
+For a data set on Hugging Face, put its name into `dataset_name` and remove `[data.data_files]`.
+Longer texts are cut off after `max_length` tokens, and texts with fewer than two tokens are dropped.
+[Data settings](/configuration/data) describes these settings, and the data source `HuggingFace` for
+conversations.
+
+`partition_size` is the number of texts for each client. With
+[`trainer.gradient_accumulation_steps`](/configuration/trainer#gradient_accumulation_steps), you
+train with larger batches than fit into memory.
+
+### Adapter
+
+The section `[parameters.lora]` is required. Its settings are the arguments of PEFT's
+[`LoraConfig`](https://huggingface.co/docs/peft/package_reference/lora#peft.LoraConfig):
+
+```toml
+[algorithm]
+type = "fedavg_lora"
+
+[parameters.lora]
+r = 4
+lora_alpha = 8
+target_modules = ["q_proj", "v_proj"]
+lora_dropout = 0.0
+bias = "none"
+task_type = "CAUSAL_LM"
+```
+
+`target_modules` names the layers that get an adapter. The names depend on the architecture. If they
+include an embedding layer, it is trained and sent too.
+
+If the clients are on [other machines](/guides/separate-machines), use the same `[parameters.lora]`
+everywhere. Plato rejects an update whose parameter names do not match.
+
+### Memory
+
+The server and each client process hold a copy of the base model. In float32, a model needs four
+bytes for each parameter, here about 2.2 GiB for each copy, and more
+during training. In the example, all processes together needed 10 to 11 GiB at the peak.
+Keep [`trainer.max_concurrency = 1`](/configuration/trainer#max_concurrency) until you know what one
+client needs.
+
+## More examples
+
+`configs/HuggingFace/fedavg_opt_lora.toml` fine-tunes `facebook/opt-125m` with one client on 512
+rows of a data set from Hugging Face:
+
+```bash
+uv run plato.py -c configs/HuggingFace/fedavg_opt_lora.toml
+```
+
+This model is saved in `float16`. To train it on the CPU, add `model_dtype = "float32"` to the
+`[trainer]` section of a copy.
+
+To train all weights instead of an adapter, and to test the model with language model benchmarks,
+see [Evaluate language models with Lighteval](/guides/lighteval).

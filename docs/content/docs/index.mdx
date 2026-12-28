@@ -3,4 +3,46 @@ title: "Plato"
 description: "Plato is a framework for federated learning research with PyTorch."
 ---
 
-{/* to be written */}
+In federated learning, clients train one model together and keep their data. Each client
+trains on its own samples and sends the server a model update. The server combines the
+updates into the next global model.
+
+Plato runs this process for research. It simulates many clients on one machine, describes
+an experiment in one TOML file, and lets you replace one part, such as client selection,
+aggregation or the training step, and keep the rest.
+
+## Run it
+
+You need [uv](https://docs.astral.sh/uv/getting-started/installation/) 0.14.0 or newer.
+
+```bash
+git clone https://github.com/TL-System/plato.git
+cd plato
+uv run plato.py -c configs/MNIST/fedavg_lenet5.toml --cpu
+```
+
+The first command with `uv run` installs Python and all packages. Then Plato downloads MNIST,
+and two of ten clients train LeNet-5 in each round. At the end of a round you see a line like
+this:
+
+```text
+[INFO][23:03:00]: [Server #3415518] Global model accuracy: 97.91%
+```
+
+The run stops after five rounds, or earlier when the accuracy reaches 99%. The
+[quick start](/quickstart) explains the output and changes a first setting.
+
+## Where to go
+
+<Cards>
+  <Card title="Quick start" href="/quickstart">Finish a first run, read its results file and change one setting.</Card>
+  <Card title="How Plato works" href="/how-plato-works">One round, the processes, simulation, asynchronous and cross-silo training.</Card>
+  <Card title="All examples" href="/examples">Every method in the repository, with its command and data set.</Card>
+  <Card title="Configuration files" href="/configuration">How a config file is built, and an index of all settings.</Card>
+  <Card title="Extend Plato" href="/extend">Write your own aggregation, client selection, trainer or data source.</Card>
+  <Card title="Language models" href="/guides/lora">Fine-tune a language model with LoRA adapters across clients.</Card>
+</Cards>
+
+Plato is open source under the
+[Apache 2.0 license](https://github.com/TL-System/plato/blob/main/LICENSE). The code is on
+[GitHub](https://github.com/TL-System/plato).

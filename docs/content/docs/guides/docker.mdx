@@ -3,4 +3,66 @@ title: "Run in Docker"
 description: "Build the container image and run Plato in it, with or without a GPU."
 ---
 
-{/* to be written */}
+The image has Python, Plato and all its packages, so you need only Docker on the machine. Your copy
+of the repository is mounted into the container: you edit files outside and run them inside, and
+results stay on your machine.
+
+You need a Linux machine with Docker. The image is based on Ubuntu 24.04 with CUDA 13.2 and also runs
+on machines without a GPU.
+
+## Build the image
+
+In the root folder of the repository:
+
+```bash
+docker build -t plato .
+```
+
+The build downloads the CUDA base image and all packages, so it takes a while and several gigabytes.
+
+## Run on the CPU
+
+```bash
+./dockerrun.sh python plato.py -c configs/MNIST/fedavg_lenet5.toml --cpu
+```
+
+The output is the same as in the [quick start](/quickstart), and the results are in `runtime/results`
+in your copy of the repository. Without a command, `./dockerrun.sh` opens a shell in the container.
+
+## Run on a GPU
+
+Install the NVIDIA driver and the
+[NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html)
+on the machine, and configure Docker as described there. Then check that the container sees the GPU:
+
+```bash
+./dockerrun_gpu.sh nvidia-smi
+```
+
+If this prints a table with your GPU, start a run without `--cpu`:
+
+```bash
+./dockerrun_gpu.sh python plato.py -c configs/MNIST/fedavg_lenet5.toml
+```
+
+## What to know about the container
+
+- **Start both scripts in the root folder of the repository.** They mount the current folder as
+  `/root/plato`.
+- **Only this folder is kept.** The container is deleted when the command ends. Packages that you
+  install in it are deleted too.
+- **New files belong to root.** The container runs as root, so with a usual Docker installation,
+  `runtime` belongs to root on your machine.
+- **The container uses the network of the machine.** A server in it is reachable under the same port
+  as outside, so two runs at the same time need different [ports](/configuration/server#port).
+
+Build the image again when `uv.lock` has changed, for example after `git pull`. For a quick test, you
+can update the packages in an open container instead:
+
+```bash
+uv sync --locked --no-default-groups
+```
+
+The image has the packages of Plato without [extras](/install#extras). For an extra, add it to this
+command and to each command after it in the same container, for example
+`uv sync --locked --no-default-groups --extra dp` for private training.
