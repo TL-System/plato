@@ -5,10 +5,10 @@ LoRA-friendly datasource built on HuggingFace datasets.
 from __future__ import annotations
 
 import logging
-from typing import Any, cast
+from typing import Any
 
 from datasets import Dataset, load_dataset
-from transformers import AutoTokenizer, LlamaTokenizer
+from transformers import AutoTokenizer
 
 from plato.config import Config
 from plato.datasources import base
@@ -66,27 +66,18 @@ class DataSource(base.DataSource):
             revision=identity["tokenizer_revision"],
             cache_dir=Config().params["data_path"] + "/huggingface",
         )
-        tokenizer: Any
-        if "llama" in tokenizer_name.lower():
-            tokenizer = LlamaTokenizer.from_pretrained(
-                tokenizer_name, **tokenizer_kwargs
-            )
-        else:
-            tokenizer = AutoTokenizer.from_pretrained(
-                tokenizer_name, **tokenizer_kwargs
-            )
-        tokenizer = cast(Any, tokenizer)
+        tokenizer: Any = AutoTokenizer.from_pretrained(
+            tokenizer_name, **tokenizer_kwargs
+        )
 
         if tokenizer.pad_token_id is None:
             tokenizer.pad_token = tokenizer.eos_token
-        tokenizer.padding_side = "left"
         self.tokenizer = tokenizer
 
         def tokenize_function(examples: dict[str, list[str]]):
             return tokenizer(
                 examples[text_field],
                 max_length=max_length,
-                padding="max_length",
                 truncation=True,
                 return_attention_mask=True,
             )
@@ -95,7 +86,13 @@ class DataSource(base.DataSource):
             tokenize_function,
             batched=True,
             remove_columns=column_names,
-        )
+        ).filter(lambda row: len(row["input_ids"]) >= 2)
+
+        for name in (train_split, val_split):
+            if name in tokenized_datasets and not tokenized_datasets[name]:
+                raise ValueError(
+                    f"LoRA split '{name}' has no rows with at least two tokens."
+                )
 
         train_tokenized = tokenized_datasets[train_split]
         shuffle_fn = getattr(train_tokenized, "shuffle", None)

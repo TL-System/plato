@@ -22,7 +22,7 @@ class DummyPadTokenizer:
     def __len__(self):
         return self.vocab_size
 
-    def pad(self, features, padding=True, return_tensors=None):
+    def pad(self, features, padding=True, return_tensors=None, padding_side=None):
         max_len = max(len(feature["input_ids"]) for feature in features)
         batch = {"input_ids": [], "attention_mask": []}
         if any("token_type_ids" in feature for feature in features):
@@ -82,7 +82,9 @@ class DummyHFModel(nn.Module):
 def test_huggingface_collate_wrapper_dynamically_pads_variable_length_labels():
     from plato.trainers.huggingface import HuggingFaceCollateWrapper
 
-    wrapper = HuggingFaceCollateWrapper(tokenizer=DummyPadTokenizer())
+    tokenizer = DummyPadTokenizer()
+    tokenizer.padding_side = "left"
+    wrapper = HuggingFaceCollateWrapper(tokenizer=tokenizer)
     batch, labels = wrapper(
         [
             {

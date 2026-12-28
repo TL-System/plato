@@ -43,7 +43,7 @@ class SmokeChatTokenizer:
             tokens.append(99)
         return tokens
 
-    def pad(self, features, padding=True, return_tensors=None):
+    def pad(self, features, padding=True, return_tensors=None, padding_side=None):
         max_len = max(len(feature["input_ids"]) for feature in features)
         batch = {"input_ids": [], "attention_mask": []}
         for feature in features:
