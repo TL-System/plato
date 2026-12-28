@@ -4,7 +4,9 @@ import copy
 
 import pytest
 import torch
-from torch.utils.data import TensorDataset
+from torch.utils.data import Subset, TensorDataset
+from torchvision import transforms
+from torchvision.datasets import FakeData
 
 from plato.trainers.self_supervised_learning import SSLTestingStrategy, Trainer
 from plato.trainers.strategies.base import TrainingContext
@@ -81,6 +83,32 @@ def test_ssl_knn_reference_set_is_not_indexed_with_test_sampler(tmp_path):
         assert (
             strategy.test_model(model, {"batch_size": 2}, testset, [3], context) == 1.0
         )
+
+
+@pytest.mark.parametrize("subset", [False, True])
+def test_ssl_knn_score_repeats_on_a_fixed_model(tmp_path, subset):
+    augment = transforms.Compose(
+        [transforms.RandomCrop(8, 4), transforms.RandomHorizontalFlip()]
+        + [transforms.ToTensor()]
+    )
+    images = FakeData(40, (3, 8, 8), transform=augment)
+    reference = Subset(images, range(40)) if subset else images
+    # The same images without augmentation: each one is its own nearest neighbour.
+    testset = FakeData(40, (3, 8, 8), transform=transforms.ToTensor())
+    with configure_environment(build_minimal_config(), runtime_root=tmp_path):
+        model = EncoderModel()
+        model.encoder = torch.nn.Flatten()
+        context = TrainingContext()
+        context.device = torch.device("cpu")
+        strategy = SSLTestingStrategy(personalized_trainset=reference)
+        scores = []
+        for seed in range(3):
+            torch.manual_seed(seed)
+            scores.append(
+                strategy.test_model(model, {"batch_size": 8}, testset, None, context)
+            )
+    assert scores == [1.0, 1.0, 1.0]
+    assert images.transform is augment  # Personalization still trains on these.
 
 
 def test_ssl_empty_evaluation_is_consistent_with_basic(tmp_path):

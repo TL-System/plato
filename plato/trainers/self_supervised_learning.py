@@ -75,6 +75,21 @@ def _require_multiview_collate():
     return collate_cls
 
 
+def knn_reference_set(trainset, testset):
+    """Return the training images with the test transform instead of augmentation.
+
+    Random crops and flips would change the KNN accuracy of a fixed model.
+    """
+    while isinstance(testset, torch.utils.data.Subset):
+        testset = testset.dataset
+    reference = copy.copy(trainset)
+    if isinstance(trainset, torch.utils.data.Subset):
+        reference.dataset = knn_reference_set(trainset.dataset, testset)
+    elif hasattr(trainset, "transform") and hasattr(testset, "transform"):
+        reference.transform = testset.transform
+    return reference
+
+
 class MultiViewCollateWrapper:
     """
     An interface to connect collate from lightly with Plato's data loading mechanism.
@@ -551,7 +566,7 @@ class SSLTestingStrategy(TestingStrategy):
         if self.personalized_trainset is None:
             raise RuntimeError("Personalized trainset is not available.")
         train_loader = torch.utils.data.DataLoader(
-            dataset=self.personalized_trainset,
+            dataset=knn_reference_set(self.personalized_trainset, testset),
             shuffle=False,
             batch_size=batch_size,
         )

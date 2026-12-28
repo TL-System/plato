@@ -6,6 +6,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 import torch
+from torchvision import transforms
+from torchvision.datasets import FakeData
 
 from plato.config import TomlConfigLoader
 from plato.datasources.self_supervised_learning import get_transforms
@@ -61,6 +63,25 @@ def test_calibre_regularizers_cluster_the_encodings(monkeypatch):
     for view in encodings + projections:
         assert view.grad is not None and torch.isfinite(view.grad).all()
         assert torch.count_nonzero(view.grad)
+
+
+def test_calibre_knn_score_repeats_on_a_fixed_model(monkeypatch):
+    config = TomlConfigLoader(SSL / "configs/calibre_CIFAR10_resnet18.toml").load()
+    monkeypatch.syspath_prepend(str(SSL / "calibre"))
+    crop = transforms.Compose([transforms.RandomCrop(8, 4), transforms.ToTensor()])
+    reference = FakeData(40, (3, 8, 8), transform=crop)
+    testset = FakeData(40, (3, 8, 8), transform=transforms.ToTensor())
+    with configure_environment(config):
+        model = torch.nn.Module()
+        model.encoder = torch.nn.Flatten()
+        trainer = importlib.import_module("calibre_trainer").Trainer(model=model)
+        trainer.set_personalized_datasets(reference, testset)
+        scores = []
+        for seed in range(3):
+            torch.manual_seed(seed)
+            scores.append(trainer.test_model({"batch_size": 8}, testset))
+    # Without augmentation, each test image is its own nearest neighbour.
+    assert scores == [1.0, 1.0, 1.0]
 
 
 def test_ntxent_loss_stores_the_second_view_in_its_memory_bank():
