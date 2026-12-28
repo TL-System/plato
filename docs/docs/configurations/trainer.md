@@ -9,7 +9,11 @@ below describe the PyTorch path unless stated otherwise. See
     - `mlx` the native Apple Silicon trainer for the LeNet-5/MNIST reference.
     - `composable` the strategy-based trainer that exposes loss, optimiser, scheduler, data-loader, model-update, and testing strategies directly.
     - `timm_basic` a basic trainer with the [timm](https://timm.fast.ai/) learning rate scheduler.
-    - `diff_privacy` a trainer that supports local differential privacy in its training loop by adding noise to the gradients during each step of training.
+    - `diff_privacy` a trainer that runs sample-level DP-SGD on each client.
+      [Opacus](https://opacus.ai/api/privacy_engine.html) samples examples,
+      clips each example's gradient and adds Gaussian noise to the aggregate.
+      The protected unit is one training example. This gives neither local
+      differential privacy for a client's message nor a client-level guarantee.
     - `HuggingFace` a trainer for Hugging Face causal language models and tokenizers.
     - `split_learning` a trainer that supports the split learning framework.
     - `self_supervised_learning` a trainer that supports personalized federated learning based on self supervised learning.
@@ -21,16 +25,37 @@ below describe the PyTorch path unless stated otherwise. See
 
     !!! example "max_physical_batch_size"
         The limit on the physical batch size when using the `diff_privacy` trainer.
+        Splitting a logical batch to fit in memory still counts as one private
+        optimizer step.
 
         Default value: `128`. The GPU memory usage of one process training the ResNet-18 model is around 2817 MB.
 
     !!! example "dp_epsilon"
-        Total privacy budget of epsilon with the `diff_privacy` trainer.
+        Target epsilon for the whole run at `dp_delta`. The trainer calibrates
+        noise for a client training in every round, up to `rounds × epochs`
+        epochs. With `algorithm.cross_silo = true`, a client can train in each
+        edge aggregation round, for `rounds × algorithm.local_rounds × epochs`
+        epochs in total. Calibration uses the logical batch count and Poisson
+        sampling rate.
+        A client that participates less often usually spends less.
+
+        The logged epsilon counts only the rounds this client trained in the
+        current process. It can be lower than the client's true total if the
+        server assigns the client to a different process or a process restarts.
+        Keep the original total round limit when resuming. Extra rounds or
+        repeated runs require additional accounting.
+
+        Before calibrating noise, the private loader keeps each dataset index
+        once per client and logs how many repeated indices it drops. Use stable,
+        disjoint partitions. If clients share a record, its use across clients
+        needs separate accounting. The MNIST private example assigns 6,000
+        distinct records to each of ten clients. Use Plato 1.4.3 to reproduce
+        earlier results that calibrated noise for a single round.
 
         Default value: `10.0`
 
     !!! example "dp_delta"
-        Total privacy budget of delta with the `diff_privacy` trainer.
+        Delta used to calibrate noise and report epsilon for the run.
 
         Default value: `1e-5`
 
@@ -96,7 +121,10 @@ below describe the PyTorch path unless stated otherwise. See
     - `SGD`
 
 !!! example "lr_scheduler"
-    The learning rate scheduler. The following learning rate schedulers are supported:
+    Write schedules in **completed epochs**. The first epoch starts at position
+    zero. All batches in an epoch use the same rate, including when the trainer
+    accumulates gradients. A milestone of 30 changes the rate for epoch 31.
+    The following PyTorch schedulers are supported:
 
     - `CosineAnnealingLR`
     - `LambdaLR`
@@ -109,7 +137,15 @@ below describe the PyTorch path unless stated otherwise. See
     - `CyclicLR`
     - `CosineAnnealingWarmRestarts`
 
-    Alternatively, all four schedulers from [timm](https://timm.fast.ai/schedulers) are supported if `lr_scheduler` is specified as `timm` and `trainer -> type` is specified as `timm_basic`. For example, to use the `SGDR` scheduler, we specify `cosine` as `sched` in its arguments (`parameters -> learning_rate`) in this configuration fragment:
+    For two epochs of linear warmup before cosine decay, set
+    `lr_scheduler = "SequentialLR,LinearLR,CosineAnnealingLR"` and
+    `lr_sequential_milestones = 2`. In `[parameters.learning_rate]`, set
+    `start_factor = 0.5` and `total_iters = 2`. These options apply only to
+    the warmup.
+
+    For a [timm](https://timm.fast.ai/schedulers) epoch schedule, use
+    `timm_basic`. This example warms up for three epochs and uses a cosine
+    schedule. Plato rejects `sched_on_updates = true`.
 
     ```toml
     [trainer]
@@ -127,7 +163,12 @@ below describe the PyTorch path unless stated otherwise. See
     ```
 
 !!! example "loss_criterion"
-    The loss criterion. The following options are supported:
+    The default is `CrossEntropyLoss`. FedProx, pFedGraph, and FedDyn use
+    this setting and `[parameters.loss_criterion]` for their task loss before
+    adding their regularizers. An explicit `base_loss_fn` takes precedence.
+    Use Plato 1.4.3 to reproduce runs that ignored the configured task loss.
+
+    The following options are supported:
 
     - `L1Loss`
     - `MSELoss`
@@ -164,8 +205,32 @@ below describe the PyTorch path unless stated otherwise. See
         The MoCoV2 example stores 4096 projections of width 256.
 
 !!! example "global_lr_scheduler"
-    Whether the learning rate should be scheduled globally (`true`) or not (`false`).
-    If `true`, the learning rate of the first epoch in the next communication round is scheduled based on that of the last epoch in the previous communication round.
+    By default, each round restarts the schedule at zero for `epochs` local
+    epochs. Set `global_lr_scheduler = true` for a schedule spanning
+    `rounds × epochs`. Round `r` begins at `(r - 1) × epochs`, even if the
+    client skipped earlier rounds or the run resumed from a checkpoint.
+    The default cosine duration and the timm schedule use this full length.
+    An explicit `T_max` sets the PyTorch cosine duration in epochs.
+
+    For example, to multiply the rate by 0.1 **after 80 rounds** of five
+    epochs each, set the milestone to 400 epochs.
+
+    ```toml
+    [trainer]
+    rounds = 100
+    epochs = 5
+    lr_scheduler = "MultiStepLR"
+    global_lr_scheduler = true
+
+    [parameters.learning_rate]
+    milestone_steps = "400ep"
+    gamma = 0.1
+    ```
+
+    `ReduceLROnPlateau` and timm's `plateau` use the last training loss of each
+    epoch. They require a local schedule because a round number cannot recover
+    the history of losses. Plato rejects these schedulers in global mode.
+    Use Plato 1.4.3 to reproduce results from the earlier scheduling behavior.
 
 !!! example "model_type"
     The repository where the machine learning model should be retrieved from. The following options are available:
@@ -193,6 +258,10 @@ below describe the PyTorch path unless stated otherwise. See
     - `vgg_x`
     - `dcgan`
     - `multilayer`
+
+    For a CIFAR-10 FedAvg run, use `configs/CIFAR10/fedavg_resnet18.toml`.
+    The former Wide ResNet example was removed because its model had no
+    registered factory.
 
     !!! note "Note"
         If the `model_type` above specified a model repository, supply the name of the model, such as `gpt2`, `HuggingFaceTB/SmolLM2-135M`, or `Qwen/Qwen3-0.6B-Base`, here.

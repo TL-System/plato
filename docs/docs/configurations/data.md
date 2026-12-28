@@ -9,6 +9,13 @@
     - `Purchase`
     - `Texas`
 
+!!! note "FEMNIST evaluation"
+    The packaged dataset has a training partition per client and one held-out
+    test set at `test/0`. Set `clients.do_test = false` and `server.do_test = true`
+    as in `configs/FEMNIST/FedAvg_LeNet.toml`. Only training images get random
+    crops and rotations. The server reshapes and normalizes the held-out images.
+    Use Plato 1.4.3 to reproduce older scores on augmented training data.
+
 !!! tip "Torchvision configuration"
     When using the `Torchvision` datasource, specify `dataset_name` to choose the
     dataset class exposed by `torchvision.datasets`. Optional fields include:
@@ -90,7 +97,16 @@
         Without this parameter, the test dataset on either the client or the server is the entire test dataset of the datasource.
 
 !!! example "random_seed"
-    The random seed used to sample each client's dataset so that experiments are reproducible.
+    The seed for partitioning the dataset defaults to `1`. A client keeps the
+    same samples when it moves to a different worker. Set a different seed to
+    repeat an experiment with a different partition.
+
+    `noniid`, `distribution_noniid`, `mixed`, and `orthogonal` pass the seed and
+    client ID as separate inputs to NumPy's `SeedSequence`. This keeps both
+    label weights and sample draws reproducible without shifting the same
+    partitions to other clients when the seed increases by one.
+    Independent draws can still overlap. To reproduce the previous sampling
+    behavior, use Plato 1.4.3.
 
 !!! example "partition_size"
     The number of samples in each client's dataset.

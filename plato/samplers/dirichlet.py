@@ -17,8 +17,7 @@ class Sampler(base.Sampler):
     def __init__(self, datasource, client_id, testing):
         super().__init__(client_id, edge_evaluation=testing)
 
-        # Different clients should have a different bias across the labels & partition size
-        self.rng.seed(self.random_seed * int(client_id))
+        self._seed_for_client(client_id)
 
         # Concentration parameter to be used in the Dirichlet distribution
         concentration = (

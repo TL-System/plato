@@ -21,7 +21,7 @@ class SimpleModel(nn.Module):
         return self.fc(x)
 
 
-def test_pfedgraph_loss_maximizes_similarity():
+def test_pfedgraph_loss_maximizes_similarity(temp_config):
     model = SimpleModel()
     context = TrainingContext()
     context.model = model

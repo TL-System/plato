@@ -19,6 +19,7 @@ from typing import Any
 import torch
 
 from plato.config import Config
+from plato.trainers import loss_criterion
 from plato.trainers.strategies.base import (
     LossCriterionStrategy,
     ModelUpdateStrategy,
@@ -348,7 +349,9 @@ class FedDynLossStrategy(LossCriterionStrategy):
         if type(adaptive_alpha) is not bool:
             raise ValueError("FedDyn adaptive_alpha must be bool.")
         self.adaptive_alpha = adaptive_alpha
-        self.base_loss_fn = base_loss_fn or torch.nn.CrossEntropyLoss()
+        self.base_loss_fn = (
+            loss_criterion.get() if base_loss_fn is None else base_loss_fn
+        )
         self.global_model_weights = self.cumulative_grad_vector = None
         self._alpha_for_run = None
 

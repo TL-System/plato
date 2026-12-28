@@ -17,17 +17,10 @@ from plato.trainers.strategies.algorithms import (
 
 
 class Trainer(ComposableTrainer):
-    """
-    FedMos's Trainer with composition-based design.
+    """Estimate the local direction on one batch at two successive weights.
 
-    FedMos uses double momentum to address client drift:
-    1. Local momentum: Standard momentum in the optimizer
-    2. Global momentum: Momentum towards the global model
-
-    The optimizer implements: w = (1-mu)*w - lr*m + mu*w_global
-
-    The momentum coefficients (a for local, mu for global) are read from
-    the configuration file.
+    The client takes a step along that direction, then interpolates toward
+    the broadcast model. The config supplies algorithm.a and algorithm.mu.
     """
 
     def __init__(self, model=None, callbacks=None):

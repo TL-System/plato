@@ -26,6 +26,8 @@ inbound_processors = ["model_decompress"]
 
 [data]
 include = "mnist_iid.toml"
+# Give Opacus one entry per record across the ten client partitions.
+partition_size = 6000
 
 [trainer]
 

@@ -53,6 +53,7 @@ epochs = 1
 batch_size = 128
 optimizer = "SGD"
 lr_scheduler = "StepLR"
+global_lr_scheduler = true
 
 [algorithm]
 

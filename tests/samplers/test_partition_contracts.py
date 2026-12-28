@@ -5,14 +5,17 @@ import os
 import random
 import subprocess
 import sys
+from itertools import combinations
+from pathlib import Path
 
 import numpy as np
 import pytest
 import torch
 from torch.utils.data import DataLoader
 
-from plato.config import Config
+from plato.config import Config, TomlConfigLoader
 from plato.samplers import dirichlet, iid, orthogonal, registry, sampler_utils
+from tests.integration.utils import configure_environment
 
 
 class Dataset(torch.utils.data.Dataset):
@@ -135,6 +138,105 @@ def test_iid_padding_and_membership_reference(temp_config):
     assert first.subset_indices == [2, 4, 3, 1]
     assert second.subset_indices == [1, 0, 2, 4]
     assert first.num_samples() == second.num_samples() == 4
+
+
+@pytest.mark.parametrize(
+    "path, size",
+    [
+        ("MNIST/fedavg_lenet5_dp.toml", 60_000),
+        ("EMNIST/fedavg_lenet5_dp.toml", 112_800),
+        ("CIFAR10/fedavg_resnet18_dp.toml", 50_000),
+        ("CIFAR10/fedavg_vgg16_dp.toml", 50_000),
+    ],
+)
+def test_private_configs_use_each_training_record_once(path, size):
+    config = TomlConfigLoader(Path("configs") / path).load()
+    source = Datasource(range(size))
+    with configure_environment(config):
+        seen = set()
+        for client_id in range(1, Config.clients.total_clients + 1):
+            indices = list(registry.get(source, client_id).get())
+            assert len(indices) == len(set(indices))
+            assert seen.isdisjoint(indices)
+            seen.update(indices)
+        assert len(seen) == len(source.trainset)
+
+
+def test_default_partition_follows_client_across_processes(temp_config):
+    del Config.data.random_seed
+    indices = [
+        list(registry.get(Datasource(), 1, sampler_type=name).get())
+        for name in ("iid", "noniid")
+    ]
+    script = """
+from plato.config import Config
+from plato.samplers import registry
+from tests.samplers.test_partition_contracts import Datasource
+del Config().data.random_seed
+print([list(registry.get(Datasource(), 1, sampler_type=name).get())
+       for name in ("iid", "noniid")])
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    assert result.stdout.strip() == str(indices)
+
+
+@pytest.mark.parametrize("name", ["noniid", "mixed"])
+def test_neighbouring_seeds_do_not_reuse_client_partitions(temp_config, name):
+    Config.clients.total_clients = 10
+    Config.data.update(partition_size=50, non_iid_clients=4)
+    source = Datasource(list(range(4)) * 500)
+
+    def partitions(seed):
+        Config.data.random_seed = seed
+        return {
+            frozenset(registry.get(source, client_id, sampler_type=name).get())
+            for client_id in range(1, 11)
+        }
+
+    assert partitions(1).isdisjoint(partitions(2))
+
+
+@pytest.mark.parametrize("seed", [0, 31])
+@pytest.mark.parametrize(
+    "name", ["noniid", "distribution_noniid", "orthogonal", "mixed"]
+)
+def test_weighted_draws_are_independent_between_clients(temp_config, name, seed):
+    # Near-uniform weights isolate draw correlation from legitimate label skew.
+    Config.clients.total_clients = 10
+    Config.algorithm.total_silos = 1
+    Config.data.update(
+        random_seed=seed,
+        partition_size=400,
+        non_iid_clients=2,
+        concentration=1e6,
+        label_concentration=1e6,
+        client_quantity_concentration=1e6,
+    )
+    source = Datasource(list(range(4)) * 1000)
+    partitions = [
+        set(registry.get(source, client_id, sampler_type=name).get())
+        for client_id in range(1, 5)
+    ]
+    for left, right in combinations(partitions, 2):
+        # Independent draws of 10% of the pool should share about 10%.
+        assert len(left & right) < 0.2 * min(len(left), len(right))
+
+
+@pytest.mark.parametrize("name", ["noniid", "distribution_noniid", "orthogonal"])
+def test_zero_seed_gives_clients_distinct_label_weights(temp_config, name):
+    Config.data.update(random_seed=0, label_distribution="noniid")
+    Config.algorithm.total_silos = 1
+    source = Datasource()
+    first, second = [
+        registry.get(source, client_id, sampler_type=name) for client_id in (1, 2)
+    ]
+    assert not np.array_equal(first.sample_weights, second.sample_weights)
 
 
 @pytest.mark.parametrize("name", list(registry.registered_samplers))

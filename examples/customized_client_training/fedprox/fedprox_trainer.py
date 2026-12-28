@@ -23,8 +23,7 @@ class Trainer(ComposableTrainer):
 
     This trainer uses the composition-based design with FedProx loss strategy.
     The proximal term coefficient (mu) is read from the configuration file.
-    This retains Plato's legacy unsquared L2 norm rather than the paper's
-    squared L2 objective.
+    The penalty is (mu / 2) times the squared distance to the round's model.
     """
 
     def __init__(self, model=None, callbacks=None):
