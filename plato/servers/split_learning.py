@@ -78,6 +78,11 @@ class Server(fedavg.Server):
             self.next_client = True
         await super()._client_disconnected(sid)
 
+    def save_to_checkpoint(self) -> None:
+        """Save once per turn, and at the end so that `--resume` sees a finished run."""
+        if self.phase == "prompt" or self.current_round >= self._last_round():
+            super().save_to_checkpoint()
+
     async def _evaluate_model(self) -> None:
         """Test the assembled model once before scheduling another client."""
         if self.phase != "prompt":
