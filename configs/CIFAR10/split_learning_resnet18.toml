@@ -75,7 +75,7 @@ num_classes = 10
 cut_layer = "layer2"
 
 [parameters.optimizer]
-lr = 0.1
+lr = 0.01
 momentum = 0.9
 weight_decay = 0.0001
 
