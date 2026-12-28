@@ -47,7 +47,21 @@
     Default value: `3600`
 
 !!! example "synchronous"
-    Whether training session should operate in synchronous (`true`) or asynchronous (`false`) mode.
+    Training is synchronous by default. Set `synchronous = false` under `[server]`
+    for asynchronous training, as in `configs/EMNIST/fedavg_async_lenet5.toml`.
+
+!!! example "detector_type"
+    Only `examples/detector` reads this setting. Set `detector_type = "AsyncFilter"`
+    to filter updates before aggregation.
+
+!!! example "max_buffered_bytes"
+    Limits the total size of buffered incoming reports and payloads to
+    `1073741824` bytes (1 GiB) by default. The server buffer must hold all updates
+    waiting for aggregation plus any transfers still in progress.
+
+!!! example "max_payload_bytes"
+    Limits one incoming serialized payload across all its parts and chunks to
+    `536870912` bytes (512 MiB) by default.
 
 !!! example "periodic_interval"
     The time interval for a server operating in asynchronous mode to aggregate received updates. Any positive integer could be used for `periodic_interval`.
