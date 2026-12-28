@@ -485,6 +485,7 @@ class Server(fedunlearning_server.Server):
             if self.current_round >= Config().trainer.rounds:
                 logging.info("Target number of training rounds reached.")
                 await self._close()
+                return
 
             if hasattr(Config().trainer, "target_accuracy"):
                 target_accuracy = Config().trainer.target_accuracy
@@ -496,6 +497,7 @@ class Server(fedunlearning_server.Server):
                     "[%s] Target accuracy and standard deviation reached.", self
                 )
                 await self._close()
+                return
 
             if target_perplexity and self.accuracy <= target_perplexity:
                 logging.info(
@@ -503,6 +505,7 @@ class Server(fedunlearning_server.Server):
                     self,
                 )
                 await self._close()
+                return
 
     def _load_model(self, cluster_id, filename=None, location=None):
         """Loading pre-trained model weights before retraining from a file."""
