@@ -242,11 +242,12 @@ def paired_reference(first, second):
 
 
 @pytest.mark.parametrize("options", [{}, {"max_concurrency": 1}])
-def test_native_training_leaves_no_client_model_file(tmp_path, options):
+def test_native_training_and_testing_leave_no_file(tmp_path, options):
     with native_config(tmp_path, **options):
         trainer = ComposableMLXTrainer(model=LeNet5)
         trainer.set_client_id(1)
         trainer.train(dataset(), list(range(8)))
+        assert trainer.test(dataset(), list(range(8))) == trainer.accuracy
         root = Path(Config.params["model_path"])
         assert [path.name for path in root.glob("*")] == []
 
