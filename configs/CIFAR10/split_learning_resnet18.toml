@@ -65,9 +65,6 @@ lr_scheduler = "LambdaLR"
 # Aggregation algorithm
 type = "split_learning"
 
-# Split learning flag
-split_learning = true
-
 [parameters]
 
 [parameters.model]
