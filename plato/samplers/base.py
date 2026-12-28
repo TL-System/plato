@@ -2,7 +2,6 @@
 Base class for sampling data so that a dataset can be divided across the clients.
 """
 
-import os
 from abc import abstractmethod
 
 import numpy as np
@@ -32,18 +31,19 @@ class Sampler:
             )
             if not 1 <= numeric_id <= total_clients and not assigned_edge:
                 raise ValueError(f"client_id must be between 1 and {total_clients}.")
-        if hasattr(Config().data, "random_seed"):
-            # Keeping random seed the same across the clients
-            # so that the experiments are reproducible
-            self.random_seed = Config().data.random_seed
-        else:
-            # The random seed will be different across different
-            # runs if it is not provided.
-            self.random_seed = os.getpid()
+        # Workers must agree on the common partition even after reassignment.
+        self.random_seed = getattr(Config().data, "random_seed", 1)
 
         # RandomState preserves the historical seeded sequence without changing
         # NumPy's process-global RNG used by model initialization and training.
         self.rng = np.random.RandomState(self.random_seed)
+
+    def _seed_for_client(self, client_id: int | str) -> None:
+        """Use a distinct seed for both label weights and the weighted draw."""
+        # Addition keeps client IDs distinct even for seed zero. RandomState
+        # requires a 32-bit seed.
+        self.random_seed = (self.random_seed + int(client_id)) % (2**32)
+        self.rng.seed(self.random_seed)
 
     @abstractmethod
     def get(self):

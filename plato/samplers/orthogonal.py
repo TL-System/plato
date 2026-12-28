@@ -18,8 +18,7 @@ class Sampler(base.Sampler):
     def __init__(self, datasource, client_id, testing):
         super().__init__()
 
-        # Different clients should have a different bias across the labels
-        self.rng.seed(self.random_seed * int(client_id))
+        self._seed_for_client(client_id)
 
         self.partition_size = Config().data.partition_size
 

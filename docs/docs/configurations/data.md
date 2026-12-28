@@ -90,7 +90,14 @@
         Without this parameter, the test dataset on either the client or the server is the entire test dataset of the datasource.
 
 !!! example "random_seed"
-    The random seed used to sample each client's dataset so that experiments are reproducible.
+    The seed for partitioning the dataset defaults to `1`. A client keeps the
+    same samples when it moves to a different worker. Set a different seed to
+    repeat an experiment with a different partition.
+
+    `noniid`, `distribution_noniid`, `mixed`, and `orthogonal` use the client ID
+    and seed for both label weights and sample draws, even with seed `0`.
+    Independent draws can still overlap. To reproduce the previous sampling
+    behavior, use Plato 1.4.3.
 
 !!! example "partition_size"
     The number of samples in each client's dataset.

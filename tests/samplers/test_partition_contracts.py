@@ -4,6 +4,7 @@ import os
 import random
 import subprocess
 import sys
+from itertools import combinations
 
 import numpy as np
 import pytest
@@ -134,6 +135,64 @@ def test_iid_padding_and_membership_reference(temp_config):
     assert first.subset_indices == [2, 4, 3, 1]
     assert second.subset_indices == [1, 0, 2, 4]
     assert first.num_samples() == second.num_samples() == 4
+
+
+def test_default_iid_partition_follows_client_across_processes(temp_config):
+    del Config.data.random_seed
+    indices = list(iid.Sampler(Datasource(), 1, False).get())
+    script = """
+from plato.config import Config
+from plato.samplers.iid import Sampler
+class Source:
+    def get_train_set(self): return range(80)
+del Config().data.random_seed
+print(list(Sampler(Source(), 1, False).get()))
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    assert result.stdout.strip() == str(indices)
+
+
+@pytest.mark.parametrize("seed", [0, 31])
+@pytest.mark.parametrize(
+    "name", ["noniid", "distribution_noniid", "orthogonal", "mixed"]
+)
+def test_weighted_draws_are_independent_between_clients(temp_config, name, seed):
+    # Near-uniform weights isolate draw correlation from legitimate label skew.
+    Config.clients.total_clients = 10
+    Config.algorithm.total_silos = 1
+    Config.data.update(
+        random_seed=seed,
+        partition_size=400,
+        non_iid_clients=2,
+        concentration=1e6,
+        label_concentration=1e6,
+        client_quantity_concentration=1e6,
+    )
+    source = Datasource(list(range(4)) * 1000)
+    partitions = [
+        set(registry.get(source, client_id, sampler_type=name).get())
+        for client_id in range(1, 5)
+    ]
+    for left, right in combinations(partitions, 2):
+        # Independent draws of 10% of the pool should share about 10%.
+        assert len(left & right) < 0.2 * min(len(left), len(right))
+
+
+@pytest.mark.parametrize("name", ["noniid", "distribution_noniid", "orthogonal"])
+def test_zero_seed_gives_clients_distinct_label_weights(temp_config, name):
+    Config.data.update(random_seed=0, label_distribution="noniid")
+    Config.algorithm.total_silos = 1
+    source = Datasource()
+    first, second = [
+        registry.get(source, client_id, sampler_type=name) for client_id in (1, 2)
+    ]
+    assert not np.array_equal(first.sample_weights, second.sample_weights)
 
 
 @pytest.mark.parametrize("name", list(registry.registered_samplers))

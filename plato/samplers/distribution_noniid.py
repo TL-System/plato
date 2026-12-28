@@ -52,8 +52,7 @@ class Sampler(base.Sampler):
         super().__init__(client_id)
         self.client_id = client_id
 
-        # set the random seed based on client id
-        self.rng.seed(self.random_seed * int(client_id))
+        self._seed_for_client(client_id)
 
         # obtain the dataset information
         if testing:
