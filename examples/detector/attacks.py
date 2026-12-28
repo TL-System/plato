@@ -520,32 +520,19 @@ def oblivion_min_sum_attack(
     return weights_poisoned
 
 
-def compute_lambda(attacker_weights, global_model_last_round, num_attackers):
-    """Compute the lambda value for fang's attack."""
-    distance_rows = [
-        torch.norm(attacker_weights - weight, dim=1) for weight in attacker_weights
-    ]
-    distances = torch.stack(distance_rows)
-
-    num_benign_clients, d = attacker_weights.shape
-
-    distances = torch.where(
-        distances == 0, torch.full_like(distances, 10000), distances
+def compute_lambda(benign_deltas, num_attackers):
+    """Return the largest strength that can work, from Theorem 1 of Fang's paper."""
+    num_benign, dimension = benign_deltas.shape
+    distances = torch.stack(
+        [torch.norm(benign_deltas - delta, dim=1) ** 2 for delta in benign_deltas]
     )
-    distances, _ = torch.sort(distances, dim=1)
-    scores = torch.sum(distances[:, : num_benign_clients - 2 - num_attackers], dim=1)
-    score_min = torch.min(scores)
-
-    # Calculate lambda
-    sqrt_dim = torch.sqrt(attacker_weights.new_tensor(float(d)))
-    term_1 = score_min / ((num_benign_clients - num_attackers - 1) * sqrt_dim)
-    max_wre_dist = (
-        torch.max(torch.norm((attacker_weights - global_model_last_round), dim=1))
-        / sqrt_dim
+    # The closest update is the update itself, at distance zero.
+    closest = torch.sort(distances, dim=1)[0][:, : num_benign - 1]
+    term_1 = torch.sqrt(
+        torch.min(torch.sum(closest, dim=1)) / (num_benign - num_attackers - 1)
     )
-    lambda_value = term_1 + max_wre_dist
-
-    return lambda_value
+    term_2 = torch.max(torch.norm(benign_deltas, dim=1))
+    return float(term_1 + term_2) / dimension**0.5
 
 
 def multi_krum(attacker_weights, num_attackers, multi_k=False):
@@ -585,56 +572,55 @@ def multi_krum(attacker_weights, num_attackers, multi_k=False):
     return weights_avg, np.array(candidate_indices)
 
 
-def fang_attack(weights_received):
+def fang_attack(
+    baseline_weights, weights_received, deltas_received, num_attackers, benign_deltas
+):
     """
-    Attack: Fang's attack
+    Attack: Fang's attack on Krum, with full knowledge
+
+    Unlike the other attacks, it also sees the updates of the benign clients.
 
     Reference:
 
-    Fang et al., "Local Model Poisoning Attacks to Byzantine-Robust Federated Learning," in Proceedings of USENIX Security Symposium, 2020.
+    Fang et al., "Local Model Poisoning Attacks to Byzantine-Robust Federated Learning," in Proceedings of USENIX Security Symposium, 2020, Section 3.2.
 
     https://arxiv.org/pdf/1911.11815.pdf
     """
-    num_attackers = len(Config().clients.attacker_ids)
-
-    attacker_weights = flatten_weights(weights_received)
-
-    weights_avg = torch.mean(attacker_weights, 0)
-    global_model_last_round = weights_avg  # ?
-    lambda_value = compute_lambda(
-        attacker_weights, global_model_last_round, num_attackers
-    )
-
-    # Search for lambda and calculate the poison value
-    threshold = 1e-5
-    lambda_decay = 0.5
-    deviation = torch.sign(weights_avg)
-    poison_value = []
-
-    while lambda_value > threshold:
-        poison_value = -lambda_value * deviation
-        poison_values = torch.stack([poison_value] * num_attackers)
-        poison_values = torch.cat((poison_values, attacker_weights), 0)
-
-        weights_avg, krum_candidate = multi_krum(
-            poison_values, num_attackers, multi_k=False
+    deltas = flatten_weights([*deltas_received, *benign_deltas])
+    minimum = 2 * num_attackers + 2
+    if len(deltas) <= minimum:
+        logging.warning(
+            "Fang attack skipped: it needs more than %d updates for %d attackers, "
+            "but this round has %d.",
+            minimum,
+            num_attackers,
+            len(deltas),
         )
-        if krum_candidate < num_attackers:
-            # Perform model poisoning
-            weights_poisoned = perform_model_poisoning(weights_received, poison_value)
-            return weights_poisoned
-        else:
-            poison_value = []
+        return weights_received
 
-        lambda_value *= lambda_decay
+    # The direction in which Krum would change the global model without the attack
+    direction = torch.sign(multi_krum(deltas, num_attackers)[0])
+    lambda_value = compute_lambda(deltas[num_attackers:], num_attackers)
 
-    if not len(poison_value):
-        poison_value = global_model_last_round - lambda_value * deviation
+    # The other attackers support the first one from a distance of 0.01.
+    support = 0.01 * F.normalize(torch.randn_like(deltas[:num_attackers]), dim=1)
+    support[0] = 0
 
-    # perform model poisoning
-    weights_poisoned = perform_model_poisoning(weights_received, poison_value)
-    logging.info(f"Finished Fang model poisoning attack.")
-    return weights_poisoned
+    while lambda_value > 1e-5:
+        deltas[:num_attackers] = support - lambda_value * direction
+        if multi_krum(deltas, num_attackers)[1][0] < num_attackers:
+            logging.info("Fang attack found the strength %.6f.", lambda_value)
+            # Start from the global model, not from the attackers' own training.
+            return [
+                perform_model_poisoning(
+                    [{name: baseline_weights[name].clone() for name in weights}], delta
+                )[0]
+                for weights, delta in zip(weights_received, deltas)
+            ]
+        lambda_value /= 2
+
+    logging.warning("Fang attack skipped: it found no strength that Krum accepts.")
+    return weights_received
 
 
 registered_attacks = {
