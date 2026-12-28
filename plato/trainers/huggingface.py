@@ -74,6 +74,7 @@ class HuggingFaceCollateWrapper:
                 "HuggingFaceCollateWrapper requires a tokenizer with pad() support."
             )
         self.tokenizer = tokenizer
+        self.embedding_size: int | None = None
 
     @staticmethod
     def _to_list(value):
@@ -144,6 +145,8 @@ class HuggingFaceCollateWrapper:
         )
 
         batch = HuggingFaceBatch(batch)
+        input_ids = batch.get("input_ids")
+        attention_mask = batch.get("attention_mask")
         labels_raw = [example.get("labels") for example in example_list]
         labels = None
         if any(label is not None for label in labels_raw):
@@ -152,17 +155,29 @@ class HuggingFaceCollateWrapper:
                 for example, label in zip(example_list, labels_raw, strict=False)
             ]
             labels = self._pad_labels(normalized_rows, batch["input_ids"].shape[1])
-        else:
-            input_ids = batch.get("input_ids")
-            if input_ids is not None:
-                labels = input_ids.clone()
-                attention_mask = batch.get("attention_mask")
-                if attention_mask is not None:
-                    labels = labels.masked_fill(attention_mask == 0, -100)
-                elif self.tokenizer.pad_token_id is not None:
-                    labels = labels.masked_fill(
-                        labels == self.tokenizer.pad_token_id, -100
-                    )
+        elif input_ids is not None:
+            labels = input_ids.clone()
+            if attention_mask is not None:
+                labels.masked_fill_(attention_mask == 0, -100)
+            elif self.tokenizer.pad_token_id is not None:
+                labels.masked_fill_(labels == self.tokenizer.pad_token_id, -100)
+
+        size = self.embedding_size
+        if size is not None and input_ids is not None:
+            if attention_mask is not None:
+                # Even masked padding goes through the embedding lookup.
+                padding = (attention_mask == 0) & (input_ids >= size)
+                input_ids.masked_fill_(padding, 0)
+                if labels is not None:
+                    labels.masked_fill_(padding, -100)
+            if (input_ids >= size).any() or (
+                labels is not None and (labels >= size).any()
+            ):
+                raise ValueError(
+                    f"LoRA token ID outside the model's {size} embeddings. "
+                    "Use a matching tokenizer or supply a base model that "
+                    "covers the added tokens."
+                )
 
         return batch, labels
 
@@ -609,34 +624,29 @@ class Trainer(ComposableTrainer):
         if hasattr(model_instance, "loss_type"):
             setattr(model_instance, "loss_type", "ForCausalLM")
 
-        tokenizer_vocab_size = None
-        if hasattr(self.tokenizer, "__len__"):
-            try:
-                tokenizer_vocab_size = len(self.tokenizer)
-            except TypeError:
-                tokenizer_vocab_size = None
         embedding_getter = getattr(model_instance, "get_input_embeddings", None)
         embedding_resizer = getattr(model_instance, "resize_token_embeddings", None)
         if callable(embedding_getter):
             embeddings = embedding_getter()
             embedding_size = getattr(embeddings, "num_embeddings", None)
-            original_vocab_size = getattr(self.config, "vocab_size", None)
-            if (
-                isinstance(embedding_size, int)
-                and isinstance(original_vocab_size, int)
-                and embedding_size != original_vocab_size
-            ):
-                # A supplied PEFT model may already have been resized. Its own
-                # config then holds the new size; use the pinned original config.
-                setattr(model_instance, "plato_save_embedding_layers", True)
-            if (
-                tokenizer_vocab_size is not None
-                and callable(embedding_resizer)
-                and embedding_size is not None
-                and embedding_size < tokenizer_vocab_size
-            ):
-                embedding_resizer(tokenizer_vocab_size)
-                setattr(model_instance, "plato_save_embedding_layers", True)
+            if self._is_peft_model(model_instance):
+                # Unused tokenizer entries must not change the frozen base.
+                # PEFT can wrap an explicitly targeted embedding layer.
+                if embedding_size is None:
+                    embedding_size = embeddings.weight.shape[0]
+                self._collate_wrapper.embedding_size = embedding_size
+                # A caller who resized the base also changed its config. Compare
+                # with the pinned original to preserve those weights on export.
+                original_size = getattr(self.config, "vocab_size", None)
+                if isinstance(original_size, int) and embedding_size != original_size:
+                    setattr(model_instance, "plato_save_embedding_layers", True)
+            elif callable(embedding_resizer) and embedding_size is not None:
+                try:
+                    tokenizer_size = len(self.tokenizer)
+                except TypeError:
+                    tokenizer_size = None
+                if tokenizer_size is not None and tokenizer_size > embedding_size:
+                    embedding_resizer(tokenizer_size)
 
         if self.training_args.gradient_checkpointing:
             model_config = getattr(model_instance, "config", None)

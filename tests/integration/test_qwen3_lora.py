@@ -205,33 +205,74 @@ def test_peft_cpu_payload_snapshot_and_adapter_epoch_snapshot_are_independent(tm
         assert frozen_digest(snapshot) == frozen_digest(trainer.model) == base_before
 
 
-def test_tokenizer_expansion_retains_embedding_checkpoint_state(tmp_path):
+def _expanded_tokenizer_config(tmp_path):
     from transformers import AutoTokenizer
-
-    from plato.algorithms.lora import Algorithm
-    from plato.models.huggingface import Model
-    from plato.trainers.huggingface import Trainer
 
     directory = create_tiny_qwen3(tmp_path / "model")
     tokenizer = AutoTokenizer.from_pretrained(directory)
     assert tokenizer is not None
     tokenizer.add_tokens([f"added-token-{index}" for index in range(128)])
+    tokenizer.add_special_tokens({"pad_token": "<new-pad>"})
     tokenizer.save_pretrained(tmp_path / "expanded-tokenizer")
     config = reference_config(directory)
     config["trainer"]["tokenizer_name"] = str(tmp_path / "expanded-tokenizer")
+    return config, tokenizer
+
+
+def test_lora_keeps_base_embeddings_with_extra_tokens_and_new_padding(tmp_path):
+    from peft import PeftModel
+    from transformers import AutoModelForCausalLM
+
+    from plato.algorithms.lora import Algorithm
+    from plato.models.huggingface import Model
+    from plato.serialization.safetensor import deserialize_tree
+    from plato.trainers.huggingface import Trainer
+    from plato.utils.checkpoint_paths import checkpoint_name
+
+    config, tokenizer = _expanded_tokenizer_config(tmp_path)
+    name = config["trainer"]["model_name"]
+    with configure_environment(config, runtime_root=tmp_path):
+        model = Model.get()
+        size = model.get_input_embeddings().num_embeddings
+        assert tokenizer.pad_token_id >= size
+        trainer = Trainer(model=model)
+        assert model.get_input_embeddings().num_embeddings == size
+        batch, labels = trainer._collate_wrapper(
+            [{"input_ids": [1, 3, 4]}, {"input_ids": [3, 1]}]
+        )
+        assert batch["input_ids"].tolist() == [[1, 3, 4], [3, 1, 0]]
+        assert batch["attention_mask"].tolist() == [[1, 1, 1], [1, 1, 0]]
+        assert labels is not None
+        assert labels.tolist() == [[1, 3, 4], [3, 1, -100]]
+        assert torch.isfinite(model(**batch, labels=labels).loss)
+
+        payload = Algorithm(trainer).extract_weights()
+        assert payload and all("lora_" in key for key in payload)
+        trainer.set_client_id(0)
+        trainer.save_model()
+        root = tmp_path / "models"
+        checkpoint = root / checkpoint_name(name, suffix=".safetensors")
+        saved = deserialize_tree(checkpoint.read_bytes())
+        assert saved and all("lora_" in key for key in saved)
+        export = root / checkpoint_name(name, suffix=".adapter")
+        base = AutoModelForCausalLM.from_pretrained(name)
+        restored = PeftModel.from_pretrained(base, str(export))
+        model.eval()
+        torch.testing.assert_close(restored(**batch).logits, model(**batch).logits)
+
+
+@pytest.mark.parametrize("field", ["input_ids", "labels"])
+def test_lora_rejects_unrepresentable_tokens_before_forward(tmp_path, field):
+    from plato.models.huggingface import Model
+    from plato.trainers.huggingface import Trainer
+
+    config, tokenizer = _expanded_tokenizer_config(tmp_path)
     with configure_environment(config):
         trainer = Trainer(model=Model.get())
-        assert trainer.require_model().get_input_embeddings().num_embeddings == len(
-            tokenizer
-        )
-        algorithm = Algorithm(trainer)
-        payload = algorithm.extract_weights()
-        assert any(key.endswith("embed_tokens.weight") for key in payload)
-        trainer.save_model("expanded.safetensors", str(tmp_path))
-        trainer.load_model("expanded.safetensors", str(tmp_path))
-        restored = algorithm.extract_weights()
-        for key in payload:
-            torch.testing.assert_close(restored[key], payload[key])
+        row = {"input_ids": [1, 3], "labels": [1, 3]}
+        row[field][-1] = tokenizer.convert_tokens_to_ids("added-token-127")
+        with pytest.raises(ValueError, match="LoRA.*token ID.*tokenizer"):
+            trainer._collate_wrapper([row])
 
 
 def test_configured_seed_reproduces_actual_lora_initialization(tmp_path):
@@ -252,21 +293,13 @@ def test_supplied_preexpanded_peft_model_preserves_embedding_snapshots_and_logit
     tmp_path,
     monkeypatch,
 ):
-    from transformers import AutoTokenizer
-
     from plato.algorithms.lora import Algorithm
     from plato.models.huggingface import Model
     from plato.serialization.safetensor import deserialize_tree
     from plato.trainers.huggingface import Trainer
     from tests.test_utils.qwen3 import tensor_digest
 
-    directory = create_tiny_qwen3(tmp_path / "model")
-    tokenizer = AutoTokenizer.from_pretrained(directory)
-    assert tokenizer is not None
-    tokenizer.add_tokens([f"added-token-{index}" for index in range(128)])
-    tokenizer.save_pretrained(tmp_path / "expanded-tokenizer")
-    config = reference_config(directory)
-    config["trainer"]["tokenizer_name"] = str(tmp_path / "expanded-tokenizer")
+    config, tokenizer = _expanded_tokenizer_config(tmp_path)
     with configure_environment(config):
         model = Model.get()
         original_vocabulary = model.config.vocab_size
