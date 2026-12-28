@@ -21,13 +21,10 @@ def main() -> None:
     model_name = Config().trainer.model_name
     if model_name == "resnet18":
         model = resnet18
-    elif model_name == "vit":
-        raise ValueError(
-            "The AnyCostFL ViT model was retired. "
-            "See https://platodocs.netlify.app/examples/archived/#anycostfl-vit"
-        )
     else:
-        raise ValueError(f"No such AnyCostFL model: {model_name}")
+        raise ValueError(
+            f"No such AnyCostFL model: {model_name}. Supported: resnet18."
+        )
     server = Server(model=model, algorithm=Algorithm, trainer=ServerTrainer)
     client = create_client(model=model)
     server.run(client)

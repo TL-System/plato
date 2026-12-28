@@ -17,7 +17,6 @@ from plato.datasources import (
     tiny_imagenet,
     torchvision,
 )
-from plato.utils.retired_backends import raise_if_retired
 
 registered_datasources = {
     "HuggingFace": huggingface,
@@ -50,7 +49,6 @@ def get(client_id: int = 0, **kwargs):
     else:
         datasource_name = Config().data.datasource
 
-    raise_if_retired(datasource_name, category="datasource")
     logging.info("Data source: %s", datasource_name)
 
     if datasource_name in _datasource_aliases:
@@ -84,7 +82,6 @@ def get_input_shape():
     """Get the input shape of data source with the provided name."""
     datasource_name = Config().data.datasource
 
-    raise_if_retired(datasource_name, category="datasource")
     logging.info("Data source: %s", Config().data.datasource)
 
     if datasource_name in _datasource_aliases:

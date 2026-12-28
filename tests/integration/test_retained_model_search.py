@@ -235,7 +235,7 @@ def test_dlg_model_update(tmp_path: Path, model_name: str) -> None:
 
 
 @pytest.mark.parametrize("family", ["anycostfl", "fedrolex", "heterofl", "dlg"])
-def test_local_retired_selection(tmp_path: Path, family: str) -> None:
+def test_unsupported_model_selection(tmp_path: Path, family: str) -> None:
     _run_case(tmp_path / family, family, "selector", 15)
 
 
