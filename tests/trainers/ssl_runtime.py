@@ -3,10 +3,14 @@
 import importlib
 from pathlib import Path
 
+import numpy as np
+import pytest
 import torch
 
 from plato.config import TomlConfigLoader
+from plato.datasources.self_supervised_learning import get_transforms
 from plato.trainers import loss_criterion
+from plato.trainers.strategies.base import TrainingContext
 from tests.integration.utils import configure_environment
 
 SSL = Path(__file__).resolve().parents[2] / "examples" / "ssl"
@@ -31,3 +35,53 @@ def test_simclr_backpropagates_through_both_views(monkeypatch):
 def test_registered_ssl_losses_are_available():
     for name in loss_criterion._SSL_LOSS_CRITERION_NAMES:
         assert issubclass(loss_criterion._resolve_loss_criterion(name), torch.nn.Module)
+
+
+def test_calibre_regularizers_cluster_the_encodings(monkeypatch):
+    config = TomlConfigLoader(SSL / "configs/calibre_CIFAR10_resnet18.toml").load()
+    monkeypatch.syspath_prepend(str(SSL / "calibre"))
+    with configure_environment(config):
+        torch.manual_seed(17)
+        np.random.seed(17)  # KMeans draws its initial centers from NumPy.
+        strategy = importlib.import_module("calibre_trainer").CalibreLossStrategy()
+        context = TrainingContext()
+        strategy.setup(context)
+        # Two images around each of the ten configured cluster centers.
+        centers = torch.eye(10, 16).repeat(2, 1)
+        encodings = [
+            (centers + 0.01 * torch.randn(20, 16)).requires_grad_() for _ in range(2)
+        ]
+        projections = [torch.randn(20, 8, requires_grad=True) for _ in range(2)]
+        loss = strategy.compute_loss(
+            (encodings, projections), torch.zeros(20, dtype=torch.long), context
+        )
+        loss.backward()
+    # NTXentLoss reads only the projections, so an encoding gradient shows that
+    # the cluster prototypes entered the loss.
+    for view in encodings + projections:
+        assert view.grad is not None and torch.isfinite(view.grad).all()
+        assert torch.count_nonzero(view.grad)
+
+
+def test_ntxent_loss_stores_the_second_view_in_its_memory_bank():
+    config = TomlConfigLoader(SSL / "configs/simclr_CIFAR10_resnet18.toml").load()
+    config["parameters"]["loss_criterion"]["memory_bank_size"] = [8, 4]
+    with configure_environment(config):
+        torch.manual_seed(17)
+        criterion = loss_criterion.get()
+        first, second = torch.randn(2, 4, requires_grad=True), torch.randn(2, 4)
+        criterion(first, second).backward()
+    assert first.grad is not None and torch.count_nonzero(first.grad)
+    stored = criterion.get_buffer("memory_bank.bank")
+    assert stored.shape == (8, 4)
+    torch.testing.assert_close(
+        stored[:2], torch.nn.functional.normalize(second, dim=1)
+    )
+
+
+def test_unknown_ssl_transform_is_named_in_the_error():
+    config = TomlConfigLoader(SSL / "configs/simclr_CIFAR10_resnet18.toml").load()
+    config["algorithm"]["data_transforms"]["train_transform"]["name"] = "SwaV"
+    with configure_environment(config):
+        with pytest.raises(ValueError, match="No such SSL transform: SwaV"):
+            get_transforms()

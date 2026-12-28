@@ -1004,6 +1004,10 @@ class ComposableTrainer(base.Trainer):
         Returns:
             Test accuracy or other metric as float
         """
+        # A training worker updates only its own copy of the context, so set the
+        # round here for strategies that evaluate personalization differently.
+        self.context.current_round = self.current_round
+
         # Use testing strategy to perform evaluation
         model = self._require_model()
         accuracy = self.testing_strategy.test_model(
