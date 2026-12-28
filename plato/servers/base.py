@@ -43,7 +43,11 @@ from plato.config import Config
 from plato.servers.strategies.base import ServerContext
 from plato.servers.strategies.client_selection import RandomSelectionStrategy
 from plato.utils import fonts, s3
-from plato.utils.checkpoint_paths import checkpoint_name, checkpoint_path
+from plato.utils.checkpoint_paths import (
+    checkpoint_name,
+    checkpoint_path,
+    snapshot_details,
+)
 
 if TYPE_CHECKING:
     from plato.algorithms.base import Algorithm
@@ -409,6 +413,8 @@ class Server:
             finally:
                 for worker in self._workers:
                     worker.join()
+                if self._workers and self.request_update:
+                    self._delete_saved_epochs()
 
     def start(self, port: int | None = None) -> None:
         """Starts running the socket.io server."""
@@ -574,6 +580,16 @@ class Server:
             )
             worker.start()
             self._workers.append(worker)
+
+    def _delete_saved_epochs(self) -> None:
+        """Delete the epochs that workers saved for urgent requests.
+
+        A worker cannot do this for all of its clients, because another worker may
+        have taken one over.
+        """
+        for path in Path(Config().params["model_path"]).iterdir():
+            if snapshot_details(path.name) is not None:
+                path.unlink()
 
     async def _close_connections(self):
         """Closes all socket.io connections after training completes."""
