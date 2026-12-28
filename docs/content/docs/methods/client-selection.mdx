@@ -296,8 +296,8 @@ A client that has not trained yet counts as if its update had this many times th
 The server averages the updates by the number of samples, as in FedAvg.
 
 **Differences from the paper.** For client $i$, let $q_i$ be the chance, $p_i$ its share of the samples, $G_i$ the size of its update and $\tau_i$ its lateness. The paper minimizes
-$\sum_i p_i^2 G_i^2 / q_i + A \sum_i p_i^2 q_i \tau_i G_i$. Plato uses $e^{-q_i}$ in place of $1/q_i$, $e^{q_i}$ in place of $q_i$, and $\tau_i^2$ in place of $\tau_i$. With the same updates, a client with a
-large update therefore gets a higher chance than in the paper.
+$\sum_i p_i^2 G_i^2 / q_i + A \sum_i p_i^2 q_i \tau_i G_i$. Plato uses $e^{-q_i}$ in place of $1/q_i$, $e^{q_i}$ in place of $q_i$, and $\tau_i^2$ in place of $\tau_i$. The chances therefore differ from those
+in the paper.
 
 **Limits.** Only layers with `conv` in their name count for the size of an update. If the model has no such layer, all clients count as equally useful, and only their lateness and number of
 samples make a difference.
