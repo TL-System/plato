@@ -30,7 +30,7 @@ The arguments of [`trainer.model_name`](/configuration/trainer#model_name).
 | `vgg_…` | `num_classes` (default 10) |
 | `multilayer` | `input_dim` (default 600), `num_classes` (default 10) |
 | Models of Torchvision | Their own arguments, such as `num_classes`. `pretrained = true` loads the best weights that Torchvision has. |
-| `customized_mlp` | `input_dim`, `output_dim`, `hidden_layers_dim`, `batch_norms`, `activations`, `dropout_ratios` |
+| `general_multilayer` (`linear_mlp` and others) | `input_dim`, `output_dim`. `customized_mlp` also needs `hidden_layers_dim`, `batch_norms`, `activations` and `dropout_ratios`. |
 
 `num_classes` must fit the data: 100 for CIFAR-100, 200 for TinyImageNet, 47 for EMNIST with the split `balanced`. The section `[data]` does not set it. A Torchvision model with `pretrained = true` must keep its 1,000 outputs for ImageNet.
 

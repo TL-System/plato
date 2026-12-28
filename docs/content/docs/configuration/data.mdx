@@ -432,7 +432,7 @@ Training images are cropped and turned at random. Test images are not. A complet
 These settings are for `HuggingFace` and `LoRA`, with the [trainer `HuggingFace`](/configuration/trainer#type). `HuggingFace` can prepare text in two ways:
 
 - **Plain text** (`preprocessing_mode = "corpus_lm"`): all texts are joined and cut into blocks of equal length.
-- **Conversations** (`preprocessing_mode = "chat_sft"`): each conversation is one sample. The tokenizer's chat template turns it into text when it is needed.
+- **Conversations** (`preprocessing_mode = "chat_sft"`): each conversation is one sample. The tokenizer's chat template turns it into tokens each time the sample is read.
 
 `LoRA` takes each text as one sample, cuts it after `max_length` tokens and leaves out texts with fewer than two tokens.
 
@@ -509,7 +509,7 @@ For `chat_sft`: the column that has the conversation.
 
 <Setting name="label_strategy" type="text" default="assistant_only" values="assistant_only, full_sequence">
 
-For `chat_sft`: the tokens that the model learns to predict. With `assistant_only`, only the answers of the assistant count. With `full_sequence`, all tokens count.
+For `chat_sft`: the tokens that the model learns to predict. With `assistant_only`, only the answers of the assistant count, and all other tokens have the label -100. With `full_sequence`, all tokens count.
 
 To find the answers, Plato checks that the text up to each answer is also the beginning of the whole conversation. A chat template that changes earlier messages stops the run with an error that names the tokenizer. One end-of-text token at the end is allowed.
 
@@ -523,7 +523,7 @@ For `chat_sft`: the longest sample. From a longer conversation, the last tokens 
 
 <Setting name="pack_sequences" type="true or false" default="false">
 
-Reserved for joining short conversations. Plato refuses `true` with `chat_sft`, and `corpus_lm` ignores it.
+Leave it at `false`. Plato refuses `true` with `chat_sft`, and `corpus_lm` ignores the setting: it always joins texts.
 
 </Setting>
 

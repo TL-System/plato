@@ -99,7 +99,7 @@ What one side does, the other side has to undo. If a client lists a processor fr
 | `structured_pruning` | none | Sets the smallest 20% of the columns of each layer to zero. |
 | `model_encrypt` | `model_decrypt` | Encrypts the weights for [homomorphic encryption](/methods/homomorphic-encryption/). Only clients can decrypt, and they need the key. |
 | `model_deepcopy` | none | Copies the weights, so that later processors do not change the client's model. |
-| `compress` | `decompress` | Compresses the payload with Zstandard as one block. |
+| `compress` | `decompress` | Compresses one array, or a list of features and labels, with Zstandard. For a method that sends features, not for a model. |
 
 The two pruning processors treat the weights of `Conv2d` and `Linear` layers that are in the payload. If there are none, they log a warning and change nothing. The share of 20% is fixed. Zeros save traffic only when `model_compress` follows:
 

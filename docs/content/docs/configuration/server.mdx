@@ -24,7 +24,7 @@ The kind of server, which decides how the updates of the clients become the next
 | --- | --- |
 | `fedavg` | Averages the updates, weighted by the number of samples. `fedavg_lora` is another name for it. |
 | `fedavg_personalized` | Runs the regular rounds, then one personal round. See below. |
-| `fedavg_cross_silo` | Works with edge servers instead of clients. It needs [`algorithm.cross_silo`](/configuration/algorithm#cross_silo) and `algorithm.type = "fedavg"`. |
+| `fedavg_cross_silo` | Works with edge servers instead of clients. It needs [`algorithm.cross_silo`](/configuration/algorithm#cross_silo). Set `algorithm.type` too, normally to `"fedavg"`. |
 | `diloco` | Uses the average change as a gradient for a second optimizer. It needs [`trainer.local_steps_per_round`](/configuration/trainer#local_steps_per_round), all clients in every round and synchronous mode. See [DiLoCo](/methods/server-aggregation#diloco). |
 | `fedavg_he` | Averages encrypted updates. It needs `server.do_test = false`, `clients.do_test = true` and the processors for encryption. See [Homomorphic encryption](/methods/homomorphic-encryption/). |
 | `split_learning` | Trains the last layers of a model on the features of one client at a time. It needs `clients.per_round = 1`. See [Split learning](/methods/split-learning/). |
@@ -182,7 +182,7 @@ In asynchronous mode without `simulate_wall_time`, how often the server checks w
 
 In asynchronous mode with `simulate_wall_time = true`, whether the server asks a client that is too far behind for its current model instead of waiting. The client then sends the model of the last epoch that it had finished by that time.
 
-In other runs, the server never asks, but the clients still save their model after every epoch. Leave the setting out there.
+In other runs, the server never asks, but the clients still save their model in `model_path` after every epoch, until the run ends. Leave the setting out there.
 
 </Setting>
 

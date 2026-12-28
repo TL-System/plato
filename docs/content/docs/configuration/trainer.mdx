@@ -27,9 +27,9 @@ The largest number of rounds. The server `fedavg_personalized` adds one personal
 
 </Setting>
 
-<Setting name="epochs" type="integer" default="none">
+<Setting name="epochs" type="integer" default="none, required without `local_steps_per_round`">
 
-How many times a client goes through its data in each round. It is required unless you set `local_steps_per_round`. A cross-silo run always needs it, because the results have it as a column.
+How many times a client goes through its data in each round. With `local_steps_per_round`, you can leave it out. A cross-silo run always needs it, because the results have it as a column.
 
 </Setting>
 
@@ -45,7 +45,7 @@ The largest number of clients that train at the same time on each GPU, or on the
 
 Plato uses all GPUs. With `max_concurrency = 7` and 3 GPUs, up to 21 clients train at once. If a round has more clients, each worker plays several of them one after another. To get times as if all had trained together, set [`server.simulate_wall_time`](/configuration/server#simulate_wall_time).
 
-With this setting, every training and test runs in a new process. Starting it takes time, so small models such as `lenet5` are faster without the setting.
+With this setting, every training and test runs in a new process. Starting it takes time, so small models such as `lenet5` can be faster without the setting.
 
 </Setting>
 
@@ -83,9 +83,9 @@ It needs the same servers as `local_steps_per_round`, and the same trainers and 
 
 ## Kind of trainer
 
-<Setting name="type" type="text" default="none">
+<Setting name="type" type="text" required>
 
-The training loop. It is required, except with `framework = "mlx"`.
+The training loop. You can leave it out only with `framework = "mlx"`.
 
 | Value | Trainer |
 | --- | --- |
@@ -111,9 +111,9 @@ A short way to choose MLX: `framework = "mlx"` selects the trainer and the model
 
 ## Model
 
-<Setting name="model_name" type="text" default="none">
+<Setting name="model_name" type="text" required>
 
-The model. It is required, except in programs that pass their own model. Set the number of outputs with [`parameters.model.num_classes`](/configuration/parameters#model).
+The model. A program that passes its own model does not need it. Set the number of outputs with [`parameters.model.num_classes`](/configuration/parameters#model).
 
 | Value | Model |
 | --- | --- |
@@ -148,13 +148,13 @@ Chooses MLX only for the model.
 
 ## Optimizer and loss
 
-<Setting name="optimizer" type="text" default="none">
+<Setting name="optimizer" type="text" required>
 
-The optimizer. The built-in PyTorch trainers require it. Its arguments, such as the learning rate, are in [`[parameters.optimizer]`](/configuration/parameters#optimizer).
+The optimizer. With MLX, you can leave it out. Its arguments, such as the learning rate, are in [`[parameters.optimizer]`](/configuration/parameters#optimizer).
 
 - PyTorch: `SGD`, `Adam`, `AdamW`, `Adadelta`, `Adagrad`, `Adamax`, `ASGD`, `LBFGS`, `NAdam`, `RAdam`, `RMSprop`, `Rprop`, `SparseAdam`.
 - timm: `LARS`.
-- MLX: `adam` (the default there), `adamw`, `sgd`, `momentum`, `rmsprop`, `lion`.
+- MLX: `adam` (the default there), `adamw`, `sgd`, `momentum` (it needs the argument `momentum`), `rmsprop`, `lion`.
 
 </Setting>
 
@@ -363,7 +363,7 @@ The largest norm of the gradient of one sample. A larger gradient is scaled down
 
 <Setting name="max_physical_batch_size" type="integer" default="128">
 
-The largest number of samples that are in memory at once. A larger batch is computed in parts and still counts as one step for the privacy budget.
+The largest number of samples that are in memory at once. A larger batch is computed in parts and still counts as one step for the privacy budget, which depends on `batch_size`.
 
 </Setting>
 
