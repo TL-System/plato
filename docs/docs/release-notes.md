@@ -31,17 +31,18 @@ under the stated conditions. They are not the results that 1.4.3 gives.
 
 | Setting | What was wrong | What happens now | Who is affected |
 | --- | --- | --- | --- |
-| Learning-rate schedules | PyTorch schedules started again in every round, even with `global_lr_scheduler = true`. `CosineAnnealingLR` and `LambdaLR` also counted their length in batches but moved once per epoch, so the rate hardly changed. timm schedules skipped a step after the first epoch, and a timm cosine schedule always ended after one round. In `fedavg_lenet5_timm_globalLR.toml`, the rate was 0.000001 from round 2 on, so training almost stopped. | With `global_lr_scheduler = true`, the schedule covers the whole run. The ResNet, Tiny ImageNet and FEMNIST configs that need it now set it. Without the setting, a schedule covers one round and then starts again. ([#429]) | Runs with a timm schedule, `CosineAnnealingLR` or `LambdaLR`, even with one round. With other PyTorch schedules, runs with `global_lr_scheduler = true` and the Tiny ImageNet ShuffleNet config, which now sets it. |
+| Learning-rate schedules | PyTorch schedules ignored `global_lr_scheduler` and started again in every round. `CosineAnnealingLR` and `LambdaLR` hardly changed the rate, because they counted in batches but moved once per epoch. timm schedules skipped a step after the first epoch, and the timm cosine schedule always ended after one round: in `fedavg_lenet5_timm_globalLR.toml`, the rate was 0.000001 from round 2 on, so training almost stopped. | With `global_lr_scheduler = true`, the schedule covers the whole run. The ResNet, Tiny ImageNet and FEMNIST configs that need it now set it. Without the setting, a schedule covers one round and then starts again. ([#429]) | Runs with a timm schedule, `CosineAnnealingLR` or `LambdaLR`, even with one round. With other PyTorch schedules, runs with `global_lr_scheduler = true` and the Tiny ImageNet ShuffleNet config, which now sets it. |
 | Differential privacy | The noise was set for one round, so a run of many rounds spent more than `dp_epsilon`. | The noise covers every round a client can take part in. A repeated record is used once per client. The ResNet models, which stopped with an error before, can train too. ([#429], [#430]) | Every run with private training over more than one round. More noise can lower accuracy. |
 | Private EMNIST example | The config asked for `dp_epsilon = 10`, but the noise covered only one of its 100 rounds. | The noise covers the whole run. At 10, the example then does not learn, so the config uses `dp_epsilon = 60`. **This is a weak guarantee.** Accuracy after 100 rounds, mean of three seeds in a CPU simulation: 5.0% at 10, 39.1% at 60. ([#452]) | `configs/EMNIST/fedavg_lenet5_dp.toml` |
 | FedProx | The penalty was the distance, not its square. It was measured from the random weights that the client started with, not from the model it had just received. The shipped MNIST config named an optimizer that does not exist. | The squared distance to the received model is used. The config selects `trainer.type = "fedprox"`. ([#417], [#429]) | Every FedProx run |
 | FedMoS | Two gradients cancelled each other, so `algorithm.a` had no effect. | Both gradients use the current batch. The MNIST example uses `a = 0.9`, because training with `a = 0.1` diverged. ([#429]) | Every FedMoS run |
 | SCAFFOLD | With `max_concurrency`, as in the shipped config, the corrections were lost and SCAFFOLD ran as plain FedAvg. Without it, the correction had the wrong sign and could come from another client. | The corrections reach the server and follow the paper. Each client keeps its own. ([#417]) | Every SCAFFOLD run |
 | FedDyn | The client's penalty was measured from the random weights that the client started with, and part of it was counted twice. The history of earlier rounds was saved, in one file for all clients, but never used. The server used plain averaging. | The penalty is measured from the model that the client received, and the server keeps the history that FedDyn needs. It requires plain SGD and a synchronous server. ([#417]) | Every FedDyn run |
-| MOON | A client could be compared with another client's earlier model. | Each client uses only its own earlier models. ([#432]) | Runs where one worker trains several clients, the usual case in a simulation |
+| MOON, FedEMA | A client could use another client's earlier model. | Each client uses only its own. ([#432]) | Runs where one worker trains several clients, the usual case in a simulation |
 | Split learning | Clients trained on no samples, so their layers never changed. The server's trained layers were overwritten at the end of a client's turn, and the model was not tested. | Both parts train, and the complete model is tested. In three short CIFAR-10 runs with two clients and two turns each, accuracy went from 9.8–12.5% to 19.6–22.3%. ([#426], [#453]) | Every split learning run |
 | LoRA fine-tuning | Every text was filled up to `max_length` on the left, so the first real token was learned and scored from padding. Models with "llama" in their name always got the original Llama tokenizer. | Texts are filled only to the longest one in the batch, on the right. Each model gets its own tokenizer. Rows with fewer than two tokens are dropped. ([#431]) | Every LoRA run and its perplexity |
 | Perplexity | The first token of each text was counted, although nothing predicts it. | Only predicted tokens are counted. ([#431]) | Every perplexity from the Hugging Face trainer |
+| `--resume` | It trained one more round after a run that had finished, and two more after a personalized run. | A finished run stops with a message. A resumed personalized run gets exactly one personalization round. ([#468]) | Runs resumed after their last regular round |
 | Full Hugging Face fine-tuning | With Transformers 5, a model trained in the precision of its checkpoint. In bfloat16, most small updates were rounded away. | Trained weights are always float32. This needs more memory and doubles an upload compared with bfloat16. ([#435]) | Full fine-tuning with Transformers 5 from a low-precision checkpoint |
 
 ### Aggregation and client selection
@@ -52,6 +53,8 @@ under the stated conditions. They are not the results that 1.4.3 gives.
 | FedAsync, Port | Their own aggregation was never called. FedAsync ran as plain FedAvg. Port stopped with an error. | Each method runs its own aggregation. ([14ce22af], [#426]) | FedAsync started with `fedasync.py`, and every Port run |
 | Polaris, Calibre | Their own server code for updates was skipped. Calibre ran as plain FedAvg. Polaris averages like FedAvg, but its client selection never saw how large the updates were. | It is used. ([#408]) | Every run of these methods |
 | FedBuff | A late update was measured against the current model, which cancelled the progress made since the client started. | It is measured against the model that the client received. In one asynchronous MNIST run with one seed and four rounds, accuracy went from 18.6% to 26.4%. ([#444]) | Runs with late updates |
+| `server.request_update = true` | When the server asked a late client for its model, the client could not load it, and the run did not continue. | The client sends the model it had at the requested time, or the one after its first epoch. ([#466], [#472]) | Runs in which the server asks a late client. Such a run had no results past that point. |
+| Models with one tensor for the input embedding and the output layer, such as GPT-2 | The tensor was sent twice, and methods that compare whole updates counted it twice. | It is sent and counted once. A GPT-2 update shrinks from 622 to 475 MiB. FedAvg gives the same results. ([#465]) | Knot, FedAdp, Tempo and the detector example with such models |
 | Asynchronous examples | The AsyncFilter configs for CIFAR-10 and CINIC-10 and the EMNIST config ran synchronously. The CIFAR-10 config also had no filter. | They run asynchronously, and the filter is on. ([#439]) | These configs |
 | AFL | The server chose clients by their mean loss. With `max_concurrency`, the loss before training was lost and a training loss took its place. | It uses the sum of the losses over the client's samples, measured before training. ([#433]) | Every AFL run |
 | Average client accuracy | A client that did not test counted as 0%. | It is left out. If no client tested, accuracy is `nan`. ([#444]) | Runs with `clients.do_test = true` where some clients skip tests. For runs without any test, see [Accuracy without tests](#what-you-may-have-to-change). |
@@ -70,7 +73,7 @@ under the stated conditions. They are not the results that 1.4.3 gives.
 | Method | What was wrong | What happens now | Who is affected |
 | --- | --- | --- | --- |
 | Ditto, APFL | All clients shared one saved personal model. | Each client has its own. ([#417]) | Every Ditto and APFL run |
-| Methods with private state, and SCAFFOLD | A new run in the folder of an earlier run loaded that run's private state. | A new run starts without it. ([#462]) | Repeated runs in the same folder |
+| Methods with private state, and SCAFFOLD | A new run in the folder of an earlier run loaded that run's private state. | A new run starts without it, also on a device that kept running after the earlier run. ([#462], [#470]) | Repeated runs in the same folder |
 | Ditto | The personal model trained with plain SGD at a rate of 0.01 and cross entropy. `[parameters.optimizer]` was ignored. | It uses the configured optimizer and loss. ([#460]) | Every config with other values, including the shipped one |
 | APFL | The reported accuracy was that of the shared model. | It is that of the client's own mixture. ([#460]) | Every reported APFL accuracy |
 | Per-FedAvg | The temporary first step changed the optimizer's momentum. | It no longer does. ([#460]) | Runs with momentum |
@@ -82,8 +85,9 @@ under the stated conditions. They are not the results that 1.4.3 gives.
 | Setting | What was wrong | What happens now | Who is affected |
 | --- | --- | --- | --- |
 | Accuracy after personalization | With `max_concurrency`, the value was a nearest-neighbor score, not the accuracy of the client's classifier. | It is the accuracy of the trained classifier. ([#455]) | SimCLR, BYOL, FedEMA |
+| Final personalization round | Calibre also trained its encoder on the client's labels, with the epochs and batch size of the regular rounds. In FedEMA, a returning client first mixed its own last model into the encoder. In all four examples, the encoder's batch normalization statistics changed. | Each client trains only its classifier, on the fixed encoder of the last regular round, with the epochs and batch size in `ssl_personalization.toml`. The final checkpoint holds that encoder. Mean accuracy on one briefly trained model each (two clients, three seeds): Calibre from 41.4% to 37.3%, FedEMA from 30.6% to 34.7%. ([#417], [#469], [#471], [#474]) | SimCLR, BYOL, FedEMA, Calibre: accuracy after personalization, and the final checkpoint. In older runs, `checkpoint_<model>_<rounds>.safetensors` holds the encoder of the last regular round. |
+| Calibre on an Apple GPU (`-m`) | The final round stopped with an error. | It finishes. ([#473]) | Calibre with `-m` |
 | Accuracy in regular rounds | Each test image was compared with only as many training images as the client had test images (1,024 in the shipped configs, of 50,000). They were unrelated to the client's data, and cropped and flipped at random. | It is compared with all training images, without random changes, so one model always gets the same score. For one client of one saved Calibre model, using all training images raised the score from 20.5% to 33.7%. ([#417], [#461], [#463]) | SimCLR, BYOL, FedEMA, Calibre |
-| FedEMA | A client could mix in another client's model. | It mixes in only its own. ([#432]) | Runs where one worker trains several clients |
 
 ## Privacy fixes
 
@@ -93,7 +97,8 @@ you ran 1.4.3 with real clients.
 - **FedPer, FedRep, FedBABU and LG-FedAvg** sent their private layers with every
   upload. They now stay on the client. A layer name in
   `algorithm.local_layer_names` that matches nothing stops the run. These methods
-  cannot be combined with homomorphic encryption. ([#456])
+  cannot be combined with homomorphic encryption. A private layer that shares its tensor
+  with another layer stays private under both names. ([#456], [#465])
 - **Ditto** sent each client's personal model to the server in the final round. It
   now stays on the client. ([#460])
 - **Pruning** put private layers back into the upload. This affected only configs
@@ -115,14 +120,24 @@ With private training, the real privacy loss in 1.4.3 could be higher than
 - **Extras.** Self-supervised examples need `--extra ssl`. The `mpc` and `rl` extras
   are gone.
 - **Same version everywhere.** Run the server and all clients from the same version of
-  Plato. The messages between them have changed.
+  Plato. The messages between them have changed. An older server accepts a GPT-2 update
+  from a new client without an error, but the embedding that GPT-2 shares with its output
+  layer then never learns. ([#465])
 - **Your own server class.** A FedAvg server that defines `aggregate_weights` or
   `aggregate_deltas` now stops at startup. Before, Plato could ignore that code. Move
   it to an [aggregation strategy](references/servers.md#migrating-from-hook-overrides).
-  ([#426])
+  Read a round's updates from `self.updates` in `weights_received()`, because the server
+  frees them after the round. In `select_clients()`, `context.updates` is empty. Use
+  `on_reports_received()` instead. ([#426], [#464])
+- **Your own client strategies.** `build_report()` must call `super().build_report()`.
+  When a running device starts a new run, `context.state` is emptied and `setup` runs
+  again. ([#470], [#472])
+- **Your own models.** Hermes, MOON and the GAN code do not work with a model that shares
+  one tensor between layers. ([#465])
 - **Homomorphic encryption.** Create the keys once before you start:
   `uv run --locked python -m plato.utils.homo_enc`. Set `server.do_test = false` and
-  `clients.do_test = true`. ([#426])
+  `clients.do_test = true`. Models that share one tensor between layers, such as GPT-2,
+  are refused. ([#426], [#465])
 - **LoRA.** `fedavg_lora` without a `[parameters.lora]` section stops with an error. A
   finished run also saves a normal PEFT folder. ([#437])
 - **FedUnlearning.** The config is now `fedunlearning_MNIST_lenet5.toml` and uses Adam.
@@ -145,15 +160,16 @@ if it does not answer the server for 150 seconds (`server.ping_timeout`). See
 
 **Private client state.** Clients keep personal models, private layers and SCAFFOLD's
 corrections in `<model_path>/private/<session ID>/<method>/`. Each new run gets its own
-session ID, so it starts without the private state of earlier runs. Files saved by 1.4.3
-are ignored. **Finish a run with the version that started it.** You can delete the folder
+session ID. Files saved by 1.4.3 are ignored. **Finish a run with the version that started it.** You can delete the folder
 of a finished run. ([#462]) See
 [What the client keeps](<examples/algorithms/8. Personalized Federated Learning Algorithms.md#what-the-client-keeps>).
 
 **Resuming.** Knot and FedUnlearning refuse `--resume`, because their checkpoints do
 not record which clients trained before the deletion. ([#426]) For other methods, keep the
 server's checkpoints and each client's model folder. The server saves the session ID as
-`session_id.txt` next to its checkpoints and uses it again when you resume. ([#451])
+`session_id.txt` next to its checkpoints and uses it again when you resume. ([#451]) To
+continue a finished run, raise `trainer.rounds`, by at least two for a personalized run.
+([#468])
 
 **Devices that you start yourself** (`server.disable_clients = true`) now keep the
 number you give them with `-i`. They can drop out and come back. ([#427]) See the
@@ -166,7 +182,7 @@ alternatives. Most old config names stop with a message that points there.
 
 | Removed | Why | Use instead |
 | --- | --- | --- |
-| [Multi-party computation](examples/archived.md#mpc) ([#459]) | One share was enough to recover an update closely. | Nothing. Plato has no secure aggregation. |
+| [Multi-party computation](examples/archived.md#mpc) ([#459]) | It did not hide updates. See [Privacy fixes](#privacy-fixes). | Nothing. Plato has no secure aggregation. |
 | [`model_randomized_response`](examples/archived.md#model-randomized-response) and [`feature_additive_noise`](examples/archived.md#feature-additive-noise) ([#442]) | They did not give the privacy they claimed. | [Private training](configurations/trainer.md), which protects single training examples |
 | [MoCoV2](examples/archived.md#moco), [SimSiam](examples/archived.md#simsiam), [SwAV](examples/archived.md#swav), [SMoG](examples/archived.md#smog) ([#448]) | They overlapped with the examples we kept. | SimCLR, BYOL or Calibre |
 | [GPT-2 split learning](examples/archived.md#split-learning-gpt2) ([#449]) | The dataset no longer loads, and tokens of different rows were mixed. | The CIFAR-10 example, for the protocol only |
@@ -179,23 +195,28 @@ alternatives. Most old config names stop with a message that points there.
 | [Nine FedAvg configs](examples/archived.md#cifar10-test-enhance) ([#441]) and [Wide ResNet](examples/archived.md#cifar10-wideresnet) ([#429]) | They were copies or could not run. | The configs named in the archive |
 | [PyTorch Hub models](examples/archived.md#torch-hub), the [AdaHessian optimizer](examples/archived.md#adahessian) and the [modality samplers](examples/archived.md#modality-samplers) | They downloaded unpinned code, served one config, or did not work. | torchvision, Adam, another sampler |
 
+## New
+
+- [FedALA](<examples/algorithms/8. Personalized Federated Learning Algorithms.md#fedala>)
+  and [pFedGraph](<examples/algorithms/8. Personalized Federated Learning Algorithms.md#pfedgraph>)
+  for personalized models.
+- [FedDF](<examples/algorithms/1. Server Aggregation Algorithms.md#feddf>), which combines
+  client models by distillation on the server.
+- LoRA fine-tuning of [Qwen3](<examples/case-studies/6. Qwen3 Federated LoRA.md>), and full
+  fine-tuning of [SmolLM2](<examples/case-studies/4. Server-side Lighteval for SmolLM2.md>).
+- Training on [chat conversations](configurations/data.md) from Hugging Face datasets.
+- Language-model benchmarks on the server after each round, with
+  [Lighteval](configurations/evaluation.md).
+
 ## Known problems
 
-- **Resuming a finished run** trains one more round and can lower accuracy. Use
-  `--resume` only for a run that did not finish, or raise `trainer.rounds` first.
-- **`server.request_update = true`:** when the server urgently asks a late client for its
-  model, it can get that client's model from an earlier round. In short runs with
-  `staleness_bound` 0 or 1, this happened for 10 of 38 requests. The FedBuff and Port
-  examples for CIFAR-10 use this setting.
+- **Resuming a run that reached `trainer.target_accuracy`** trains one more round. The
+  checkpoint does not record why the run stopped.
 - **The final personalization round** covers only `clients.per_round` clients, not all
   of them. The other clients get no personal model in that round.
-- **Calibre:** in the final round its encoder still changes, although it should stay
-  fixed.
-- **Private state from an earlier run:** the self-supervised examples save each client's
-  classifier directly in the model folder, and a new run in the same folder loads it. Give
-  each run its own folder with `-b`. With Ditto, APFL, FedALA or SCAFFOLD, a device that
-  you started yourself with `enable_reconnect = true` can also carry its old state into a
-  new run if the server was killed. Restart such devices before a new run.
+- **Private state from an earlier run:** Hermes masks and the classifiers of the
+  self-supervised examples are saved directly in the model folder, and a new run in the
+  same folder loads them. Give each run its own folder with `-b`.
 - **Split learning:** with `CosineAnnealingLR`, the client's layers stop training after
   the first batch of each turn. `StepLR` and `MultiStepLR` also decay with every batch.
   Momentum has no effect on the server's layers. A client that you started yourself can
@@ -205,9 +226,6 @@ alternatives. Most old config names stop with a message that points there.
   records, you must account for that yourself.
 - **Homomorphic encryption:** the model that the server saves still has its initial
   weights, because the trained model stays encrypted. These runs cannot be resumed.
-- **Many separate devices:** the server keeps the last update of an idle device until
-  that device is selected again. With many devices or large models, this can reach
-  `max_buffered_bytes`.
 - **Stopping the server during a test** can leave that round without a checkpoint.
   `--resume` then repeats the round.
 - **Trusted networks only:** Plato still uses pickle for its messages. Anyone who can
@@ -249,4 +267,14 @@ alternatives. Most old config names stop with a message that points there.
 [#461]: https://github.com/TL-System/plato/pull/461
 [#462]: https://github.com/TL-System/plato/pull/462
 [#463]: https://github.com/TL-System/plato/pull/463
+[#464]: https://github.com/TL-System/plato/pull/464
+[#465]: https://github.com/TL-System/plato/pull/465
+[#466]: https://github.com/TL-System/plato/pull/466
+[#468]: https://github.com/TL-System/plato/pull/468
+[#469]: https://github.com/TL-System/plato/pull/469
+[#470]: https://github.com/TL-System/plato/pull/470
+[#471]: https://github.com/TL-System/plato/pull/471
+[#472]: https://github.com/TL-System/plato/pull/472
+[#473]: https://github.com/TL-System/plato/pull/473
+[#474]: https://github.com/TL-System/plato/pull/474
 [14ce22af]: https://github.com/TL-System/plato/commit/14ce22af
