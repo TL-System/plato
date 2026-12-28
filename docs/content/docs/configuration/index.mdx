@@ -70,7 +70,7 @@ Two more sections exist: [`[general]`](/configuration/general/) sets the folder 
 `[clients]`, `[server]`, `[data]`, `[trainer]` and `[algorithm]` are required. Training with PyTorch also needs `[parameters]`. If a required section is missing, the run stops with an `AttributeError` that names it.
 
 <Callout type="warn" title="Check the spelling of settings">
-Plato ignores a setting that it does not know and uses the default. If the name looks like a misspelled setting, such as `random_sede`, Plato logs a warning at startup. It does not check the arguments in `[parameters]`.
+Plato ignores a setting that it does not know and uses the default. If the name looks like a misspelled setting, such as `random_sede`, Plato logs a warning at startup. It does not check the names in nested tables, such as `[parameters.optimizer]` or `[algorithm.personalization]`.
 </Callout>
 
 The folder `configs` has files for many data sets and models. Start from the one that is closest to your run, and change only what differs.
