@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 import torch
 
@@ -122,3 +123,33 @@ def test_async_filter_accepts_updates_at_the_staleness_bound(run, staleness):
     malicious, approved = run("first", use_history)
     assert malicious == []
     assert approved == weights
+
+
+@pytest.mark.parametrize("dtype", [torch.bfloat16, torch.float16])
+def test_async_filter_scores_half_precision_models_as_in_float32(
+    run, monkeypatch, dtype
+):
+    generator = torch.Generator().manual_seed(7)
+    half = [
+        {
+            "weight": (1 + 0.1 * torch.randn(64, generator=generator)).to(dtype),
+            "batches": torch.tensor(5000 + client),
+        }
+        for client in range(4)
+    ]
+    full = [{**model, "weight": model["weight"].float()} for model in half]
+    scores = []
+
+    def detection_cos(distance):
+        scores.append(distance.tolist())
+        return np.array([3]), np.array([0, 1, 2])
+
+    def approved(root, weights):
+        module = importlib.import_module("detectors")
+        monkeypatch.setattr(module, "detection_cos", detection_cos)
+        arguments = (BASELINE, weights, weights, [1, 2, 3, 4], [0] * 4)
+        return module.async_filter(*arguments)[1]
+
+    assert run("half", approved, weights=half) == half[:3]
+    run("full", approved, weights=full)
+    assert scores[0] == scores[1]

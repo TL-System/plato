@@ -291,3 +291,47 @@ def test_fang_says_why_it_leaves_the_updates_alone(
     received, attacked = attack("Fang", attackers, clients=clients, updates=updates)
     assert message in caplog.text
     assert all(torch.equal(a, b) for a, b in zip(received, attacked))
+
+
+@pytest.mark.parametrize("dtype", [torch.bfloat16, torch.float16])
+@pytest.mark.parametrize("name", [*ATTACKS, "Fang"])
+def test_half_precision_updates_are_attacked_as_in_float32(
+    server_attack, tmp_path, name, dtype
+):
+    importance = tmp_path / "map.pt"
+    torch.save(torch.rand(65, generator=torch.Generator().manual_seed(2)), importance)
+    torch.manual_seed(7)
+    # The server's model stays in 32 bits when clients quantize their updates.
+    baseline = {"weight": torch.ones(64), "batches": torch.tensor(5000)}
+    half = [
+        {
+            "weight": (1 + 0.1 * torch.randn(64)).to(dtype),
+            "batches": torch.tensor(5010 + client),
+        }
+        for client in range(10)
+    ]
+    full = [{**update, "weight": update["weight"].float()} for update in half]
+
+    def run(updates):
+        for history in tmp_path.rglob("detector_run_*"):
+            history.unlink()
+        return server_attack(
+            name,
+            [1, 2, 3],
+            baseline,
+            updates,
+            map_path=str(importance),
+            sparsity=0.5,
+            shrink_level=0.5,
+            inflation_level=2.0,
+            low_momentum=0.5,
+        )
+
+    for before, after, expected in zip(half, run(half), run(full)):
+        # Fang starts from the server's model, which is not in half precision.
+        if name != "Fang":
+            assert after["weight"].dtype == before["weight"].dtype
+        assert torch.equal(
+            after["weight"], expected["weight"].to(after["weight"].dtype)
+        )
+        assert torch.equal(after["batches"], expected["batches"])
