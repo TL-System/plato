@@ -295,9 +295,11 @@ class Server(fedunlearning_server.Server):
         if hasattr(Config().server, "do_test") and Config().server.do_test:
             self._select_evaluation_model()
 
-    def _select_evaluation_model(self) -> None:
+    def _select_evaluation_model(self) -> int:
         trainer = self._require_trainer()
-        trainer.model.load_state_dict(self._aggregate_models(), strict=True)
+        weights, cluster_id = self._aggregate_models()
+        trainer.model.load_state_dict(weights, strict=True)
+        return cluster_id
 
     def clients_processed(self):
         """Determining the rollback round and roll back to that round, if retraining is needed
@@ -403,7 +405,9 @@ class Server(fedunlearning_server.Server):
 
         # wrap_up can save the final model before another round is aggregated.
         if self.current_round == data_deletion_round and self.rollback_round:
-            self._select_evaluation_model()
+            cluster_id = self._select_evaluation_model()
+            # Zero marks a cluster with no current measurement.
+            self.accuracy = self.clustered_test_accuracy[cluster_id] or math.nan
 
         if self.current_round >= 2:
             self.initialize_optimization = False
@@ -601,7 +605,7 @@ class Server(fedunlearning_server.Server):
 
     def _aggregate_models(self):
         """Aggregate the models from the clusters by using the one with the
-        highest test accuracy.
+        highest test accuracy. Return its weights and cluster ID.
         """
         trainer = self._require_trainer()
         avg_model = {
@@ -633,7 +637,7 @@ class Server(fedunlearning_server.Server):
                 for name, weights in clustered_model.state_dict().items():
                     avg_model[name] = weights
 
-        return avg_model
+        return avg_model, best_cluster_id
 
     def _did_stablize(self):
         """

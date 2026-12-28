@@ -14,6 +14,7 @@ Reference: https://arxiv.org/abs/2203.07320
 """
 
 import logging
+import math
 import os
 
 import torch
@@ -77,6 +78,11 @@ class Server(mia_server.Server):
             raise SystemExit(
                 "FedUnlearning checkpoints omit client selection and rollback history. "
                 "Start the run again without --resume."
+            )
+        if not getattr(Config().server, "synchronous", True):
+            raise SystemExit(
+                "FedUnlearning cannot run with server.synchronous = false: after the "
+                "rollback, late updates could bring back the deleted data."
             )
 
         super().__init__(
@@ -169,6 +175,8 @@ class Server(mia_server.Server):
                         "FedUnlearningServer requires a trainer with load_model()."
                     )
                 load_model(filename, checkpoint_path)
+                # The restored model has no score yet; NaN never meets a target.
+                self.accuracy = math.nan
 
                 logging.info(
                     "[Server #%d] Model used for the retraining phase loaded from %s.",
