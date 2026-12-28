@@ -41,7 +41,11 @@ random_seed = 1
 
 # Using the differential privacy trainer
 type = "diff_privacy"
-dp_epsilon = 10
+# An epsilon of 60 is a weak privacy guarantee. It was chosen so that this example
+# learns: with 5 local epochs, test accuracy after 100 rounds is about 39%, but
+# only about 5% at an epsilon of 10. Lower it for stronger privacy, and then also
+# try fewer local epochs, since each epoch spends part of the budget.
+dp_epsilon = 60
 dp_delta = 0.0001
 dp_max_grad_norm = 1
 
