@@ -69,7 +69,7 @@ class SplitLearningTrainingStrategy(TrainingStrategy):
         contexts = state["contexts"]
 
         if client_id in contexts:
-            weights, sampler = contexts.pop(client_id)
+            weights, sampler = contexts[client_id]
             context.algorithm.load_weights(weights)
             state["static_sampler"] = sampler
             return

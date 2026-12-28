@@ -247,8 +247,8 @@ below describe the PyTorch path unless stated otherwise. See
     The default cosine duration and the timm schedule use this full length.
     An explicit `T_max` sets the PyTorch cosine duration in epochs.
     With `local_steps_per_round`, read "epochs" here as "optimizer steps".
-    Split learning counts [epochs within a client's
-    turn](<../examples/algorithms/7. Split Learning Algorithms.md>) instead.
+    In [split learning](<../examples/algorithms/7. Split Learning Algorithms.md>),
+    a client's turn takes the place of a round.
 
     For example, to multiply the rate by 0.1 **after 80 rounds** of five
     epochs each, set the milestone to 400 epochs.

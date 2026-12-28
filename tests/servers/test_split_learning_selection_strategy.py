@@ -191,7 +191,8 @@ def test_lost_client_restarts_its_turn(
     context.client_id = 1
     context.sampler = Partition()
     context.trainset = TensorDataset(torch.randn(8, 3), torch.arange(8) % 2)
-    context.trainer = Trainer(model=TwoLayers)
+    model = TwoLayers()
+    context.trainer = Trainer(model=model)
     context.trainer.set_client_id(1)
     context.algorithm = Algorithm(context.trainer)
     client = SplitLearningTrainingStrategy()
@@ -219,6 +220,15 @@ def test_lost_client_restarts_its_turn(
 
     server.clients["device-1"] = 1
     assert [exchange(), exchange(), exchange()] == ["features", "features", "weights"]
+
+    # In its next turn it leaves before it can apply a gradient.
+    layers = model.front.state_dict()
+    trained = {name: value.clone() for name, value in layers.items()}
+    assert exchange() == "features"
+    server.selected_clients = [1]
+    asyncio.run(server._client_disconnected("device-1"))
+    assert exchange() == "features"
+    torch.testing.assert_close(layers, trained, rtol=0, atol=0)
 
 
 class TwoLayers(nn.Module):
