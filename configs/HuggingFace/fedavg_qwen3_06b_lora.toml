@@ -12,7 +12,6 @@ address = "127.0.0.1"
 port = 8000
 random_seed = 17
 do_test = true
-comm_simulation = false
 
 [data]
 datasource = "LoRA"

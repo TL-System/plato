@@ -19,7 +19,6 @@ port = 8000
 
 # No client processes will be launched by the server
 disable_clients = true
-comm_simulation = false
 
 [data]
 

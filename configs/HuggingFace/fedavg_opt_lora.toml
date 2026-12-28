@@ -8,7 +8,6 @@ comm_simulation = false
 [server]
 address = "127.0.0.1"
 port = 8000
-comm_simulation = false
 do_test = true
 
 [data]

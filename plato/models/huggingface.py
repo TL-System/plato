@@ -54,6 +54,8 @@ class Model:
         lora_params = getattr(getattr(Config(), "parameters", None), "lora", None)
         dtype = getattr(Config().trainer, "model_dtype", None)
         if lora_params is None:
+            if Config().algorithm.type == "fedavg_lora":
+                raise ValueError("fedavg_lora requires a [parameters.lora] section.")
             if dtype not in (None, "float32"):
                 raise ValueError(
                     "trainer.model_dtype must be 'float32' for full fine-tuning. "

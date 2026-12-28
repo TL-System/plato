@@ -15,6 +15,7 @@ import os
 import pickle
 import tempfile
 from collections.abc import Iterable, Mapping, Sequence
+from contextlib import nullcontext
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, Optional, Tuple, TypeGuard, Union, cast
 
@@ -775,9 +776,16 @@ class Trainer(ComposableTrainer):
             root, path = self._adapter_checkpoint_path(filename, location)
             os.makedirs(os.path.dirname(path), exist_ok=True)
             identity = artifact_identity()
-            # Export with PEFT's native API; retain Plato's single-file tree and
-            # history format for worker handoff and asynchronous snapshots.
-            with tempfile.TemporaryDirectory() as export_dir:
+            # Keep PEFT's directory only for the final server save. Workers and
+            # round snapshots still use Plato's single-file checkpoint below.
+            if filename is None and self.client_id == 0:
+                name = checkpoint_name(identity["model_name"], suffix=".adapter")
+                directory = checkpoint_path(root, name)
+                logging.info("Saving PEFT adapter to %s.", directory)
+                export = nullcontext(directory)
+            else:
+                export = tempfile.TemporaryDirectory()
+            with export as export_dir:
                 model.save_pretrained(
                     export_dir, save_embedding_layers=adapter_save_embeddings(model)
                 )

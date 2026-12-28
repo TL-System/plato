@@ -39,14 +39,15 @@ class Algorithm(fedavg.Algorithm):
             )
         return getter, setter
 
+    def _adapter_state(self, model):
+        getter, _ = Algorithm._require_peft()
+        return getter(
+            self._peft_base(model), save_embedding_layers=adapter_save_embeddings(model)
+        )
+
     def extract_weights(self, model=None):
         """Extract only the LoRA adapter parameters."""
-        getter, _ = Algorithm._require_peft()
-        peft_base = self._peft_base(model or self.model)
-        state_dict = getter(
-            peft_base,
-            save_embedding_layers=adapter_save_embeddings(model or self.model),
-        )
+        state_dict = self._adapter_state(model or self.model)
         return {
             name: self._to_transport_tensor(tensor, name)
             for name, tensor in state_dict.items()
@@ -54,6 +55,10 @@ class Algorithm(fedavg.Algorithm):
 
     def load_weights(self, weights):
         """Load LoRA adapter parameters into the underlying model."""
+        if weights.keys() != self._adapter_state(self.model).keys():
+            raise ValueError(
+                "LoRA adapter parameter names do not match the model. "
+                "Check [parameters.lora] on the client and server."
+            )
         _, setter = Algorithm._require_peft()
-        peft_base = self._peft_base(self.model)
-        setter(peft_base, weights)
+        setter(self._peft_base(self.model), weights)

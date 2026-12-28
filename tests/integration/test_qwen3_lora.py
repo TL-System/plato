@@ -7,10 +7,100 @@ import torch
 
 from tests.integration.utils import configure_environment
 from tests.test_utils.qwen3 import (
+    REFERENCE_CONFIG,
     create_tiny_qwen3,
     reference_config,
     validate_runtime,
 )
+
+
+@pytest.mark.parametrize(
+    "path", [REFERENCE_CONFIG, REFERENCE_CONFIG.with_name("fedavg_opt_lora.toml")]
+)
+def test_shipped_lora_configs_select_sockets_only_in_clients(path):
+    from plato.config import TomlConfigLoader
+
+    with configure_environment(TomlConfigLoader(path).load()) as config:
+        from plato.servers.fedavg import Server
+
+        assert "comm_simulation" not in config.server
+        assert config.clients.comm_simulation is False
+        assert Server().comm_simulation is False
+
+
+def test_fedavg_lora_requires_adapter_parameters(tmp_path):
+    from plato.models.huggingface import Model
+
+    config = reference_config(create_tiny_qwen3(tmp_path / "model"))
+    del config["parameters"]["lora"]
+    with configure_environment(config), pytest.raises(
+        ValueError, match=r"fedavg_lora.*\[parameters\.lora\]"
+    ):
+        Model.get()
+
+
+@pytest.mark.parametrize("rename", [False, True])
+def test_adapter_name_mismatch_rejected_before_loading_any_weights(tmp_path, rename):
+    from plato.algorithms.lora import Algorithm
+    from plato.models.huggingface import Model
+    from plato.trainers.huggingface import Trainer
+
+    directory = create_tiny_qwen3(tmp_path / "model")
+    with configure_environment(reference_config(directory)):
+        algorithm = Algorithm(Trainer(model=Model.get()))
+        original = algorithm.extract_weights()
+        incoming = {key: value + 1 for key, value in original.items()}
+        name, tensor = incoming.popitem()
+        if rename:
+            incoming[f"other.{name}"] = tensor
+        with pytest.raises(ValueError, match="adapter parameter names"):
+            algorithm.load_weights(incoming)
+        torch.testing.assert_close(
+            algorithm.extract_weights(), original, rtol=0, atol=0
+        )
+
+
+def test_final_server_save_loads_directly_with_peft(tmp_path):
+    from peft import PeftModel
+    from transformers import AutoModelForCausalLM
+
+    from plato.models.huggingface import Model
+    from plato.trainers.huggingface import Trainer
+    from plato.utils.checkpoint_paths import checkpoint_name
+
+    directory = create_tiny_qwen3(tmp_path / "model")
+    config = reference_config(directory)
+    export = tmp_path / "models" / checkpoint_name(str(directory), suffix=".adapter")
+    with configure_environment(config, runtime_root=tmp_path):
+        model = Model.get()
+        trainer = Trainer(model=model)
+        trainer.save_model("round.safetensors")
+        trainer.set_client_id(1)
+        trainer.save_model()
+        assert not export.exists()
+
+        trainer.set_client_id(0)
+        inputs = torch.tensor([[1, 3, 4]])
+        model.eval()
+        with torch.no_grad():
+            for parameter in model.parameters():
+                if parameter.requires_grad:
+                    parameter.add_(0.1)
+            expected = model(input_ids=inputs).logits
+        trainer.save_model()
+        assert export.is_dir()
+        base = AutoModelForCausalLM.from_pretrained(directory)
+        baseline = base(input_ids=inputs).logits
+        assert not torch.allclose(baseline, expected)
+        restored = PeftModel.from_pretrained(base, str(export))
+        torch.testing.assert_close(restored(input_ids=inputs).logits, expected)
+        adapter = restored.peft_config["default"]
+        assert adapter.base_model_name_or_path == str(directory)
+        assert adapter.revision == config["trainer"]["model_revision"]
+        trainer.load_model("round.safetensors")
+        torch.testing.assert_close(model(input_ids=inputs).logits, baseline)
+        trainer.load_model()
+        torch.testing.assert_close(model(input_ids=inputs).logits, expected)
 
 
 @pytest.mark.integration
