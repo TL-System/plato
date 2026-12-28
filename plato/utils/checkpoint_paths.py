@@ -67,7 +67,7 @@ def snapshot_details(filename: str) -> tuple[int, int, float] | None:
     match = re.fullmatch(
         r"(?P<client>\d+)_(?P<epoch>\d+)_"
         r"(?P<time>\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)"
-        r"\.(?:safetensors|pth)(?:\.pkl)?", filename,
+        r"\.(?:safetensors|pth)(?:\.(?:pkl|hf))?", filename,
     )
     if match is None:
         return None

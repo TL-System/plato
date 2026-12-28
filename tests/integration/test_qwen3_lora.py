@@ -179,6 +179,34 @@ def test_adapter_checkpoint_rejects_different_pin_and_preserves_active_model(tmp
         assert tensor_digest(algorithm.extract_weights()) == before
 
 
+def test_worker_cleanup_removes_every_file_of_the_adapter_checkpoint(tmp_path):
+    from plato.config import Config
+    from plato.models.huggingface import Model
+    from plato.trainers.huggingface import Trainer
+    from plato.utils.checkpoint_paths import checkpoint_name
+
+    config = reference_config(create_tiny_qwen3(tmp_path / "model"))
+    with configure_environment(config, runtime_root=tmp_path):
+        trainer = Trainer(model=Model.get())
+        trainer.set_client_id(1)
+        root = tmp_path / "models"
+        trainer.save_model()
+        kept = {path.name for path in root.iterdir()}
+        trainer.save_model(
+            checkpoint_name(
+                Config().trainer.model_name,
+                1,
+                Config.params["run_id"],
+                suffix=".safetensors",
+            )
+        )
+        assert len(list(root.iterdir())) > len(kept)
+        trainer.pause_training()
+        assert {path.name for path in root.iterdir()} == kept
+        # A saved adapter still needs its own metadata file.
+        trainer.load_model()
+
+
 def test_peft_cpu_payload_snapshot_and_adapter_epoch_snapshot_are_independent(tmp_path):
     from plato.algorithms.lora import Algorithm
     from plato.models.huggingface import Model
