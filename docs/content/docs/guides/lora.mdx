@@ -96,8 +96,9 @@ model_dtype = "float32"
   a later change on Hugging Face does not change your experiment. When you change the model, change
   or remove the revision too. A tokenizer from another repository has its own
   [`tokenizer_revision`](/configuration/trainer#tokenizer_revision).
-- [`model_dtype`](/configuration/trainer#model_dtype) sets the precision of the base model.
-  `float16` and `bfloat16` need half the memory.
+- [`model_dtype`](/configuration/trainer#model_dtype) sets the precision of the base model. `float16`
+  and `bfloat16` need half the memory. Without this setting, the precision is that of the saved model.
+  To train on the CPU, set `"float32"`: many models are saved in `float16`, which is very slow there.
 - For a model that requires a login, set
   [`parameters.huggingface_token`](/configuration/parameters#huggingface_token). Do not commit it.
 
@@ -166,6 +167,9 @@ rows of a data set from Hugging Face:
 ```bash
 uv run plato.py -c configs/HuggingFace/fedavg_opt_lora.toml
 ```
+
+This model is saved in `float16`. To train it on the CPU, add `model_dtype = "float32"` to the
+`[trainer]` section of a copy.
 
 To train all weights instead of an adapter, and to test the model with language model benchmarks,
 see [Evaluate language models with Lighteval](/guides/lighteval).

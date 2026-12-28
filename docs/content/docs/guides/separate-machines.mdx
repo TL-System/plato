@@ -42,11 +42,13 @@ The log says `Waiting for separately started clients.` The config selects two cl
 so training starts when two clients have connected. Start each in a terminal of its own:
 
 ```bash
-uv run python -m plato.client -c configs/MNIST/devices.toml -i 2 -s 127.0.0.1:8000 -b runtime/client-2
+uv run python -m plato.client -c configs/MNIST/devices.toml \
+  -i 2 -s 127.0.0.1:8000 -b runtime/client-2
 ```
 
 ```bash
-uv run python -m plato.client -c configs/MNIST/devices.toml -i 4 -s 127.0.0.1:8000 -b runtime/client-4
+uv run python -m plato.client -c configs/MNIST/devices.toml \
+  -i 4 -s 127.0.0.1:8000 -b runtime/client-4
 ```
 
 `-i` is the ID of the client and `-s` the address of the server. Each client uses its own folder and
@@ -137,7 +139,8 @@ use_https = true
 Then start each client with the name and the HTTPS port:
 
 ```bash
-uv run python -m plato.client -c configs/MNIST/devices.toml -i 2 -s plato.example.org:443
+uv run python -m plato.client -c configs/MNIST/devices.toml \
+  -i 2 -s plato.example.org:443
 ```
 
 The certificate must be one that the clients trust, for example from
@@ -153,6 +156,7 @@ uv run examples/customized/custom_server.py -c examples/customized/server.toml
 ```
 
 ```bash
-uv run examples/customized/custom_client.py -c examples/customized/client.toml -i 1 -s 127.0.0.1:8000
+uv run examples/customized/custom_client.py -c examples/customized/client.toml \
+  -i 1 -s 127.0.0.1:8000
 ```
 
