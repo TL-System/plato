@@ -239,7 +239,7 @@ def test_timm_real_lr_sequence_epochs_rounds_and_accumulation(
         return RecordingCosine(optimizer, t_initial=100, lr_min=0.0, t_in_epochs=False)
 
     monkeypatch.setattr(lr_schedulers, "get", factory)
-    config = build_minimal_config()
+    config = build_minimal_config(rounds=3)
     config["trainer"].update(
         batch_size=2, epochs=2, lr_scheduler="timm", global_lr_scheduler=global_schedule
     )
@@ -251,14 +251,15 @@ def test_timm_real_lr_sequence_epochs_rounds_and_accumulation(
         trainer.context.device = torch.device("cpu")
         assert trainer.model is not None
         data = TensorDataset(torch.ones(batches * 2, 2), torch.arange(batches * 2) % 2)
-        for round_id in (1, 3):
+        # The extra personalization round starts a new schedule.
+        for round_id, past_epochs in [(1, 0), (3, 4), (4, 0)]:
             trainer.current_round = round_id
             observations.clear()
             epoch_steps.clear()
             trainer.train_model(
                 {**config["trainer"], "run_id": "timm"}, data, list(range(len(data)))
             )
-            offset = (round_id - 1) * 2 * updates if global_schedule else 0
+            offset = past_epochs * updates if global_schedule else 0
             expected = list(range(offset + 1, offset + 2 * updates + 1))
             actual = [(n, lr) for n, lr in observations if n != offset]
             assert [n for n, _ in actual] == expected
@@ -267,8 +268,7 @@ def test_timm_real_lr_sequence_epochs_rounds_and_accumulation(
             ]
             assert [lr for _, lr in actual] == pytest.approx(reference_lrs)
             assert epoch_steps[-2:] == [
-                ((round_id - 1) * 2 if global_schedule else 0) + epoch
-                for epoch in (1, 2)
+                (past_epochs if global_schedule else 0) + epoch for epoch in (1, 2)
             ]
 
 

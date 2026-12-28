@@ -283,8 +283,6 @@ class Config:
             root_logger = logging.getLogger()
             root_logger.setLevel(numeric_level)
 
-            cls._instance = super().__new__(cls)
-
             if "config_file" in os.environ:
                 filename = os.environ["config_file"]
             else:
@@ -303,6 +301,16 @@ class Config:
                     f"{usage}"
                 )
 
+            if (
+                config.data.get("datasource") == "FEMNIST"
+                and config.clients.get("do_test")
+            ):
+                raise ValueError(
+                    "FEMNIST clients have no test set. Set clients.do_test = false "
+                    "and server.do_test = true."
+                )
+
+            cls._instance = super().__new__(cls)
             Config.config_path = config_path
             Config.config = config
             Config.clients = config.clients

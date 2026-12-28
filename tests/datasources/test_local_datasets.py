@@ -11,6 +11,7 @@ from PIL import Image
 
 from plato.config import Config, TomlConfigLoader
 from plato.datasources import cinic10, femnist, purchase, registry, texas, tiny_imagenet
+from tests.integration.utils import configure_environment
 
 
 @pytest.mark.parametrize("module", [purchase, texas])
@@ -157,8 +158,18 @@ def test_tiny_imagenet_preserves_prepared_labeled_test_tree(temp_config, tmp_pat
 
 def test_femnist_uses_server_evaluation():
     config = TomlConfigLoader(Path("configs/FEMNIST/FedAvg_LeNet.toml")).load()
-    assert config["server"]["do_test"]
-    assert not config["clients"]["do_test"]
+    with configure_environment(config) as env:
+        assert env.server.do_test
+        assert not env.clients.do_test
+
+
+def test_femnist_rejects_client_evaluation_at_startup():
+    config = TomlConfigLoader(Path("configs/FEMNIST/FedAvg_LeNet.toml")).load()
+    config["clients"]["do_test"] = True
+    config["server"]["do_test"] = False
+    with pytest.raises(ValueError, match=r"FEMNIST.*server\.do_test = true"):
+        with configure_environment(config):
+            pass
 
 
 def test_prepartitioned_femnist_ids_and_counts(temp_config, tmp_path):
