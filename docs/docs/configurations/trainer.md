@@ -9,7 +9,11 @@ below describe the PyTorch path unless stated otherwise. See
     - `mlx` the native Apple Silicon trainer for the LeNet-5/MNIST reference.
     - `composable` the strategy-based trainer that exposes loss, optimiser, scheduler, data-loader, model-update, and testing strategies directly.
     - `timm_basic` a basic trainer with the [timm](https://timm.fast.ai/) learning rate scheduler.
-    - `diff_privacy` a trainer that supports local differential privacy in its training loop by adding noise to the gradients during each step of training.
+    - `diff_privacy` a trainer that runs sample-level DP-SGD on each client.
+      [Opacus](https://opacus.ai/api/privacy_engine.html) samples examples,
+      clips each example's gradient and adds Gaussian noise to the aggregate.
+      The protected unit is one training example. This gives neither local
+      differential privacy for a client's message nor a client-level guarantee.
     - `HuggingFace` a trainer for Hugging Face causal language models and tokenizers.
     - `split_learning` a trainer that supports the split learning framework.
     - `self_supervised_learning` a trainer that supports personalized federated learning based on self supervised learning.
@@ -21,16 +25,33 @@ below describe the PyTorch path unless stated otherwise. See
 
     !!! example "max_physical_batch_size"
         The limit on the physical batch size when using the `diff_privacy` trainer.
+        Splitting a logical batch to fit in memory still counts as one private
+        optimizer step.
 
         Default value: `128`. The GPU memory usage of one process training the ResNet-18 model is around 2817 MB.
 
     !!! example "dp_epsilon"
-        Total privacy budget of epsilon with the `diff_privacy` trainer.
+        Target epsilon for the whole run at `dp_delta`. The trainer calibrates
+        noise for a client training in every round, up to `rounds × epochs`
+        epochs. It uses the logical batch count and Poisson sampling rate.
+        A client that participates less often usually spends less.
+
+        After each training round the log shows the client's cumulative
+        epsilon and delta. The accountant tracks successful training in memory.
+        Restarting the process can lose its history, so a new log may only
+        cover part of the run. Keep the original total round limit when
+        resuming. Extra rounds or repeated runs require additional accounting.
+
+        Use stable, disjoint partitions with one entry per training record.
+        Duplicating a record creates multiple entries in the accountant's
+        input. The MNIST private example assigns 6,000 examples to each of
+        ten clients. Use Plato 1.4.3 to reproduce earlier results that
+        calibrated noise for a single round.
 
         Default value: `10.0`
 
     !!! example "dp_delta"
-        Total privacy budget of delta with the `diff_privacy` trainer.
+        Delta used to calibrate noise and report epsilon for the run.
 
         Default value: `1e-5`
 

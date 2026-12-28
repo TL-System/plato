@@ -5,14 +5,16 @@ import random
 import subprocess
 import sys
 from itertools import combinations
+from pathlib import Path
 
 import numpy as np
 import pytest
 import torch
 from torch.utils.data import DataLoader
 
-from plato.config import Config
+from plato.config import Config, TomlConfigLoader
 from plato.samplers import dirichlet, iid, orthogonal, registry, sampler_utils
+from tests.integration.utils import configure_environment
 
 
 class Dataset(torch.utils.data.Dataset):
@@ -135,6 +137,19 @@ def test_iid_padding_and_membership_reference(temp_config):
     assert first.subset_indices == [2, 4, 3, 1]
     assert second.subset_indices == [1, 0, 2, 4]
     assert first.num_samples() == second.num_samples() == 4
+
+
+def test_private_mnist_uses_each_training_record_once():
+    config = TomlConfigLoader(Path("configs/MNIST/fedavg_lenet5_dp.toml")).load()
+    source = Datasource(range(60_000))
+    with configure_environment(config):
+        seen = set()
+        for client_id in range(1, Config.clients.total_clients + 1):
+            indices = list(registry.get(source, client_id).get())
+            assert len(indices) == len(set(indices))
+            assert seen.isdisjoint(indices)
+            seen.update(indices)
+        assert len(seen) == len(source.trainset)
 
 
 def test_default_iid_partition_follows_client_across_processes(temp_config):

@@ -7,7 +7,7 @@
     "harness_design_sha256": "0b01acff4e03d725f239af1fcc8d6f778fb1817ce69cb313f947391fcd14d502",
     "harness_review_sha256": "e97e3149a52639c9d13c7507d2e946eec50e1b0c775675255579ad25bc8b62f0"
   },
-  "path_map_sha256": "21b4858e2748e172209998f55ecbc96ef3f727ea8cdc8c0f3f963a0b284593f3",
+  "path_map_sha256": "9b681cfb007c703201966df78f88642341c15426939e941ae398bf457fd218df",
   "config_bindings_sha256": "f971652a65e18bcf06ed5fcebf4de798f5352028b124b999bc13102b9671f02c",
   "source_inventory": [
     {
@@ -246,7 +246,7 @@
     },
     {
       "path": "configs/MNIST/fedavg_lenet5_dp.toml",
-      "sha256": "76da308f12f7b1d41a5953d9dedf5afedeb27e128fe8d331e43c0deb171a1ec6",
+      "sha256": "f41f7bfbde91713571922337a36c4bae92cd108ca4cc63290130022fe72cc098",
       "family": "configs/MNIST/fedavg_lenet5_dp.toml",
       "owner": "P4-privacy-hierarchy",
       "consumer_owner": "P4-privacy-hierarchy",
