@@ -25,9 +25,29 @@ def use_file_transport() -> bool:
     )
 
 
+def _updates_held() -> int:
+    """Return how many client updates this server can hold at once."""
+    updates = getattr(Config().clients, "per_round", 1)
+    silos = getattr(Config().algorithm, "total_silos", 1)
+    if Config().is_central_server():
+        updates = silos
+    elif Config().is_edge_server():
+        # Clients are split evenly, so round up for the largest silo.
+        updates = math.ceil(updates / silos)
+    if not getattr(Config().server, "synchronous", True) and getattr(
+        Config().server, "simulate_wall_time", False
+    ):
+        # Workers left idle after a round also keep their last aggregated update.
+        updates *= 2
+    return updates
+
+
 @dataclass(frozen=True)
 class TransportLimits:
-    """Limits configured in the server section, shared by both socket peers."""
+    """Limits configured in the server section, shared by both socket peers.
+
+    Unless configured, `max_buffered_bytes` grows with the updates a server holds.
+    """
 
     max_report_bytes: int = 1024**2
     max_chunk_bytes: int = 1024**2
@@ -42,7 +62,12 @@ class TransportLimits:
         defaults = cls()
         values = {}
         for name in cls.__dataclass_fields__:
-            value = getattr(Config().server, name, getattr(defaults, name))
+            default = getattr(defaults, name)
+            if name == "max_buffered_bytes":
+                # The two limits it depends on are declared, and checked, before it.
+                largest = values["max_payload_bytes"] + values["max_report_bytes"]
+                default = max(default, _updates_held() * largest)
+            value = getattr(Config().server, name, default)
             if name == "payload_timeout":
                 if not isinstance(value, (int, float)) or not math.isfinite(value):
                     raise ValueError(f"server.{name} must be finite and positive.")
