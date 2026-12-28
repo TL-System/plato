@@ -124,9 +124,8 @@ class Server(fedavg.Server):
         """Return the personalization round, which follows the regular rounds."""
         return self.personalization_rounds + 1
 
-    async def wrap_up(self) -> None:
-        """Wraps up when each round of training is done."""
-        if self.current_round > self.personalization_rounds:
-            await super().wrap_up()
-        else:
-            self.save_to_checkpoint()
+    def _reached_target(self, accuracy: float) -> str | None:
+        """Ignore the target in regular rounds, which precede personalization."""
+        if self.current_round <= self.personalization_rounds:
+            return None
+        return super()._reached_target(accuracy)

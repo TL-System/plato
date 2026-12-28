@@ -375,6 +375,16 @@ class Server:
                         self.current_round,
                     )
                     return
+                target = self._reached_target(self._saved_accuracy())
+                if target is not None:
+                    logging.warning(
+                        "[%s] This run already reached trainer.%s in round %d. "
+                        "Change the target to continue it.",
+                        self,
+                        target,
+                        self.current_round,
+                    )
+                    return
 
             try:
                 if self.disable_clients:
@@ -1642,14 +1652,20 @@ class Server:
         """Return the round that ends the run."""
         return Config().trainer.rounds
 
-    async def wrap_up(self) -> None:
-        """Wraps up when each round of training is done."""
-        self.save_to_checkpoint()
+    def _accuracy_file(self) -> Path:
+        filename = checkpoint_name("accuracy", self.current_round, suffix=".txt")
+        return Path(checkpoint_path(Config.params["checkpoint_path"], filename))
 
+    def _saved_accuracy(self) -> float:
+        """Return the accuracy or perplexity measured in the restored round, or NaN."""
+        try:
+            return float(self._accuracy_file().read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return math.nan
+
+    def _measured_accuracy(self) -> float:
+        """Return this round's accuracy or perplexity, or NaN if nothing was tested."""
         config = Config()
-        target_accuracy = getattr(config.trainer, "target_accuracy", None)
-        target_perplexity = getattr(config.trainer, "target_perplexity", None)
-
         # A weighted client average with no samples can still be reported as zero.
         server_test = getattr(config.server, "do_test", not config.is_central_server())
         client_test = getattr(config.clients, "do_test", False) or (
@@ -1658,17 +1674,33 @@ class Server:
         measured = server_test or (
             client_test and any(u.report.num_samples > 0 for u in self.updates)
         )
-        if measured and self.accuracy is not None and math.isfinite(self.accuracy):
-            if target_accuracy and self.accuracy >= target_accuracy:
-                logging.info("[%s] Target accuracy reached.", self)
-                await self._close()
-                return
-            if target_perplexity and self.accuracy <= target_perplexity:
-                logging.info("[%s] Target perplexity reached.", self)
-                await self._close()
-                return
+        return self.accuracy if measured and self.accuracy is not None else math.nan
 
-        if self.current_round >= self._last_round():
+    def _reached_target(self, accuracy: float) -> str | None:
+        """Return the name of the target that ends the run, if it is reached."""
+        trainer = Config().trainer
+        target_accuracy = getattr(trainer, "target_accuracy", None)
+        target_perplexity = getattr(trainer, "target_perplexity", None)
+        if math.isfinite(accuracy):
+            if target_accuracy and accuracy >= target_accuracy:
+                return "target_accuracy"
+            if target_perplexity and accuracy <= target_perplexity:
+                return "target_perplexity"
+        return None
+
+    async def wrap_up(self) -> None:
+        """Wraps up when each round of training is done."""
+        accuracy = self._measured_accuracy()
+        self._accuracy_file().write_text(str(float(accuracy)), encoding="utf-8")
+        self.save_to_checkpoint()
+
+        target = self._reached_target(accuracy)
+        if target is not None:
+            logging.info(
+                "[%s] %s reached.", self, target.replace("_", " ").capitalize()
+            )
+            await self._close()
+        elif self.current_round >= self._last_round():
             logging.info("Target number of training rounds reached.")
             await self._close()
 

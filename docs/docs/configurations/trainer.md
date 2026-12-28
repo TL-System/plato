@@ -77,10 +77,12 @@ below describe the PyTorch path unless stated otherwise. See
         Plato will automatically use all available GPUs to maximize the concurrency of training, launching the same number of clients on every GPU. If `max_concurrency` is 7 and 3 GPUs are available, 21 client processes will be launched for concurrent training.
 
 !!! example "target_accuracy"
-    The target accuracy of the global model.
+    The target accuracy of the global model. The run ends after the first round that
+    reaches it. Runs with a final personalization round ignore it in regular rounds.
 
 !!! example "target_perplexity"
-    The target perplexity of the global Natural Language Processing (NLP) model.
+    The target perplexity of the global Natural Language Processing (NLP) model. It
+    works like `target_accuracy`, but a lower value is better.
 
 !!! example "epochs"
     The total number of epochs in local training in each communication round.
