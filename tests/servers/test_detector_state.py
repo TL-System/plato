@@ -2,6 +2,7 @@
 
 import importlib
 import itertools
+import os
 import pickle
 import sys
 from pathlib import Path
@@ -46,12 +47,17 @@ def detector(name):
 
 
 @pytest.mark.parametrize(
-    "use_history",
-    [afa, smoothing, detector("async_filter"), detector("fl_detector")],
+    ("use_history", "resumes"),
+    [
+        (afa, True),
+        (smoothing, True),
+        (detector("async_filter"), True),
+        (detector("fl_detector"), False),
+    ],
     ids=["afa", "attack", "async_filter", "fl_detector"],
 )
-def test_only_a_resumed_run_continues_from_saved_history(
-    tmp_path, monkeypatch, use_history
+def test_a_new_run_never_continues_from_saved_history(
+    tmp_path, monkeypatch, use_history, resumes
 ):
     clusters = SimpleNamespace(AgglomerativeClustering=None, KMeans=None)
     monkeypatch.setitem(sys.modules, "sklearn", SimpleNamespace(cluster=clusters))
@@ -66,12 +72,15 @@ def test_only_a_resumed_run_continues_from_saved_history(
     config["server"]["staleness_bound"] = 5
     config["algorithm"].update(high_momentum=0.5, low_momentum=0.5)
 
-    def run(session):
+    def run(session, process):
+        monkeypatch.setattr(os, "getpid", lambda: process)
         with configure_environment(config, runtime_root=tmp_path) as current:
             current.params["session_id"] = session
             Path(current.params["checkpoint_path"]).mkdir(parents=True, exist_ok=True)
             return use_history(tmp_path)
 
-    first = run("first")
-    assert run("first") != first
-    assert run("second") == first
+    first = run("first", process=1)
+    assert run("first", process=1) != first
+    # A resumed server is a new process with the same session ID.
+    assert (run("first", process=2) != first) == resumes
+    assert run("second", process=1) == first

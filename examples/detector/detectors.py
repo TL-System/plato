@@ -369,7 +369,9 @@ def fl_detector(
     window_size = 0
     malicious_ids = []
 
-    file_path = state_path("fl_detector")
+    # A resumed server is a new process and starts without this history. It may
+    # repeat a round that is already in it, and that round would count twice.
+    file_path = state_path(f"fl_detector_{os.getpid()}")
     if os.path.exists(file_path):
         logging.info(f"loading parameters from file.")
         with open(file_path, "rb") as file:
