@@ -7,6 +7,7 @@ from typing import Mapping, Sequence, cast
 import numpy as np
 import torch
 import torch.nn.functional as F
+from detector_state import state_path
 from sklearn.cluster import AgglomerativeClustering, KMeans
 
 from plato.config import Config
@@ -270,7 +271,7 @@ def async_filter(
     # only for visualization
     # pre_data_for_visualization(deltas_attacked, received_staleness)
 
-    file_path = "./async_record" + str(os.getpid()) + ".pkl"
+    file_path = state_path("async_filter")
     if os.path.exists(file_path):
         logging.info(f"loading parameters from file.")
         with open(file_path, "rb") as file:
@@ -331,7 +332,6 @@ def async_filter(
     # save into local file
     global_weights_record.append(avg_current)
     global_num_record.append(num_current)
-    file_path = "./async_record" + str(os.getpid()) + ".pkl"
     with open(file_path, "wb") as file:
         pickle.dump(global_weights_record, file)
         pickle.dump(global_num_record, file)
@@ -369,7 +369,7 @@ def fl_detector(
     window_size = 0
     malicious_ids = []
 
-    file_path = "./record" + str(os.getpid()) + ".pkl"
+    file_path = state_path("fl_detector")
     if os.path.exists(file_path):
         logging.info(f"loading parameters from file.")
         with open(file_path, "rb") as file:
@@ -459,7 +459,6 @@ def fl_detector(
     last_gradients = torch.mean(flattened_deltas_attacked, dim=0)
 
     # save into local file
-    file_path = "./record" + str(os.getpid()) + ".pkl"
     with open(file_path, "wb") as file:
         pickle.dump(global_weights_record, file)
         pickle.dump(gradients_record, file)

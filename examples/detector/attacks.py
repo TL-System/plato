@@ -14,6 +14,7 @@ from typing import Mapping, Sequence
 import numpy as np
 import torch
 import torch.nn.functional as F
+from detector_state import state_path
 from scipy.stats import norm
 
 from plato.config import Config
@@ -127,7 +128,7 @@ def smoothing(keywords, value):
     else:
         momentum = Config().algorithm.low_momentum
     # Smooth poison value
-    file_path = "./" + keywords + "_model_updates_history.pt"
+    file_path = state_path(f"{keywords}_updates")
     if os.path.exists(file_path):
         last_model_re = torch.load(file_path)
         value = (1 - momentum) * value + momentum * last_model_re
