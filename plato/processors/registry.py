@@ -27,7 +27,6 @@ from plato.processors import (
     structured_pruning,
     unstructured_pruning,
 )
-from plato.utils.retired_backends import raise_if_retired
 
 registered_processors: dict[str, type[base.Processor]] = {
     "base": base.Processor,
@@ -137,7 +136,8 @@ def get(
         logging.info("%s: Using homomorphic encryption processors.", user)
 
     def map_f(name):
-        raise_if_retired(name, category="processor")
+        if name not in registered_processors:
+            raise ValueError(f"No such processor: {name}")
         if processor_kwargs is not None and name in processor_kwargs:
             this_kwargs = {**kwargs, **(processor_kwargs[name])}
         else:

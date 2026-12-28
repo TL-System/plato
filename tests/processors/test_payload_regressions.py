@@ -229,15 +229,12 @@ def test_heterogeneous_feature_batches_are_rejected_before_compression():
         compress.Processor().process(data)
 
 
-@pytest.mark.parametrize(
-    "name", ["model_randomized_response", "feature_additive_noise"]
-)
-def test_client_rejects_retired_privacy_processor_at_configuration(name):
+def test_client_rejects_unknown_processor_at_configuration():
     config = build_minimal_config()
-    config["clients"]["outbound_processors"] = [name]
+    config["clients"]["outbound_processors"] = ["missing"]
     with configure_environment(config):
         client = simple.Client()
-        with pytest.raises(KeyError, match=name):
+        with pytest.raises(ValueError, match="No such processor: missing"):
             client.configure()
 
 

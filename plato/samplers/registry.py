@@ -20,7 +20,6 @@ from plato.samplers import (
     orthogonal,
     sample_quantity_noniid,
 )
-from plato.utils.retired_backends import raise_if_retired
 
 registered_samplers = OrderedDict(
     [
@@ -47,7 +46,6 @@ def get(datasource, client_id, testing=False, **kwargs):
         if testing and hasattr(Config().data, "testset_sampler")
         else Config().data.sampler
     )
-    raise_if_retired(sampler_type, category="sampler")
     if testing:
         logging.info("[Client #%d] Test set sampler: %s", client_id, sampler_type)
     else:

@@ -5,7 +5,6 @@ from types import SimpleNamespace
 import pytest
 import torch
 
-from plato.config import Config
 from plato.datasources import base, registry
 
 
@@ -117,18 +116,5 @@ def test_registry_raises_for_unknown_datasource(monkeypatch):
 
     monkeypatch.setattr(registry, "Config", lambda: DummyConfig())
 
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="No such data source: MissingSet"):
         registry.get()
-
-
-@pytest.mark.parametrize("datasource", ["Nanochat", "LeRobot"])
-@pytest.mark.parametrize("input_shape", [False, True])
-def test_retired_datasource_selection_fails_with_archive_guidance(
-    temp_config, datasource, input_shape
-):
-    Config().data = Config().data._replace(datasource=datasource)
-    with pytest.raises(ValueError, match="retired.*examples/archived/#"):
-        if input_shape:
-            registry.get_input_shape()
-        else:
-            registry.get()
