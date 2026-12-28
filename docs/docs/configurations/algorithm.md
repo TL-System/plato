@@ -69,8 +69,8 @@
       `VICRegL` and `FastSiam` for your own models. They make another number or kind of
       views, and SimCLR, BYOL and FedEMA stop with an error.
     - `[algorithm.data_transforms.train_transform.parameters]` holds the arguments of
-      that transform. For the three transforms above, set `input_size` to the image
-      size, such as 32 for CIFAR-10. The default is 224. Plato sets the normalization
+      that transform. For `SimCLR`, `MoCoV1` and `VICReg`, set `input_size` to the
+      image size, such as 32 for CIFAR-10. The default is 224. Plato sets the normalization
       for the dataset itself.
 
 !!! example "pfedgraph"

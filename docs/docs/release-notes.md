@@ -162,8 +162,9 @@ With private training, the real privacy loss in 1.4.3 could be higher than
   not after every batch. Over its full length, the CIFAR-10 example writes about 21 GB
   instead of 2 TB. `--resume` repeats a turn that was interrupted. ([#507])
   If your config sets a target accuracy, set `server.do_test = true`, as the CIFAR-10
-  example now does. With `false`, the server still tests after each turn, but no longer
-  stops at the target. ([#510])
+  example now does. The run then stops at the target. In 1.4.3 it never did, because the
+  recorded accuracy was always 0. With `false`, the server still tests after each turn,
+  but ignores the target. ([#510])
 - **FedEMA.** The setting `compute_scale_before_round` is gone. A config that still sets
   it runs, but the setting has no effect. ([#497])
 - **Settings with the value `false`.** `server.use_https = false` and
