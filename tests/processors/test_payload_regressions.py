@@ -269,6 +269,25 @@ def test_default_receiver_reads_a_payload_without_safetensors(name, sender, rece
 
 
 @pytest.mark.parametrize("processor", [structured_pruning, unstructured_pruning])
+@pytest.mark.parametrize("ids", [{"client_id": 1}, {"server_id": 2}])
+def test_pruning_warns_only_if_no_layer_matches(processor, ids, caplog):
+    model = torch.nn.Sequential(torch.nn.Embedding(4, 4), torch.nn.Linear(4, 4))
+    prune = processor.Processor(trainer=SimpleNamespace(model=model), **ids)
+
+    def warnings(payload):
+        caplog.clear()
+        with caplog.at_level("INFO"):
+            prune.process(payload)
+        assert len(caplog.records) == 1
+        return [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+
+    assert warnings(model.state_dict()) == []
+    (warning,) = warnings({"0.weight": torch.ones(4, 4)})
+    assert "Pruning changed nothing" in warning
+    assert warning.startswith("[Client #1]" if "client_id" in ids else "[Server #2]")
+
+
+@pytest.mark.parametrize("processor", [structured_pruning, unstructured_pruning])
 def test_pruning_respects_the_payload_boundary(processor):
     body, head = torch.nn.Linear(2, 2), torch.nn.Linear(2, 2)
     model = torch.nn.Sequential(body, head)
