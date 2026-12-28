@@ -70,7 +70,7 @@ update count, and rate to the parent alongside the saved model. The parent check
 current model/control handoff before accepting and persisting the controls.
 Failed end hooks, cleanup, or worker handoffs retain the previously accepted client
 controls and cannot supply a successful outbound delta; the child does not
-overwrite the canonical control file.
+overwrite the saved control file.
 
 For participating clients $S$ out of a total population $N$, the server updates
 its control as
@@ -97,33 +97,21 @@ reporting failures retain the completed aggregation. This guarantee covers
 model/control state; external callback side effects are not rolled back.
 
 Client controls are owned by `SCAFFOLDUpdateStrategy` and saved as
-`scaffold_cv_<client_id>.pkl` inside `Config().params["model_path"]`, or the
-strategy's explicit `save_path`. Changing a trainer's logical client ID clears
-its previous client's state and loads only the assigned client's controls.
-Construction-time client 0 state is never a substitute for another client.
+`private/<session ID>/scaffold/<model>_<client_id>_controls.pkl` inside
+`Config().params["model_path"]`, or the strategy's explicit `save_path`.
+Changing a trainer's logical client ID clears its previous client's state and
+loads only the assigned client's controls. Construction-time client 0 state is
+never a substitute for another client.
 
-The canonical file takes precedence. Only when it is absent, a nonzero client
-ID may import one of these exact historical pickle dictionaries, in this order:
+The server gives every new run its own session ID, so a new run starts with
+zero client controls, even in the same folder. Starting the server with
+`--resume` continues with the saved ones. Files that earlier versions saved
+elsewhere are ignored. Saved controls must contain finite floating-point
+tensors of the right shapes for every trainable parameter; buffer and
+frozen-parameter entries are ignored, and unknown keys are rejected.
 
-1. `<root>/<model_name>_<client_id>_control_variate.pth`, if the resolved path
-   stays within the configured root, including for names with subdirectories.
-2. The old concatenated path `<root>scaffold_cv_<client_id>.pkl`, with no added
-   separator. For a root without a trailing separator, this historical file
-   sits beside the root directory.
-
-The loader does not search for other clients' files. Invalid canonical state
-raises an error instead of falling back to legacy state. Loaded dictionaries
-must contain finite floating-point tensors of the right shapes for every
-trainable parameter; known buffer and frozen-parameter entries are ignored,
-and unknown keys are rejected. Subsequent writes use the canonical path and
-leave distinct legacy files unchanged.
-
-This correction intentionally changes numerical evolution from older runs,
-even when their control dictionaries remain structurally loadable. For
-comparisons, start a fresh run in a separate base directory with consistent
-server and client controls, initially all zero. Client control persistence and
-worker handoff do not provide a complete experiment restart: they do not
-restore the server control, optimizer history, random-number state, or privacy
-accounting state as a coordinated checkpoint.
+Client control persistence and worker handoff do not provide a complete
+experiment restart: they do not restore the server control, optimizer history,
+random-number state, or privacy accounting state as a coordinated checkpoint.
 
 [paper]: https://arxiv.org/pdf/1910.06378v4

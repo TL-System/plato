@@ -39,6 +39,7 @@ import torch
 import torch.nn as nn
 from numpy._core.multiarray import scalar as numpy_pickle_scalar
 
+from plato.algorithms.private_state import private_state_path
 from plato.config import Config
 from plato.models import registry as models_registry
 from plato.trainers import optimizers as optimizer_registry
@@ -47,7 +48,6 @@ from plato.trainers.strategies.base import (
     TrainingContext,
     TrainingStepStrategy,
 )
-from plato.utils.checkpoint_paths import checkpoint_name, checkpoint_path
 
 
 class APFLUpdateStrategy(ModelUpdateStrategy):
@@ -138,27 +138,12 @@ class APFLUpdateStrategy(ModelUpdateStrategy):
         else:
             self.personalized_model = self.model_fn()
 
-        # Determine save path
-        if self.save_path is not None:
-            base_path = self.save_path
-        else:
-            base_path = Config().params["model_path"]
-
-        model_name = (
-            Config().trainer.model_name
-            if hasattr(Config(), "trainer") and hasattr(Config().trainer, "model_name")
-            else "model"
+        self.personalized_model_path = private_state_path(
+            "apfl", context.client_id, "personalized_model", root=self.save_path
         )
-
-        self.personalized_model_path = checkpoint_path(
-            base_path, checkpoint_name(
-                model_name, context.client_id, "personalized_model", suffix=".pth"
-            )
+        self.alpha_path = private_state_path(
+            "apfl", context.client_id, "alpha", root=self.save_path
         )
-        self.alpha_path = checkpoint_path(
-            base_path, checkpoint_name("client", context.client_id, "alpha", suffix=".pth")
-        )
-        os.makedirs(base_path, exist_ok=True)
 
     def on_client_id_changed(self, context: TrainingContext) -> None:
         old_optimizer = context.state.get("apfl_personalized_optimizer")

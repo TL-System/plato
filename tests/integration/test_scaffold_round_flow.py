@@ -394,8 +394,9 @@ def test_reused_and_reconstructed_clients_match_dedicated_two_round_controls(tmp
             client.trainer.set_client_id(client_id)
             strategy.client_control_variate = scalar_controls(float(client_id))
         for client_id in (1, 2):
-            path = tmp_path / f"models/scaffold_cv_{client_id}.pkl"
-            path.parent.mkdir(exist_ok=True)
+            reused.trainer.set_client_id(client_id)
+            strategy = reused.trainer.model_update_strategy
+            path = Path(strategy.client_control_variate_path)
             path.write_bytes(pickle.dumps(scalar_controls(float(client_id))))
         # Assign away/back to import the seeded logical client's canonical state.
         reused.trainer.set_client_id(0)

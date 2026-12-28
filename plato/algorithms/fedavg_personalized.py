@@ -8,10 +8,11 @@ import torch
 from torch.nn import Module
 
 from plato.algorithms import fedavg
+from plato.algorithms.private_state import private_state_path
 from plato.config import Config
 from plato.serialization.safetensor import deserialize_tree, serialize_tree
 from plato.trainers.base import Trainer
-from plato.utils.checkpoint_paths import checkpoint_name, checkpoint_path
+from plato.utils.checkpoint_paths import checkpoint_path
 
 
 class Algorithm(fedavg.Algorithm):
@@ -37,13 +38,15 @@ class Algorithm(fedavg.Algorithm):
             }
 
     def _local_path(self) -> Path:
-        filename = checkpoint_name(
-            Config().trainer.model_name,
-            self.client_id,
-            "local_layers",
-            suffix=".safetensors",
+        trainer = type(self.require_trainer())
+        return Path(
+            private_state_path(
+                f"{trainer.__module__}.{trainer.__qualname__}",
+                self.client_id,
+                "local_layers",
+                suffix=".safetensors",
+            )
         )
-        return Path(checkpoint_path(Config().params["model_path"], filename))
 
     def _weight_names(
         self, model: Module, state_dict: Mapping[str, torch.Tensor]
@@ -59,7 +62,6 @@ class Algorithm(fedavg.Algorithm):
             path = self._local_path()
             if path.is_file():
                 local = deserialize_tree(path.read_bytes())
-                # Never let another method's private layers become shared ones.
                 weights = {
                     **weights,
                     **{k: v for k, v in local.items() if k in self._local_keys},

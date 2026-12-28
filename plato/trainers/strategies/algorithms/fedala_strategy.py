@@ -33,10 +33,10 @@ import torch
 import torch.nn as nn
 import torch.utils.data
 
+from plato.algorithms.private_state import private_state_path
 from plato.config import Config
 from plato.trainers import loss_criterion
 from plato.trainers.strategies.base import ModelUpdateStrategy, TrainingContext
-from plato.utils.checkpoint_paths import checkpoint_name, checkpoint_path
 
 LOGGER = logging.getLogger(__name__)
 
@@ -183,19 +183,10 @@ class FedALAUpdateStrategy(ModelUpdateStrategy):
             self.start_phase = saved["start_phase"]
             self._rng.setstate(saved["rng"])
 
-        model_name = (
-            Config().trainer.model_name
-            if hasattr(Config(), "trainer") and hasattr(Config().trainer, "model_name")
-            else "model"
+        self._local_model_path = private_state_path(
+            "fedala", context.client_id, "local"
         )
-        base_path = Config().params.get("model_path", ".")
-
-        self._local_model_path = checkpoint_path(
-            base_path, checkpoint_name(model_name, context.client_id, "fedala_local", suffix=".pth")
-        )
-        self._ala_state_path = checkpoint_path(
-            base_path, checkpoint_name(model_name, context.client_id, "fedala_state", suffix=".pth")
-        )
+        self._ala_state_path = private_state_path("fedala", context.client_id, "state")
         self._cached_client_id = context.client_id
 
     @property
