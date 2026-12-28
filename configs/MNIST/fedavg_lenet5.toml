@@ -39,7 +39,7 @@ rounds = 5
 max_concurrency = 1
 
 # The target accuracy
-target_accuracy = 0.97
+target_accuracy = 0.99
 
 # The machine learning model
 model_name = "lenet5"

@@ -14,7 +14,9 @@ results come first.
 
 These changes are in the `main` branch, but not in the 2.0.0 release.
 
-- The FedAvg examples in `configs/MNIST/` send full updates, without pruning.
+- `fedavg_lenet5.toml` in `configs/MNIST/` and its `_dp`, `_timm` and
+  `_timm_globalLR` variants send full updates, without pruning. `fedavg_lenet5.toml`
+  trains for up to five rounds.
 - Plato stops at startup if `clients.per_round` is larger than
   `clients.total_clients` or below 1.
 - Plato warns at startup about a setting that looks misspelled.
