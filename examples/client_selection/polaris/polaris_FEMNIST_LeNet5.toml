@@ -34,13 +34,19 @@ random_seed = 1
 synchronous = false
 simulate_wall_time = true
 minimum_clients_aggregated = 10
-step_window = 2
-penalty = 2
-exploration_factor = 0.9
-desired_duration = 50
 
 # What is the staleness bound, beyond which the server should wait for stale clients?
 staleness_bound = 10
+
+# Hyperparameters in the Polaris algorithm
+polaris_beta = 1.0
+polaris_staleness_weight = 1.0
+polaris_alpha = 10.0
+
+# The initial values for clients that have not reported yet
+polaris_initial_gradient_bound = 0.5
+polaris_initial_staleness = 0.01
+
 checkpoint_path = "results/FEMNIST/test/checkpoint"
 model_path = "results/FEMNIST/test/model"
 

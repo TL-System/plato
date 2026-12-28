@@ -54,9 +54,6 @@ do_clustered_test = true
 #
 window_size = 2
 
-# Should be false. Specified in knot
-do_global_test = false
-
 [data]
 
 # The training and testing dataset
@@ -67,7 +64,6 @@ partition_size = 2000
 
 # IID or non-IID?
 sampler = "noniid"
-test_sampler = "noniid"
 
 # The random seed for sampling data
 random_seed = 1
@@ -89,7 +85,6 @@ max_concurrency = 2
 
 # The target accuracy
 target_accuracy = 0.6
-target_accuracy_count = 5
 target_accuracy_std = 0.01
 
 # Number of epoches for local training in each communication round
@@ -120,6 +115,3 @@ type = "fedavg"
 
 # Write the following parameter(s) into a CSV
 types = "round, accuracy, clusters_accuracy, elapsed_time"
-
-# Plot results (x_axis-y_axis)
-plot = "round-accuracy, elapsed_time-accuracy"

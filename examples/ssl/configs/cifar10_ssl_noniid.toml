@@ -3,7 +3,6 @@
 datasource = "Torchvision"
 dataset_name = "CIFAR10"
 download = true
-personalized_datasource = "CIFAR10"
 
 # Number of samples in each partition
 partition_size = 1024

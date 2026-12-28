@@ -1,5 +1,3 @@
-alpha_coef = 0.01
-
 [optimizer]
 lr = 0.1
 momentum = 0.9

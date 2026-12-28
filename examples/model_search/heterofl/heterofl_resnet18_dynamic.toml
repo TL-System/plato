@@ -31,7 +31,6 @@ download = true
 
 # Number of samples in each partition
 partition_size = 500
-test_partition_size = 10000
 sampler = "iid"
 testset_sampler = "iid"
 

@@ -31,7 +31,6 @@ sampler = "all_inclusive"
 # The random seed for sampling data
 random_seed = 1
 reload_data = true
-concurrent_download = true
 
 [trainer]
 
