@@ -7,7 +7,6 @@ from typing import Any
 import maskcrypt_utils
 
 from plato.callbacks.client import ClientCallback
-from plato.config import Config
 from plato.processors import base, model_decrypt, model_encrypt
 
 
@@ -21,7 +20,7 @@ class ModelEstimateProcessor(base.Processor):
         self.client_id = client_id
 
     def process(self, data: Any) -> Any:
-        maskcrypt_utils.update_est(Config(), self.client_id, data)
+        maskcrypt_utils.update_est(self.client_id, data)
 
         return data
 

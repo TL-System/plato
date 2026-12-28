@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Dict, Optional, cast
 
 import numpy as np
 
+from plato.algorithms.private_state import private_state_path
 from plato.config import Config
 from plato.servers import fedavg
 from plato.servers.strategies.aggregation import FedAvgDeltaPayloadStrategy
@@ -98,11 +99,8 @@ class Server(fedavg.Server):
 
     def server_will_close(self) -> None:
         """Method called at the start of closing the server."""
-        model_name = Config().trainer.model_name
-        checkpoint_path = Config().params["checkpoint_path"]
-
         # Delete files created by the clients.
         for client_id in range(1, self.total_clients + 1):
-            acc_grad_file = f"{checkpoint_path}/{model_name}_client{client_id}_grad.pth"
+            acc_grad_file = private_state_path("fedscr", client_id, "grad")
             if os.path.exists(acc_grad_file):
                 os.remove(acc_grad_file)

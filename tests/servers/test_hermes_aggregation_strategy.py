@@ -9,6 +9,7 @@ import pytest
 import torch
 from torch import nn
 
+from plato.algorithms.private_state import private_state_path
 from plato.config import Config
 
 
@@ -98,7 +99,11 @@ def test_hermes_masks_survive_training_and_return_plain_state_dicts(
     with torch.no_grad():
         model.weight.copy_(torch.arange(1.0, 5.0).view(4, 1).expand(4, 2))
     trainer = SimpleNamespace(
-        model=model, client_id=1, device="cpu", test_model=lambda *_: 1.0
+        model=model,
+        client_id=1,
+        device="cpu",
+        test_model=lambda *_: 1.0,
+        mask_path=private_state_path("hermes", 1, "mask"),
     )
 
     for should_prune, removed in [(True, 1), (True, 2), (False, 2)]:

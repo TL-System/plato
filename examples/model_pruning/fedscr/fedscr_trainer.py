@@ -12,6 +12,7 @@ from typing import Any, Optional
 import numpy as np
 import torch
 
+from plato.algorithms.private_state import private_state_path
 from plato.callbacks.trainer import TrainerCallback
 from plato.config import Config
 from plato.trainers.composable import ComposableTrainer
@@ -108,6 +109,11 @@ class Trainer(ComposableTrainer):
             model=model,
             callbacks=fedscr_callbacks,
         )
+
+    def set_client_id(self, client_id):
+        """Resolve the gradients' path here: training processes have no session ID."""
+        super().set_client_id(client_id)
+        self.acc_grad_path = private_state_path("fedscr", client_id, "grad")
 
     def prune_update(self, acc_grads):
         """Prunes the weight update by setting some parameters in update to 0."""
@@ -209,26 +215,13 @@ class Trainer(ComposableTrainer):
 
     def save_acc_grads(self):
         """Saves the accumulated client gradients for the next communication round."""
-        model_name = Config().trainer.model_name
-        checkpoint_path = Config().params["checkpoint_path"]
-
-        acc_grad_path = (
-            f"{checkpoint_path}/{model_name}_client{self.client_id}_grad.pth"
-        )
-        with open(acc_grad_path, "wb") as payload_file:
+        with open(self.acc_grad_path, "wb") as payload_file:
             pickle.dump(self._acc_grads, payload_file)
 
     def load_acc_grads(self):
         """Loads the accumulated gradients from a previous communication round."""
-        model_name = Config().trainer.model_name
-        checkpoint_path = Config().params["checkpoint_path"]
-
-        if not os.path.exists(checkpoint_path):
-            os.makedirs(checkpoint_path)
-
-        grad_path = f"{checkpoint_path}/{model_name}_client{self.client_id}_grad.pth"
-        if os.path.exists(grad_path):
-            with open(grad_path, "rb") as payload_file:
+        if os.path.exists(self.acc_grad_path):
+            with open(self.acc_grad_path, "rb") as payload_file:
                 return pickle.load(payload_file)
         else:
             model = self.model

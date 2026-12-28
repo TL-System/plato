@@ -95,7 +95,8 @@ def test_ssl_public_spawn_returns_private_head_and_isolates_identity(tmp_path):
         root = Path(Config.params["model_path"])
         assert (
             root
-            / checkpoint_name("org/model", 7, "ssl_local_layers", suffix=".safetensors")
+            / "private/ssl"
+            / checkpoint_name("org/model", 7, "local_layers", suffix=".safetensors")
         ).is_file()
         trainer.set_client_id(8)
         for name, value in trainer.local_layers.state_dict().items():
@@ -107,6 +108,33 @@ def test_ssl_public_spawn_returns_private_head_and_isolates_identity(tmp_path):
         reconstructed.set_client_id(7)
         for name, value in reconstructed.local_layers.state_dict().items():
             torch.testing.assert_close(value, trained[name])
+
+
+def test_a_new_run_starts_from_an_untrained_head(tmp_path):
+    config = personal_config()
+
+    def client(run, session):
+        run.params["session_id"] = session
+        torch.manual_seed(15)
+        trainer = Trainer(model=EncoderModel())
+        untrained = copy.deepcopy(trainer.local_layers.state_dict())
+        trainer.set_client_id(7)
+        return trainer, untrained
+
+    with configure_environment(config, runtime_root=tmp_path) as run:
+        trainer, untrained = client(run, "first")
+        # A training process does not know the session ID.
+        run.params["session_id"] = None
+        trainer.current_round = 2
+        data = TensorDataset(torch.ones(4, 2), torch.zeros(4, dtype=torch.int64))
+        trainer.train_model({**config["trainer"], "run_id": "a"}, data, [0, 1, 2, 3])
+        trained = trainer.local_layers.state_dict()
+        assert any(not torch.equal(trained[name], untrained[name]) for name in trained)
+
+        same_run, _ = client(run, "first")
+        torch.testing.assert_close(same_run.local_layers.state_dict(), trained)
+        new_run, _ = client(run, "second")
+        torch.testing.assert_close(new_run.local_layers.state_dict(), untrained)
 
 
 def test_personalized_accuracy_uses_the_head_trained_in_a_worker(tmp_path):

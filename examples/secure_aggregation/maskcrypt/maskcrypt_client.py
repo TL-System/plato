@@ -11,6 +11,7 @@ from typing import Any, Dict, Tuple
 import maskcrypt_utils
 from maskcrypt_algorithm import Algorithm as MaskCryptAlgorithm
 
+from plato.algorithms.private_state import private_state_path
 from plato.clients import simple
 from plato.clients.strategies import DefaultTrainingStrategy
 from plato.clients.strategies.base import ClientContext
@@ -93,12 +94,7 @@ class MaskCryptTrainingStrategy(DefaultTrainingStrategy):
         return context.state.setdefault(self._STATE_KEY, {})
 
     def _get_estimate_path(self, client_id: int) -> str:
-        model_name = Config().trainer.model_name
-        return os.path.join(
-            self.checkpoint_path,
-            self.attack_prep_dir,
-            f"{model_name}_est_{client_id}.pth",
-        )
+        return private_state_path("maskcrypt", client_id, "est")
 
     def _get_plain_path(self, client_id: int) -> str:
         model_name = Config().trainer.model_name

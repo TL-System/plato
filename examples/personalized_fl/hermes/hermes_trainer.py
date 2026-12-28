@@ -12,6 +12,7 @@ import pickle
 import hermes_pruning as pruning
 from torch.nn.utils import prune
 
+from plato.algorithms.private_state import private_state_path
 from plato.callbacks.trainer import TrainerCallback
 from plato.config import Config
 from plato.datasources import registry as datasources_registry
@@ -54,7 +55,7 @@ class HermesPruningCallback(TrainerCallback):
         )
         accuracy = trainer.test_model(config, self.testset, None)
         self.pruned_amount = pruning.compute_pruned_amount(
-            trainer.model, trainer.client_id
+            trainer.model, trainer.mask_path
         )
 
         # Apply the mask to the incoming server payload model to create the model for training
@@ -101,7 +102,7 @@ class HermesPruningCallback(TrainerCallback):
                     prune.remove(layer, "weight")
 
             self.pruned_amount = pruning.compute_pruned_amount(
-                trainer.model, trainer.client_id
+                trainer.model, trainer.mask_path
             )
             logging.info(
                 "[Client #%d] Pruned Amount: %.2f%%",
@@ -111,29 +112,17 @@ class HermesPruningCallback(TrainerCallback):
 
     def _apply_mask(self, trainer, model):
         """Apply the mask onto the incoming personalized model."""
-        model_name = Config().trainer.model_name
-        model_path = Config().params["model_path"]
-
-        mask_path = f"{model_path}/{model_name}_client{trainer.client_id}_mask.pth"
-        if not os.path.exists(mask_path):
+        if not os.path.exists(trainer.mask_path):
             return model
         else:
-            with open(mask_path, "rb") as mask_file:
+            with open(trainer.mask_path, "rb") as mask_file:
                 mask = pickle.load(mask_file)
 
         return pruning.apply_mask(model, mask, trainer.device)
 
     def _save_mask(self, trainer, mask):
         """Save the mask for merging in future rounds if pruning has occurred."""
-        model_name = Config().trainer.model_name
-        model_path = Config().params["model_path"]
-
-        if not os.path.exists(model_path):
-            os.makedirs(model_path)
-
-        mask_path = f"{model_path}/{model_name}_client{trainer.client_id}_mask.pth"
-
-        with open(mask_path, "wb") as payload_file:
+        with open(trainer.mask_path, "wb") as payload_file:
             pickle.dump(mask, payload_file)
 
 
@@ -166,3 +155,8 @@ class Trainer(basic.Trainer):
 
         # Initialize parent trainer with combined callbacks
         super().__init__(model=model, callbacks=all_callbacks)
+
+    def set_client_id(self, client_id):
+        """Resolve the mask's path here: training processes have no session ID."""
+        super().set_client_id(client_id)
+        self.mask_path = private_state_path("hermes", client_id, "mask")
