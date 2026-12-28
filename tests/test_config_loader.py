@@ -432,20 +432,52 @@ def test_environment_config_and_client_cli_overrides(temp_config, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "filename",
+    ("filename", "anchor"),
     [
-        "fedunlearning_adahessian_MNIST_lenet5.toml",
-        "fedavg_resnet18_torchhub.toml",
-        "fedavg_shakespeare_bert.toml",
-        "split_learning_wikitext2_llama2.toml",
-        "split_learning_wikitext2_opt350m.toml",
+        ("fedunlearning_adahessian_MNIST_lenet5.toml", "adahessian"),
+        ("fedavg_resnet18_torchhub.toml", "torch-hub"),
+        ("fedavg_shakespeare_bert.toml", "bert-shakespeare"),
+        ("split_learning_wikitext2_llama2.toml", "older-split-llm-recipes"),
+        ("split_learning_wikitext2_opt350m.toml", "older-split-llm-recipes"),
+        ("fedavg_wideresnet.toml", "cifar10-wideresnet"),
+        ("test_enhance_resnet18.toml", "cifar10-test-enhance"),
+        ("fedavg_alexnet.toml", "tinyimagenet-alexnet"),
+        ("fedavg_googlenet.toml", "tinyimagenet-googlenet"),
+        ("fedavg_inceptionv3.toml", "tinyimagenet-inceptionv3"),
+        ("fedavg_squeezenet.toml", "tinyimagenet-squeezenet"),
+        ("fedavg_general_mlp.toml", "purchase100-general"),
+        ("fedavg_customized_multilayer.toml", "purchase100-custom"),
+        ("fedavg_shakespeare_distilgpt2.toml", "shakespeare-distilgpt2"),
+        ("fedavg_wikitext2_gpt2.toml", "wikitext2-gpt2"),
+        ("mocov2_CIFAR10_resnet18.toml", "moco"),
+        ("simsiam_CIFAR10_resnet18.toml", "simsiam"),
+        ("swav_CIFAR10_resnet18.toml", "swav"),
+        ("smog_CIFAR10_resnet18.toml", "smog"),
+        ("cs_maml_MNIST_lenet5.toml", "cs-maml"),
+        ("fl_maml_MNIST_lenet5.toml", "fl-maml"),
+        ("fjord_resnet18_dynamic.toml", "fjord"),
+        ("norm_bounding_MNIST_lenet5.toml", "norm-bounding"),
+        ("split_learning_wikitext2_gpt2.toml", "split-learning-gpt2"),
+        ("split_learning_wikitext2_gpt2_attack.toml", "split-learning-gpt2"),
+        ("split_learning_wikitext2_gpt2_lora.toml", "split-learning-gpt2"),
+        ("subfedavg_MNIST_lenet5.toml", "sub-fedavg"),
+        ("subcs_MNIST_lenet5.toml", "subcs"),
+        ("attack_adaptive_MNIST_lenet5.toml", "attack-adaptive"),
+        ("fedsaw_MNIST_lenet5.toml", "fedsaw"),
     ],
 )
-def test_missing_retired_recipe_has_archive_guidance(tmp_path, monkeypatch, filename):
-    monkeypatch.setenv("config_file", str(tmp_path / filename))
-    monkeypatch.setattr(sys, "argv", ["plato", "--base", str(tmp_path)])
-    with pytest.raises(ValueError, match="was retired.*examples/archived/#"):
+def test_missing_retired_recipe_has_archive_guidance(
+    tmp_path, monkeypatch, filename, anchor
+):
+    target = tmp_path / filename
+    monkeypatch.delenv("config_file", raising=False)
+    monkeypatch.setattr(sys, "argv", ["plato", "--config", str(target)])
+    with pytest.raises(ValueError) as error:
         Config()
+    assert str(error.value) == (
+        f"The configuration '{target}' was retired. "
+        f"See https://platodocs.netlify.app/examples/archived/#{anchor}"
+    )
 
 
 def test_existing_custom_recipe_with_historical_name_still_loads(tmp_path, monkeypatch):
