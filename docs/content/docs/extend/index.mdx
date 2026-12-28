@@ -4,4 +4,252 @@ navTitle: "Overview"
 description: "Which part of Plato to change for your own method, and how the parts fit together."
 ---
 
-{/* to be written */}
+Most methods change one part of federated learning: who trains, how the clients
+train, what they send, or how the server combines it. Find that part in the table,
+then follow the example to a program that runs your version of it.
+
+## Choose the part
+
+| I want to change ... | Write a class based on | Page |
+| --- | --- | --- |
+| how the server combines the updates | `AggregationStrategy` | [Servers](/extend/servers#aggregation-strategies) |
+| which clients train in a round | `ClientSelectionStrategy` | [Servers](/extend/servers#client-selection) |
+| what a client sends, or what it does before and after training | `TrainingStrategy` of the client | [Clients](/extend/clients) |
+| the form of everything that is sent, for example to compress it | `Processor` | [Clients](/extend/clients#processors) |
+| the loss | `LossCriterionStrategy` | [Trainers](/extend/trainers#loss) |
+| the optimizer or the learning rate | `OptimizerStrategy`, `LRSchedulerStrategy` | [Trainers](/extend/trainers#optimizer) |
+| one step of training | `TrainingStepStrategy` | [Trainers](/extend/trainers#training-step) |
+| what a client keeps between rounds | `ModelUpdateStrategy` | [Trainers](/extend/trainers#model-update) |
+| how the model is tested | `TestingStrategy` | [Trainers](/extend/trainers#testing) |
+| which other numbers are measured in a test | `Evaluator` | [Evaluators](/extend/evaluators) |
+| the data | `DataSource` | [Data, samplers and models](/extend/data-and-models#data-sources) |
+| how the data is divided among the clients | `Sampler` | [Data, samplers and models](/extend/data-and-models#samplers) |
+| the model | any `torch.nn.Module` | [Data, samplers and models](/extend/data-and-models#models) |
+| nothing, only watch and log | a callback | [Servers](/extend/servers#callbacks), [clients](/extend/clients#callbacks), [trainers](/extend/trainers#callbacks) |
+
+Look at [all examples](/examples) first. If a method close to yours is there, start from its
+folder.
+
+A **strategy** is an object with one job. The server, the client and the trainer each
+hold several strategies and call them at fixed points of a round. You replace the
+one that your method changes, and the others stay as they are.
+
+```mermaid One round: the server's selection strategy chooses the clients, the server sends the model, the client's training strategy starts the trainer, the client sends its report and payload, and the server's aggregation strategy combines them before the test
+sequenceDiagram
+  participant S as Server
+  participant C as Client
+  participant T as Trainer
+  S->>S: select the clients
+  S->>C: global model
+  C->>T: start the training
+  T->>T: loss, optimizer, steps
+  T-->>C: trained model
+  C->>S: report and payload
+  S->>S: combine the updates
+  S->>S: test the global model
+```
+
+## Replace one part
+
+This program selects the clients in turn instead of at random. Save it as
+`round_robin.py` in the root folder of the repository.
+
+```py title="round_robin.py"
+"""Select the clients in turn instead of at random."""
+
+import logging
+
+from plato.servers import fedavg
+from plato.servers.strategies.base import ClientSelectionStrategy
+
+
+class RoundRobinSelection(ClientSelectionStrategy):
+    """Go through the clients in the order of their IDs."""
+
+    def __init__(self):
+        self.last_client = 0
+
+    def select_clients(self, clients_pool, clients_count, context):
+        later = sorted(c for c in clients_pool if c > self.last_client)
+        earlier = sorted(c for c in clients_pool if c <= self.last_client)
+        selected = (later + earlier)[:clients_count]
+        self.last_client = selected[-1]
+        logging.info("Round %d: clients %s", context.current_round, selected)
+        return selected
+
+
+if __name__ == "__main__":
+    server = fedavg.Server(client_selection_strategy=RoundRobinSelection())
+    server.run()
+```
+
+Run it with a config file from the repository. The training takes a few minutes on a CPU.
+
+```bash
+uv run round_robin.py -c configs/MNIST/fedavg_lenet5_noniid.toml
+```
+
+The config file has three clients and trains one per round. Among the other messages
+you see that they take turns:
+
+```text
+Round 1: clients [1]
+Round 2: clients [2]
+Round 3: clients [3]
+```
+
+Three things happen in this program:
+
+1. The class implements `select_clients`, the one method that a selection strategy needs.
+2. The server gets an object of this class. It keeps its own aggregation, trainer and model.
+3. `server.run()` starts the clients and trains until the config file's last round or
+   target accuracy. If you also change the client, pass it: `server.run(client)`.
+
+Everything that you do not pass is chosen by the config file. The same program
+therefore runs with another data set or model when you give it another file.
+
+## Rules for every program
+
+Plato starts the clients, and often each training, in processes of their own. Every
+process imports your file again and receives a copy of your objects. This leads to four rules:
+
+- Start the server below `if __name__ == "__main__":`.
+- Define your classes and functions at the top level of a file. A `lambda` or a class
+  inside a function cannot be copied to another process. Use `functools.partial` to fix arguments.
+- Register samplers, processors and evaluators at the top level too, outside the
+  `__main__` block, so that every process knows them.
+- Keep what belongs to a client under its ID. One process plays several clients in turn, and a
+  client can train in a different process in each round.
+
+A value that has to stay with a client for the whole run belongs in a file. This
+function gives the path for it, separate for each run, method and client:
+
+```py
+from plato.algorithms.private_state import private_state_path
+
+path = private_state_path("my_method", context.client_id, "control")
+```
+
+## Read your own setting
+
+Add your setting to a section that exists, and read it with a default:
+
+```toml
+[server]
+clip_limit = 0.02
+```
+
+```py
+from plato.config import Config
+
+limit = getattr(Config().server, "clip_limit", 0.05)
+```
+
+Plato does not check names. A misspelled setting causes no error, and the program uses the
+default. Write the value to the log at the start of a run to be sure.
+
+A table in the file becomes an object with attributes. For your own section `[my_method]`,
+use `Config().config.my_method`.
+
+## Make your own config file
+
+You do not need to copy a config file to change it. Include it and write only
+what is different:
+
+```toml title="short.toml"
+include = "configs/MNIST/fedavg_lenet5_noniid.toml"
+
+[trainer]
+rounds = 2
+epochs = 1
+
+[server]
+clip_limit = 0.02
+```
+
+The path is relative to the file that contains it. [Configuration files](/configuration)
+has the rules for including files.
+
+## Add an example folder
+
+When your method works, give it a folder of its own in `examples/`, below the group it
+belongs to. The usual contents are:
+
+```text
+examples/server_aggregation/clipped_average/
+  clipped_average.py               starts the server
+  clipped_average_strategy.py      the new class
+  clipped_average_lenet5.toml      the config file
+```
+
+```bash
+uv run examples/server_aggregation/clipped_average/clipped_average.py \
+  -c examples/server_aggregation/clipped_average/clipped_average_lenet5.toml
+```
+
+Files in the folder of the program can import each other by name. An example that needs no
+further packages is complete with this.
+
+### Packages for one example
+
+If the example needs a package that Plato does not install, give the folder a
+`pyproject.toml`:
+
+```toml title="examples/server_aggregation/clipped_average/pyproject.toml"
+[project]
+name = "clipped-average"
+version = "0.1.0"
+description = "Clipped averaging"
+requires-python = ">=3.13"
+dependencies = [
+    "plato-learn",
+    "scikit-learn>=1.10.0",
+]
+
+[tool.uv.sources]
+plato-learn = { workspace = true }
+```
+
+Then add the folder to the workspace in the `pyproject.toml` of the repository, and update the lock file:
+
+```toml title="pyproject.toml"
+[tool.uv.workspace]
+members = [
+    # ...
+    "examples/server_aggregation/clipped_average",
+]
+```
+
+```bash
+uv lock
+```
+
+Select the member by its name when you run it. uv then installs its packages:
+
+```bash
+uv run --package clipped-average \
+  examples/server_aggregation/clipped_average/clipped_average.py \
+  -c examples/server_aggregation/clipped_average/clipped_average_lenet5.toml
+```
+
+Commit `uv.lock` together with the two `pyproject.toml` files.
+
+## Choose your class in a config file
+
+A program passes its classes directly and needs no registration. If your class shall become a part of
+Plato that every config file can select, add it to the registry of its kind:
+
+| Setting | Registry | Entry |
+| --- | --- | --- |
+| [`server.type`](/configuration/server#type) | `plato/servers/registry.py` | a server class |
+| [`clients.type`](/configuration/clients#type) | `plato/clients/registry.py` | `_simple_like_factory(...)` with a client class |
+| [`trainer.type`](/configuration/trainer#type) | `plato/trainers/registry.py` | a trainer class |
+| [`algorithm.type`](/configuration/algorithm#type) | `plato/algorithms/registry.py` | an algorithm class |
+| [`data.datasource`](/configuration/data#datasource) | `plato/datasources/registry.py` | a module with a class `DataSource` |
+| [`data.sampler`](/configuration/data#sampler) | `plato/samplers/registry.py` | a sampler class |
+| [`trainer.model_name`](/configuration/trainer#model_name) | `plato/models/registry.py` | a model class or a factory |
+
+`clients.type` also takes the full name of a class, such as `my_package.my_client.Client`, without
+an entry in the registry.
+
+[Contribute to Plato](/project/contribute) explains how to test such a change and send it.

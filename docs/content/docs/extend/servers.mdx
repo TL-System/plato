@@ -3,4 +3,507 @@ title: "Custom servers"
 description: "Change aggregation, client selection or other steps of the server."
 ---
 
-{/* to be written */}
+Give the server a strategy to change how it combines updates or selects clients. For
+other steps, write a subclass or a callback. At the end of this page you have a
+server that clips the clients' changes before it averages them, and you know every
+point where your code can act.
+
+## Aggregation strategies
+
+An aggregation strategy turns the updates of a round into the new global model. This program limits
+each value of a client's change to the range from -0.05 to 0.05, and then takes
+the average of FedAvg, in which a client with more samples counts more.
+
+```py title="clipped_average.py"
+"""Limit every value of a client's change before the average."""
+
+import logging
+
+from plato.servers import fedavg
+from plato.servers.strategies.aggregation import FedAvgAggregationStrategy
+
+
+class ClippedAverage(FedAvgAggregationStrategy):
+    """FedAvg over changes that lie between -limit and limit."""
+
+    def __init__(self, limit):
+        super().__init__()
+        self.limit = limit
+
+    async def aggregate_deltas(self, updates, deltas_received, context):
+        largest = max(
+            value.abs().max().item()
+            for change in deltas_received
+            for value in change.values()
+        )
+        logging.info("Largest change of a weight: %.3f", largest)
+
+        clipped = [self.clip(change) for change in deltas_received]
+        return await super().aggregate_deltas(updates, clipped, context)
+
+    def clip(self, change):
+        return {
+            name: value.clamp(-self.limit, self.limit) for name, value in change.items()
+        }
+
+
+if __name__ == "__main__":
+    server = fedavg.Server(aggregation_strategy=ClippedAverage(limit=0.05))
+    server.run()
+```
+
+```bash
+uv run clipped_average.py -c configs/MNIST/fedavg_lenet5_noniid.toml
+```
+
+In each round the log has a line such as `Largest change of a weight: 0.602`, followed by the accuracy
+of the global model. In our run on a CPU, it reached 96.4% after three rounds.
+
+A server class must not have a method `aggregate_weights` or `aggregate_deltas` of its own: it
+stops at startup with an error that points to the strategies. Move such a method into a strategy.
+
+### Which method to write
+
+- Write `aggregate_deltas` if your rule works on the **changes** of the clients: the trained weights minus
+  the global model that is current when they arrive. Plato adds your result to the global model.
+- Write `aggregate_weights` if it works on the **trained weights**. Your result becomes
+  the global model. If it returns `None`, Plato calls `aggregate_deltas` instead.
+
+Base the class on `FedAvgAggregationStrategy` if you want to keep its average for a part of the
+work, as above. Base it on `AggregationStrategy` from `plato.servers.strategies.base` to start from nothing.
+
+<Method name="async aggregate_deltas(updates, deltas_received, context)">
+
+Combines the clients' changes. An `AggregationStrategy` must have this method.
+
+- `updates`: one [update](#what-an-update-contains) for each client.
+- `deltas_received`: in the same order, one dictionary for each client, from the name of a tensor to its change.
+  It also holds buffers, for example the running statistics of batch normalization.
+- `context`: the [server context](#the-context).
+
+Returns one dictionary with the same names: the change of the global model.
+
+</Method>
+
+<Method name="async aggregate_weights(updates, baseline_weights, weights_received, context)">
+
+Combines the clients' weights. It is optional, and is called before `aggregate_deltas`.
+
+- `baseline_weights`: the current global model.
+- `weights_received`: what each client sent, in the order of `updates`.
+
+Returns the new weights of the global model, or `None` to continue with `aggregate_deltas`. Return
+a new dictionary and leave `baseline_weights` as it is.
+
+</Method>
+
+Both methods are coroutines, so write `async def`. In a long loop over many clients, add
+`await asyncio.sleep(0)` in each pass, so that the server can answer its connections in between.
+
+### Ready-made aggregation
+
+These classes are in `plato.servers.strategies.aggregation`. Most of them belong to a
+method whose page explains the settings; [all examples](/examples) has the links.
+
+| Class | What it does |
+| --- | --- |
+| `FedAvgAggregationStrategy()` | averages, weighted by the number of samples; the default |
+| `FedAvgDeltaPayloadStrategy()` | the same for clients that send changes instead of weights |
+| `FedNovaAggregationStrategy()` | corrects for different numbers of local epochs, which each client reports as `report.epochs` |
+| `FedAsyncAggregationStrategy(mixing_hyperparameter=0.9, adaptive_mixing=False, staleness_func_type="constant", staleness_func_params=None)` | mixes each update into the global model by itself |
+| `FedBuffAggregationStrategy()` | averages a buffer of asynchronous updates with equal weights |
+| `PortAggregationStrategy()` | weights asynchronous updates by age and similarity |
+| `DiLoCoAggregationStrategy(outer_optimizer="nesterov", outer_learning_rate=0.7, outer_momentum=0.9, aggregation_weighting="uniform", apply_outer_optimizer_to="parameters")` | uses the average change as a gradient for a second optimizer |
+| `PFedGraphAggregationStrategy(alpha=0.8, similarity_metric="all", similarity_layers=None, eps=1e-12)` | makes one model for each client from similar clients |
+| `HermesAggregationStrategy()`, `FedAvgHEAggregationStrategy()`, `FedAvgGanAggregationStrategy()`, `SplitLearningAggregationStrategy()` | work only with the server of their own method |
+
+## Client selection
+
+A selection strategy chooses who trains in the next round. It can also learn from the
+reports. This one prefers the clients with the highest training loss:
+
+```py title="highest_loss.py"
+"""Prefer the clients whose last training loss was the highest."""
+
+import logging
+
+from plato.servers import fedavg
+from plato.servers.strategies.base import ClientSelectionStrategy
+
+
+class HighestLoss(ClientSelectionStrategy):
+    """Select new clients first, then those with the highest loss."""
+
+    def __init__(self):
+        self.losses = {}
+
+    def select_clients(self, clients_pool, clients_count, context):
+        ranked = sorted(
+            clients_pool,
+            key=lambda client_id: self.losses.get(client_id, float("inf")),
+            reverse=True,
+        )
+        return ranked[:clients_count]
+
+    def on_reports_received(self, updates, context):
+        for update in updates:
+            self.losses[update.client_id] = update.report.train_loss
+        logging.info("Losses after round %d: %s", context.current_round, self.losses)
+
+
+if __name__ == "__main__":
+    server = fedavg.Server(client_selection_strategy=HighestLoss())
+    server.run()
+```
+
+Three rounds pass before the losses matter. This config file therefore trains longer, with short rounds
+and without a target accuracy that would end the run early:
+
+```toml title="highest_loss.toml"
+include = "configs/MNIST/fedavg_lenet5_noniid.toml"
+
+[trainer]
+rounds = 6
+epochs = 1
+target_accuracy = 1.0
+```
+
+```bash
+uv run highest_loss.py -c highest_loss.toml
+```
+
+A client that has not trained yet comes first. After three rounds, client 1 has the highest loss, so it trains again in
+round 4, and then client 3:
+
+```text
+Losses after round 3: {1: 0.339, 2: 0.061, 3: 0.084}
+Selecting client #1 for training.
+Losses after round 4: {1: 0.052, 2: 0.061, 3: 0.084}
+Selecting client #3 for training.
+```
+
+<Method name="select_clients(clients_pool, clients_count, context)">
+
+Chooses the clients. A selection strategy must have this method.
+
+- `clients_pool`: the IDs of the clients that are available. Do not change this list.
+- `clients_count`: how many to choose.
+- `context`: the [server context](#the-context). `context.updates` is empty at this time; keep what
+  you need from earlier rounds yourself.
+
+Returns a list with exactly `clients_count` different IDs from the pool. If the list is shorter, the
+server waits for updates that do not come.
+
+</Method>
+
+<Method name="on_clients_selected(selected_clients, context)">
+
+Called right after the selection, with the chosen IDs. Returns nothing.
+
+</Method>
+
+<Method name="on_reports_received(updates, context)">
+
+Called when all [updates](#what-an-update-contains) of the round are there, **before** they are combined. Read the
+reports here and keep what the next selection needs. Returns nothing.
+
+</Method>
+
+If your selection is random, use the random state of the server. Then
+[`server.random_seed`](/configuration/server#random_seed) also makes your selection repeatable:
+
+```py
+def select_clients(self, clients_pool, clients_count, context):
+    random.setstate(context.state["prng_state"])
+    selected = random.sample(clients_pool, clients_count)
+    context.state["prng_state"] = random.getstate()
+    return selected
+```
+
+`plato.servers.strategies.client_selection` has `RandomSelectionStrategy()`, the default, as well as
+`PersonalizedRatioSelectionStrategy(ratio, personalization_rounds, base_strategy=None)` and
+`SplitLearningSequentialSelectionStrategy()` for these two methods.
+
+## The server class
+
+```py
+fedavg.Server(
+    model=None,
+    datasource=None,
+    algorithm=None,
+    trainer=None,
+    callbacks=None,
+    aggregation_strategy=None,
+    client_selection_strategy=None,
+)
+```
+
+The two strategies are objects. `model`, `datasource`, `algorithm` and `trainer` are classes or functions
+that Plato calls to create the object, because it does so later and in several processes. `callbacks` is a list
+of classes or objects. What you leave out comes from the config file.
+
+The server holds the global model and tests it, so give it the same `model`, `trainer` and
+`algorithm` as the client. In cross-silo training, the central server is
+`plato.servers.fedavg_cs.Server`. It takes an aggregation strategy, but no selection strategy.
+
+### Setup of a strategy
+
+Every server strategy can have a method `setup(context)`, which is called once before the
+training. For an aggregation strategy, the trainer and the algorithm exist at that time. For a
+selection strategy, they do not. The method `teardown(context)` is not called on server strategies: to save something at the
+end, use [`server_will_close`](#server_will_close).
+
+### The context
+
+All strategies of the server share one `context` object:
+
+| Attribute | Content |
+| --- | --- |
+| `server` | the server |
+| `trainer`, `algorithm` | those of the server, with the global model in `context.trainer.model` |
+| `current_round` | the number of the round, from 1 |
+| `total_clients`, `clients_per_round` | the numbers from the config file |
+| `updates` | the updates of the round while they are processed |
+| `state` | a dictionary for values that strategies share |
+
+### What an update contains
+
+| Attribute | Content |
+| --- | --- |
+| `client_id` | the ID of the client |
+| `report` | what the client reported about its training |
+| `payload` | what it sent, after the inbound processors |
+| `staleness` | how many rounds ago the client received its model; 0 in synchronous training |
+
+A report has `num_samples`, `train_loss`, `training_time`, `comm_time`, `processing_time` and
+`accuracy`. The accuracy is `nan` unless [`clients.do_test`](/configuration/clients#do_test) is
+set. Your client can [add its own values](/extend/clients).
+
+## Callbacks
+
+A callback watches the server without changing it. Write a subclass of `ServerCallback` with
+the methods you need, and pass it to any server:
+
+```py
+from plato.callbacks.server import ServerCallback
+
+
+class ShowClients(ServerCallback):
+    def on_weights_aggregated(self, server, updates):
+        clients = [update.client_id for update in updates]
+        logging.info("Round %d used clients %s", server.current_round, clients)
+
+
+server = fedavg.Server(callbacks=[ShowClients])
+```
+
+`server.add_callbacks([...])` adds further ones later. The same class can be added only once.
+
+| Method | When it is called |
+| --- | --- |
+| `on_training_will_start(server, **kwargs)` | before the first round |
+| `on_clients_selected(server, selected_clients, **kwargs)` | after each selection |
+| `on_weights_received(server, weights_received)` | when all payloads of a round are there |
+| `on_weights_aggregated(server, updates)` | when the global model is new, before its test |
+| `on_clients_processed(server, **kwargs)` | after the test and after the row in the results file |
+| `on_server_will_close(server, **kwargs)` | at the end |
+
+## Write a subclass
+
+For steps that no strategy covers, write a subclass of `fedavg.Server` and override
+one of the methods below. A subclass can use strategies at the same time. Take a strategy where there is one: it also works
+with other servers and together with other strategies.
+
+### Add a column to the results
+
+This server writes the mean training loss of the clients into the results file:
+
+```py
+class Server(fedavg.Server):
+    def get_logged_items(self):
+        items = super().get_logged_items()
+        losses = [update.report.train_loss for update in self.updates]
+        items["mean_loss"] = sum(losses) / len(losses)
+        return items
+```
+
+Name the column in the config file:
+
+```toml
+[results]
+types = "round, accuracy, elapsed_time, mean_loss"
+```
+
+### Send a value with the model
+
+A server can send its clients more than the model. Each client receives the dictionary that
+`customize_server_response` returns:
+
+```py
+class Server(fedavg.Server):
+    def customize_server_response(self, server_response, client_id):
+        server_response["mu"] = 0.1 / self.current_round
+        return server_response
+```
+
+[Custom clients](/extend/clients#receive-a-value-from-the-server) shows how the client reads it.
+
+### Methods to override
+
+They are listed in the order in which they are called.
+
+<Method name="configure()">
+
+Prepares the server: calls `init_trainer` and then loads the test data. Call `super().configure()` first.
+
+</Method>
+
+<Method name="init_trainer()">
+
+Creates the trainer and the algorithm. Call `super().init_trainer()` first and then change them.
+
+</Method>
+
+<Method name="training_will_start()">
+
+Called before the first round. Call `super().training_will_start()`: with cross-silo training it starts the clients.
+
+</Method>
+
+<Method name="choose_clients(clients_pool, clients_count)">
+
+Selects the clients. A [selection strategy](#client-selection) is the better place. If you override it, call
+`self._select_clients_with_strategy(clients_pool, clients_count)` to use the strategy for a part of
+the choice. `super().choose_clients()` stops with an error.
+
+</Method>
+
+<Method name="clients_selected(selected_clients)">
+
+Called after each selection with the chosen IDs. Returns nothing.
+
+</Method>
+
+<Method name="customize_server_response(server_response, client_id)">
+
+Called once for each selected client before the model is sent. Add your values to the dictionary
+`server_response` and return it. Keep the entries that are there.
+
+</Method>
+
+<Method name="customize_server_payload(payload)">
+
+Called right after it, also once for each client, with the weights that will be sent. Returns what
+is sent instead. The weights are a copy, so you can change them without changing the global model.
+`self.selected_client_id` tells which client they are for.
+
+</Method>
+
+<Method name="weights_received(weights_received)">
+
+Called with the list of payloads before the aggregation. Returns a list of the same
+length and order.
+
+</Method>
+
+<Method name="weights_aggregated(updates)">
+
+Called when the global model is new, before its test. Returns nothing.
+
+</Method>
+
+<Method name="clients_processed()">
+
+Called after the test of the global model. Returns nothing.
+
+</Method>
+
+<Method name="get_logged_items()">
+
+Returns a dictionary with the values that can become columns of the results file.
+[Results settings](/configuration/results) lists those that Plato has already.
+
+</Method>
+
+<Method name="async wrap_up()">
+
+Ends the round. Call `await super().wrap_up()`: it saves the checkpoint and ends the run
+after the last round.
+
+</Method>
+
+<Method name="save_to_checkpoint()">
+
+Saves the global model after each round, so that `--resume` can continue. If your server
+has a state of its own, save it here and then call `super().save_to_checkpoint()`.
+
+</Method>
+
+<Method name="server_will_close()">
+
+Called once at the end of the run. Returns nothing.
+
+</Method>
+
+<Method name="async periodic_task()">
+
+Called again and again during the run, every
+[`server.periodic_interval`](/configuration/server#periodic_interval) seconds.
+
+</Method>
+
+<Method name="should_request_update(client_id, start_time, finish_time, client_staleness, report)">
+
+Called in asynchronous training on a simulated clock, for clients that are still training, when
+[`server.request_update`](/configuration/server#request_update) is set. Returns `True` to ask the client for the model it has at this moment. By
+default, the server asks a client that is older than
+[`server.staleness_bound`](/configuration/server#staleness_bound) allows.
+
+</Method>
+
+## Change what the weights are
+
+The aggregation works on a dictionary of tensors. The **algorithm** makes this dictionary from the
+model and loads it back. Write one if only a part of the model shall travel. This one leaves out
+everything that is not trained, for example the frozen layers of a pretrained model:
+
+```py
+from plato.algorithms import fedavg as fedavg_algorithm
+
+
+class TrainedOnly(fedavg_algorithm.Algorithm):
+    def extract_weights(self, model=None):
+        model = model or self.require_model()
+        trained = {name for name, p in model.named_parameters() if p.requires_grad}
+        weights = super().extract_weights(model)
+        return {name: w for name, w in weights.items() if name in trained}
+```
+
+Pass the class to both sides: `simple.Client(algorithm=TrainedOnly)` and
+`fedavg.Server(algorithm=TrainedOnly)`. Tensors that are not sent keep the values that they have
+in the client's process. They must therefore be the same in every process, as with a pretrained model. If they differ
+between clients, save them for each client, as the [personalized methods](/methods/personalized) do.
+
+<Method name="extract_weights(model=None)">
+
+Returns the weights to send, of `model` or of the trainer's model. Both client and server call it.
+
+</Method>
+
+<Method name="load_weights(weights)">
+
+Loads such a dictionary into the trainer's model. Tensors that are missing in it stay as they are.
+
+</Method>
+
+<Method name="compute_weight_deltas(baseline_weights, weights_received)">
+
+Returns a list with the change of each client.
+
+</Method>
+
+<Method name="update_weights(deltas)">
+
+Returns the global model's weights plus `deltas`. It does not load them.
+
+</Method>
