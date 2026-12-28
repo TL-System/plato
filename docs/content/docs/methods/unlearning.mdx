@@ -101,9 +101,7 @@ The attack compares the deleted samples with test images and prints three lines,
 not from separate shadow models.
 
 **Differences from the paper.** The paper speeds up the new training with an approximation of the
-second derivatives. The example trains again with Adam. An
-[archived example](/project/archived-examples#adahessian) has the optimizer AdaHessian, which comes
-closer to the paper.
+second derivatives. The example trains again with Adam.
 
 **Limits.** FedUnlearning refuses to start with `server.synchronous = false`. Late updates that
 were trained on deleted samples could otherwise enter the model after the rollback.

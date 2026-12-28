@@ -101,6 +101,9 @@ uv run --package detector examples/detector/detector.py -c examples/detector/fld
 
 </MethodInfo>
 
+The server prints `malicious_ids:` with the positions of the dropped updates, counted from 0. In the
+first round the list is empty, because FLDetector has no history yet.
+
 **Differences from the paper.** The paper first tests whether there is an attack at all (with Gap
 statistics) and removes clients only then. Plato does not test this: from the second round on, it
 drops one of the two clusters in every round, also without an attack.
