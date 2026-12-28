@@ -1,4 +1,7 @@
-"""Build learning rate schedules expressed in completed epochs."""
+"""Build learning rate schedules expressed in completed epochs.
+
+With `trainer.local_steps_per_round`, they count optimizer steps instead.
+"""
 
 import bisect
 from collections.abc import Callable
@@ -22,10 +25,15 @@ def _milestones(value: int | str) -> list[int]:
     return sorted(_epoch(part) for part in str(value).split(","))
 
 
+def round_length(trainer: Any) -> int:
+    """Return how far a schedule advances in one communication round."""
+    return trainer.get("local_steps_per_round") or trainer["epochs"]
+
+
 def _duration(config: dict | None) -> int:
     trainer = config if config is not None else Config().trainer
     rounds = trainer["rounds"] if trainer.get("global_lr_scheduler") else 1
-    return trainer["epochs"] * rounds
+    return round_length(trainer) * rounds
 
 
 def _lr_lambda(params: dict) -> Callable[[int], float]:
@@ -75,6 +83,13 @@ def get(
         raise TypeError("lr_params must be provided as a mapping of keyword arguments.")
 
     trainer_config = kwargs.get("trainer_config")
+    if (trainer_config or {}).get("local_steps_per_round") and any(
+        "ep" in str(params.get(key)) for key in ("warmup_steps", "milestone_steps")
+    ):
+        raise ValueError(
+            "With trainer.local_steps_per_round, schedules count optimizer steps. "
+            "Give warmup_steps and milestone_steps as plain numbers of steps."
+        )
     if spec == "timm":
         if params.get("sched_on_updates") or not params.get("t_in_epochs", True):
             raise ValueError("timm schedules must use epochs.")

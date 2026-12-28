@@ -943,7 +943,10 @@ class Trainer(ComposableTrainer):
                     if accum_steps > 0:
                         steps = math.ceil(steps / accum_steps)
                 self._hf_steps_per_epoch = steps
-                self._hf_state.max_steps = steps * self._hf_state.num_train_epochs
+                self._hf_state.max_steps = (
+                    self.context.config.get("local_steps_per_round")
+                    or steps * self._hf_state.num_train_epochs
+                )
                 batch_size = getattr(self.train_loader, "batch_size", None)
                 self._hf_state.train_batch_size = batch_size
 

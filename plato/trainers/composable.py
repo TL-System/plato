@@ -19,7 +19,9 @@ Example:
 """
 
 import copy
+import itertools
 import logging
+import math
 import multiprocessing as mp
 import os
 import pickle
@@ -29,9 +31,11 @@ from collections import OrderedDict
 from collections.abc import Callable
 from typing import Any, List, Optional, Union, cast
 
+import numpy as np
 import torch
 import torch.nn as nn
 
+from plato.algorithms.private_state import private_state_path
 from plato.callbacks.handler import CallbackHandler
 from plato.callbacks.trainer import LogProgressCallback
 from plato.config import Config
@@ -102,6 +106,8 @@ class ComposableTrainer(base.Trainer):
         ...     optimizer_strategy=AdamOptimizerStrategy(lr=0.001)
         ... )
     """
+
+    supports_local_steps = True
 
     def __init__(
         self,
@@ -407,6 +413,65 @@ class ComposableTrainer(base.Trainer):
         )
         time.sleep(sleep_seconds)
 
+    def _restore_optimizer_state(self, path: str) -> None:
+        """Continue with the optimizer state this client saved after its last round."""
+        if not os.path.exists(path):
+            if self.current_round > 1:
+                logging.warning(
+                    "[Client #%d] Found no optimizer state before round %d. "
+                    "Starting with a new one.",
+                    self.client_id,
+                    self.current_round,
+                )
+            return
+        saved = torch.load(path, map_location="cpu", weights_only=True)
+        if 0 < self.current_round <= saved["round"]:
+            logging.warning(
+                "[Client #%d] The optimizer state already includes round %d, "
+                "which was interrupted.",
+                self.client_id,
+                saved["round"],
+            )
+        # The configuration and the schedule set the rates of the new optimizer.
+        optimizer = cast(torch.optim.Optimizer, self.optimizer)
+        groups = [
+            {**old, **new, "params": old["params"]}
+            for old, new in zip(
+                saved["param_groups"],
+                optimizer.state_dict()["param_groups"],
+                strict=True,
+            )
+        ]
+        optimizer.load_state_dict({"state": saved["state"], "param_groups": groups})
+
+    def _save_optimizer_state(self, path: str) -> None:
+        """Keep the optimizer state on this client for its next round."""
+        optimizer = cast(torch.optim.Optimizer, self.optimizer)
+        state = {**optimizer.state_dict(), "round": self.current_round}
+        torch.save(state, path + ".tmp")
+        os.replace(path + ".tmp", path)
+
+    def _shuffle_for_round(self) -> None:
+        """Give each round its own data order.
+
+        Samplers restart from one seed in every round. A client that stops after
+        a number of steps would never reach the end of its data.
+        """
+        sampler = getattr(self.train_loader, "sampler", None)
+        if hasattr(sampler, "generator"):
+            generator = sampler.generator or torch.Generator()
+            seeds = np.random.SeedSequence(
+                [generator.initial_seed(), max(self.current_round, 0)]
+            )
+            generator.manual_seed(int(seeds.generate_state(1)[0]))
+            sampler.generator = generator
+
+    def _finish_optimizer_step(self, config) -> None:
+        """Count one completed update. Schedules in steps advance here."""
+        self.context.state["local_optimizer_steps"] += 1
+        if config.get("local_steps_per_round"):
+            self.lr_scheduler_strategy.step(self.lr_scheduler, self.context)
+
     def train_process(self, config, trainset, sampler, **kwargs):
         """The training process in a federated learning workload."""
         model_finished = False
@@ -429,6 +494,8 @@ class ComposableTrainer(base.Trainer):
                 }
                 with open(self._training_state_path(config["run_id"]), "wb") as state_file:
                     pickle.dump(state, state_file)
+            if "optimizer_state_path" in config:
+                self._save_optimizer_state(config["optimizer_state_path"])
             if token is None:
                 self.model_update_strategy.on_train_result_accepted(self.context)
         except BaseException as error:
@@ -553,6 +620,10 @@ class ComposableTrainer(base.Trainer):
         self.train_loader = self.data_loader_strategy.create_train_loader(
             trainset, sampler, batch_size, self.context
         )
+        local_steps = config.get("local_steps_per_round")
+        self.context.state["local_optimizer_steps"] = 0
+        if local_steps:
+            self._shuffle_for_round()
 
         # Store train_loader in context for potential use by strategies
         self.context.state["train_loader"] = self.train_loader
@@ -564,6 +635,10 @@ class ComposableTrainer(base.Trainer):
             )
         except TypeError:
             self.context.state.pop("optimizer_updates_per_epoch", None)
+        updates = self.context.state.get("optimizer_updates_per_epoch")
+        if local_steps and updates:
+            # Progress messages show the epochs that these steps take.
+            config["epochs"] = math.ceil(local_steps / updates)
         sampled_size = 0
         if sampler is not None and hasattr(sampler, "num_samples"):
             try:
@@ -601,9 +676,12 @@ class ComposableTrainer(base.Trainer):
         model = self._require_model()
         model.to(self.device)
         model.train()
+        if "optimizer_state_path" in config:
+            # On the device, so that the state follows its parameters.
+            self._restore_optimizer_state(config["optimizer_state_path"])
 
         # Training epochs
-        total_epochs = config["epochs"]
+        epochs = itertools.count(1) if local_steps else range(1, config["epochs"] + 1)
         tic = time.perf_counter()
         training_stop_requested = False
         try:
@@ -611,7 +689,8 @@ class ComposableTrainer(base.Trainer):
         except (TypeError, AttributeError):
             total_batches = None
 
-        for self.current_epoch in range(1, total_epochs + 1):
+        for self.current_epoch in epochs:
+            steps_before_epoch = self.context.state["local_optimizer_steps"]
             self.context.current_epoch = self.current_epoch
             self._loss_tracker.reset()
             self.context.state["hf_optimizer_step_index"] = 0
@@ -670,6 +749,7 @@ class ComposableTrainer(base.Trainer):
                     self.callback_handler.call_event(
                         "on_train_step_end", self, config, batch=batch_id, loss=step_loss
                     )
+                    self._finish_optimizer_step(config)
 
                 self.context.state["complete_optimizer_step"] = complete_optimizer_step
                 try:
@@ -723,6 +803,12 @@ class ComposableTrainer(base.Trainer):
                     if control_actions.get("stop_epoch"):
                         break
 
+                    if (
+                        local_steps
+                        and self.context.state["local_optimizer_steps"] >= local_steps
+                    ):
+                        break
+
             finalize_loss = None
             finalize_step_done = False
             finalize_callable = getattr(self.training_step_strategy, "finalize", None)
@@ -754,6 +840,7 @@ class ComposableTrainer(base.Trainer):
                     last_loss_value = float(finalize_loss)
                 self.context.state["last_loss"] = last_loss_value
                 self.context.state.pop("optimizer_step_completed", None)
+                self._finish_optimizer_step(config)
 
                 control_actions = {}
                 if hasattr(self, "_consume_control_flags"):
@@ -781,7 +868,15 @@ class ComposableTrainer(base.Trainer):
             self.context.state.pop("hf_optimizer_step_index", None)
 
             # LR scheduler step
-            self.lr_scheduler_strategy.step(self.lr_scheduler, self.context)
+            if not local_steps:
+                self.lr_scheduler_strategy.step(self.lr_scheduler, self.context)
+            elif self.context.state["local_optimizer_steps"] >= local_steps:
+                training_stop_requested = True
+            elif self.context.state["local_optimizer_steps"] == steps_before_epoch:
+                raise ValueError(
+                    f"[Client #{self.client_id}] An epoch without an optimizer step "
+                    f"cannot reach local_steps_per_round = {local_steps}."
+                )
 
             # Handle optimizer params state update if needed
             if hasattr(self.optimizer, "params_state_update"):
@@ -841,6 +936,14 @@ class ComposableTrainer(base.Trainer):
         """
         config = Config().trainer._asdict()
         config["run_id"] = Config().params["run_id"]
+        if self.current_round > config.get("rounds", self.current_round):
+            # The final personalization trains for its own number of epochs.
+            config.pop("local_steps_per_round", None)
+        elif config.get("preserve_optimizer_state"):
+            # Training processes have no session ID, so resolve the path here.
+            config["optimizer_state_path"] = private_state_path(
+                "optimizer", self.client_id, "state"
+            )
 
         # Set the start time of training in absolute time
         self.training_start_time = time.time()

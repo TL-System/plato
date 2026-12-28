@@ -21,12 +21,15 @@ from plato.trainers.strategies.base import LRSchedulerStrategy, TrainingContext
 
 
 def _past_epochs(context: TrainingContext) -> int:
+    """Return the epochs, or optimizer steps, scheduled before this round."""
     if (
         not context.config.get("global_lr_scheduler")
         or context.current_round > context.config["rounds"]
     ):
         return 0
-    return max(context.current_round - 1, 0) * context.config["epochs"]
+    return max(context.current_round - 1, 0) * lr_scheduler_registry.round_length(
+        context.config
+    )
 
 
 def create_scheduler(
@@ -113,10 +116,16 @@ class DefaultLRSchedulerStrategy(LRSchedulerStrategy):
         )
 
     def step(self, scheduler: LRScheduler | None, context: TrainingContext) -> None:
-        """Advance once after a completed epoch."""
+        """Advance once after a completed epoch or optimizer step."""
         if isinstance(scheduler, TimmScheduler):
+            in_steps = context.config.get("local_steps_per_round")
             scheduler.step(
-                _past_epochs(context) + context.current_epoch,
+                _past_epochs(context)
+                + (
+                    context.state["local_optimizer_steps"]
+                    if in_steps
+                    else context.current_epoch
+                ),
                 metric=context.state.get("last_loss"),
             )
         elif isinstance(scheduler, torch.optim.lr_scheduler.ReduceLROnPlateau):
@@ -573,7 +582,11 @@ class TimmLRSchedulerStrategy(DefaultLRSchedulerStrategy):
         self, optimizer: torch.optim.Optimizer, context: TrainingContext
     ) -> LRScheduler | None:
         """Count completed updates independently of the epoch schedule."""
-        updates = context.state.get("optimizer_updates_per_epoch", 0)
+        updates = (
+            1
+            if context.config.get("local_steps_per_round")
+            else context.state.get("optimizer_updates_per_epoch", 0)
+        )
         self.num_updates = _past_epochs(context) * updates
         return super().create_scheduler(optimizer, context)
 

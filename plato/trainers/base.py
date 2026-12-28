@@ -13,12 +13,33 @@ from plato.utils.checkpoint_paths import checkpoint_name, checkpoint_path
 class Trainer(ABC):
     """Base class for all the trainers."""
 
+    # Trainers with their own loop, a second optimizer or a second phase opt out.
+    supports_local_steps = False
+
     def __init__(self):
+        self._check_local_steps()
         self.device = Config().device()
         self.client_id = 0
         self.current_round = 0
         # Subclasses populate the actual model instance during initialization.
         self.model: Any | None = None
+
+    def _check_local_steps(self) -> None:
+        """Reject local-step settings that this trainer would ignore."""
+        config = Config().trainer
+        steps = getattr(config, "local_steps_per_round", None)
+        if steps is not None and (type(steps) is not int or steps < 1):
+            raise ValueError(
+                "trainer.local_steps_per_round must be a positive integer, "
+                f"got {steps!r}."
+            )
+        if not self.supports_local_steps and (
+            steps is not None or getattr(config, "preserve_optimizer_state", False)
+        ):
+            raise ValueError(
+                f"{type(self).__module__}.{type(self).__name__} does not support "
+                "trainer.local_steps_per_round or trainer.preserve_optimizer_state."
+            )
 
     def __getattr__(self, name: str) -> Any:
         """Allow dynamic trainer attributes for runtime-extended implementations."""
