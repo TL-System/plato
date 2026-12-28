@@ -21,8 +21,8 @@ random_seed = 1
 address = "127.0.0.1"
 port = 8001
 
-# Server doesn't have to do test for every round in split learning
-do_test = false
+# The server tests after each client's turn; the target accuracy needs this
+do_test = true
 
 [data]
 

@@ -54,7 +54,7 @@ class Server(fedavg.Server):
         self.phase = "prompt"
         self.next_client = True
 
-        # Manually set up the testset since do_test is turned off in config
+        # Set up the test set even when server.do_test is false
         if self.datasource is None and self.custom_datasource is None:
             self.datasource = datasources_registry.get(client_id=0)
         elif self.datasource is None and self.custom_datasource is not None:
