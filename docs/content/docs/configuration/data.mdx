@@ -1,8 +1,554 @@
 ---
 title: "Data settings"
 navTitle: "data"
-description: "The data set and how it is divided among the clients, in the section [data]."
+description: "Data sets and how they are divided among the clients, in the section [data]."
 section: data
 ---
 
-{/* to be written */}
+This section is required. It names a data set and a sampler. The sampler decides which samples each client owns.
+
+```toml
+[data]
+datasource = "MNIST"
+sampler = "noniid"
+concentration = 0.5
+partition_size = 600
+random_seed = 1
+```
+
+`configs/MNIST`, `configs/CIFAR10` and the other folders in `configs` have files with only the settings of this section, such as `configs/MNIST/mnist_iid.toml`. You can [include](/configuration#one-file-in-another) them.
+
+## Choose a data set
+
+<Setting name="datasource" type="text" required>
+
+The source of the training and test data.
+
+| Value | Data |
+| --- | --- |
+| `MNIST`, `FashionMNIST`, `EMNIST`, `CIFAR10`, `CIFAR100`, `CelebA`, `STL10` | Images from Torchvision. Each is a short name for `Torchvision` with this `dataset_name`. |
+| `Torchvision` | A data set of the library Torchvision. See [Torchvision data sets](#torchvision-data-sets). |
+| `CINIC10`, `TinyImageNet` | Images. The test data of Tiny ImageNet are its labeled validation images. |
+| `FEMNIST` | Handwritten characters, with one file per client. See [FEMNIST](#femnist). |
+| `Purchase`, `Texas` | Tables of numbers with 100 classes, for the model `multilayer`. |
+| `HuggingFace` | Text from Hugging Face for language models. See [Text from Hugging Face](#text-from-hugging-face). |
+| `LoRA` | Text from Hugging Face, prepared for [LoRA](/guides/lora/). |
+
+For your own data, see [Data and models](/extend/data-and-models/).
+
+</Setting>
+
+<Setting name="dataset_name" type="text" default="none">
+
+The name in the library: a class of `torchvision.datasets`, or a data set on Hugging Face such as `HuggingFaceTB/smol-smoltalk`. It is required for `Torchvision`, `HuggingFace` and `LoRA`. Hugging Face formats such as `json` are also names, for local files.
+
+</Setting>
+
+<Setting name="data_path" type="path" default="data">
+
+The folder for data sets, inside [`general.base_path`](/configuration/general#base_path). Plato downloads into it what is missing. For `CINIC10`, set it to `data/CINIC-10` if your files are in that folder. For `TinyImageNet`, Plato also looks in the subfolder `tiny-imagenet-200`.
+
+</Setting>
+
+<Setting name="download" type="true or false" default="true">
+
+Whether Torchvision may download the data set.
+
+</Setting>
+
+<Setting name="download_url" type="address" default="none">
+
+Another address for the archive of `CINIC10` or `TinyImageNet`. Without it, Plato uses a built-in address.
+
+</Setting>
+
+<Setting name="reload_data" type="true or false" default="false">
+
+Whether a worker loads the data source again each time it takes the place of another client. This is needed only if each client has its own files, as with `FEMNIST`.
+
+</Setting>
+
+## Divide the data
+
+<Setting name="sampler" type="text" required>
+
+How the training samples are divided among the clients.
+
+| Value | Each client gets | Needs |
+| --- | --- | --- |
+| `iid` | `partition_size` samples with the label mix of the data set. | `partition_size` |
+| `noniid` | `partition_size` samples with its own label mix, from a Dirichlet distribution. | `partition_size` |
+| `mixed` | As `noniid` for the clients that you name, as `iid` for the others. | `partition_size`, `non_iid_clients` |
+| `orthogonal` | `partition_size` samples from the classes of its silo. | `partition_size`, [`algorithm.total_silos`](/configuration/algorithm#total_silos) |
+| `label_quantity_noniid` | Samples of a fixed number of classes. | `per_client_classes_size` |
+| `mixed_label_quantity_noniid` | The same, but some clients have the same classes. | See [below](#a-fixed-number-of-classes). |
+| `sample_quantity_noniid` | Its own number of samples. | `min_partition_size` |
+| `distribution_noniid` | Its own number of samples and its own label mix. | |
+| `all_inclusive` | All samples of its data source. | |
+
+With `iid`, `label_quantity_noniid` and `mixed_label_quantity_noniid`, a sample belongs to one client at most, unless `iid` needs more samples than there are. With `sample_quantity_noniid`, two clients can have the same sample if small sizes are raised to `min_partition_size` and all clients together then need more samples than there are. Plato does not report this. With `noniid`, `mixed`, `orthogonal` and `distribution_noniid`, each client draws on its own, so two clients can have the same sample.
+
+</Setting>
+
+<Setting name="partition_size" type="integer" default="none">
+
+The number of samples of each client. It is required by the samplers `iid`, `noniid`, `mixed` and `orthogonal`; the others ignore it.
+
+It must not be larger than the data set, or for `orthogonal` than the number of samples in the client's classes. With `iid`, any number is possible: if all clients together need more samples than there are, samples are used more than once.
+
+</Setting>
+
+<Setting name="random_seed" type="integer" default="1">
+
+The seed for dividing the data. A client has the same samples in every round and on every worker. Another seed gives another division.
+
+In each round, a client reads its samples in a new order, which depends only on this seed, the client and the round. A repeated or resumed run has the same orders. In split learning, each turn of a client has its own order. The trainer `diff_privacy` draws random batches instead. Test samples keep one order.
+
+</Setting>
+
+<Setting name="concentration" type="number" default="1.0">
+
+How different the label mixes are, for `noniid`, `mixed` and `orthogonal` with `label_distribution = "noniid"`. A smaller value gives clients that have mostly samples of a few classes. It must be positive.
+
+</Setting>
+
+<Setting name="partition_distribution" type="table">
+
+Gives clients different numbers of samples with the samplers `noniid` and `mixed`. `partition_size` is multiplied by a random number for each client:
+
+```toml
+[data.partition_distribution]
+distribution = "uniform"
+low = 0.4
+high = 1.0
+```
+
+A size that is not positive or is larger than the data set stops the run.
+
+<Setting name="distribution" type="text" required values="uniform, normal">
+
+The distribution of the random number.
+
+</Setting>
+
+<Setting name="low" type="number" default="none">
+
+For `uniform`: the smallest number. It is required there.
+
+</Setting>
+
+<Setting name="high" type="number" required>
+
+For `uniform`: the largest number. For `normal`: the standard deviation.
+
+</Setting>
+
+<Setting name="mean" type="number" default="none">
+
+For `normal`: the mean. It is required there.
+
+</Setting>
+
+</Setting>
+
+<Setting name="non_iid_clients" type="integer or text" default="none">
+
+For `mixed`, where it is required: the clients with their own label mix. Text such as `"1, 4"` names them. An integer `N` means the clients 1 to `N`.
+
+</Setting>
+
+### Classes for each silo
+
+The sampler `orthogonal` gives the clients of each edge server their own classes. The clients of a silo are consecutive: with two silos and five clients, clients 1 to 3 belong to the first silo and clients 4 and 5 to the second.
+
+<Setting name="institution_class_ids" type="text" default="none">
+
+The classes of each silo, counted from 0. A semicolon separates silos: with `"0, 1; 2, 3"`, the first silo has the classes 0 and 1 and the second has 2 and 3. Without it, the classes are divided equally.
+
+</Setting>
+
+<Setting name="label_distribution" type="text" default="iid" values="iid, noniid">
+
+Whether the clients of a silo have the same mix of its classes or each their own.
+
+</Setting>
+
+### A fixed number of classes
+
+With `label_quantity_noniid` and `mixed_label_quantity_noniid`, the clients that have a class share its samples equally. Examples are `configs/EMNIST/fedavg_lenet5_label_noniid.toml` and `configs/EMNIST/fedavg_lenet5_mixed_label_noniid.toml`.
+
+<Setting name="per_client_classes_size" type="integer" default="none">
+
+The number of classes of each client. Both samplers require it.
+
+</Setting>
+
+The other settings are for `mixed_label_quantity_noniid`. It requires the first two and one of the last two.
+
+<Setting name="anchor_classes" type="list of integers" default="none">
+
+The classes that some clients have in common. The list needs `per_client_classes_size` entries.
+
+</Setting>
+
+<Setting name="keep_anchor_classes_size" type="integer" default="none">
+
+How many of these classes the other clients can also get.
+
+</Setting>
+
+<Setting name="consistent_clients_size" type="integer" default="none">
+
+The number of clients that have exactly the anchor classes. Plato chooses them at random.
+
+</Setting>
+
+<Setting name="consistent_clients" type="list of integers" default="none">
+
+The clients that have exactly the anchor classes, if you choose them yourself. This list counts from 0: `[0, 1]` means clients 1 and 2. It replaces `consistent_clients_size`.
+
+</Setting>
+
+### Different numbers of samples
+
+<Setting name="min_partition_size" type="integer" default="100 for `distribution_noniid`">
+
+The smallest number of samples of a client. `sample_quantity_noniid` requires it.
+
+</Setting>
+
+<Setting name="client_quantity_concentration" type="number" default="1.0">
+
+For `sample_quantity_noniid` and `distribution_noniid`: how equal the sizes are. A smaller value makes them differ more.
+
+</Setting>
+
+<Setting name="label_concentration" type="number" default="1.0">
+
+For `distribution_noniid`: how equal the label mixes are. A smaller value makes them differ more. An example is `configs/MNIST/mnist_distribution_noniid.toml`.
+
+</Setting>
+
+## Test data
+
+<Setting name="testset_size" type="integer" default="none">
+
+The number of test samples that the server uses for each test. Without it, the server uses the whole test set. A smaller number saves time in every round. `random_seed` chooses the samples.
+
+</Setting>
+
+<Setting name="testset_sampler" type="text" default="none">
+
+The sampler that divides the test set among clients that [test](/configuration/clients#do_test), and among edge servers that do. Every name from `sampler` is valid. Without it, each of them uses the whole test set.
+
+The settings of the samplers count for both. With `iid`, `noniid`, `mixed` and `orthogonal`, each client gets `partition_size` test samples. Except with `iid`, this must not be more than the test set has, or for `orthogonal` more than the client's classes have there.
+
+</Setting>
+
+## Torchvision data sets
+
+Plato finds out by itself which arguments a class of `torchvision.datasets` has. These settings are for data sets that need more.
+
+```toml
+[data]
+datasource = "Torchvision"
+dataset_name = "EMNIST"
+dataset_kwargs = { split = "letters" }
+```
+
+`EMNIST` uses the split `balanced` if you do not choose one.
+
+Some classes have no separate test data, such as `ImageFolder`, `EuroSAT` and `Caltech101`: they have neither the argument `train` nor `split`. Plato then uses **the same data for training and for tests**, without a message. Divide it yourself. With the same seed, these two parts of the 27,000 images of `EuroSAT` have no image in common:
+
+```toml
+[data.train_subset]
+size = 20000
+seed = 1
+
+[data.test_subset]
+start = 20000
+seed = 1
+```
+
+For `ImageFolder` with two folders, set `root` in `train_kwargs` and in `test_kwargs`.
+
+<Setting name="dataset_kwargs" type="table of arguments" default="none">
+
+Named arguments for the training, test and unlabeled data.
+
+</Setting>
+
+<Setting name="train_kwargs" type="table of arguments" default="none">
+
+Named arguments only for the training data. They win over `dataset_kwargs`.
+
+</Setting>
+
+<Setting name="test_kwargs" type="table of arguments" default="none">
+
+The same for the test data.
+
+</Setting>
+
+<Setting name="unlabeled_kwargs" type="table of arguments" default="none">
+
+The same for unlabeled data, as in `STL10`.
+
+</Setting>
+
+<Setting name="dataset_args" type="list" default="none">
+
+Arguments without names for all parts of the data set.
+
+</Setting>
+
+<Setting name="train_args" type="list" default="none">
+
+Arguments without names for the training data, after `dataset_args`.
+
+</Setting>
+
+<Setting name="test_args" type="list" default="none">
+
+The same for the test data.
+
+</Setting>
+
+<Setting name="unlabeled_args" type="list" default="none">
+
+The same for unlabeled data.
+
+</Setting>
+
+<Setting name="split_parameter" type="text" default="`train` or else `split`, if the class has it">
+
+The name of the argument that chooses the part of the data set.
+
+</Setting>
+
+<Setting name="train_split" type="text or true/false" default="none">
+
+The value of this argument for the training data. If the argument is true or false, `"train"` and `"test"` are also understood. Without it, Plato chooses the training part, if the class has parts. For text from Hugging Face, this is the [name of the split](#text-from-hugging-face), and the default is `train`.
+
+</Setting>
+
+<Setting name="test_split" type="text or true/false" default="none">
+
+The value for the test data. Without it, Plato chooses the test part, if the class has parts.
+
+</Setting>
+
+<Setting name="unlabeled_split" type="text" default="none">
+
+The value for unlabeled data. For `STL10`, Plato chooses `unlabeled`.
+
+</Setting>
+
+<Setting name="load_train" type="true or false" default="true">
+
+Whether to load the training data. At least one of `load_train` and `load_test` must be true.
+
+</Setting>
+
+<Setting name="load_test" type="true or false" default="true">
+
+Whether to load the test data.
+
+</Setting>
+
+<Setting name="train_subset" type="table">
+
+Uses only a part of the training data, for example `train_subset = { size = 5000, seed = 1 }`. `test_subset` and `unlabeled_subset` have the same settings.
+
+<Setting name="start" type="integer" default="0">
+
+The number of samples to leave out at the beginning.
+
+</Setting>
+
+<Setting name="size" type="integer" default="none">
+
+The number of samples to keep. Without it, all remaining samples are kept.
+
+</Setting>
+
+<Setting name="seed" type="integer" default="none">
+
+With a seed, the samples are mixed before they are cut. Without it, they keep their order.
+
+</Setting>
+
+</Setting>
+
+<Setting name="test_subset" type="table">
+
+The same as `train_subset`, for the test data.
+
+</Setting>
+
+<Setting name="unlabeled_subset" type="table">
+
+The same as `train_subset`, for unlabeled data.
+
+</Setting>
+
+### CelebA
+
+<Setting name="celeba_targets" type="table">
+
+The labels of `CelebA`. Set one of these two to `true` to use only that one. If you set neither, both are used. For other labels, such as `landmarks`, set `dataset_kwargs = { target_type = "landmarks" }`.
+
+<Setting name="attr" type="true or false" default="false">
+
+The 40 attributes of a face.
+
+</Setting>
+
+<Setting name="identity" type="true or false" default="false">
+
+The person.
+
+</Setting>
+
+</Setting>
+
+<Setting name="celeba_img_size" type="number of pixels" default="64">
+
+The width and height of the images of `CelebA`.
+
+</Setting>
+
+## FEMNIST
+
+Each client has its own training file, and there is one test set for the server. This needs three settings:
+
+```toml
+[clients]
+do_test = false
+
+[server]
+do_test = true
+
+[data]
+datasource = "FEMNIST"
+reload_data = true
+sampler = "all_inclusive"
+```
+
+- Clients have no test data, so Plato stops at startup if `clients.do_test` is `true`.
+- Without `reload_data`, a worker keeps training on the data of the first client that it played.
+- `all_inclusive` lets each client use its whole file.
+
+Training images are cropped and turned at random. Test images are not. A complete example is `configs/FEMNIST/FedAvg_LeNet.toml`.
+
+## Text from Hugging Face
+
+These settings are for `HuggingFace` and `LoRA`, with the [trainer `HuggingFace`](/configuration/trainer#type). `HuggingFace` can prepare text in two ways:
+
+- **Plain text** (`preprocessing_mode = "corpus_lm"`): all texts are joined and cut into blocks of equal length.
+- **Conversations** (`preprocessing_mode = "chat_sft"`): each conversation is one sample. The tokenizer's chat template turns it into tokens each time the sample is read.
+
+`LoRA` takes each text as one sample, cuts it after `max_length` tokens and leaves out texts with fewer than two tokens.
+
+```toml
+[data]
+datasource = "HuggingFace"
+dataset_name = "HuggingFaceTB/smol-smoltalk"
+preprocessing_mode = "chat_sft"
+validation_split = "test"
+max_seq_length = 512
+sampler = "iid"
+partition_size = 512
+```
+
+<Setting name="preprocessing_mode" type="text" default="corpus_lm" values="corpus_lm, chat_sft">
+
+How `HuggingFace` prepares the text.
+
+</Setting>
+
+<Setting name="validation_split" type="text" default="validation">
+
+The name of the split for tests. If you do not set it and the data set has no split `validation`, `HuggingFace` uses `test`. The training split is `train_split`, with the default `train`.
+
+</Setting>
+
+<Setting name="dataset_config" type="text" default="none">
+
+The configuration, for a data set that has several.
+
+</Setting>
+
+<Setting name="dataset_revision" type="text" default="none">
+
+The version of the data set, such as a commit. Set it to repeat a run with the same data.
+
+</Setting>
+
+<Setting name="data_files" type="table of paths" default="none">
+
+Local files for each split. Use it with `dataset_name = "json"` or another format:
+
+```toml
+[data.data_files]
+train = "my-data/train.json"
+validation = "my-data/validation.json"
+```
+
+</Setting>
+
+<Setting name="text_field" type="text" default="text">
+
+The column that has the text.
+
+</Setting>
+
+<Setting name="block_size" type="number of tokens" default="128">
+
+For `corpus_lm`: the length of a block, at most 1024. Plato logs a warning and uses 1024 if you set more.
+
+</Setting>
+
+<Setting name="preprocessing_num_proc" type="integer" default="4">
+
+For `corpus_lm`: the number of processes that prepare the text.
+
+</Setting>
+
+<Setting name="messages_field" type="text" default="messages">
+
+For `chat_sft`: the column that has the conversation.
+
+</Setting>
+
+<Setting name="label_strategy" type="text" default="assistant_only" values="assistant_only, full_sequence">
+
+For `chat_sft`: the tokens that the model learns to predict. With `assistant_only`, only the answers of the assistant count, and all other tokens have the label -100. With `full_sequence`, all tokens count.
+
+To find the answers, Plato checks that the text up to each answer is also the beginning of the whole conversation. A chat template that changes earlier messages stops the run with an error that names the tokenizer. One end-of-text token at the end is allowed.
+
+</Setting>
+
+<Setting name="max_seq_length" type="number of tokens" default="the limit of the tokenizer, at most `1024`">
+
+For `chat_sft`: the longest sample. From a longer conversation, the last tokens are kept.
+
+</Setting>
+
+<Setting name="pack_sequences" type="true or false" default="false">
+
+Leave it at `false`. Plato refuses `true` with `chat_sft`, and `corpus_lm` ignores the setting: it always joins texts.
+
+</Setting>
+
+<Setting name="max_length" type="number of tokens" default="128">
+
+For `LoRA`: the longest text. The rest is cut off.
+
+</Setting>
+
+<Setting name="shuffle_seed" type="integer" default="42">
+
+For `LoRA`: the seed for the order of the texts.
+
+</Setting>
