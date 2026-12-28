@@ -72,6 +72,18 @@ def test_calibre_regularizers_cluster_the_encodings(monkeypatch):
         assert torch.count_nonzero(view.grad)
 
 
+def test_calibre_divergence_is_the_distance_to_the_cluster_centers(monkeypatch):
+    monkeypatch.syspath_prepend(str(SSL / "calibre"))
+    np.random.seed(17)  # KMeans draws its initial centers from NumPy.
+    # Ten distant clusters, each with two points at distance 1 from its center.
+    centers = 100 * torch.eye(10, 16)
+    offset = torch.zeros(16)
+    offset[15] = 1
+    encodings = torch.cat([centers + offset, centers - offset])
+    strategy = importlib.import_module("calibre_trainer").CalibreDivergenceStrategy()
+    assert strategy.compute_divergence_rate(encodings, "cpu").item() == pytest.approx(1)
+
+
 def test_calibre_knn_score_repeats_on_a_fixed_model(monkeypatch):
     config = TomlConfigLoader(SSL / "configs/calibre_CIFAR10_resnet18.toml").load()
     monkeypatch.syspath_prepend(str(SSL / "calibre"))

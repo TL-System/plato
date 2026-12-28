@@ -22,7 +22,6 @@ def kmeans_clustering(features, n_clusters, max_iter=200):
     )
     cluster_ids = torch.from_numpy(kmeans.labels_).long()
     centroids = torch.from_numpy(kmeans.cluster_centers_).float()
-    centroids = torch.nn.functional.normalize(centroids, dim=1, eps=1e-8)
 
     cluster_ids = cluster_ids.to(device)
     centroids = centroids.to(device)

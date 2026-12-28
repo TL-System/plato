@@ -148,8 +148,8 @@ class CalibreDivergenceStrategy(ModelUpdateStrategy):
 
     def compute_divergence_rate(self, encodings, device):
         """
-        Compute the divergence rate, which is the normalized distance between the points
-        and the corresponding centroid.
+        Compute the divergence rate, which is the average distance between the points
+        and the centroid of their cluster.
         """
         cluster_ids_x, cluster_centers = kmeans_clustering(encodings, n_clusters=10)
         cluster_ids = torch.unique(cluster_ids_x, return_counts=False)
@@ -237,7 +237,7 @@ class CalibreDivergenceStrategy(ModelUpdateStrategy):
 class Trainer(ComposableTrainer):
     """
     A trainer with Calibre, which computes Calibre's loss and computes the
-    divergence of clusters, showing the normalized distance between the points
+    divergence of clusters, showing the average distance between the points
     and the centroid.
     """
 
