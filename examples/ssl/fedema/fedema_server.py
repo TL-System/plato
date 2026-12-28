@@ -47,25 +47,18 @@ class Server(personalized_server.Server):
             }
 
     def weights_aggregated(self, updates):
-        """Get client divergence based on the aggregated weights and
-        the client's update.
-        """
-        # Up to this round, a returning client's scale is computed again
-        if not hasattr(Config().algorithm, "compute_scale_before_round"):
-            divg_before_round = 1
-        else:
-            divg_before_round = Config().algorithm.compute_scale_before_round
+        """Measure the divergence scale of each client that trained for the first time.
 
-        # As in the paper, a client gets its scale in the first round it trains in,
-        # however late. Until then, its scale is 0.
-        clients_id = [
-            update.report.client_id
+        As in the paper, a client keeps the scale of its first round, however late
+        that round is. Until then, its scale is 0.
+        """
+        new_updates = [
+            update
             for update in updates
-            if self.current_round <= divg_before_round
-            or self.clients_divg_scale[update.report.client_id] == 0
+            if self.clients_divg_scale[update.report.client_id] == 0
         ]
 
-        if self.adaptive_divg_scale and clients_id:
+        if self.adaptive_divg_scale and new_updates:
             # Compute the divergence scale based on the distance between
             # the updated local model and the aggregated global model
             encoder_layer_names = Config().algorithm.encoder_layer_names
@@ -77,12 +70,9 @@ class Server(personalized_server.Server):
                 raise RuntimeError("FedEMA server requires an algorithm model.")
             aggregated_state = algorithm_model.state_dict()
 
-            for client_update in updates:
+            for client_update in new_updates:
                 client_parameters = client_update.payload
                 client_id = client_update.report.client_id
-
-                if client_id not in clients_id:
-                    continue
 
                 aggregated_encoder = extract_encoder(
                     aggregated_state, encoder_layer_names
