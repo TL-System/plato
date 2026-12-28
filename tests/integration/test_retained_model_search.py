@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import signal
@@ -194,10 +193,6 @@ def _run_case(
         "events": events,
         "overlay": overlays,
         "supplied_config_path": CONFIGS[family],
-        "supplied_config_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
-        "lock_sha256": hashlib.sha256(
-            (REPOSITORY / "uv.lock").read_bytes()
-        ).hexdigest(),
     }
     (directory / "stdout.log").write_text(stdout)
     (directory / "stderr.log").write_text(stderr)

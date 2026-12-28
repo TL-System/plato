@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import copy
-import hashlib
 import importlib
 import json
 import math
@@ -430,7 +429,6 @@ def socket_round(module: Any) -> None:
         )
         outside = random.getstate()
         random.seed(seed)
-        state_hash = hashlib.sha256(pickle.dumps(random.getstate())).hexdigest()
         try:
             result = original_response(response, client_id)
         finally:
@@ -442,7 +440,6 @@ def socket_round(module: Any) -> None:
             rate=result["rate"],
             selection_call=selection_index,
             seed=seed,
-            rng_state_sha256=state_hash,
             limitation_activated=False,
         )
         return result
@@ -596,7 +593,7 @@ def selector(module: Any) -> None:
             message = str(error)
             if selected == retired:
                 assert "retired" in message
-                assert f"archives/retired/{archive}/README.md" in message
+                assert f"examples/archived/#{archive}" in message
             else:
                 assert "No such" in message and "unknown_model" in message
             emit("selector_diagnostic", selection=selected, message=message)
@@ -656,13 +653,6 @@ def main() -> None:
     torch.manual_seed(1234)
     random.seed(1234)
     np.random.seed(1234)
-    config_path = Path(os.environ["config_file"])
-    emit(
-        "source_identity",
-        config_sha256=hashlib.sha256(config_path.read_bytes()).hexdigest(),
-        python=sys.version,
-        worker_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
-    )
     module = family_module()
     case = os.environ["PLATO_RETENTION_CASE"]
     if case == "socket":
@@ -676,7 +666,7 @@ def main() -> None:
     elif case == "subnet":
         sysheterofl_round(module)
     elif case == "import":
-        assert not any("archives/retired" in entry for entry in sys.path)
+        assert Path(module.__file__).resolve().is_relative_to(REPOSITORY / "examples")
         emit("entrypoint_import", module_path=module.__file__, cwd=str(Path.cwd()))
         emit("success")
     else:
