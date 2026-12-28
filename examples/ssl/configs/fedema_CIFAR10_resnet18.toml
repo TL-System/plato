@@ -58,7 +58,6 @@ encoder_layer_names = ["encoder"]
 adaptive_divergence_scale = true
 default_divergence_scale = 0.0
 divergence_scale_tau = 0.7
-compute_scale_before_round = 3
 
 # - STL10 (Image size=96)
 # - CIFAR10 (Image size=32)
