@@ -146,8 +146,10 @@ def test_empty_round_restarts_when_one_device_returns(temp_config):
     asyncio.run(scenario())
 
 
-@pytest.mark.parametrize("kind", ["identity", "pickle", "limit", "timeout", "timing"])
-def test_bad_upload_disconnects_only_its_sender(temp_config, kind):
+@pytest.mark.parametrize(
+    "kind", ["identity", "pickle", "limit", "timeout", "timing", "processor"]
+)
+def test_bad_upload_disconnects_only_its_sender(temp_config, kind, caplog):
     async def scenario():
         Config().clients.comm_simulation = False
         Config().server.payload_timeout = 0.05
@@ -161,13 +163,22 @@ def test_bad_upload_disconnects_only_its_sender(temp_config, kind):
         report = _report(5)
         if kind == "timing":
             del report.comm_time
+        failure = RuntimeError("processor failed")
+        if kind == "processor":
+            server.inbound_processor = Mock(process=Mock(side_effect=failure))
         await events.trigger_event(
             "client_report", "b", {"id": claimed, "report": pickle.dumps(report)}
         )
-        if kind == "timing":
+        if kind in ("timing", "processor"):
             await events.trigger_event("chunk", "b", {"data": pickle.dumps({"w": 5})})
             await events.trigger_event("client_payload", "b", {"id": 5})
             await events.trigger_event("client_payload_done", "b", {"id": 5})
+        if kind == "processor":
+            assert any(
+                r.exc_info and r.exc_info[1] is failure and r.exc_info[2] is not None
+                for r in caplog.records
+            )
+            server.inbound_processor = None
         if kind in ("pickle", "limit"):
             raw = b"broken" if kind == "pickle" else b"x" * 33
             await events.trigger_event("chunk", "b", {"data": raw})

@@ -1159,6 +1159,9 @@ class Server:
                     self.client_payload[sid]
                 )
             except Exception as exc:
+                logging.exception(
+                    "[%s] Inbound processor failed for client #%d.", self, client_id
+                )
                 raise TransferError("Failed to decode the client payload.") from exc
 
         report = self.reports[sid]
