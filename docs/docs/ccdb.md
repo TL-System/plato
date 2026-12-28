@@ -22,7 +22,7 @@ running the following commands:
 ```bash
 ssh <username>@<cluster-hostname>
 cd <approved-project-directory>
-git clone https://github.com/TL-System/plato.git
+git clone --branch v2.0.0 https://github.com/TL-System/plato.git
 cd plato
 ```
 

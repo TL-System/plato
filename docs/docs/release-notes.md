@@ -1,14 +1,14 @@
-# Changes since 1.4.3
+# Changes in 2.0.0
 
-This page lists what changed on the `main` branch since the 1.4.3 release (tag
-[`v1.4.3`](https://github.com/TL-System/plato/tree/v1.4.3)). The version on `main` is
-`2.0.0.dev0`, which is not a release. Changes that affect results come first.
+This page lists what changed in Plato 2.0.0 since the 1.4.3 release (tag
+[`v1.4.3`](https://github.com/TL-System/plato/tree/v1.4.3)). Changes that affect
+results come first.
 
 !!! warning "Many results are different"
     We fixed these faults without a switch that brings back the old behavior.
     **To reproduce older numbers, use Plato 1.4.3.** That release has no lock
     file, so also install the package versions you used at the time. Do not mix
-    accuracy from 1.4.3 and from `main` in one comparison.
+    accuracy from 1.4.3 and from 2.0.0 in one comparison.
 
 ## Results that change
 
@@ -137,8 +137,8 @@ With private training, the real privacy loss in 1.4.3 could be higher than
 - **Extras.** Self-supervised examples need `--extra ssl`. The `mpc` and `rl` extras
   are gone.
 - **Same version everywhere.** Run the server and all clients from the same version of
-  Plato. The messages between them have changed. A 1.4.3 server does not register a client
-  from `main`, and the client waits without an error message. ([#427])
+  Plato. The messages between them have changed. A 1.4.3 server does not register a
+  2.0.0 client, and the client waits without an error message. ([#427])
 - **Your own server class.** A FedAvg server that defines `aggregate_weights` or
   `aggregate_deltas` now stops at startup. Before, Plato could ignore that code. Move
   it to an [aggregation strategy](references/servers.md#migrating-from-hook-overrides).

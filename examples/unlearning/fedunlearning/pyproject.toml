@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Federated Unlearning"
 requires-python = ">=3.13"
 dependencies = [
-    "plato-learn>=1.4.3",
+    "plato-learn>=2.0.0",
     "catboost>=1.2.10",
     "scikit-learn>=1.10.0",
 ]

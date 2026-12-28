@@ -5,7 +5,7 @@ description = "Gradient Leakage in Production Federated Learning"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
-    "plato-learn>=1.4.3",
+    "plato-learn>=2.0.0",
     "lpips>=0.1.4",
     "matplotlib>=3.11.2",
     "torchmetrics>=1.9.0",
