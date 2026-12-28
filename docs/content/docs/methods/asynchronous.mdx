@@ -51,7 +51,7 @@ uv run examples/async/fedasync/fedasync.py -c examples/async/fedasync/fedasync_M
 
 </MethodInfo>
 
-The example trains LeNet-5 on MNIST for 20 rounds, with 20 of 100 clients at the same time.
+The example trains LeNet-5 on MNIST until the accuracy is 98%, for at most 20 rounds, with 20 of 100 clients at the same time.
 `fedasync_CIFAR10_resnet18.toml` in the same folder trains ResNet-18 on CIFAR-10. Both set
 `server.minimum_clients_aggregated = 1`.
 
@@ -125,7 +125,7 @@ uv run examples/async/fedbuff/fedbuff.py -c examples/async/fedbuff/fedbuff_cifar
 
 </MethodInfo>
 
-The example trains ResNet-18 on CIFAR-10 for 80 rounds, with 30 of 100 clients at the same time and a buffer of 15 reports. FedBuff has no
+The example trains ResNet-18 on CIFAR-10 until the accuracy is 75%, for at most 80 rounds, with 30 of 100 clients at the same time and a buffer of 15 reports. FedBuff has no
 settings of its own: `server.minimum_clients_aggregated` is the size of the buffer.
 
 For example, two clients start with a model that has one weight, 0, and the buffer has the size 1. The first client returns 1, so the global
@@ -156,7 +156,7 @@ uv run examples/async/port/port.py -c examples/async/port/port_cifar10.toml
 
 </MethodInfo>
 
-The example trains ResNet-18 on CIFAR-10 for 80 rounds, with 30 of 100 clients at the same time. The server aggregates after 15 reports. The log
+The example trains ResNet-18 on CIFAR-10 until the accuracy is 75%, for at most 80 rounds, with 30 of 100 clients at the same time. The server aggregates after 15 reports. The log
 shows the similarity, the lateness and the weight of every update.
 
 <Setting name="server.staleness_weight" type="number" default="1">

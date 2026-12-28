@@ -39,7 +39,7 @@ uv run examples/customized_client_training/scaffold/scaffold.py -c examples/cust
 
 </MethodInfo>
 
-The example trains LeNet-5 on MNIST for five rounds, with two of five clients in each round.
+The example trains LeNet-5 on MNIST for at most five rounds, with two of five clients in each round.
 SCAFFOLD has no settings of its own.
 
 A client receives the model $x$ and the server's correction $c$. It has its own correction
@@ -89,7 +89,7 @@ uv run examples/customized_client_training/fedprox/fedprox.py -c examples/custom
 
 </MethodInfo>
 
-The example trains LeNet-5 on MNIST for 20 rounds, with 10 of 1,000 clients in each round.
+The example trains LeNet-5 on MNIST for at most 20 rounds, with 10 of 1,000 clients in each round.
 `fedprox_EMNIST_lenet5.toml` in the same folder uses EMNIST and 100 clients in each round.
 
 <Setting name="clients.proximal_term_penalty_constant" type="number" default="0.01">
@@ -268,7 +268,7 @@ uv run examples/customized_client_training/fedmos/fedmos.py -c examples/customiz
 
 </MethodInfo>
 
-The example trains LeNet-5 on MNIST for 10 rounds, with 10 of 1,000 clients in each round and 20 epochs for
+The example trains LeNet-5 on MNIST until the accuracy is 94%, for at most 10 rounds, with 10 of 1,000 clients in each round and 20 epochs for
 each client.
 
 <Setting name="algorithm.a" type="number from 0 to 1" default="0.9">
