@@ -37,7 +37,7 @@ specific workload and environment recorded in its validation evidence.
 
 - [Server Aggregation Algorithms](algorithms/1. Server Aggregation Algorithms.md)
 
-- [Secure Aggregation with Homomorphic Encryption](algorithms/2. Secure Aggregation with Homomorphic Encryption.md)
+- [Homomorphic Encryption](algorithms/2. Homomorphic Encryption.md)
 
 - [Asynchronous Federated Learning Algorithms](algorithms/3. Asynchronous Federated Learning Algorithms.md)
 

@@ -19,7 +19,7 @@ Welcome to *Plato*, a software framework to facilitate scalable, reproducible, a
 
     ### Algorithms
     - **[Server Aggregation Algorithms](examples/algorithms/1. Server Aggregation Algorithms.md)**
-    - **[Secure Aggregation with Homomorphic Encryption](examples/algorithms/2. Secure Aggregation with Homomorphic Encryption.md)**
+    - **[Homomorphic Encryption](examples/algorithms/2. Homomorphic Encryption.md)**
     - **[Asynchronous Federated Learning](examples/algorithms/3. Asynchronous Federated Learning Algorithms.md)**
     - **[Federated Unlearning](examples/algorithms/4. Federated Unlearning.md)**
     - **[Customized Client Training Loops](examples/algorithms/5. Algorithms with Customized Client Training Loops.md)**

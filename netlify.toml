@@ -26,3 +26,13 @@
   from = "/examples/case-studies/5.%20nanochat%20in%20plato/"
   to = "/examples/archived/#nanochat"
   status = 301
+
+[[redirects]]
+  from = "/examples/algorithms/2.%20Secure%20Aggregation%20with%20Homomorphic%20Encryption/"
+  to = "/examples/algorithms/2.%20homomorphic%20encryption/"
+  status = 301
+
+[[redirects]]
+  from = "/examples/algorithms/2.%20secure%20aggregation%20with%20homomorphic%20encryption/"
+  to = "/examples/algorithms/2.%20homomorphic%20encryption/"
+  status = 301
