@@ -1,50 +1,55 @@
-"""FedAvg-compatible server using DiLoCo aggregation."""
+"""A federated averaging server with DiLoCo's outer optimizer."""
+
+import logging
+
+import torch
 
 from plato.config import Config
 from plato.servers import fedavg
 from plato.servers.strategies.aggregation import DiLoCoAggregationStrategy
+from plato.utils.checkpoint_paths import checkpoint_name, checkpoint_path
 
 
 class Server(fedavg.Server):
-    """Federated learning server with server-side DiLoCo outer aggregation."""
+    """Treat the clients' average change as a gradient for an outer optimizer."""
 
-    def __init__(
-        self,
-        model=None,
-        datasource=None,
-        algorithm=None,
-        trainer=None,
-        callbacks=None,
-        aggregation_strategy=None,
-        client_selection_strategy=None,
-    ):
-        if aggregation_strategy is None:
-            aggregation_strategy = DiLoCoAggregationStrategy(
-                **self._aggregation_config()
-            )
-
-        super().__init__(
-            model=model,
-            datasource=datasource,
-            algorithm=algorithm,
-            trainer=trainer,
-            callbacks=callbacks,
-            aggregation_strategy=aggregation_strategy,
-            client_selection_strategy=client_selection_strategy,
-        )
+    def __init__(self, **kwargs):
+        self._check_config()
+        self.outer = DiLoCoAggregationStrategy(**getattr(Config().server, "diloco", {}))
+        super().__init__(aggregation_strategy=self.outer, **kwargs)
 
     @staticmethod
-    def _aggregation_config() -> dict:
-        """Read optional DiLoCo aggregation settings from [server.diloco]."""
-        config = getattr(Config().server, "diloco", None)
-        if config is None:
-            return {}
+    def _check_config() -> None:
+        """Stop before training if DiLoCo's rounds cannot work as described."""
+        config = Config()
+        if getattr(config.trainer, "local_steps_per_round", None) is None:
+            raise ValueError("DiLoCo requires trainer.local_steps_per_round.")
+        if config.clients.per_round != config.clients.total_clients:
+            raise ValueError(
+                "DiLoCo trains every client in each round: clients.per_round must "
+                "equal clients.total_clients."
+            )
+        if not getattr(config.server, "synchronous", True):
+            raise ValueError("DiLoCo does not support asynchronous mode.")
+        if not getattr(config.trainer, "preserve_optimizer_state", False):
+            logging.warning(
+                "DiLoCo clients keep their optimizer state between rounds. "
+                "Set trainer.preserve_optimizer_state = true to follow the paper."
+            )
 
-        keys = (
-            "outer_optimizer",
-            "outer_learning_rate",
-            "outer_momentum",
-            "aggregation_weighting",
-            "apply_outer_optimizer_to",
+    def _momentum_path(self) -> str:
+        """Locate the outer momentum next to the checkpoint of this round."""
+        return checkpoint_path(
+            Config.params["checkpoint_path"],
+            checkpoint_name("diloco_momentum", self.current_round, suffix=".pth"),
         )
-        return {key: getattr(config, key) for key in keys if hasattr(config, key)}
+
+    def save_to_checkpoint(self) -> None:
+        """Save the outer momentum before the round that a resumed run reads."""
+        torch.save(self.outer.momentum, self._momentum_path())
+        super().save_to_checkpoint()
+
+    def _resume_from_checkpoint(self):
+        """Continue with the outer momentum of the restored round."""
+        super()._resume_from_checkpoint()
+        self.outer.momentum = torch.load(self._momentum_path(), weights_only=True)
