@@ -120,8 +120,12 @@ bun run check
 
 ### The MkDocs pages
 
-The pages at [platodocs.netlify.app](https://platodocs.netlify.app/) are in `docs/docs/` and are built with MkDocs. Pull
-requests check this build. From the root folder:
+The pages at [platodocs.netlify.app](https://platodocs.netlify.app/) are in `docs/docs/` and are built with MkDocs.
+
+{/* Until the switch to the new website. Then delete this sentence and the rest of this section. */}
+A pull request that changes behavior updates both these pages and those in `docs/content/docs/`.
+
+Pull requests check this build. From the root folder:
 
 ```bash
 PLATO_DOCS_PYTHON="$(uv python find 3.14)" ./docs/build.sh

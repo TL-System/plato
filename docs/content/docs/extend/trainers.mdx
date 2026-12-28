@@ -458,7 +458,7 @@ The parts of published methods are in `plato.trainers.strategies.algorithms`, fo
 `FedProxLossStrategy(mu=0.01)`, `SCAFFOLDUpdateStrategy()`, `FedDynLossStrategy(alpha=0.01)`,
 `DittoUpdateStrategy(ditto_lambda=0.1)` and `FedPerUpdateStrategy(global_layer_names)`. Classes whose name ends
 in `FromConfig` read their values from the config file. Many of them need a client or server of the same method, so start
-from its [example](/examples).
+from the example of that [method](/methods).
 
 To use two strategies for the loss or the model update, combine them:
 `CompositeLossStrategy([(CrossEntropyLossStrategy(), 1.0), (L2RegularizationStrategy(), 0.1)])` adds the two with
