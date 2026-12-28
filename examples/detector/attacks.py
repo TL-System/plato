@@ -494,7 +494,7 @@ def oblivion_min_sum_attack(
     perturbation_vector = perturbation_vector * sali_indicators_vector
 
     # Calculate the minimal sum of squared distances of benign update from the other benign updates
-    min_sum_distance = torch.tensor([0])
+    min_sum_distance = torch.tensor([float("inf")])
     for attacker_weight in attacker_weights:
         distance = torch.norm((attacker_weights - attacker_weight), dim=1) ** 2
         min_sum_distance = torch.min(min_sum_distance, torch.sum(distance))

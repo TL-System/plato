@@ -164,6 +164,13 @@ def test_oblivion_replaces_the_attackers_weights(oblivion, name):
     assert all(torch.equal(weight, poisoned[0]) for weight in poisoned)
 
 
+@pytest.mark.parametrize("name", ["Oblivion-minsum"])
+def test_oblivion_finds_a_strength_below_the_spread(oblivion, name):
+    mean, poisoned = oblivion(name)
+    # Without a strength, the attackers send the plain mean of their updates.
+    assert torch.dist(poisoned[0], mean) > 0.01
+
+
 @pytest.mark.parametrize("name", OBLIVION)
 def test_a_missing_importance_map_is_named(attack, name):
     with pytest.raises(AttributeError, match="map_path"):
