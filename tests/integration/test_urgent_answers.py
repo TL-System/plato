@@ -17,15 +17,21 @@ from tests.integration.utils import build_minimal_config, configure_environment
 from tests.test_utils.fakes import FakeDatasource
 
 
+class Client(simple.Client):
+    """Report a different sample count for every logical client."""
+
+    def customize_report(self, report):
+        report.num_samples = 10 * self.client_id
+        return report
+
+
 @pytest.fixture
 def worker(tmp_path):
     config = build_minimal_config()
     config["clients"]["comm_simulation"] = False
     config["server"]["request_update"] = True
     with configure_environment(config, runtime_root=tmp_path):
-        yield simple.Client(
-            model=lambda: torch.nn.Linear(4, 2), datasource=FakeDatasource
-        )
+        yield Client(model=lambda: torch.nn.Linear(4, 2), datasource=FakeDatasource)
 
 
 def sent(worker, action):
@@ -64,6 +70,15 @@ def test_answer_uses_the_latest_training_of_a_client(worker):
     _, answer = ask(worker, 1)
     assert answer["weight"].equal(trained["weight"])
     assert len(list(root.glob("1_1_*.safetensors"))) == 1
+
+
+def test_answer_keeps_the_report_of_the_requested_client(worker):
+    original, _ = train(worker, 1, 1.0)
+    train(worker, 2, 2.0)
+    report, _ = ask(worker, 1)
+    assert report.update_response and report.client_id == 1
+    assert report.num_samples == original.num_samples == 10
+    assert report.training_time == original.training_time
 
 
 def test_two_workers_can_clear_the_same_snapshots(worker, monkeypatch):
