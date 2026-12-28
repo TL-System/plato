@@ -573,12 +573,19 @@ def multi_krum(attacker_weights, num_attackers, multi_k=False):
 
 
 def fang_attack(
-    baseline_weights, weights_received, deltas_received, num_attackers, benign_deltas
+    baseline_weights,
+    weights_received,
+    deltas_received,
+    num_attackers,
+    benign_deltas,
+    buffers,
 ):
     """
     Attack: Fang's attack on Krum, with full knowledge
 
-    Unlike the other attacks, it also sees the updates of the benign clients.
+    Unlike the other attacks, it also sees the updates of the benign clients. It
+    poisons only parameters. The model's buffers, such as the counters and variances
+    of batch normalization, keep each attacker's honest values.
 
     Reference:
 
@@ -598,16 +605,25 @@ def fang_attack(
         )
         return weights_received
 
+    is_parameter = torch.cat(
+        [
+            torch.full_like(delta, name not in buffers, dtype=torch.bool).flatten()
+            for name, delta in deltas_received[0].items()
+        ]
+    )
     # The direction in which Krum would change the global model without the attack
-    direction = torch.sign(multi_krum(deltas, num_attackers)[0])
-    lambda_value = compute_lambda(deltas[num_attackers:], num_attackers)
+    direction = torch.sign(multi_krum(deltas, num_attackers)[0]) * is_parameter
+    lambda_value = compute_lambda(deltas[num_attackers:, is_parameter], num_attackers)
 
     # The other attackers support the first one from a distance of 0.01.
-    support = 0.01 * F.normalize(torch.randn_like(deltas[:num_attackers]), dim=1)
+    support = torch.randn_like(deltas[:num_attackers]) * is_parameter
+    support = 0.01 * F.normalize(support, dim=1)
     support[0] = 0
+    # What does not depend on the strength: honest buffers, and the support
+    fixed = deltas[:num_attackers] * ~is_parameter + support
 
     while lambda_value > 1e-5:
-        deltas[:num_attackers] = support - lambda_value * direction
+        deltas[:num_attackers] = fixed - lambda_value * direction
         if multi_krum(deltas, num_attackers)[1][0] < num_attackers:
             logging.info("Fang attack found the strength %.6f.", lambda_value)
             # Start from the global model, not from the attackers' own training.

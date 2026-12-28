@@ -180,9 +180,10 @@ class Server(fedavg.Server):
                     for weight, update in zip(weights_received, self.updates)
                     if update.client_id not in self.attacker_list
                 ]
-                arguments.append(
-                    algorithm.compute_weight_deltas(baseline_weights, benign_weights)
-                )
+                arguments += [
+                    algorithm.compute_weight_deltas(baseline_weights, benign_weights),
+                    {name for name, _ in algorithm.require_model().named_buffers()},
+                ]
             weights_attacked = attack(*arguments)
 
             # Put poisoned model back to weights received for further aggregation
