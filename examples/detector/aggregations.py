@@ -24,7 +24,7 @@ from plato.servers.strategies.base import AggregationStrategy, ServerContext
 WeightMapping = Mapping[str, torch.Tensor]
 
 
-def _flatten_single_weight(weight: WeightMapping) -> torch.Tensor:
+def flatten_weight(weight: WeightMapping) -> torch.Tensor:
     """Flatten a single model weight dictionary into a 1-D tensor."""
     # Half precision would round counters and the small shares of many clients.
     flattened_parts = [
@@ -40,7 +40,7 @@ def flatten_weights(weights: Sequence[WeightMapping]) -> torch.Tensor:
     """
     Flatten model weights into a 2D tensor where each row corresponds to a client.
     """
-    flattened_rows = [_flatten_single_weight(weight) for weight in weights]
+    flattened_rows = [flatten_weight(weight) for weight in weights]
 
     if not flattened_rows:
         return torch.empty((0, 0))

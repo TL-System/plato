@@ -9,17 +9,15 @@ import logging
 import os
 import pickle
 from collections import OrderedDict
-from typing import Mapping, Sequence
 
 import numpy as np
 import torch
 import torch.nn.functional as F
+from aggregations import flatten_weight, flatten_weights
 from detector_state import state_path
 from scipy.stats import norm
 
 from plato.config import Config
-
-WeightMapping = Mapping[str, torch.Tensor]
 
 
 def get():
@@ -86,25 +84,6 @@ def replace_weights(weights_received, poisoned_weights):
         for weights in weights_received
     ]
     return perform_model_poisoning(zeros, poisoned_weights)
-
-
-def _flatten_single_weight(weight: WeightMapping) -> torch.Tensor:
-    """Flatten a single weight mapping into a 1-D tensor."""
-    flattened_parts = [param.reshape(-1) for param in weight.values()]
-    if not flattened_parts:
-        raise ValueError("Cannot flatten empty weight mapping.")
-    return torch.cat(flattened_parts)
-
-
-def flatten_weight(weight: WeightMapping) -> torch.Tensor:
-    return _flatten_single_weight(weight)
-
-
-def flatten_weights(weights: Sequence[WeightMapping]) -> torch.Tensor:
-    flattened_rows = [_flatten_single_weight(weight) for weight in weights]
-    if not flattened_rows:
-        return torch.empty((0, 0))
-    return torch.stack(flattened_rows)
 
 
 def compute_sali_indicator():

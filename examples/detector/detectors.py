@@ -3,17 +3,16 @@ import os
 import pickle
 import uuid
 from collections import OrderedDict
-from typing import Mapping, Sequence, cast
+from typing import cast
 
 import numpy as np
 import torch
 import torch.nn.functional as F
+from aggregations import flatten_weight, flatten_weights
 from detector_state import state_path
 from sklearn.cluster import AgglomerativeClustering, KMeans
 
 from plato.config import Config
-
-WeightMapping = Mapping[str, torch.Tensor]
 
 # Process IDs repeat in containers, so they cannot tell two processes apart.
 PROCESS_NAME = uuid.uuid4().hex
@@ -36,25 +35,6 @@ def get():
         return registered_defence
 
     raise ValueError(f"No such defence: {detector_type}")
-
-
-def _flatten_single_weight(weight: WeightMapping) -> torch.Tensor:
-    """Flatten a single model weight dictionary into a 1-D tensor."""
-    flattened_parts = [param.reshape(-1) for param in weight.values()]
-    if not flattened_parts:
-        raise ValueError("Cannot flatten empty weight mapping.")
-    return torch.cat(flattened_parts)
-
-
-def flatten_weights(weights: Sequence[WeightMapping]) -> torch.Tensor:
-    flattened_rows = [_flatten_single_weight(weight) for weight in weights]
-    if not flattened_rows:
-        return torch.empty((0, 0))
-    return torch.stack(flattened_rows)
-
-
-def flatten_weight(weight: WeightMapping) -> torch.Tensor:
-    return _flatten_single_weight(weight)
 
 
 def lbfgs(weights_attacked, global_weights_record, gradients_record, last_weights):

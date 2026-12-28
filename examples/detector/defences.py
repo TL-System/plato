@@ -4,6 +4,7 @@ from typing import Mapping, Sequence
 
 import numpy as np
 import torch
+from aggregations import flatten_weights
 
 from plato.config import Config
 
@@ -29,21 +30,6 @@ def get():
         return registered_defence
 
     raise ValueError(f"No such defence: {defence_type}")
-
-
-def _flatten_single_weight(weight: WeightMapping) -> torch.Tensor:
-    """Flatten a single model weight dictionary into a 1-D tensor."""
-    flattened_parts = [param.reshape(-1) for param in weight.values()]
-    if not flattened_parts:
-        raise ValueError("Cannot flatten empty weight mapping.")
-    return torch.cat(flattened_parts)
-
-
-def flatten_weights(weights: Sequence[WeightMapping]) -> torch.Tensor:
-    flattened_rows = [_flatten_single_weight(weight) for weight in weights]
-    if not flattened_rows:
-        return torch.empty((0, 0))
-    return torch.stack(flattened_rows)
 
 
 def reconstruct_weight(
