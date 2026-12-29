@@ -321,7 +321,8 @@ Trains on one batch and returns its loss as a tensor. Required.
 If a call does not step the optimizer, for example while it collects gradients, set
 `context.state["optimizer_step_completed"] = False`. Plato then does not count a step.
 If a step covers several batches, put its loss in `context.state["step_loss"]`. Callbacks and
-schedules see it instead of the loss of the last batch. Return `None` for a batch without a loss.
+schedules see it instead of the loss of the last batch. A call that does not step the optimizer
+can return `None` if its batch has no loss.
 
 </Method>
 
