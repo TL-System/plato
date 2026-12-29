@@ -5,7 +5,6 @@ Client selection strategy for split learning.
 from __future__ import annotations
 
 import logging
-import random
 from typing import List
 
 from plato.servers.strategies.base import ClientSelectionStrategy, ServerContext
@@ -56,7 +55,8 @@ class SplitLearningSequentialSelectionStrategy(ClientSelectionStrategy):
             client_queue[:] = [c for c in client_queue if c in clients_pool]
             # Refresh queue if exhausted.
             if not client_queue:
-                client_queue.extend(self._shuffle_clients(clients_pool, context))
+                client_queue.extend(clients_pool)
+                context.rng.shuffle(client_queue)
                 logging.warning("Client order: %s", client_queue)
 
             current_client = client_queue.pop(0)
@@ -75,16 +75,3 @@ class SplitLearningSequentialSelectionStrategy(ClientSelectionStrategy):
         state = context.state.get(self.STATE_KEY)
         if state is not None:
             state["current_client"] = None
-
-    @staticmethod
-    def _shuffle_clients(clients_pool: list[int], context: ServerContext) -> list[int]:
-        """Shuffle clients reproducibly using shared PRNG state."""
-        prng_state = context.state.get("prng_state")
-        if prng_state:
-            random.setstate(prng_state)
-
-        shuffled = list(clients_pool)
-        random.shuffle(shuffled)
-        context.state["prng_state"] = random.getstate()
-
-        return shuffled

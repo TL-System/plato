@@ -5,7 +5,6 @@ Random client selection strategy.
 from __future__ import annotations
 
 import logging
-import random
 from typing import List
 
 from plato.servers.strategies.base import ClientSelectionStrategy, ServerContext
@@ -24,12 +23,6 @@ class RandomSelectionStrategy(ClientSelectionStrategy):
             f"Cannot select {clients_count} clients from pool of {len(clients_pool)}"
         )
 
-        prng_state = context.state.get("prng_state")
-        if prng_state:
-            random.setstate(prng_state)
-
-        selected_clients = random.sample(clients_pool, clients_count)
-        context.state["prng_state"] = random.getstate()
-
+        selected_clients = context.rng.sample(clients_pool, clients_count)
         logging.info("[Server] Selected clients: %s", selected_clients)
         return selected_clients

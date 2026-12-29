@@ -8,10 +8,14 @@ import asyncio
 import contextlib
 import copy
 import os
+import random
 import sys
 import tempfile
 from pathlib import Path
 from typing import Generator
+
+import numpy as np
+import torch
 
 from plato.config import Config
 from plato.utils import toml_writer
@@ -131,3 +135,14 @@ def configure_environment(
 def async_run(coro):
     """Utility to execute the coroutine using asyncio.run (Python 3.7+)."""
     return asyncio.run(coro)
+
+
+def random_states(server) -> dict:
+    """Return every random state of a server, in a form that `torch.save` keeps."""
+    name, keys, *rest = np.random.get_state()
+    return {
+        "selection": server.context.rng.getstate(),
+        "python": random.getstate(),
+        "numpy": [name, keys.tolist(), *rest],
+        "torch": torch.get_rng_state(),
+    }

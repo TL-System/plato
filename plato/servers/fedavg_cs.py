@@ -5,7 +5,6 @@ A cross-silo federated learning server using federated averaging, as either edge
 import asyncio
 import logging
 import os
-import random
 
 import numpy as np
 
@@ -175,7 +174,7 @@ class Server(fedavg.Server):
                     # global round needs no saved state when a run resumes.
                     seed = Config().server.random_seed
                     key = f"{seed}, {Config().args.id}, {self.current_global_round}"
-                    self.prng_state = random.Random(key).getstate()
+                    self.context.rng.seed(key)
 
         await super()._select_clients(for_next_batch=for_next_batch)
 

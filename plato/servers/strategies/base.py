@@ -14,6 +14,7 @@ Example:
     ... )
 """
 
+import random
 from abc import ABC, abstractmethod
 from types import SimpleNamespace
 from typing import Any, Dict, List, Optional
@@ -36,6 +37,7 @@ class ServerContext:
         total_clients: Total number of clients in the system
         clients_per_round: Number of clients selected per round
         updates: List of client update objects in current round
+        rng: Random generator of the client selection, seeded by server.random_seed
         state: Dictionary for strategies to share arbitrary state data
 
     Example:
@@ -54,6 +56,7 @@ class ServerContext:
         self.total_clients: int = 0
         self.clients_per_round: int = 0
         self.updates: list[SimpleNamespace] = []
+        self.rng = random.Random()
         self.state: dict[str, Any] = {}
 
     def __repr__(self) -> str:
@@ -232,19 +235,13 @@ class ClientSelectionStrategy(ServerStrategy):
             List of selected client IDs
 
         Note:
-            - Use context.state['prng_state'] to maintain reproducible randomness
+            - Draw from context.rng, so that server.random_seed repeats the selection
             - Store any selection state in context.state for future rounds
             - The method should not modify clients_pool
 
         Example:
             >>> def select_clients(self, clients_pool, clients_count, context):
-            ...     import random
-            ...     prng_state = context.state.get('prng_state')
-            ...     if prng_state:
-            ...         random.setstate(prng_state)
-            ...     selected = random.sample(clients_pool, clients_count)
-            ...     context.state['prng_state'] = random.getstate()
-            ...     return selected
+            ...     return context.rng.sample(clients_pool, clients_count)
         """
         pass
 

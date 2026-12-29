@@ -129,7 +129,6 @@ def test_feddf_server_process_reports_distills_global_model(temp_config):
     server.context.server = server
     server.context.algorithm = algorithm
     server.context.trainer = trainer
-    server.context.state["prng_state"] = None
     server_payload = server.customize_server_payload(algorithm.extract_weights())
     assert set(server_payload.keys()) == {"weights", "proxy_inputs"}
     assert torch.equal(server_payload["proxy_inputs"], proxy_inputs)

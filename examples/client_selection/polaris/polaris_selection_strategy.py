@@ -5,7 +5,6 @@ Polaris client selection strategy.
 from __future__ import annotations
 
 import logging
-import random
 from types import SimpleNamespace
 
 import numpy as np
@@ -81,16 +80,10 @@ class PolarisSelectionStrategy(ClientSelectionStrategy):
 
         probabilities = self._calculate_selection_probability(clients_pool)
 
-        prng_state = context.state.get("prng_state")
-        if prng_state:
-            random.setstate(prng_state)
-
-        rng = np.random.default_rng(random.getrandbits(64))
+        rng = np.random.default_rng(context.rng.getrandbits(64))
         selected_clients = rng.choice(
             clients_pool, clients_count, replace=False, p=probabilities
         ).tolist()
-
-        context.state["prng_state"] = random.getstate()
 
         logging.info("[Server] Polaris selected clients: %s", selected_clients)
         return selected_clients

@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import logging
 import math
-import random
 from types import SimpleNamespace
 
 import numpy as np
@@ -61,10 +60,6 @@ class AFLSelectionStrategy(ClientSelectionStrategy):
 
         self._calc_sample_distribution(clients_pool)
 
-        prng_state = context.state.get("prng_state")
-        if prng_state:
-            random.setstate(prng_state)
-
         num_weighted = int(math.floor((1 - self.alpha3) * clients_count))
         weighted_candidates = [
             cid for cid in clients_pool if self.local_values[cid]["prob"] > 0.0
@@ -85,17 +80,14 @@ class AFLSelectionStrategy(ClientSelectionStrategy):
             else:
                 probs = probs / total_prob
 
-            rng = np.random.default_rng(random.getrandbits(64))
+            rng = np.random.default_rng(context.rng.getrandbits(64))
             subset_weighted = rng.choice(
                 weighted_candidates, num_weighted, p=probs, replace=False
             ).tolist()
 
         num_random = clients_count - len(subset_weighted)
         remaining = [c for c in clients_pool if c not in subset_weighted]
-        subset_random = random.sample(remaining, num_random) if num_random > 0 else []
-
-        selected_clients = subset_weighted + subset_random
-        context.state["prng_state"] = random.getstate()
+        selected_clients = subset_weighted + context.rng.sample(remaining, num_random)
 
         logging.info("[Server] AFL selected clients: %s", selected_clients)
         return selected_clients

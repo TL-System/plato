@@ -5,7 +5,6 @@ Pisces client selection strategy.
 from __future__ import annotations
 
 import logging
-import random
 from types import SimpleNamespace
 
 import numpy as np
@@ -138,10 +137,6 @@ class PiscesSelectionStrategy(ClientSelectionStrategy):
 
         score_dict = self._compute_scores(available_clients, effective_count)
 
-        prng_state = context.state.get("prng_state")
-        if prng_state is not None:
-            random.setstate(prng_state)
-
         if current_round > 1:
             unexplored_available = [
                 client_id
@@ -150,7 +145,7 @@ class PiscesSelectionStrategy(ClientSelectionStrategy):
             ]
             exploration_quota = min(
                 len(unexplored_available),
-                random.binomialvariate(effective_count, self.exploration_factor),
+                context.rng.binomialvariate(effective_count, self.exploration_factor),
             )
 
             self.exploration_factor = max(
@@ -190,7 +185,7 @@ class PiscesSelectionStrategy(ClientSelectionStrategy):
             )
 
             if explore_count > 0:
-                selected_unexplored = random.sample(
+                selected_unexplored = context.rng.sample(
                     exploration_candidates, explore_count
                 )
                 for client_id in selected_unexplored:
@@ -210,9 +205,9 @@ class PiscesSelectionStrategy(ClientSelectionStrategy):
                 effective_count - len(selected_clients), len(remaining_candidates)
             )
             if fill_count > 0:
-                selected_clients.extend(random.sample(remaining_candidates, fill_count))
-
-        context.state["prng_state"] = random.getstate()
+                selected_clients.extend(
+                    context.rng.sample(remaining_candidates, fill_count)
+                )
 
         logging.info("[Server] Pisces selected clients: %s", selected_clients)
         return selected_clients

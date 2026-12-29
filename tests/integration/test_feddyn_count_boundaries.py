@@ -24,7 +24,7 @@ from tests.integration.test_feddyn_round_flow import (
     local,
     server,
 )
-from tests.integration.utils import configure_environment
+from tests.integration.utils import configure_environment, random_states
 
 
 class SingleDrawPartition:
@@ -138,7 +138,7 @@ def test_nonzero_history_requires_saved_observed_count(
             (resumed.run_id, resumed.current_round, resumed.settings, resumed.schema)
         )
         pending = copy.deepcopy(resumed._pending_resume_rng)
-        rng = resumed._rng_snapshot()
+        rng = random_states(resumed)
         snapshot = copy.deepcopy(resumed._committed_snapshot)
         del bundle["counts"][missing_client]
         torch.save(bundle, path)
@@ -152,7 +152,7 @@ def test_nonzero_history_requires_saved_observed_count(
         )
         assert_state_equal(resumed._pending_resume_rng, pending)
         assert_state_equal(resumed._committed_snapshot, snapshot)
-        assert_state_equal(resumed._rng_snapshot(), rng)
+        assert_state_equal(random_states(resumed), rng)
         assert path.read_bytes() == invalid_bytes
         path.write_bytes(original_bytes)
         resumed._resume_from_checkpoint()

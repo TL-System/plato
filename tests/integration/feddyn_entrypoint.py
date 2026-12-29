@@ -20,6 +20,7 @@ from plato.models.lenet5 import Model as LeNet
 from plato.samplers import registry
 from plato.servers import base as server_base
 from plato.trainers.composable import ComposableTrainer
+from tests.integration.utils import random_states
 
 EXAMPLE = (
     Path(__file__).resolve().parents[2] / "examples/customized_client_training/feddyn"
@@ -121,7 +122,8 @@ class Observe(ServerCallback):
     def on_clients_processed(self, server, **kwargs):
         server.save_to_checkpoint()
         torch.save(
-            server._committed_snapshot, ROOT / f"committed-{server.committed_round}.pth"
+            {**server._committed_snapshot, "rng": random_states(server)},
+            ROOT / f"committed-{server.committed_round}.pth",
         )
         emit(
             "committed",
@@ -172,7 +174,7 @@ def main():
         # listener and sockets execute normally after recording this snapshot.
         torch.save(
             dict(
-                rng=server._rng_snapshot(),
+                rng=random_states(server),
                 pending=server._pending_resume_rng,
                 round=server.committed_round,
                 run_id=server.run_id,

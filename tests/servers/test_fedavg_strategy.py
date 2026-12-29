@@ -629,7 +629,6 @@ def test_fedavg_server_prefers_custom_delta_strategy_over_inherited_weights(
     server.algorithm = DummyAlgorithm(baseline)
     server.context.algorithm = server.algorithm
     server.context.server = server
-    server.context.state["prng_state"] = None
 
     server.updates = [
         SimpleNamespace(

@@ -189,6 +189,8 @@ class Server:
 
         # Initialize server context for strategies
         self.context = ServerContext()
+        # Without a seed, every run selects other clients.
+        self.context.rng.seed(getattr(Config().server, "random_seed", None))
 
         # Initialize client selection strategy (default: random selection)
         self.client_selection_strategy = (
@@ -238,7 +240,6 @@ class Server:
 
         # Clients that replied since the last selection. Batches wait for them.
         self.current_reported_clients = {}
-        self.prng_state = random.getstate()
 
         self.ping_interval = getattr(Config().server, "ping_interval", 25)
         # Ping replies can queue behind an entire model transfer on a slow link.
@@ -369,7 +370,6 @@ class Server:
         self.context.server = self
         self.context.total_clients = self.total_clients
         self.context.clients_per_round = self.clients_per_round
-        self.context.state["prng_state"] = self.prng_state
 
         # Setup client selection strategy
         self.client_selection_strategy.setup(self.context)
@@ -421,15 +421,6 @@ class Server:
                     self._start_clients()
 
                 with _startup_task(loop, self._periodic(self.periodic_interval)):
-                    if not Config().args.resume and hasattr(
-                        Config().server, "random_seed"
-                    ):
-                        seed = Config().server.random_seed
-                        logging.info(
-                            "Setting the random seed for selecting clients: %s", seed
-                        )
-                        random.seed(seed)
-                        self.prng_state = random.getstate()
                     self.start()
             except BaseException:
                 for worker in self._workers:
@@ -669,6 +660,8 @@ class Server:
             selected = []
             if count > 0:
                 selected = self.choose_clients(pool, count)
+                # Other draws on the server still go on from the state of the selection.
+                random.setstate(self.context.rng.getstate())
                 self._check_selection(selected, pool, count)
                 self.client_selection_strategy.on_clients_selected(
                     selected, self.context
@@ -817,12 +810,9 @@ class Server:
 
     def choose_clients(self, clients_pool, clients_count):
         """Choose up to `clients_count` clients of the pool for the free places."""
-        self.context.state["prng_state"] = self.prng_state
-        selected_clients = self.client_selection_strategy.select_clients(
+        return self.client_selection_strategy.select_clients(
             clients_pool, clients_count, self.context
         )
-        self.prng_state = self.context.state["prng_state"]
-        return selected_clients
 
     def _check_selection(self, selected, pool, count) -> None:
         """Check the clients, whichever method or strategy chose them."""
@@ -1578,7 +1568,7 @@ class Server:
         logging.info("[%s] Resuming after round %d.", self, record["round"])
         self.load_extra(record["round"])
         self._record = record
-        self.current_round = record["round"]
+        self.current_round = self.context.current_round = record["round"]
         self.accuracy = math.nan if record["accuracy"] is None else record["accuracy"]
         Config.params["session_id"] = record["session_id"]
 
@@ -1603,10 +1593,15 @@ class Server:
         )
 
     def _save_random_states(self, round_number: int) -> None:
-        """Save NumPy's state and that of the client selection, not global draws."""
+        """Save all states that the server draws from after the start.
+
+        Python's gives, for example, the model rates of HeteroFL, and NumPy's the
+        clusters of the detector.
+        """
         name, keys, *rest = np.random.get_state()
         states = {
-            "selection": self.prng_state,
+            "selection": self.context.rng.getstate(),
+            "python": random.getstate(),
             "numpy": [name, np.asarray(keys).tolist(), *rest],
         }
         self._random_state_path(round_number).write_text(json.dumps(states))
@@ -1614,9 +1609,12 @@ class Server:
     def _restore_random_states(self, round_number: int) -> None:
         """Restore the random states after one round."""
         states = json.loads(self._random_state_path(round_number).read_text())
-        version, internal, gauss = states["selection"]
-        self.prng_state = (version, tuple(internal), gauss)
-        random.setstate(self.prng_state)
+        for name, setstate in (
+            ("selection", self.context.rng.setstate),
+            ("python", random.setstate),
+        ):
+            version, internal, gauss = states[name]
+            setstate((version, tuple(internal), gauss))
         np.random.set_state(tuple(states["numpy"]))
 
     @property

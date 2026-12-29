@@ -3,7 +3,6 @@
 import asyncio
 import gc
 import pickle
-import random
 import threading
 import weakref
 from contextlib import suppress
@@ -25,7 +24,7 @@ def devices():
     Config().clients.total_clients = 5
     server = _server()
     base.Server.configure(server)
-    server.prng_state = random.Random(3).getstate()
+    server.context.rng.seed(3)
     server.algorithm = SimpleNamespace(extract_weights=lambda: {"w": 0})
     server.sio = SimpleNamespace(emit=AsyncMock(), disconnect=AsyncMock())
     server._send = AsyncMock()
