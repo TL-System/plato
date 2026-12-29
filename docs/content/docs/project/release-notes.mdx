@@ -1,13 +1,11 @@
 ---
 title: "Release notes"
-description: "What Plato 2.0.0 offers, what the main branch adds to it, and which problems are known."
+description: "What each version of Plato offers, and which problems are known."
 ---
 
 You find all versions under [Releases](https://github.com/TL-System/plato/releases) on GitHub.
 
-## After 2.0.0
-
-These changes are in the branch `main` and not in the release 2.0.0.
+## 2.0.1
 
 - The FedAvg examples for MNIST send all weights of an update, without pruning. The [quick start](/quickstart) trains for up to five rounds.
 - [`clients.per_round`](/configuration/clients#per_round) must be from 1 to `clients.total_clients`. Otherwise, the run stops at startup with an error.
@@ -17,7 +15,7 @@ These changes are in the branch `main` and not in the release 2.0.0.
 - If a client, a processor, a model type or the config file does not exist, the error names it.
 - [Lighteval](/guides/lighteval) scores only the trained model. If the model or the trainer's `tokenizer` has no `save_pretrained()`, the run stops with an error.
 - Lighteval also scores models with [LoRA](/guides/lora).
-- Each setting has one name, the one in [Configuration](/configuration).
+- Some settings had a second name. Only the names in this documentation work now.
 
 ## 2.0.0
 
