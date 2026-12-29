@@ -70,9 +70,10 @@ trains, and there is no message.
 
 ## What the client keeps
 
-Clients omit their private layers from every update, including the final round. The server averages the other layers. It keeps its own initial values for the missing
-ones, so that it can send a full model to a new client. A client that returns puts its saved
-layers over the model that it receives.
+Clients omit their private layers from every update, including the final round. The server
+averages the other layers. It keeps its own initial values for the missing ones, so that it
+can send a full model to a new client. A returning client restores its saved layers over the
+model it receives.
 
 The trainer restores private state before training starts. It keeps the last two accepted
 versions in `<model_path>/private/<session ID>/<method>/`. If a client repeats a round, it
@@ -88,10 +89,14 @@ saved versions unchanged.
 | Hermes | The pruning masks |
 | [SCAFFOLD](/methods/client-training#scaffold) | The client's correction |
 | [FedSCR](/methods/pruning#fedscr) | The changes that were left out |
-| [MaskCrypt](/methods/homomorphic-encryption#maskcrypt) | An estimate of the weights that the server has seen |
+| [GAN](/configuration/server#network_to_sync) | The networks omitted from the broadcast, including their buffers |
 | [SimCLR, BYOL, Calibre](/methods/self-supervised) | The private classifier |
 | [FedEMA](/methods/self-supervised#fedema) | The last local model and the private classifier |
 | Any method with [`trainer.preserve_optimizer_state`](/configuration/trainer#preserve_optimizer_state) | The state of the optimizer |
+
+[MaskCrypt](/methods/homomorphic-encryption#maskcrypt) keeps a separate estimate of the
+weights the server has seen. Repeating training does not roll back this estimate or the
+privacy accountant.
 
 Every new run has a new [session ID](/configuration/server) and starts without private state,
 even in the same folder. To continue a run, keep the server's checkpoints and the model folder

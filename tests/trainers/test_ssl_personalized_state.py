@@ -213,8 +213,9 @@ def test_rejected_ssl_head_does_not_replace_the_previous_attempt(tmp_path):
     config = personal_config()
     with configure_environment(config, runtime_root=tmp_path) as run:
         run.params["session_id"] = "heads"
-        data = TensorDataset(torch.ones(4, 2), torch.zeros(4, dtype=torch.int64))
-        for callbacks in ([], [Reject]):
+        for label, callbacks in enumerate(([], [Reject])):
+            # A rejected attempt would write a different classifier if published.
+            data = TensorDataset(torch.ones(4, 2), torch.full((4,), label))
             torch.manual_seed(15)
             trainer = Trainer(model=EncoderModel(), callbacks=callbacks)
             trainer.set_client_id(7)
