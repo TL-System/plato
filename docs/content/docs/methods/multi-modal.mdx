@@ -77,11 +77,14 @@ each round.
 
 </Setting>
 
-<Setting name="data.modalities_per_client" type="text or integer" values="all, random, 1, 2" default="all">
+<Setting name="data.modalities_per_client" type="text or integer" values="all, random, 1, 2, accelerometer, gyroscope" default="all">
 
-How many modalities each client has. With `random`, the number of each client is random. Which ones it has depends only on
-`data.random_seed` and the client's ID. A client skips the sub-network of a missing modality and sends it back unchanged. The
-fusion network gets zeros in place of its features, and the other losses share its weight.
+How many modalities each client has. With `random`, the number of each client is random. Which ones a client has depends only
+on `data.random_seed` and the client's ID. With the name of a modality, all clients have only this one, and the server tests with
+it alone.
+
+A client skips the sub-network of a missing modality and sends it back unchanged. The fusion network gets zeros in place of its
+features, and the other losses share its weight.
 
 </Setting>
 
@@ -104,30 +107,35 @@ model.
 ### Results
 
 In this small example, HGB does not beat FedAvg. New weights for the losses change little, and new weights for the clients
-lower the accuracy by about 5 points.
+lower the accuracy by 5 to 7 points.
 
 | Method | Accuracy, all modalities | Accuracy, random modalities | Rounds to 85% (all / random) |
 | --- | --- | --- | --- |
-| FedAvg | 88.7% ± 0.8 | 88.0% ± 1.1 | 39 / 37 |
-| Only `blend_modalities` | 88.6% ± 0.9 | 88.1% ± 1.2 | 40 / 36 |
-| Only `blend_clients` | 84.2% ± 1.6 | 83.0% ± 4.1 | 68 / 74 |
-| Both (HGB) | 83.0% ± 0.8 | 83.4% ± 1.4 | 55 / 57 |
+| FedAvg | 88.5% ± 0.6 | 87.8% ± 1.4 | 36 / 33 |
+| Only `blend_modalities` | 88.5% ± 0.7 | 87.7% ± 1.5 | 42 / 33 |
+| Only `blend_clients` | 81.9% ± 6.4 | 82.0% ± 5.1 | 57 / 45 |
+| Both (HGB) | 83.3% ± 3.0 | 82.6% ± 4.4 | 70 / 54 |
 
-The accuracy is the average of the last 10 of 120 rounds on the test people, as mean and standard deviation of three runs
-with the seeds 1, 2 and 3 for `server.random_seed` and `data.random_seed`. The runs of a column with the same seed start from
-the same model and data. The last column is the mean of the first round with at least 85%. All runs used the CPU.
+The accuracy is the average of rounds 91 to 120 on the test people, as mean and standard deviation of five runs with the
+seeds 1 to 5 for `server.random_seed` and `data.random_seed`. The runs of a column with the same seed start from the same
+model and data. The last column is the median of the first round with at least 85%. Three runs never reached it: two with only
+`blend_clients`, one in each column, and one with both and random modalities. All runs used the CPU.
 
 We chose the learning rate, the number of rounds and the 85% with FedAvg before the other runs. For this, we removed
 four of the 21 training people from the training data and tested on them.
 
-The likely reason is the size of the data. A client measures its validation losses on only 29 samples, so $\Delta O$ is
-sometimes close to 0 by chance, and its square is in the denominator. In half of the rounds, one of the ten clients got
-about 70% of the weight or more, and the accuracy changed by about 5 points from one round to the next, compared with 1 point in
-FedAvg. If your clients have as little data, also try
-`algorithm.blend_clients = false`.
+With `blend_clients`, few clients decide each round. In half of the rounds, one of the ten clients got about two thirds of the
+weight or more. In rounds 61 to 120, the accuracy changed by 4 to 5 points from one round to the next, compared with 1 point in
+FedAvg.
 
-The rule for weights that cannot be computed was rarely needed: at most 5% of the clients' answers kept the received $z$,
-and the server always had weights for its clients.
+We do not know why the accuracy is lower. A client measures its validation losses on only 29 samples here, so we tested whether
+more samples help. In this test, all modalities were present, and each client had more validation data but as much training data
+as before. With 288 samples instead of 29, the distance to FedAvg changed from 4.6 to 5.5 points with only `blend_clients`, and
+from 4.4 to 3.7 points with both. These changes are small compared with the differences between the five seeds, so the test does
+not support this explanation. On data like this, use `algorithm.blend_clients = false`.
+
+The rule for weights that cannot be computed was rarely needed: about 5% of the clients' answers or fewer kept the received
+$z$, and the server always had weights for its clients.
 
 **Differences from the paper.** The paper trains large networks on videos with pictures, optical flow and sound. This example is small and does
 not reproduce its results.

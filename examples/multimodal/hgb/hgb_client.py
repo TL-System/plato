@@ -91,7 +91,9 @@ class HGBTrainingStrategy(DefaultTrainingStrategy):
         received = context.state["z"]
         z = normalize({name: received[name] for name in names})
         if z is None:
-            logging.info("[%s] Received no weight to use. Taking equal shares.", context)
+            logging.info(
+                "[%s] Received no weight to use. Taking equal shares.", context
+            )
             z = dict.fromkeys(names, 1 / len(names))
         context.trainer.context.state["z"] = z
 
