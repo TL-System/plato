@@ -18,4 +18,17 @@ commands, every setting, and how to write your own method.
 
 To cite Plato: Ningxin Su, Baochun Li, Bo Li. "[State of the Union: Towards Reproducible Performance Evaluations in Federated Learning](https://iqua.ece.toronto.edu/papers/nsu-tkde26.pdf)," in IEEE Transactions on Knowledge and Data Engineering, vol. 38, no. 9, pp. 6166-6181, September 2026.
 
+```bibtex
+@article{su2026plato,
+  author  = {Ningxin Su and Baochun Li and Bo Li},
+  title   = {{State of the Union: Towards Reproducible Performance Evaluations in Federated Learning}},
+  journal = {IEEE Transactions on Knowledge and Data Engineering},
+  volume  = {38},
+  number  = {9},
+  pages   = {6166--6181},
+  month   = sep,
+  year    = {2026}
+}
+```
+
 Plato is open source under the [Apache License 2.0](https://github.com/TL-System/plato/blob/main/LICENSE).
