@@ -148,7 +148,9 @@ All strategies of a trainer share one `context`:
 | `model` | the model |
 | `device` | the device for the training |
 | `client_id` | the client; 0 on the server |
-| `current_round` | the round, from 1, also when the client accepts the result of a separate training process |
+| `session_id` | the run assigned by the server, also in training and testing processes |
+| `current_round` | the assigned round, from 1. On a cross-silo client this is the local round |
+| `current_global_round` | the global round on a cross-silo client, otherwise 0 |
 | `current_epoch` | the epoch, from 1 during training. It stays 0 in the client's process when training has its own process |
 | `config` | the section `[trainer]` as a dictionary |
 | `state` | a dictionary for your own values |
@@ -290,31 +292,31 @@ second also when it fails.
 
 ### Model update
 
-Write a class based on `ModelUpdateStrategy` to change the model around the steps, or to keep a state for each
-client. This one counts the steps of each client over all rounds:
+Use `ModelUpdateStrategy` to change the model around each step or to keep state for a client.
+Here is a counter that follows each client when it changes processes.
 
 ```py
 class CountSteps(ModelUpdateStrategy):
-    def __init__(self):
-        self.steps = {}
+    private_state_name = "count_steps"
+
+    def load_private_state(self, state, context):
+        self.steps = 0 if state is None else state
 
     def after_step(self, context):
-        self.steps[context.client_id] = self.steps.get(context.client_id, 0) + 1
+        self.steps += 1
 
-    @property
-    def requires_worker_state(self):
-        return True
-
-    def get_worker_state(self, context):
+    def get_private_state(self, context):
         return self.steps
-
-    def load_worker_state(self, state, context):
-        self.steps = state
 ```
 
-The last three methods bring the counts back when the [training has its own process](#training-in-its-own-process).
-A client can also change the process that plays it between two rounds. A state that must follow the client belongs in
-[a file for each client](/extend#rules-for-every-program).
+Choose a distinct `private_state_name` for your method. Before each training, Plato calls
+`load_private_state` with the last value from an earlier round, or `None` for a first visit.
+The client saves the value from `get_private_state` after it accepts the result. Repeating a
+round starts from the same earlier value. A failed training or save stops the update.
+
+Use tensors, arrays, numbers, strings, bytes and `None`, or lists, tuples and dictionaries
+of them. The keys of a dictionary come back as strings. Plato uses the same format for
+[training in its own process](#training-in-its-own-process).
 
 <Method name="on_train_start(context)">
 
@@ -350,26 +352,29 @@ has its own process, this method is also called before it, with `successful=Fals
 
 <Method name="on_train_result_accepted(context)">
 
-Called when the result of the training is complete. Save the state of a client here, so that a training that
-failed leaves nothing behind.
+Called in the client process after the run-end callbacks and any worker handoff. Check the result
+here. If the hook raises an error, Plato skips the save and the upload.
 
 </Method>
 
 <Method name="requires_worker_state">
 
-A property. Return `True` to use the next two methods.
+A property. It is true when you set `private_state_name`. Return `True` yourself if you only
+need to bring a value back from the training process.
 
 </Method>
 
 <Method name="get_worker_state(context)">
 
-Called in the training process. Returns the state to bring back. It must be possible to pickle it.
+Called in the training process. By default it returns `get_private_state(context)`. Override
+it to return extra values that the client needs for the current update.
 
 </Method>
 
 <Method name="load_worker_state(state, context)">
 
-Called in the client's process with this state.
+Called in the client's process with the returned state. By default it calls
+`load_private_state(state, context)`. Override both worker methods together.
 
 </Method>
 

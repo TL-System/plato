@@ -123,8 +123,9 @@ process imports your file again and receives a copy of your objects. This leads 
 - Keep what belongs to a client under its ID. One process plays several clients in turn, and a
   client can train in a different process in each round.
 
-A value that has to stay with a client for the whole run belongs in a file. This
-function gives the path for it, separate for each run, method and client:
+For state that changes with training, use the [model update strategy](/extend/trainers#model-update).
+It keeps two versions so that a client can repeat an interrupted round.
+For a file that does not follow training rounds, this function gives a path for one run, method and client.
 
 ```py
 from plato.algorithms.private_state import private_state_path

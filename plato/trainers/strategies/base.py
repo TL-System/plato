@@ -36,8 +36,10 @@ class TrainingContext:
         model: The neural network model being trained
         device: The torch device (CPU or GPU)
         client_id: ID of the client (0 for server)
+        session_id: Run assigned by the server
         current_epoch: Current training epoch number (1-indexed)
         current_round: Current federated learning round number (1-indexed)
+        current_global_round: Global round on a cross-silo leaf, otherwise zero
         config: Training configuration dictionary
         state: Dictionary for strategies to share arbitrary state data
 
@@ -53,8 +55,10 @@ class TrainingContext:
         self.model: nn.Module | None = None
         self.device: torch.device | None = None
         self.client_id: int = 0
+        self.session_id: str | None = None
         self.current_epoch: int = 0
         self.current_round: int = 0
+        self.current_global_round: int = 0
         self.config: dict[str, Any] = {}
         self.state: dict[str, Any] = {}
 
@@ -85,7 +89,6 @@ class Strategy(ABC):
         - Initialize strategy state
         - Access model architecture
         - Allocate resources
-        - Load saved state from disk
 
         Args:
             context: Training context with model, device, etc.
@@ -101,7 +104,6 @@ class Strategy(ABC):
 
         Use this method to:
         - Clean up resources
-        - Save final state to disk
         - Release memory
 
         Args:
@@ -393,6 +395,19 @@ class ModelUpdateStrategy(Strategy):
         ...                 pass
     """
 
+    # Setting a name opts into versioned client storage. The optimizer, when
+    # retained, is committed in the same file as the strategy.
+    private_state_name: str | None = None
+    save_path: str | None = None
+    preserve_optimizer_state = False
+
+    def get_private_state(self, context: TrainingContext) -> Any:
+        """Return the part of an accepted result needed on the next visit."""
+        return None
+
+    def load_private_state(self, state: Any, context: TrainingContext) -> None:
+        """Restore the preceding visit, or initialize from scratch for None."""
+
     def on_train_start(self, context: TrainingContext) -> None:
         """
         Called at the start of each training round.
@@ -415,7 +430,6 @@ class ModelUpdateStrategy(Strategy):
         Use this to:
         - Compute final state updates
         - Prepare data for server
-        - Save state to disk
 
         Args:
             context: Training context
@@ -433,16 +447,17 @@ class ModelUpdateStrategy(Strategy):
         """
 
     def get_worker_state(self, context: TrainingContext) -> Any:
-        """Return state that must accompany a successful spawned training result."""
-        return None
+        """Return the private state, plus any worker-only results in overrides."""
+        return self.get_private_state(context)
 
     def load_worker_state(self, state: Any, context: TrainingContext) -> None:
         """Install state returned by the current successful training worker."""
+        self.load_private_state(state, context)
 
     @property
     def requires_worker_state(self) -> bool:
         """Whether a model-only worker result is insufficient."""
-        return False
+        return self.private_state_name is not None
 
     def before_step(self, context: TrainingContext) -> None:
         """

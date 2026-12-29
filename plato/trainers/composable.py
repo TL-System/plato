@@ -29,12 +29,13 @@ import time
 import uuid
 from collections import OrderedDict
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any, List, Optional, Union, cast
 
 import torch
 import torch.nn as nn
 
-from plato.algorithms.private_state import private_state_path
+from plato.algorithms.private_state import PrivateState, restore_optimizer
 from plato.callbacks.handler import CallbackHandler
 from plato.callbacks.trainer import LogProgressCallback
 from plato.config import Config
@@ -131,6 +132,7 @@ class ComposableTrainer(base.Trainer):
             device = torch.device(device)
         self.context.device = device
         self.context.client_id = self.client_id
+        self.context.session_id = Config().params.get("session_id")
 
         # Initialize model
         if model is None:
@@ -282,7 +284,7 @@ class ComposableTrainer(base.Trainer):
         """Set client ID for both trainer and context."""
         previous_id = self.client_id
         super().set_client_id(client_id)
-        self.context.client_id = client_id
+        self._set_run_context()
         if previous_id != client_id:
             for strategy in (
                 self.model_update_strategy, self.loss_strategy,
@@ -411,44 +413,61 @@ class ComposableTrainer(base.Trainer):
         )
         time.sleep(sleep_seconds)
 
-    def _restore_optimizer_state(self, path: str) -> None:
-        """Continue with the optimizer state this client saved after its last round."""
-        if not os.path.exists(path):
-            if self.current_round > 1:
-                # Also normal for a client that was not selected earlier.
+    def _set_run_context(self) -> None:
+        """Make the current assignment visible before training or testing hooks."""
+        self.context.client_id = self.client_id
+        self.context.current_round = self.current_round
+        self.context.current_global_round = self.current_global_round
+        self.context.session_id = Config().params.get("session_id")
+
+    def _keep_optimizer(self) -> bool:
+        return self.model_update_strategy.preserve_optimizer_state or bool(
+            self.context.config.get("preserve_optimizer_state")
+        )
+
+    def _private_state(self) -> PrivateState | None:
+        strategy = self.model_update_strategy
+        name = strategy.private_state_name
+        if name is None and not self._keep_optimizer():
+            return None
+        return PrivateState(name or "optimizer", self.context, root=strategy.save_path)
+
+    def _load_private_state(self) -> None:
+        """Re-read even on the same worker. A previous attempt may have failed."""
+        store = self._private_state()
+        if store is None:
+            return
+        saved = store.load()
+        if self.model_update_strategy.private_state_name:
+            self.model_update_strategy.load_private_state(
+                None if saved is None else saved["strategy"], self.context
+            )
+        if self._keep_optimizer():
+            if saved is not None:
+                self.context.state["saved_optimizer"] = saved["optimizer"]
+            elif self.current_round > 1:
                 logging.info(
                     "[Client #%d] Found no optimizer state before round %d. "
                     "Starting with a new one.",
                     self.client_id,
                     self.current_round,
                 )
-            return
-        saved = torch.load(path, map_location="cpu", weights_only=True)
-        if 0 < self.current_round <= saved["round"]:
-            logging.warning(
-                "[Client #%d] The optimizer state already includes round %d, "
-                "which was interrupted.",
-                self.client_id,
-                saved["round"],
-            )
-        # The configuration and the schedule set the rates of the new optimizer.
-        optimizer = cast(torch.optim.Optimizer, self.optimizer)
-        groups = [
-            {**old, **new, "params": old["params"]}
-            for old, new in zip(
-                saved["param_groups"],
-                optimizer.state_dict()["param_groups"],
-                strict=True,
-            )
-        ]
-        optimizer.load_state_dict({"state": saved["state"], "param_groups": groups})
 
-    def _save_optimizer_state(self, path: str) -> None:
-        """Keep the optimizer state on this client for its next round."""
-        optimizer = cast(torch.optim.Optimizer, self.optimizer)
-        state = {**optimizer.state_dict(), "round": self.current_round}
-        torch.save(state, path + ".tmp")
-        os.replace(path + ".tmp", path)
+    def _accept_result(self, optimizer_state=None) -> None:
+        """Publish once in the client process, after all fallible hooks."""
+        strategy = self.model_update_strategy
+        strategy.on_train_result_accepted(self.context)
+        store = self._private_state()
+        if store is None:
+            return
+        state = {}
+        if strategy.private_state_name:
+            state["strategy"] = strategy.get_private_state(self.context)
+        if self._keep_optimizer():
+            if optimizer_state is None:
+                optimizer_state = self.context.state["optimizer"].state_dict()
+            state["optimizer"] = optimizer_state
+        store.save(state)
 
     def _finish_optimizer_step(self, config) -> None:
         """Count one completed update. Schedules in steps advance here."""
@@ -458,6 +477,9 @@ class ComposableTrainer(base.Trainer):
 
     def train_process(self, config, trainset, sampler, **kwargs):
         """The training process in a federated learning workload."""
+        token = config.get("worker_state_token")
+        if token is not None and self.context.session_id is not None:
+            Config().params["session_id"] = self.context.session_id
         model_finished = False
         try:
             process_config = {**config, "_defer_strategy_commit": True}
@@ -470,18 +492,21 @@ class ComposableTrainer(base.Trainer):
                     model_name, self.client_id, config["run_id"], suffix=".safetensors"
                 )
                 self.save_model(filename)
-            token = config.get("worker_state_token")
-            if token is not None and self.model_update_strategy.requires_worker_state:
+            if token is None:
+                self._accept_result()
+            elif (
+                self.model_update_strategy.requires_worker_state
+                or self._keep_optimizer()
+            ):
                 state = {
-                    "token": token, "client_id": self.client_id,
+                    "token": token,
+                    "client_id": self.client_id,
                     "state": self.model_update_strategy.get_worker_state(self.context),
                 }
-                with open(self._training_state_path(config["run_id"]), "wb") as state_file:
-                    pickle.dump(state, state_file)
-            if "optimizer_state_path" in config:
-                self._save_optimizer_state(config["optimizer_state_path"])
-            if token is None:
-                self.model_update_strategy.on_train_result_accepted(self.context)
+                if self._keep_optimizer():
+                    state["optimizer"] = self.context.state["optimizer"].state_dict()
+                path = self._training_state_path(config["run_id"])
+                path.write_bytes(serialize_tree(state))
         except BaseException as error:
             # train_model owns rejection of its failed stage. This stage owns
             # only subsequent model-save/state-export/direct handoff failures.
@@ -495,20 +520,22 @@ class ComposableTrainer(base.Trainer):
                     ) from error
             raise
 
-    def _training_state_path(self, run_id):
-        return checkpoint_path(
-            Config().params["model_path"],
-            checkpoint_name(Config().trainer.model_name, self.client_id, run_id,
-                            suffix=".train.pkl"),
+    def _training_state_path(self, run_id) -> Path:
+        name = checkpoint_name(
+            Config().trainer.model_name, self.client_id, run_id,
+            suffix=".train.safetensors",
         )
+        return Path(checkpoint_path(Config().params["model_path"], name))
 
     def train_model(self, config, trainset, sampler, **kwargs):
         """Run local training and always release transient step state."""
+        self._set_run_context()
         self.context.config = config
-        self.context.current_round = self.current_round
         self.context.state.pop("optimizer", None)
+        self.context.state.pop("saved_optimizer", None)
         end_hook_attempted = False
         try:
+            self._load_private_state()
             self.training_step_strategy.on_train_start(self.context)
             result = self._train_model(config, trainset, sampler, **kwargs)
             # End hooks are fallible public lifecycle operations. Accept a
@@ -519,7 +546,7 @@ class ComposableTrainer(base.Trainer):
             # for deferred workers. It is fallible and precedes acceptance.
             self.model_update_strategy.on_train_cleanup(self.context, successful=True)
             if not config.get("_defer_strategy_commit"):
-                self.model_update_strategy.on_train_result_accepted(self.context)
+                self._accept_result()
             return result
         except BaseException as error:
             cleanup_errors = []
@@ -547,8 +574,6 @@ class ComposableTrainer(base.Trainer):
         """The main training loop using strategies."""
         self.trainset = trainset
         self.sampler = sampler
-        self.context.config = config
-        self.context.current_round = self.current_round
 
         # Ensure training step strategy respects higher-order gradient settings
         if self.training_step_strategy is not None:
@@ -647,9 +672,8 @@ class ComposableTrainer(base.Trainer):
         model = self._require_model()
         model.to(self.device)
         model.train()
-        if "optimizer_state_path" in config:
-            # On the device, so that the state follows its parameters.
-            self._restore_optimizer_state(config["optimizer_state_path"])
+        if (saved := self.context.state.pop("saved_optimizer", None)) is not None:
+            restore_optimizer(self.optimizer, saved)
 
         # Training epochs
         epochs = itertools.count(1) if local_steps else range(1, config["epochs"] + 1)
@@ -910,23 +934,18 @@ class ComposableTrainer(base.Trainer):
             # The steps decide, but some trainers read this setting. The training
             # loop replaces it once it knows the number of updates per epoch.
             config.setdefault("epochs", 1)
-        if config.get("preserve_optimizer_state"):
-            # Training processes have no session ID, so resolve the path here.
-            config["optimizer_state_path"] = private_state_path(
-                "optimizer", self.client_id, "state"
-            )
+        self._set_run_context()
+        self.context.config = config
 
         # Set the start time of training in absolute time
         self.training_start_time = time.time()
 
         if "max_concurrency" in config:
             tic = time.perf_counter()
-            self.context.current_round = self.current_round
             self.model_update_strategy.on_train_cleanup(self.context, successful=False)
             config["worker_state_token"] = uuid.uuid4().hex
             state_path = self._training_state_path(config["run_id"])
-            if self.model_update_strategy.requires_worker_state and os.path.exists(state_path):
-                os.remove(state_path)
+            state_path.unlink(missing_ok=True)
 
             if mp.get_start_method(allow_none=True) != "spawn":
                 mp.set_start_method("spawn", force=True)
@@ -947,58 +966,25 @@ class ComposableTrainer(base.Trainer):
             train_proc.start()
             train_proc.join()
 
-            if train_proc.exitcode not in (0, None):
-                raise ValueError(
-                    f"Training worker for client {self.client_id} exited with code {train_proc.exitcode}."
-                )
-
-            model_name = Config().trainer.model_name
-            filename = (
-                checkpoint_name(
-                    model_name, self.client_id, Config().params["run_id"],
-                    suffix=".safetensors",
-                )
-            )
+            try:
+                if train_proc.exitcode not in (0, None):
+                    raise ValueError(
+                        f"Training worker for client {self.client_id} exited "
+                        f"with code {train_proc.exitcode}."
+                    )
+                optimizer_state = self._load_worker_result(config, state_path)
+            finally:
+                state_path.unlink(missing_ok=True)
+                self.pause_training()
 
             try:
-                worker_state = None
-                if self.model_update_strategy.requires_worker_state:
-                    with open(state_path, "rb") as state_file:
-                        worker_state = pickle.load(state_file)
-                    if (not isinstance(worker_state, dict)
-                            or worker_state.get("token") != config["worker_state_token"]
-                            or worker_state.get("client_id") != self.client_id):
-                        raise ValueError("Training worker returned stale or mismatched strategy state.")
-                self.load_model(filename)
-                if worker_state is not None:
-                    self.model_update_strategy.load_worker_state(
-                        worker_state.get("state"), self.context
-                    )
-                self.model_update_strategy.on_train_result_accepted(self.context)
-            except OSError as error:
-                self.model_update_strategy.on_train_cleanup(self.context, successful=False)
-                logging.error(
-                    "[Client #%d] Failed to load model from %s: %s",
-                    self.client_id,
-                    filename,
-                    error,
+                self._accept_result(optimizer_state)
+            except BaseException:
+                self.model_update_strategy.on_train_cleanup(
+                    self.context, successful=False
                 )
-                raise ValueError(
-                    f"Training on client {self.client_id} failed."
-                ) from error
-            except Exception as error:
-                self.model_update_strategy.on_train_cleanup(self.context, successful=False)
-                logging.error(
-                    "[Client #%d] Unexpected error loading model: %s",
-                    self.client_id,
-                    error,
-                )
-                raise ValueError(
-                    f"Training on client {self.client_id} failed."
-                ) from error
-
+                raise
             toc = time.perf_counter()
-            self.pause_training()
         else:
             tic = time.perf_counter()
             self.train_process(config, trainset, sampler, **kwargs)
@@ -1007,8 +993,39 @@ class ComposableTrainer(base.Trainer):
         training_time = toc - tic
         return training_time
 
+    def _load_worker_result(self, config, path: Path):
+        """Validate the handoff before accepting either part of the result."""
+        strategy = self.model_update_strategy
+        try:
+            result = None
+            if strategy.requires_worker_state or self._keep_optimizer():
+                result = deserialize_tree(path.read_bytes())
+                if (
+                    result["token"] != config["worker_state_token"]
+                    or result["client_id"] != self.client_id
+                ):
+                    raise ValueError("Training worker returned mismatched state.")
+            filename = checkpoint_name(
+                Config().trainer.model_name,
+                self.client_id,
+                config["run_id"],
+                suffix=".safetensors",
+            )
+            self.load_model(filename)
+            if result is not None:
+                if strategy.requires_worker_state:
+                    strategy.load_worker_state(result["state"], self.context)
+                if self._keep_optimizer():
+                    return result["optimizer"]
+        except Exception as error:
+            strategy.on_train_cleanup(self.context, successful=False)
+            raise ValueError(f"Training on client {self.client_id} failed.") from error
+        return None
+
     def test_process(self, config, testset, sampler=None, **kwargs):
         """The testing loop, run in a separate process."""
+        if self.context.session_id is not None:
+            Config().params["session_id"] = self.context.session_id
         accuracy = self.test_model(config, testset, sampler, **kwargs)
 
         accuracy_filename = self._test_accuracy_filename(config["run_id"])
@@ -1029,6 +1046,7 @@ class ComposableTrainer(base.Trainer):
         """
         config = Config().trainer._asdict()
         config["run_id"] = Config().params["run_id"]
+        self._set_run_context()
 
         if "max_concurrency" in config:
             model = self._require_model()
@@ -1080,9 +1098,7 @@ class ComposableTrainer(base.Trainer):
         Returns:
             Test accuracy or other metric as float
         """
-        # A training worker updates only its own copy of the context, so set the
-        # round here for strategies that evaluate personalization differently.
-        self.context.current_round = self.current_round
+        self._set_run_context()
 
         # Use testing strategy to perform evaluation
         model = self._require_model()

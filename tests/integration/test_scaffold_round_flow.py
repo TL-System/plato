@@ -85,9 +85,9 @@ class StaleStateTrainer(QuadraticTrainer):
     def train_process(self, config, trainset, sampler, **kwargs):
         super().train_process(config, trainset, sampler, **kwargs)
         path = Path(self._training_state_path(config["run_id"]))
-        state = pickle.loads(path.read_bytes())
+        state = deserialize_tree(path.read_bytes())
         state["token"] = "previous-attempt"
-        path.write_bytes(pickle.dumps(state))
+        path.write_bytes(serialize_tree(state))
 
 
 class ModelSaveFailureTrainer(QuadraticTrainer):
@@ -267,7 +267,8 @@ def run_two_round_scenario(root, *, spawn=False, resume=False):
                     "all_ci": all_ci,
                 }
             )
-        assert not list((root / "models").glob("*.train.pkl")) if spawn else True
+        if spawn:
+            assert not list((root / "models").glob("*.train.safetensors"))
     return {
         "spawn": spawn,
         "config_source": str(CONFIG_PATH),
@@ -330,7 +331,11 @@ def run_failed_worker_scenario(root, mode):
                 "stale": StaleStateTrainer,
                 "model-save": ModelSaveFailureTrainer,
             }[mode]
-        with pytest.raises(ValueError, match="Training .*client 1"):
+        if mode == "commit":
+            failure = pytest.raises(OSError, match="parent control-commit failure")
+        else:
+            failure = pytest.raises(ValueError, match="Training .*client 1")
+        with failure:
             local_round(
                 client,
                 [scalar_controls(1.0), scalar_controls(3.0)],

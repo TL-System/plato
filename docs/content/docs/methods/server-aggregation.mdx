@@ -350,5 +350,5 @@ GANs, self-supervised learning and split learning. Plato stops at the start if o
 
 To continue with `--resume`, keep two folders. The [checkpoint folder](/configuration/server#checkpoint_path) has the momentum of the server in
 `diloco_momentum_<round>.pth`. The [model folder](/configuration/server#model_path) has the optimizer state of each client in
-`private/<session ID>/optimizer/`; the clients never send it. If the run stopped in the middle of a round, the clients that had finished this
-round train it again with their newer optimizer state and log a warning.
+`private/<session ID>/optimizer/`. The clients never send it. When a client repeats an interrupted round, it loads
+the optimizer state from its last visit before that round.

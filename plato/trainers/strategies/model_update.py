@@ -107,6 +107,25 @@ class CompositeUpdateStrategy(ModelUpdateStrategy):
     def __init__(self, strategies: list):
         """Initialize with list of strategies."""
         self.strategies = strategies
+        private = [s for s in strategies if s.private_state_name]
+        names = [s.private_state_name for s in private]
+        self.private_state_name = ".".join(names) or None
+        roots = {s.save_path for s in private if s.save_path is not None}
+        if len(roots) > 1:
+            raise ValueError("Composed strategies must share one private state folder.")
+        self.save_path = next(iter(roots), None)
+        self.preserve_optimizer_state = any(
+            s.preserve_optimizer_state for s in strategies
+        )
+
+    def get_private_state(self, context: TrainingContext) -> list:
+        return [s.get_private_state(context) for s in self.strategies]
+
+    def load_private_state(self, state: Any, context: TrainingContext) -> None:
+        if state is None:
+            state = [None] * len(self.strategies)
+        for strategy, part in zip(self.strategies, state, strict=True):
+            strategy.load_private_state(part, context)
 
     def setup(self, context: TrainingContext) -> None:
         """Setup all strategies."""
