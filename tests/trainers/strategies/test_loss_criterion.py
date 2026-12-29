@@ -13,13 +13,10 @@ import torch.nn as nn
 
 from plato.trainers.strategies.base import TrainingContext
 from plato.trainers.strategies.loss_criterion import (
-    BCEWithLogitsLossStrategy,
     CompositeLossStrategy,
     CrossEntropyLossStrategy,
     DefaultLossCriterionStrategy,
     L2RegularizationStrategy,
-    MSELossStrategy,
-    NLLLossStrategy,
 )
 
 
@@ -42,7 +39,6 @@ def test_loss_registry_core_loss_does_not_import_lightly(temp_config, monkeypatc
     criterion = loss_criterion_registry.get(loss_criterion="CrossEntropyLoss")
 
     assert isinstance(criterion, nn.CrossEntropyLoss)
-
 
 
 def test_loss_registry_ssl_loss_requires_optional_lightly(temp_config, monkeypatch):
@@ -135,103 +131,12 @@ class TestCrossEntropyLossStrategy:
         assert loss.item() > 0
 
 
-class TestMSELossStrategy:
-    """Test suite for MSELossStrategy."""
-
-    def test_initialization(self):
-        """Test that strategy initializes correctly."""
-        strategy = MSELossStrategy(reduction="mean")
-        assert strategy.reduction == "mean"
-
-    def test_compute_loss(self):
-        """Test that MSE loss is computed correctly."""
-        strategy = MSELossStrategy()
-        context = TrainingContext()
-        strategy.setup(context)
-
-        outputs = torch.randn(10, 1)
-        labels = torch.randn(10, 1)
-
-        loss = strategy.compute_loss(outputs, labels, context)
-
-        assert isinstance(loss, torch.Tensor)
-        assert loss.dim() == 0
-        assert loss.item() >= 0  # MSE is always non-negative
-
-    def test_perfect_prediction(self):
-        """Test that MSE is zero for perfect predictions."""
-        strategy = MSELossStrategy()
-        context = TrainingContext()
-        strategy.setup(context)
-
-        outputs = torch.tensor([[1.0], [2.0], [3.0]])
-        labels = torch.tensor([[1.0], [2.0], [3.0]])
-
-        loss = strategy.compute_loss(outputs, labels, context)
-
-        assert loss.item() < 1e-6  # Should be very close to zero
-
-
-class TestBCEWithLogitsLossStrategy:
-    """Test suite for BCEWithLogitsLossStrategy."""
-
-    def test_initialization(self):
-        """Test that strategy initializes correctly."""
-        strategy = BCEWithLogitsLossStrategy(reduction="sum")
-        assert strategy.reduction == "sum"
-
-    def test_compute_loss(self):
-        """Test that BCE loss is computed correctly."""
-        strategy = BCEWithLogitsLossStrategy()
-        context = TrainingContext()
-        strategy.setup(context)
-
-        outputs = torch.randn(10, 1)
-        labels = torch.randint(0, 2, (10, 1)).float()
-
-        loss = strategy.compute_loss(outputs, labels, context)
-
-        assert isinstance(loss, torch.Tensor)
-        assert loss.dim() == 0
-        assert loss.item() > 0
-
-    def test_with_pos_weight(self):
-        """Test that positive class weighting works."""
-        pos_weight = torch.tensor([2.0])
-        strategy = BCEWithLogitsLossStrategy(pos_weight=pos_weight)
-        context = TrainingContext()
-        strategy.setup(context)
-
-        outputs = torch.randn(10, 1)
-        labels = torch.ones(10, 1)  # All positive class
-
-        loss = strategy.compute_loss(outputs, labels, context)
-        assert loss.item() > 0
-
-
-class TestNLLLossStrategy:
-    """Test suite for NLLLossStrategy."""
-
-    def test_initialization(self):
-        """Test that strategy initializes correctly."""
-        strategy = NLLLossStrategy(reduction="mean")
-        assert strategy.reduction == "mean"
-
-    def test_compute_loss(self):
-        """Test that NLL loss is computed correctly."""
-        strategy = NLLLossStrategy()
-        context = TrainingContext()
-        strategy.setup(context)
-
-        # NLL expects log-probabilities as input
-        log_probs = torch.log_softmax(torch.randn(10, 3), dim=1)
-        labels = torch.randint(0, 3, (10,))
-
-        loss = strategy.compute_loss(log_probs, labels, context)
-
-        assert isinstance(loss, torch.Tensor)
-        assert loss.dim() == 0
-        assert loss.item() > 0
+def test_mse_perfect_prediction():
+    context = TrainingContext()
+    strategy = DefaultLossCriterionStrategy(nn.MSELoss())
+    strategy.setup(context)
+    targets = torch.tensor([[1.0], [2.0], [3.0]])
+    assert strategy.compute_loss(targets, targets, context).item() == 0.0
 
 
 class TestCompositeLossStrategy:

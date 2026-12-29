@@ -8,7 +8,7 @@ the composable trainer architecture.
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any, Dict, List, Optional, Type
+from typing import Any
 
 import torch
 import torch.nn as nn
@@ -16,103 +16,45 @@ import torch.nn as nn
 from plato.config import Config
 from plato.trainers import optimizers as optimizer_registry
 from plato.trainers.strategies.base import OptimizerStrategy, TrainingContext
+from plato.trainers.strategies.training_step import require_custom_step
 
 OptimizerFactory = Callable[[nn.Module], torch.optim.Optimizer]
 ParameterGroupsFn = Callable[[nn.Module], list[dict[str, Any]]]
 OptimizerClass = type[torch.optim.Optimizer]
 
 
+def _configured_lr() -> float:
+    """Resolve the default rate for Adam and parameter groups."""
+    config = Config()
+    lr = getattr(config.trainer, "lr", None)
+    if lr is None:
+        params = getattr(config, "parameters", None)
+        lr = getattr(getattr(params, "optimizer", None), "lr", None)
+    if lr is None:
+        raise ValueError("Set a learning rate, trainer.lr or parameters.optimizer.lr.")
+    return float(lr)
+
+
 class DefaultOptimizerStrategy(OptimizerStrategy):
-    """
-    Default optimizer strategy using the framework's registry.
+    """Call optimizer_fn(model) at training start or use the configured optimizer."""
 
-    This strategy uses the optimizer from plato.trainers.optimizers
-    registry, which is configured via the config file.
-
-    Args:
-        optimizer_fn: Optional custom optimizer factory. If None, uses registry.
-
-    Example:
-        >>> strategy = DefaultOptimizerStrategy()
-        >>> trainer = ComposableTrainer(optimizer_strategy=strategy)
-    """
-
-    def __init__(self, optimizer_fn: OptimizerFactory | None = None):
-        """Initialize with optional custom optimizer factory."""
+    def __init__(self, optimizer_fn: OptimizerFactory | None = None) -> None:
         self.optimizer_fn = optimizer_fn
 
-    def create_optimizer(
-        self, model: nn.Module, context: TrainingContext
-    ) -> torch.optim.Optimizer:
-        """Create optimizer using registry or custom function."""
-        if self.optimizer_fn is None:
-            # Use framework's registry
-            return optimizer_registry.get(model)
-        else:
-            return self.optimizer_fn(model)
-
-
-class SGDOptimizerStrategy(OptimizerStrategy):
-    """
-    Stochastic Gradient Descent optimizer strategy.
-
-    Args:
-        lr: Learning rate (if None, uses config)
-        momentum: Momentum factor
-        weight_decay: Weight decay (L2 penalty)
-        dampening: Dampening for momentum
-        nesterov: Whether to use Nesterov momentum
-
-    Example:
-        >>> strategy = SGDOptimizerStrategy(lr=0.01, momentum=0.9)
-        >>> trainer = ComposableTrainer(optimizer_strategy=strategy)
-    """
-
-    def __init__(
-        self,
-        lr: float | None = None,
-        momentum: float = 0.0,
-        weight_decay: float = 0.0,
-        dampening: float = 0.0,
-        nesterov: bool = False,
-    ):
-        """Initialize SGD optimizer parameters."""
-        self.lr = lr
-        self.momentum = momentum
-        self.weight_decay = weight_decay
-        self.dampening = dampening
-        self.nesterov = nesterov
-
     def setup(self, context: TrainingContext) -> None:
-        """Get learning rate from config if not specified."""
-        if self.lr is None:
-            config_lr = getattr(Config().trainer, "lr", None)
-            if config_lr is None:
-                raise RuntimeError(
-                    "Trainer configuration must define `lr` when SGDOptimizerStrategy "
-                    "is initialised without an explicit learning rate."
-                )
-            self.lr = float(config_lr)
-
-    def _resolve_lr(self) -> float:
-        if self.lr is None:
-            raise RuntimeError(
-                "Learning rate has not been initialised for SGDOptimizerStrategy."
-            )
-        return float(self.lr)
+        if self.optimizer_fn is None and Config().trainer.get("optimizer") == "LBFGS":
+            require_custom_step(context, "LBFGS")
 
     def create_optimizer(
         self, model: nn.Module, context: TrainingContext
     ) -> torch.optim.Optimizer:
-        """Create SGD optimizer."""
-        return torch.optim.SGD(
-            model.parameters(),
-            lr=self._resolve_lr(),
-            momentum=self.momentum,
-            weight_decay=self.weight_decay,
-            dampening=self.dampening,
-            nesterov=self.nesterov,
-        )
+        """Create an optimizer for the current model."""
+        if self.optimizer_fn is None:
+            return optimizer_registry.get(model)
+        optimizer = self.optimizer_fn(model)
+        if isinstance(optimizer, torch.optim.LBFGS):
+            require_custom_step(context, "LBFGS")
+        return optimizer
 
 
 class AdamOptimizerStrategy(OptimizerStrategy):
@@ -149,20 +91,7 @@ class AdamOptimizerStrategy(OptimizerStrategy):
     def setup(self, context: TrainingContext) -> None:
         """Get learning rate from config if not specified."""
         if self.lr is None:
-            config_lr = getattr(Config().trainer, "lr", None)
-            if config_lr is None:
-                raise RuntimeError(
-                    "Trainer configuration must define `lr` when AdamOptimizerStrategy "
-                    "is initialised without an explicit learning rate."
-                )
-            self.lr = float(config_lr)
-
-    def _resolve_lr(self) -> float:
-        if self.lr is None:
-            raise RuntimeError(
-                "Learning rate has not been initialised for AdamOptimizerStrategy."
-            )
-        return float(self.lr)
+            self.lr = _configured_lr()
 
     def create_optimizer(
         self, model: nn.Module, context: TrainingContext
@@ -170,144 +99,11 @@ class AdamOptimizerStrategy(OptimizerStrategy):
         """Create Adam optimizer."""
         return torch.optim.Adam(
             model.parameters(),
-            lr=self._resolve_lr(),
+            lr=self.lr if self.lr is not None else _configured_lr(),
             betas=self.betas,
             eps=self.eps,
             weight_decay=self.weight_decay,
             amsgrad=self.amsgrad,
-        )
-
-
-class AdamWOptimizerStrategy(OptimizerStrategy):
-    """
-    AdamW optimizer strategy with decoupled weight decay.
-
-    AdamW is often preferred over Adam for better regularization.
-
-    Args:
-        lr: Learning rate (if None, uses config)
-        betas: Coefficients for computing running averages
-        eps: Term added to denominator for numerical stability
-        weight_decay: Weight decay (L2 penalty)
-        amsgrad: Whether to use AMSGrad variant
-
-    Example:
-        >>> strategy = AdamWOptimizerStrategy(lr=0.001, weight_decay=0.01)
-        >>> trainer = ComposableTrainer(optimizer_strategy=strategy)
-    """
-
-    def __init__(
-        self,
-        lr: float | None = None,
-        betas: tuple = (0.9, 0.999),
-        eps: float = 1e-8,
-        weight_decay: float = 0.01,
-        amsgrad: bool = False,
-    ):
-        """Initialize AdamW optimizer parameters."""
-        self.lr = lr
-        self.betas = betas
-        self.eps = eps
-        self.weight_decay = weight_decay
-        self.amsgrad = amsgrad
-
-    def setup(self, context: TrainingContext) -> None:
-        """Get learning rate from config if not specified."""
-        if self.lr is None:
-            config_lr = getattr(Config().trainer, "lr", None)
-            if config_lr is None:
-                raise RuntimeError(
-                    "Trainer configuration must define `lr` when AdamWOptimizerStrategy "
-                    "is initialised without an explicit learning rate."
-                )
-            self.lr = float(config_lr)
-
-    def _resolve_lr(self) -> float:
-        if self.lr is None:
-            raise RuntimeError(
-                "Learning rate has not been initialised for AdamWOptimizerStrategy."
-            )
-        return float(self.lr)
-
-    def create_optimizer(
-        self, model: nn.Module, context: TrainingContext
-    ) -> torch.optim.Optimizer:
-        """Create AdamW optimizer."""
-        return torch.optim.AdamW(
-            model.parameters(),
-            lr=self._resolve_lr(),
-            betas=self.betas,
-            eps=self.eps,
-            weight_decay=self.weight_decay,
-            amsgrad=self.amsgrad,
-        )
-
-
-class RMSpropOptimizerStrategy(OptimizerStrategy):
-    """
-    RMSprop optimizer strategy.
-
-    Args:
-        lr: Learning rate (if None, uses config)
-        alpha: Smoothing constant
-        eps: Term added to denominator for numerical stability
-        weight_decay: Weight decay (L2 penalty)
-        momentum: Momentum factor
-        centered: If True, compute centered RMSprop
-
-    Example:
-        >>> strategy = RMSpropOptimizerStrategy(lr=0.01, alpha=0.99)
-        >>> trainer = ComposableTrainer(optimizer_strategy=strategy)
-    """
-
-    def __init__(
-        self,
-        lr: float | None = None,
-        alpha: float = 0.99,
-        eps: float = 1e-8,
-        weight_decay: float = 0.0,
-        momentum: float = 0.0,
-        centered: bool = False,
-    ):
-        """Initialize RMSprop optimizer parameters."""
-        self.lr = lr
-        self.alpha = alpha
-        self.eps = eps
-        self.weight_decay = weight_decay
-        self.momentum = momentum
-        self.centered = centered
-
-    def setup(self, context: TrainingContext) -> None:
-        """Get learning rate from config if not specified."""
-        if self.lr is None:
-            config_lr = getattr(Config().trainer, "lr", None)
-            if config_lr is None:
-                raise RuntimeError(
-                    "Trainer configuration must define `lr` when "
-                    "RMSpropOptimizerStrategy is initialised without an explicit "
-                    "learning rate."
-                )
-            self.lr = float(config_lr)
-
-    def _resolve_lr(self) -> float:
-        if self.lr is None:
-            raise RuntimeError(
-                "Learning rate has not been initialised for RMSpropOptimizerStrategy."
-            )
-        return float(self.lr)
-
-    def create_optimizer(
-        self, model: nn.Module, context: TrainingContext
-    ) -> torch.optim.Optimizer:
-        """Create RMSprop optimizer."""
-        return torch.optim.RMSprop(
-            model.parameters(),
-            lr=self._resolve_lr(),
-            alpha=self.alpha,
-            eps=self.eps,
-            weight_decay=self.weight_decay,
-            momentum=self.momentum,
-            centered=self.centered,
         )
 
 
@@ -352,8 +148,10 @@ class ParameterGroupOptimizerStrategy(OptimizerStrategy):
 
     def setup(self, context: TrainingContext) -> None:
         """Get learning rate from config if not specified."""
+        if issubclass(self.optimizer_class, torch.optim.LBFGS):
+            require_custom_step(context, "LBFGS")
         if self.default_lr is None:
-            self.default_lr = Config().trainer.lr
+            self.default_lr = _configured_lr()
 
     def create_optimizer(
         self, model: nn.Module, context: TrainingContext
@@ -361,10 +159,8 @@ class ParameterGroupOptimizerStrategy(OptimizerStrategy):
         """Create optimizer with custom parameter groups."""
         param_groups = self.parameter_groups_fn(model)
 
-        # Add default lr to groups that don't specify it
         for group in param_groups:
-            if "lr" not in group:
-                group["lr"] = self.default_lr
+            group.setdefault("lr", self.default_lr)
 
         return self.optimizer_class(param_groups, **self.optimizer_kwargs)
 

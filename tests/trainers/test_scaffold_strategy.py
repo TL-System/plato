@@ -17,7 +17,7 @@ from plato.trainers.strategies.algorithms.scaffold_strategy import (
     SCAFFOLDUpdateStrategy,
 )
 from plato.trainers.strategies.base import TrainingContext
-from plato.trainers.strategies.loss_criterion import MSELossStrategy
+from plato.trainers.strategies.loss_criterion import DefaultLossCriterionStrategy
 from plato.trainers.strategies.optimizer import DefaultOptimizerStrategy
 from plato.trainers.strategies.training_step import GradientAccumulationStepStrategy
 from tests.integration.utils import build_minimal_config, configure_environment
@@ -95,10 +95,8 @@ def test_real_accumulation_updates_tail_and_empty_round(tmp_path, microbatches):
             model=ScalarModel(),
             model_update_strategy=strategy,
             training_step_strategy=GradientAccumulationStepStrategy(2),
-            loss_strategy=MSELossStrategy(),
+            loss_strategy=DefaultLossCriterionStrategy(quadratic_loss),
         )
-        assert isinstance(trainer.loss_strategy, MSELossStrategy)
-        trainer.loss_strategy._criterion = quadratic_loss
         trainer.set_client_id(1)
         strategy.client_control_variate = scalar_controls(1.0)
         trainer.context.state["server_control_variate"] = scalar_controls(2.0)
@@ -189,15 +187,15 @@ def test_missing_optimizer_and_post_step_rate_capture_then_tail_rejection(tmp_pa
             model_update_strategy=strategy,
             optimizer_strategy=ChangeRate(),
             training_step_strategy=GradientAccumulationStepStrategy(2),
-            loss_strategy=MSELossStrategy(),
+            loss_strategy=DefaultLossCriterionStrategy(
+                lambda outputs, labels: outputs.sum() * 0
+            ),
         )
         trainer.set_client_id(1)
         with pytest.raises(ValueError, match="actual optimizer"):
             strategy.before_step(trainer.context)
         strategy.client_control_variate = scalar_controls(1.0)
         trainer.context.state["server_control_variate"] = scalar_controls(2.0)
-        assert isinstance(trainer.loss_strategy, MSELossStrategy)
-        trainer.loss_strategy._criterion = lambda outputs, labels: outputs.sum() * 0
         data = TensorDataset(torch.ones(3, 1).double(), torch.zeros(3, 1).double())
         with pytest.raises(ValueError, match="constant within"):
             trainer.train_model(
@@ -228,13 +226,13 @@ def test_final_tail_denominator_uses_executed_rate_before_post_hook(tmp_path):
             model_update_strategy=strategy,
             optimizer_strategy=ChangeRate(),
             training_step_strategy=GradientAccumulationStepStrategy(2),
-            loss_strategy=MSELossStrategy(),
+            loss_strategy=DefaultLossCriterionStrategy(
+                lambda outputs, labels: outputs.sum() * 0
+            ),
         )
         trainer.set_client_id(1)
         strategy.client_control_variate = scalar_controls(1.0)
         trainer.context.state["server_control_variate"] = scalar_controls(2.0)
-        assert isinstance(trainer.loss_strategy, MSELossStrategy)
-        trainer.loss_strategy._criterion = lambda outputs, labels: outputs.sum() * 0
         data = TensorDataset(torch.ones(1, 1).double(), torch.zeros(1, 1).double())
         trainer.train_model({**config["trainer"], "run_id": "tail"}, data, [0])
         assert trainer.model is not None
@@ -451,11 +449,7 @@ def test_direct_callback_failure_keeps_only_accepted_controls(
         trainer = ComposableTrainer(
             model=ScalarModel(), callbacks=[InterruptAtEnd()],
             model_update_strategy=strategy,
-            loss_strategy=MSELossStrategy(),
-        )
-        setattr(
-            trainer.loss_strategy, "compute_loss",
-            lambda outputs, labels, context: quadratic_loss(outputs, labels),
+            loss_strategy=DefaultLossCriterionStrategy(quadratic_loss),
         )
         trainer.set_client_id(1)
         trainer.device = "cpu"
