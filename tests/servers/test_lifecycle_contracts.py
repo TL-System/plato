@@ -18,7 +18,91 @@ from plato.servers.strategies.aggregation import (
     FedAsyncAggregationStrategy,
     FedBuffAggregationStrategy,
 )
-from plato.servers.strategies.base import ServerContext
+from plato.servers.strategies.base import ClientSelectionStrategy, ServerContext
+
+
+class LimitedSelection(ClientSelectionStrategy):
+    """A strategy whose filter can leave fewer candidates than requested."""
+
+    def __init__(self, limit):
+        self.limit = limit
+
+    def select_clients(self, clients_pool, clients_count, context):
+        return clients_pool[: self.limit]
+
+
+def _limited_server(limit):
+    from plato.servers import fedavg
+
+    server = fedavg.Server(client_selection_strategy=LimitedSelection(limit))
+    server.clients = {"a": 1, "b": 2}
+    server._send_assignment = AsyncMock()
+    return server
+
+
+@pytest.mark.parametrize(
+    "available, asynchronous, simulated",
+    [(0, False, False), (1, False, False), (1, True, False), (0, True, True)],
+)
+def test_selection_must_allow_round_to_finish(
+    temp_config, available, asynchronous, simulated
+):
+    server = _limited_server(available)
+    server.asynchronous_mode = asynchronous
+    server.simulate_wall_time = simulated
+    server.minimum_clients = 2
+
+    needed = 1 if simulated else 2
+    message = rf"LimitedSelection.*{available} of 2.*at least {needed}"
+    with pytest.raises(RuntimeError, match=message):
+        asyncio.run(server._select_clients())
+    server._send_assignment.assert_not_awaited()
+
+
+@pytest.mark.parametrize("simulated, minimum", [(False, 1), (True, 2)])
+def test_async_selection_can_use_a_smaller_pool(temp_config, simulated, minimum):
+    server = _limited_server(1)
+    server.asynchronous_mode = True
+    server.simulate_wall_time = simulated
+    server.minimum_clients = minimum
+
+    asyncio.run(server._select_clients())
+    server._send_assignment.assert_awaited_once_with("a", 1)
+
+
+def test_busy_client_can_supply_the_only_required_async_reply(temp_config):
+    server = _limited_server(0)
+    server.asynchronous_mode = True
+    server._assign_client("b", 2)
+    server.training_clients[2] = {"starting_round": 1}
+    server.current_round = 1
+
+    asyncio.run(server._select_clients())
+    assert server._session_assignments == {"b": 2}
+    server._send_assignment.assert_not_awaited()
+
+
+@pytest.mark.parametrize("simulated", [False, True])
+def test_separate_client_can_finish_a_round_without_a_new_selection(
+    temp_config, simulated
+):
+    server = _limited_server(0)
+    server.asynchronous_mode = True
+    server.simulate_wall_time = simulated
+    server.disable_clients = True
+    server.current_round = 1
+    server._process_clients = AsyncMock()
+    reply = (0.0, 2, {})
+    if simulated:
+        server.reported_clients = [reply]
+    else:
+        server._assign_client("b", 2)
+        server.training_clients[2] = {"starting_round": 1}
+
+    asyncio.run(server._select_clients())
+    server._send_assignment.assert_not_awaited()
+    if simulated:
+        server._process_clients.assert_awaited_once_with(reply)
 
 
 def test_fedbuff_preserves_uniform_research_weighting(temp_config):

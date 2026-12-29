@@ -353,23 +353,14 @@ class Server(base.Server):
             "comm_overhead": self.comm_overhead,
         }
 
-        # Add train_loss if available from client reports
-        if self.updates and hasattr(self.updates[0].report, "train_loss"):
-            # Compute weighted average of train_loss across clients
-            total_samples = sum(
-                update.report.num_samples
-                for update in self.updates
-                if update.report.train_loss is not None
-            )
-            if total_samples > 0:
-                weighted_loss = sum(
-                    update.report.train_loss * update.report.num_samples
-                    for update in self.updates
-                    if update.report.train_loss is not None
-                )
-                logged["train_loss"] = weighted_loss / total_samples
-            else:
-                logged["train_loss"] = None
+        # Only clients that report a loss contribute to its weighted mean.
+        weighted_loss = total_samples = 0
+        for update in self.updates:
+            loss = getattr(update.report, "train_loss", None)
+            if loss is not None:
+                weighted_loss += loss * update.report.num_samples
+                total_samples += update.report.num_samples
+        logged["train_loss"] = weighted_loss / total_samples if total_samples else None
 
         logged.update(evaluation_logging.extract_logged_items(self.trainer))
 
