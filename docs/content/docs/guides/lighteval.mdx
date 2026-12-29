@@ -99,7 +99,7 @@ device = "cuda:0"
 fail_on_error = true
 ```
 
-- With `clients.do_test = true`, each client runs the benchmarks as well, which takes long.
+- With `clients.do_test = true`, each client runs the benchmarks as well. This takes long, and Plato does not save these scores.
 - If a benchmark fails, Plato logs the error and goes on without scores.
   [`fail_on_error = true`](/configuration/evaluation#fail_on_error) stops the run instead.
 - `batch_size = 1` and `model_parallel = false` are the defaults. They keep the evaluation on one GPU
