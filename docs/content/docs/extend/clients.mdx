@@ -221,13 +221,13 @@ To act during the training, use a [trainer callback](/extend/trainers#callbacks)
 
 ```py
 simple.Client(
-    *,
     model=None,
     datasource=None,
     algorithm=None,
     trainer=None,
     callbacks=None,
     trainer_callbacks=None,
+    *,
     lifecycle_strategy=None,
     payload_strategy=None,
     training_strategy=None,
