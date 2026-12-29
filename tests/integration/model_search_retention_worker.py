@@ -52,14 +52,25 @@ def fixture(count: int, client_id: int = 0) -> Any:
 
 
 class TinyDatasource:
-    """Deterministic CIFAR-shaped local data with realized 2/6 sample counts."""
+    """CIFAR-shaped data for the socket and checkpoint runs."""
 
     def __init__(self) -> None:
         from plato.config import Config
 
         client_id = Config().args.id or 0
-        self.trainset = fixture(2 if client_id == 1 else 6, client_id)
-        self.testset = self.trainset
+        if Config().data.sampler == "iid":
+            from torchvision.datasets import FakeData
+            from torchvision.transforms import Compose, RandomCrop, ToTensor
+
+            # Keep client inputs fixed and exercise random crops in the sBN pass.
+            self.testset = FakeData(6, (3, 32, 32), transform=ToTensor())
+            self.trainset = self.testset
+            if not client_id:
+                crop = Compose([RandomCrop(32, padding=4), ToTensor()])
+                self.trainset = FakeData(6, (3, 32, 32), transform=crop)
+        else:
+            self.trainset = fixture(2 if client_id == 1 else 6, client_id)
+            self.testset = self.trainset
         emit("local_data", client_id=client_id, samples=len(self.trainset))
 
     def get_train_set(self) -> Any:
@@ -91,6 +102,8 @@ class ClientObserver:
         emit(
             "client_replaced_before_load",
             client_id=client.client_id,
+            round=client.current_round,
+            classifier_bias=data["linear.bias"].tolist(),
             first_conv_channels=model.conv1.out_channels,
         )
 
@@ -275,7 +288,6 @@ class ServerObserver:
 
     def on_weights_aggregated(self, server: Any, updates: Any) -> None:
         import torch
-        from torch.utils.data import DataLoader
 
         family = os.environ["PLATO_RETENTION_FAMILY"]
         expected = server._retention_presort
@@ -303,18 +315,15 @@ class ServerObserver:
                 max_error=second_error,
                 first_conv_order=[63, *range(63)],
             )
-        model = server.algorithm.model
+        model = server.trainer.model
         if family == "heterofl":
-            model = server.algorithm.stat(
-                server.model, DataLoader(fixture(6), batch_size=2)
-            )
             statistics = [
                 module
                 for module in model.modules()
                 if isinstance(module, torch.nn.BatchNorm2d)
             ]
             assert statistics and all(
-                int(m.num_batches_tracked) >= 3 for m in statistics
+                int(m.num_batches_tracked) == 3 for m in statistics
             )
             assert all(torch.isfinite(m.running_mean).all() for m in statistics)
             assert any(torch.count_nonzero(m.running_mean) for m in statistics)
@@ -378,6 +387,16 @@ def socket_round(module: Any) -> None:
         trainer=module.ServerTrainer,
         datasource=TinyDatasource,
     )
+    client = module.create_client(
+        model=model,
+        datasource=TinyDatasource,
+        callbacks=[ClientObserver],
+        trainer_callbacks=[LossObserver],
+    )
+    if os.environ["PLATO_RETENTION_CASE"] == "checkpoint":
+        server.run(client=client)
+        emit("success", round=server.current_round)
+        return
     server.callback_handler.add_callback(ServerObserver)
     original_response = server.customize_server_response
     original_aggregated = server.weights_aggregated
@@ -468,12 +487,6 @@ def socket_round(module: Any) -> None:
 
     cast(Any, mp.Process).start = observe_start
     cast(Any, base).run = observe_client_run
-    client = module.create_client(
-        model=model,
-        datasource=TinyDatasource,
-        callbacks=[ClientObserver],
-        trainer_callbacks=[LossObserver],
-    )
     server.run(client=client)
 
 
@@ -745,7 +758,7 @@ def main() -> None:
     np.random.seed(1234)
     module = family_module()
     case = os.environ["PLATO_RETENTION_CASE"]
-    if case == "socket":
+    if case in ("socket", "checkpoint"):
         socket_round(module)
     elif case == "trainer":
         configured_trainer(module)

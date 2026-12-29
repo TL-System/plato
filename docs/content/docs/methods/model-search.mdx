@@ -119,13 +119,14 @@ As above. With `false`, the clients send no statistics.
 
 </Setting>
 
-**Differences from the paper.** The paper computes the statistics of batch normalization by asking
-the clients. In Plato, the server computes them from the whole training set after each round. The
-server therefore needs the training data, and without a GPU this adds minutes to each round.
+**Differences from the paper.** The paper asks clients for batch normalization statistics after
+training. In Plato, the server computes them after each round.
 The paper also hides the classes a client does not have from its loss. Plato uses all classes.
 
-**Limits.** The server computes these statistics on a separate copy of the model. The trainer
-tests and saves its own model, which does not receive the statistics from that pass.
+**Limits.** The server needs the entire training set. On a CPU, the extra pass over all the
+images can take minutes per round. With `parameters.model.track = true`, the server tests and
+saves the current global model with the statistics from that pass. It uses `data.random_seed`
+plus the round number for random crops and flips during the pass, including after `--resume`.
 
 ## FedRolex
 
