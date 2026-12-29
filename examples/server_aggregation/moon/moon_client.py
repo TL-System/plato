@@ -20,6 +20,9 @@ from plato.serialization.safetensor import deserialize_tree, serialize_tree
 class MoonTrainingStrategy(DefaultTrainingStrategy):
     """Attach frozen global and historical models to the trainer context."""
 
+    # This `train` changes neither the report nor the payload.
+    answers_early = True
+
     def __init__(self, buffer_size: int = 1) -> None:
         super().__init__()
         self.buffer_size = buffer_size

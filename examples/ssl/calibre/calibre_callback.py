@@ -13,6 +13,9 @@ class CalibreCallback(ClientCallback):
     payload sent to the server.
     """
 
+    # The divergence is measured at the end of the training.
+    answers_early = False
+
     def on_outbound_ready(self, client, report, outbound_processor):
         """
         Insert a AddDivergenceRateProcessor to the list of outbound processors.

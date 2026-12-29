@@ -9,6 +9,9 @@ from plato.config import Config
 class HeteroFLLifecycleStrategy(DefaultLifecycleStrategy):
     """Lifecycle strategy that adapts the client model to the requested width."""
 
+    # A process only has the architecture of the client that it trained last.
+    answers_early = False
+
     _STATE_KEY = "heterofl"
 
     @staticmethod

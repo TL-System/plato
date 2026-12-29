@@ -10,6 +10,22 @@ from plato.config import Config
 from plato.utils.checkpoint_paths import checkpoint_name, checkpoint_path
 
 
+def simulated_training_time(client_id: int, epochs: int) -> float | None:
+    """Return when a client finishes an epoch by `clients.sleep_simulation`.
+
+    The reports and the saved epochs of a client both use this clock. It is None
+    without the simulation. Then both use the measured time since `train` began.
+    """
+    clients = Config().clients
+    if not getattr(clients, "sleep_simulation", False):
+        return None
+    sleep_times = Config.client_sleep_times
+    if sleep_times is None:
+        sleep_times = Config.simulate_client_speed()
+    delay = float(sleep_times[max(client_id - 1, 0)])
+    return (clients.avg_training_time + delay) * epochs
+
+
 class Trainer(ABC):
     """Base class for all the trainers."""
 

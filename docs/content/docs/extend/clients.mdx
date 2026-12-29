@@ -32,9 +32,14 @@ class ClippedUpdate(DefaultTrainingStrategy):
     def __init__(self, max_norm=1.0):
         self.max_norm = max_norm
 
-    async def train(self, context):
-        received = context.algorithm.extract_weights()
-        report, weights = await super().train(context)
+    def load_payload(self, context, server_payload):
+        super().load_payload(context, server_payload)
+        # One process plays several clients.
+        context.state["received", context.client_id] = server_payload
+
+    def payload(self, context, model, report):
+        received = context.state["received", context.client_id]
+        weights = super().payload(context, model, report)
         (change,) = context.algorithm.compute_weight_deltas(received, [weights])
 
         norm = torch.sqrt(sum(delta.square().sum() for delta in change.values())).item()
@@ -42,7 +47,7 @@ class ClippedUpdate(DefaultTrainingStrategy):
         change = {name: delta * scale for name, delta in change.items()}
 
         report.update_norm = norm
-        return report, change
+        return change
 
 
 class Server(fedavg.Server):
@@ -81,8 +86,8 @@ length 1. In our run on a CPU, its accuracy was 83.6% after five rounds.
 
 Three parts work together:
 
-- `ClippedUpdate` extends the default training strategy. `super().train(context)` trains the model and returns the
-  report and the weights. What this method returns is sent.
+- `ClippedUpdate` extends the default training strategy. After the training, the client calls `payload` with
+  the trained model. `super().payload(...)` returns the weights. What this method returns is sent.
 - Each attribute that you add to `report` arrives at the server as `update.report.<name>`.
 - `FedAvgDeltaPayloadStrategy` tells the server that it receives changes. The default
   strategy expects weights.
@@ -104,7 +109,7 @@ to `None`, `simple.Client` creates a new instance of the default class.
 | --- | --- | --- |
 | `lifecycle_strategy` | read the server's message, load the data, create the trainer | `DefaultLifecycleStrategy` |
 | `payload_strategy` | receive the payload and lead through the steps below | `DefaultPayloadStrategy` |
-| `training_strategy` | load the model, train it, return report and payload | `DefaultTrainingStrategy` |
+| `training_strategy` | load the model, train it, decide what is sent | `DefaultTrainingStrategy` |
 | `reporting_strategy` | complete the report | `DefaultReportingStrategy` |
 | `communication_strategy` | send report and payload | `DefaultCommunicationStrategy` |
 
@@ -120,11 +125,35 @@ flowchart TD
   C --> D["inbound processors"]
   D --> E["training: load_payload"]
   E --> F["training: train"]
-  F --> G["reporting: build_report"]
+  F --> P["training: payload"]
+  P --> G["reporting: build_report"]
   G --> H["payload: outbound_ready"]
   H --> I["outbound processors"]
   I --> J["communication: send_report_and_payload"]
 ```
+
+## Answer before the training ends
+
+With [`server.request_update`](/configuration/server#request_update), the server can ask a slow client for
+the model of an earlier epoch. The client answers with the last steps of the diagram: `payload` gets the model
+of that epoch, then come `outbound_ready`, the callbacks, the processors and the upload. The `context` that
+these steps get has the number and the round of the client that answers. Its trainer may have trained another
+client since then. Keep what `payload` needs in `context.state`, as the program above does.
+
+Some methods need the end of the training, for example to report how many steps it took. They refuse
+`server.request_update = true` at the start. Plato assumes this for each strategy with a `train` or
+`build_report` of its own. If yours is also right for an earlier epoch, say so:
+
+```py
+class ReportBattery(DefaultReportingStrategy):
+    answers_early = True
+
+    def build_report(self, context, report):
+        report.battery = read_battery()
+        return super().build_report(context, report)
+```
+
+Set `answers_early = False` on any other strategy or client callback that needs the end of the training.
 
 ## Receive a value from the server
 
@@ -292,6 +321,14 @@ and then set `context.sampler`, if `context.datasource` is there.
 
 </Method>
 
+<Method name="configure_processors(context)">
+
+Sets `context.outbound_processor` and `context.inbound_processor` for `context.client_id`. `configure` calls it,
+and so does an [answer before the end of the training](#answer-before-the-training-ends). To choose processors in
+code, override this method.
+
+</Method>
+
 <Method name="allocate_data(context)">
 
 Sets `context.trainset` and `context.testset`.
@@ -309,7 +346,15 @@ Loads the payload into the model. The default calls `context.algorithm.load_weig
 <Method name="async train(context)">
 
 Trains and returns the pair of report and payload. The default calls `context.trainer.train`, tests the
-model if [`clients.do_test`](/configuration/clients#do_test) is set, and extracts the weights.
+model if [`clients.do_test`](/configuration/clients#do_test) is set, and calls `payload`.
+
+</Method>
+
+<Method name="payload(context, model, report)">
+
+Returns what is sent for `model`: the trained one, or one of an earlier epoch if the
+[server asks for it](#answer-before-the-training-ends). You can add values to `report`. The default returns
+the weights of the model.
 
 </Method>
 
@@ -321,10 +366,11 @@ Returns the complete report. Call `super().build_report(context, report)`: it al
 
 </Method>
 
-<Method name="async obtain_model_at_time(context, client_id, requested_time)">
+<Method name="early_report(context, requested_time)">
 
-Returns report and payload for a moment during the last training. It is called when the server asks
-for them, with [`server.request_update`](/configuration/server#request_update).
+Returns a new report for an [answer before the end of the training](#answer-before-the-training-ends). The
+default copies the last report of `context.client_id`. The training time is at most `requested_time`, the
+accuracy is `nan`, and the final loss is left out.
 
 </Method>
 
@@ -339,7 +385,13 @@ Called before the inbound processors. Returns nothing.
 <Method name="outbound_ready(context, report, outbound_payload)">
 
 Called before the outbound processors. What it returns is ignored. You can change the dictionary
-`outbound_payload` in place; to send another object, use the training strategy.
+`outbound_payload` in place; to send another object, use `payload` of the training strategy.
+
+</Method>
+
+<Method name="async send(context, report, payload, communication)">
+
+Leads through the steps from `outbound_ready` to the upload. Every answer takes them.
 
 </Method>
 

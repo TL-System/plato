@@ -238,20 +238,6 @@ class DittoUpdateStrategy(ModelUpdateStrategy):
         # Move personalized model back to CPU
         personalized_model.to(torch.device("cpu"))
 
-    def get_update_payload(self, context: TrainingContext) -> dict[str, Any]:
-        """
-        Return empty payload (Ditto only sends global model weights).
-
-        The personalized model is kept locally and never sent to server.
-
-        Args:
-            context: Training context
-
-        Returns:
-            Empty dictionary
-        """
-        return {}
-
     def teardown(self, context: TrainingContext) -> None:
         """
         Cleanup resources.

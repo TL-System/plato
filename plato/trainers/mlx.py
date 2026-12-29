@@ -857,6 +857,11 @@ class ComposableMLXTrainer(base.Trainer):
         data_loader_strategy: MLXDataLoaderStrategy | None = None,
         testing_strategy: MLXTestingStrategy | None = None,
     ):
+        if getattr(Config().server, "request_update", False):
+            raise ValueError(
+                "MLX trainers do not keep the models of earlier epochs. "
+                "Leave out server.request_update = true."
+            )
         _ensure_mlx_available()
 
         super().__init__()
@@ -1248,16 +1253,6 @@ class ComposableMLXTrainer(base.Trainer):
             ):
                 self.simulate_sleep_time()
 
-            if (
-                hasattr(Config().server, "request_update")
-                and Config().server.request_update
-            ):
-                epoch_time = time.perf_counter() - tic
-                filename = (
-                    f"{self.client_id}_{self.current_epoch}_{epoch_time}.safetensors"
-                )
-                self.save_model(filename)
-
             self.run_history.update_metric("train_loss", self._loss_tracker.average)
 
             self.callback_handler.call_event("on_train_epoch_end", self, config)
@@ -1317,11 +1312,6 @@ class ComposableMLXTrainer(base.Trainer):
                 os.remove(model_file)
             if os.path.exists(history_file):
                 os.remove(history_file)
-
-    def obtain_model_at_time(self, client_id, requested_time):
-        raise NotImplementedError(
-            "Wall-clock model retrieval is not yet implemented for MLX."
-        )
 
     def train(self, trainset, sampler, **kwargs) -> float:
         config = Config().trainer._asdict()

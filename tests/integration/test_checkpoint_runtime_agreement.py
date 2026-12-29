@@ -356,10 +356,7 @@ def test_simulated_client_writer_and_server_reader_do_not_alias_names(tmp_path):
             Config().trainer.model_name = name
             payload = {"weight": torch.tensor([number])}
             context = ClientContext()
-            # Preserve B's urgent report identity even when the physical worker
-            # has already been reassigned to another logical client.
-            context.client_id = 2
-            context.state["outbound_client_id"] = 1
+            context.client_id = 1
             asyncio.run(DefaultCommunicationStrategy().send_payload(context, payload))
             root = Path(Config.params["checkpoint_path"])
             paths.append(root / checkpoint_name(name, "client", 1, suffix=".pkl"))
@@ -386,13 +383,14 @@ def _personalized_round(algorithm, round_id):
     trainer.train(torch.utils.data.TensorDataset(torch.ones(1)), [])
 
 
-def _personalized_upload(algorithm):
+def _personalized_upload(algorithm, early=False):
     context = ClientContext()
     context.client_id = algorithm.client_id
     context.owner = SimpleNamespace(outbound_ready=lambda *_: None)
     context.algorithm = algorithm
     payload = algorithm.extract_weights()
-    FedAvgPersonalizedPayloadStrategy().outbound_ready(context, None, payload)
+    report = SimpleNamespace(update_response=early)
+    FedAvgPersonalizedPayloadStrategy().outbound_ready(context, report, payload)
     return payload
 
 
@@ -514,6 +512,7 @@ def test_actual_personalized_outbound_hook_to_local_layer_reader(
         trainer.model.bias.data.fill_(4)
         with pytest.raises(RuntimeError, match="No accepted"):
             _personalized_upload(algorithm)
+        _personalized_upload(algorithm, early=True)
         _personalized_round(algorithm, 1)
         _personalized_upload(algorithm)
         root = Path(Config.params["model_path"])

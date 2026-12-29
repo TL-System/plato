@@ -132,6 +132,9 @@ class StaticTrainingStrategy(TrainingStrategy):
         context.state["last_payload"] = payload
         return report, payload
 
+    def payload(self, context: ClientContext, model, report):
+        return context.state["last_payload"]
+
 
 class IdentityLifecycleStrategy(LifecycleStrategy):
     """
@@ -184,12 +187,8 @@ class InMemoryReportingStrategy(ReportingStrategy):
         customiser = getattr(context, "report_customizer", None)
         return customiser(report) if callable(customiser) else report
 
-    async def obtain_model_at_time(
-        self, context: ClientContext, client_id: int, requested_time: float
-    ):
-        payload = context.state.get("last_payload")
-        report = context.state.get("last_report")
-        return report, payload
+    def early_report(self, context: ClientContext, requested_time: float):
+        return context.state.get("last_report")
 
 
 class NoOpCommunicationStrategy(CommunicationStrategy):
@@ -305,7 +304,6 @@ class RecordingPayloadStrategy(PayloadStrategy):
         owner = context.owner or context
         callbacks = context.callback_handler
         inbound_processor = context.inbound_processor
-        outbound_processor = context.outbound_processor
 
         self.inbound_received(context)
 
@@ -328,13 +326,7 @@ class RecordingPayloadStrategy(PayloadStrategy):
         report = reporting.build_report(context, report)
         context.state["last_report"] = report
 
-        self.outbound_ready(context, report, outbound_payload)
-
-        if outbound_processor is not None:
-            outbound_payload = outbound_processor.process(outbound_payload)
-
-        await communication.send_report_and_payload(context, report, outbound_payload)
-        context.state["last_payload"] = outbound_payload
+        await self.send(context, report, outbound_payload, communication)
 
         self.events.append("handle_done")
         context.state.setdefault("event_log", []).append("handle_done")

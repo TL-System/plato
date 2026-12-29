@@ -195,8 +195,7 @@ def test_s3_upload_belongs_to_the_assigned_round_even_at_an_edge(temp_config, se
         strategy = DefaultCommunicationStrategy()
         await strategy.send_payload(client, {"w": 10})
         key = client.sio.emit.await_args.args[1]["s3_key"]
-        # The same worker can send a second payload for its previous assignment.
-        client.client_id = client.current_round = 2
+        # The same worker can send a second payload for this assignment.
         report = SimpleNamespace(client_id=1)
         await strategy.send_report_and_payload(client, report, {"w": 20})
         second_key = client.sio.emit.await_args.args[1]["s3_key"]

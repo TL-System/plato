@@ -96,8 +96,8 @@ reporting failures retain the completed aggregation. This guarantee covers
 model/control state; external callback side effects are not rolled back.
 
 Client controls are owned by `SCAFFOLDUpdateStrategy` and saved as
-`private/<session ID>/scaffold/<model>_<client_id>_controls.pkl` inside
-`Config().params["model_path"]`, or the strategy's explicit `save_path`.
+`private/<session ID>/scaffold/<model>_<client_id>_state/<round>.safetensors`
+inside `Config().params["model_path"]`, or the strategy's explicit `save_path`.
 Changing a trainer's logical client ID clears its previous client's state and
 loads only the assigned client's controls. Construction-time client 0 state is
 never a substitute for another client.

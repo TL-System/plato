@@ -5,6 +5,7 @@ Default client strategies, used by `plato.clients.simple.Client`.
 from __future__ import annotations
 
 import asyncio
+import copy
 import logging
 import math
 import pickle
@@ -35,6 +36,7 @@ from plato.processors import registry as processor_registry
 from plato.samplers import registry as samplers_registry
 from plato.samplers.sampler_utils import count_samples
 from plato.trainers import registry as trainers_registry
+from plato.trainers.base import simulated_training_time
 from plato.utils import fonts
 from plato.utils.checkpoint_paths import checkpoint_name, checkpoint_path
 
@@ -105,14 +107,7 @@ class DefaultLifecycleStrategy(LifecycleStrategy):
         if context.algorithm is not None:
             context.algorithm.set_client_id(context.client_id)
 
-        processor_kwargs = getattr(context, "processor_kwargs", None)
-        processors = processor_registry.get(
-            "Client",
-            processor_kwargs=processor_kwargs,
-            client_id=context.client_id,
-            trainer=context.trainer,
-        )
-        context.outbound_processor, context.inbound_processor = processors
+        self.configure_processors(context)
 
         if context.datasource is None:
             return
@@ -127,6 +122,15 @@ class DefaultLifecycleStrategy(LifecycleStrategy):
             context.testset_sampler = samplers_registry.get(
                 context.datasource, context.client_id, testing=True
             )
+
+    def configure_processors(self, context: ClientContext) -> None:
+        """Create the processors that the configuration names."""
+        context.outbound_processor, context.inbound_processor = processor_registry.get(
+            "Client",
+            processor_kwargs=context.processor_kwargs,
+            client_id=context.client_id,
+            trainer=context.trainer,
+        )
 
     def allocate_data(self, context: ClientContext) -> None:
         """Allocate train and optional test data to the client."""
@@ -276,7 +280,6 @@ class DefaultPayloadStrategy(PayloadStrategy):
         callbacks = context.callback_handler
         owner = context.owner or context
         inbound_processor = context.inbound_processor
-        outbound_processor = context.outbound_processor
 
         self.inbound_received(context)
 
@@ -303,33 +306,13 @@ class DefaultPayloadStrategy(PayloadStrategy):
             callbacks.call_event("on_inbound_processed", owner, processed_inbound)
 
         report = reporting.build_report(context, report)
-
-        self.outbound_ready(context, report, outbound_payload)
-
-        if callbacks is not None:
-            callbacks.call_event("on_outbound_ready", owner, report, outbound_processor)
-
-        tic = time.perf_counter()
-        if outbound_processor is not None:
-            processed_outbound = outbound_processor.process(outbound_payload)
-        else:
-            processed_outbound = outbound_payload
-
-        context.processing_time += time.perf_counter() - tic
-
-        try:
-            setattr(report, "processing_time", context.processing_time)
-        except AttributeError:
-            LOGGER.debug(
-                "Unable to attach processing_time attribute to report %s.",
-                report,
-            )
-
-        await communication.send_report_and_payload(context, report, processed_outbound)
+        await self.send(context, report, outbound_payload, communication)
 
 
 class DefaultTrainingStrategy(TrainingStrategy):
     """Train the received model on the data of the client."""
+
+    answers_early = True
 
     def load_payload(self, context: ClientContext, server_payload: Any) -> None:
         if context.algorithm is None:
@@ -350,8 +333,6 @@ class DefaultTrainingStrategy(TrainingStrategy):
         training_time = await asyncio.to_thread(
             context.trainer.train, context.trainset, context.sampler
         )
-
-        weights = context.algorithm.extract_weights()
 
         should_test = hasattr(Config().clients, "do_test") and Config().clients.do_test
         interval = getattr(Config().clients, "test_interval", None)
@@ -378,19 +359,12 @@ class DefaultTrainingStrategy(TrainingStrategy):
             else:
                 LOGGER.info("[%s] Test accuracy: %.2f%%", context, 100 * accuracy)
 
-        if (
-            hasattr(Config().clients, "sleep_simulation")
-            and Config().clients.sleep_simulation
-        ):
-            sleep_times = Config().client_sleep_times
-            if sleep_times is None:
-                sleep_times = Config.simulate_client_speed()
-            index = max(context.client_id - 1, 0)
-            sleep_seconds = float(sleep_times[index])
-            avg_training_time = Config().clients.avg_training_time
-            training_time = (
-                avg_training_time + sleep_seconds
-            ) * Config().trainer.epochs
+        # A run with trainer.local_steps_per_round has no trainer.epochs.
+        simulated_time = simulated_training_time(
+            context.client_id, getattr(Config().trainer, "epochs", 1)
+        )
+        if simulated_time is not None:
+            training_time = simulated_time
 
         report = SimpleNamespace(
             client_id=context.client_id,
@@ -402,7 +376,6 @@ class DefaultTrainingStrategy(TrainingStrategy):
             ),
             accuracy=accuracy,
             training_time=training_time,
-            comm_time=time.time(),
             update_response=False,
         )
         if getattr(context.trainer, "report_train_loss", True):
@@ -413,11 +386,19 @@ class DefaultTrainingStrategy(TrainingStrategy):
             except (AttributeError, KeyError, IndexError, ValueError):
                 report.train_loss = None
 
-        return report, weights
+        payload = self.payload(context, context.trainer.model, report)
+        report.comm_time = time.time()
+        return report, payload
+
+    def payload(self, context: ClientContext, model: Any, report: Any) -> Any:
+        """Send the weights of the model."""
+        return context.algorithm.extract_weights(model)
 
 
 class DefaultReportingStrategy(ReportingStrategy):
-    """Build reports and answer requests for a model at a given time."""
+    """Build reports and keep the last one of each client for early answers."""
+
+    answers_early = True
 
     def build_report(self, context: ClientContext, report: Any) -> Any:
         customizer = context.report_customizer
@@ -430,24 +411,14 @@ class DefaultReportingStrategy(ReportingStrategy):
         context.state.setdefault("reports", {})[context.client_id] = final_report
         return final_report
 
-    async def obtain_model_at_time(
-        self, context: ClientContext, client_id: int, requested_time: float
-    ) -> tuple[Any, Any]:
-        if context.trainer is None or context.algorithm is None:
-            raise RuntimeError("Trainer and algorithm are required.")
-
-        model = context.trainer.obtain_model_at_time(client_id, requested_time)
-        weights = context.algorithm.extract_weights(model)
-
-        report = context.state.get("reports", {}).get(client_id)
-        if report is None:
-            raise RuntimeError(f"Client {client_id} has no report to update.")
-
-        report.comm_time = time.time()
-        report.client_id = client_id
+    def early_report(self, context: ClientContext, requested_time: float) -> Any:
+        """Copy the report and leave out what only the whole training can tell."""
+        report = copy.deepcopy(context.state["reports"][context.client_id])
+        report.training_time = min(report.training_time, requested_time)
+        report.accuracy = math.nan
+        report.train_loss = None
         report.update_response = True
-
-        return report, weights
+        return report
 
 
 class DefaultCommunicationStrategy(CommunicationStrategy):
@@ -456,18 +427,6 @@ class DefaultCommunicationStrategy(CommunicationStrategy):
     def __init__(self, chunk_size: int = 1024**2) -> None:
         self.chunk_size = chunk_size
 
-    async def send_report_and_payload(
-        self, context: ClientContext, report: Any, payload: Any
-    ) -> None:
-        # Urgent responses can refer to an earlier logical client on this worker.
-        context.state["outbound_client_id"] = getattr(
-            report, "client_id", context.client_id
-        )
-        try:
-            await super().send_report_and_payload(context, report, payload)
-        finally:
-            context.state.pop("outbound_client_id", None)
-
     async def send_report(self, context: ClientContext, report: Any) -> None:
         if context.sio is None:
             raise RuntimeError("Socket client not initialised.")
@@ -475,13 +434,13 @@ class DefaultCommunicationStrategy(CommunicationStrategy):
         await context.sio.emit(
             "client_report",
             {
-                "id": context.state.get("outbound_client_id", context.client_id),
+                "id": context.client_id,
                 "report": pickle.dumps(report),
             },
         )
 
     async def send_payload(self, context: ClientContext, payload: Any) -> None:
-        client_id = context.state.get("outbound_client_id", context.client_id)
+        client_id = context.client_id
         if context.comm_simulation:
             model_name = (
                 Config().trainer.model_name
@@ -512,13 +471,9 @@ class DefaultCommunicationStrategy(CommunicationStrategy):
         metadata: dict[str, Any] = {"id": client_id}
 
         if context.s3_client is not None:
-            # A reused worker may send another payload for an earlier assignment.
-            rounds = context.state.setdefault("s3_rounds", {})
-            if client_id == context.client_id:
-                rounds[client_id] = context.current_round
             server_id = getattr(context.owner, "edge_server_id", None) or 0
             s3_key = (
-                f"client_payload_{client_id}_{server_id}_{rounds[client_id]}_"
+                f"client_payload_{client_id}_{server_id}_{context.current_round}_"
                 f"{uuid.uuid4().hex}"
             )
             context.s3_client.send_to_s3(s3_key, payload)
@@ -552,7 +507,4 @@ class DefaultCommunicationStrategy(CommunicationStrategy):
             chunk = data[start : start + self.chunk_size]
             await context.sio.emit("chunk", {"data": chunk})
 
-        await context.sio.emit(
-            "client_payload",
-            {"id": context.state.get("outbound_client_id", context.client_id)},
-        )
+        await context.sio.emit("client_payload", {"id": context.client_id})

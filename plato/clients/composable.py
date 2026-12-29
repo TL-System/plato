@@ -8,10 +8,12 @@ and communication strategies of one client.
 from __future__ import annotations
 
 import asyncio
+import copy
 import logging
 import os
 import pickle
 import sys
+import time
 from collections.abc import Iterable, Sequence
 from typing import Any
 
@@ -211,9 +213,28 @@ class ComposableClient:
         self._disconnect_reason: str | None = None
 
         self._sync_context_from_owner()
+        self.check_early_answers()
 
         for strategy in self._strategies:
             strategy.setup(self.context)
+
+    def check_early_answers(self) -> None:
+        """Stop at the start if this method cannot answer from an earlier model."""
+        if not getattr(Config().server, "request_update", False):
+            return
+        parts = (*self._strategies, *(self.context.callback_handler or ()))
+        names = [
+            type(part).__name__
+            for part in parts
+            if not getattr(part, "answers_early", True)
+        ]
+        if getattr(Config().algorithm, "cross_silo", False):
+            names.append("Cross-silo training")
+        if names:
+            raise ValueError(
+                f"{', '.join(names)} cannot answer from an earlier model of the "
+                "training. Leave out server.request_update = true."
+            )
 
     def _sync_context_from_owner(self, attrs: Iterable[str] | None = None) -> None:
         """Copy selected attributes from the owner to the shared context."""
@@ -438,6 +459,8 @@ class ComposableClient:
         self._sync_context_from_owner()
         # An urgent request must never find a model from an earlier training.
         self.owner._clear_checkpoint_files()
+        rounds = self.context.state.setdefault("rounds", {})
+        rounds[self.context.client_id] = self.context.current_round
         await self.payload_strategy.handle_server_payload(
             self.context,
             server_payload,
@@ -465,28 +488,26 @@ class ComposableClient:
             requested_time,
         )
 
-        report, payload = await self.reporting_strategy.obtain_model_at_time(
-            self.context, client_id, requested_time
+        current_round = self.context.state.get("rounds", {}).get(client_id)
+        if current_round is None:
+            raise RuntimeError(f"Client {client_id} has not trained in this process.")
+
+        # This process may play another client by now. It stays that client: only a copy
+        # of the client and its context answers for the requested one.
+        context = copy.copy(self.context)
+        context.owner = owner = copy.copy(self.owner)
+        owner._context = context
+        for part in (context, owner):
+            part.client_id = client_id
+            part.current_round = current_round
+        self.lifecycle_strategy.configure_processors(context)
+        owner.outbound_processor = context.outbound_processor
+        context.processing_time = 0.0
+
+        report = self.reporting_strategy.early_report(context, requested_time)
+        model = context.trainer.obtain_model_at_time(client_id, requested_time)
+        payload = self.training_strategy.payload(context, model, report)
+        report.comm_time = time.time()
+        await self.payload_strategy.send(
+            context, report, payload, self.communication_strategy
         )
-
-        callbacks = self.context.callback_handler
-        outbound_processor = self.context.outbound_processor
-
-        if callbacks is not None:
-            callbacks.call_event(
-                "on_outbound_ready", self.owner, report, outbound_processor
-            )
-
-        self.payload_strategy.outbound_ready(self.context, report, payload)
-
-        if outbound_processor is not None:
-            processed_payload = outbound_processor.process(payload)
-        else:
-            processed_payload = payload
-
-        await self.communication_strategy.send_report_and_payload(
-            self.context, report, processed_payload
-        )
-
-        self.context.latest_report = report
-        self._sync_owner_from_context(("latest_report",))

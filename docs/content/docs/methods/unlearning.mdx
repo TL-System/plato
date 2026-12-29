@@ -80,6 +80,10 @@ The example turns it on.
 Runs a membership inference attack: it tries to tell from the model whether a sample was in the
 training data. The example turns it on. The attack also needs `data.random_seed`.
 
+With `true`, each client adds two lists to its report: `indices` with the numbers of the samples it
+trained on, and `deleted_indices` with the numbers of the samples it deleted. The server needs both for the
+attack. With `false`, no sample numbers leave a client.
+
 </Setting>
 
 <Setting name="data.num_classes" type="integer" default="none">
