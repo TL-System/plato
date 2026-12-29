@@ -1,0 +1,85 @@
+[clients]
+
+# Type
+type = "simple"
+
+# The total number of clients
+total_clients = 20
+
+# The number of clients selected in each round
+per_round = 10
+
+# Should the clients compute test accuracy locally?
+do_test = false
+
+[server]
+address = "127.0.0.1"
+port = 8000
+
+# The random seed for the first model and for selecting clients
+random_seed = 1
+
+[data]
+
+# Loaded by hgb_datasource.py
+datasource = "HAR"
+
+# The modalities of each client: "all", "random" or a number
+modalities_per_client = "all"
+
+# Number of samples in each partition
+partition_size = 360
+
+# The part of these samples that a client keeps for validation
+validation_share = 0.2
+
+# IID or non-IID?
+sampler = "noniid"
+
+# The concentration parameter for the Dirichlet distribution
+concentration = 0.5
+
+# The random seed for sampling data and choosing modalities
+random_seed = 1
+
+[trainer]
+
+# The type of the trainer
+type = "basic"
+
+# The maximum number of training rounds
+rounds = 120
+
+# The name of the model in the saved files
+model_name = "hgb"
+
+# Number of epochs for local training in each communication round
+epochs = 5
+batch_size = 24
+optimizer = "SGD"
+
+[algorithm]
+
+# Aggregation algorithm
+type = "fedavg"
+
+# Compute new weights for the losses of the modalities and of the fusion?
+blend_modalities = true
+
+# Compute the weights of the clients from their losses?
+blend_clients = true
+
+# The part of the training and validation data on which a client measures its losses
+measured_share = 0.4
+
+[parameters]
+
+[parameters.optimizer]
+lr = 0.03
+momentum = 0.9
+weight_decay = 0.001
+
+[results]
+
+# Write the following parameter(s) into a CSV
+types = "round, accuracy, elapsed_time, comm_time, round_time"

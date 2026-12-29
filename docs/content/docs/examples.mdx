@@ -75,6 +75,14 @@ In these methods, the server does not wait for all clients. [Asynchronous traini
 | [FedBuff](/methods/asynchronous#fedbuff) | Aggregates when a buffer of updates is full.<br />CIFAR-10, ResNet-18.<br />`uv run examples/async/fedbuff/fedbuff.py -c examples/async/fedbuff/fedbuff_cifar10.toml` |
 | [Port](/methods/asynchronous#port) | Gives less weight to stale updates and to those that point elsewhere.<br />CIFAR-10, ResNet-18.<br />`uv run examples/async/port/port.py -c examples/async/port/port_cifar10.toml` |
 
+## Several kinds of input
+
+This method trains one model on data from different sensors. [Multi-modal learning](/methods/multi-modal) describes it.
+
+| Method | What it changes, its data and model, and the command |
+| --- | --- |
+| [Hierarchical Gradient Blending](/methods/multi-modal#hierarchical-gradient-blending) | Weighs each kind of input and each client by how well it generalizes.<br />Human Activity Recognition, small network.<br />`uv run examples/multimodal/hgb/hgb.py -c examples/multimodal/hgb/hgb_HAR.toml` |
+
 ## Personalized learning
 
 These methods give each client a model of its own. [Personalized learning](/methods/personalized) describes them. It also describes [pFedGraph](/methods/personalized#pfedgraph), for which you edit a config yourself.
