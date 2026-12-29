@@ -33,7 +33,7 @@ SETTINGS = {
         quantization_level random_seed reliability_credit_initial request_update
         robustness s3_bucket s3_endpoint_url secret_key secure_aggregation_type
         similarity_weight simulate_wall_time speed_penalty_factor
-        staleness_bound staleness_factor staleness_history_window
+        staleness_bound staleness_factor
         staleness_weight staleness_weighting_function step_window synchronous
         threshold_factor type uplink_bandwidth use_https window_size
     """.split(),
