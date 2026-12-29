@@ -858,6 +858,24 @@ class Trainer(ComposableTrainer):
         metadata = json.loads(Path(checkpoint_sidecar(root, path, ".hf")).read_text())
         if metadata["artifacts"] != artifact_identity():
             raise ValueError("Adapter checkpoint model/tokenizer identity mismatch.")
+        # The tensors do not show another scaling or the choice of the modules.
+        for name in (
+            "r",
+            "lora_alpha",
+            "use_rslora",
+            "rank_pattern",
+            "alpha_pattern",
+            "target_modules",
+        ):
+            saved = metadata["adapter_config"].get(name)
+            value = getattr(model.active_peft_config, name, None)
+            if name == "target_modules" and not isinstance(value, str):
+                saved, value = sorted(saved or ()), sorted(value or ())
+            if saved != value:
+                raise ValueError(
+                    f"The adapter checkpoint has {name} = {saved!r}, and "
+                    f"[parameters.lora] gives {value!r}. Use the saved setting."
+                )
         with open(path, "rb") as checkpoint:
             state = deserialize_tree(checkpoint.read())
         expected = get_peft_model_state_dict(
