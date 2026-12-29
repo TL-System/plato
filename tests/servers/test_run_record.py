@@ -1,6 +1,7 @@
 """One record per model and run decides where `--resume` continues."""
 
 import asyncio
+import csv
 import random
 from pathlib import Path
 
@@ -174,6 +175,26 @@ def test_interrupted_export_is_repeated_without_training_or_callbacks(
     assert not exported.exists()  # The second start has nothing left to do.
     assert runs.started == started
 
+
+
+def test_a_reused_process_id_keeps_the_earlier_results(runs):
+    options = {
+        "config": {
+            "clients": {"do_test": True},
+            "results": {"record_clients_accuracy": True},
+        }
+    }
+    for number in (1, 2, 3):
+        server = runs.start(**options, resume=number == 3)
+        results = Path(Config.params["result_path"])
+        server.callback_handler.call_event("on_clients_processed", server)
+        runs.finish_round(server)
+        runs.close()
+        files = sorted(results.glob("*.csv"))
+        assert len(files) == 2 * number
+        for path in files:
+            rows = list(csv.reader(path.open()))
+            assert len(rows) == (1 if path.stem.endswith("accuracy") else 2)
 
 
 def test_interruption_before_the_record_resumes_the_round_before(runs, monkeypatch):

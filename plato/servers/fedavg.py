@@ -17,7 +17,7 @@ from plato.servers import base, evaluation_logging
 from plato.servers.strategies.aggregation import FedAvgAggregationStrategy
 from plato.servers.strategies.aggregation.fedavg import validate_aggregation_inputs
 from plato.trainers import registry as trainers_registry
-from plato.utils import csv_processor, fonts
+from plato.utils import fonts
 
 
 class Server(base.Server):
@@ -126,24 +126,6 @@ class Server(base.Server):
             self.testset = datasource.get_test_set()
             if hasattr(Config().data, "testset_size"):
                 self.testset_sampler = all_inclusive.Sampler(datasource, testing=True)
-
-        # Initialize the test accuracy csv file if clients compute locally
-        if (
-            hasattr(Config().clients, "do_test")
-            and Config().clients.do_test
-            and (
-                hasattr(Config(), "results")
-                and hasattr(Config().results, "record_clients_accuracy")
-                and Config().results.record_clients_accuracy
-            )
-        ):
-            accuracy_csv_file = (
-                f"{Config().params['result_path']}/{os.getpid()}_accuracy.csv"
-            )
-            accuracy_headers = ["round", "client_id", "accuracy"]
-            csv_processor.initialize_csv(
-                accuracy_csv_file, accuracy_headers, Config().params["result_path"]
-            )
 
     def init_trainer(self) -> None:
         """Setting up the global model, trainer, and algorithm."""
