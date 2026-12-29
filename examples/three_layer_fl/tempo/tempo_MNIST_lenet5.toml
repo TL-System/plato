@@ -1,6 +1,3 @@
-[general]
-base_path = "./test"
-
 [clients]
 type = "simple"
 
@@ -25,9 +22,6 @@ do_test = true
 datasource = "Torchvision"
 dataset_name = "MNIST"
 download = true
-
-# Where the dataset is located
-data_path = "../../../data"
 
 # Number of samples in each partition
 partition_size = 100

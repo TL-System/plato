@@ -3688,14 +3688,12 @@ version = "0.1.0"
 source = { virtual = "examples/client_selection/polaris" }
 dependencies = [
     { name = "cvxopt" },
-    { name = "mosek" },
     { name = "plato-learn" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "cvxopt", specifier = ">=1.3.3" },
-    { name = "mosek", specifier = ">=11.2.12" },
     { name = "plato-learn", editable = "." },
 ]
 
