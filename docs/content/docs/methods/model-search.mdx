@@ -1,0 +1,290 @@
+---
+title: "Model search"
+description: "Give each client a part of the model that fits its hardware."
+---
+
+Some clients cannot train or store a large model. With the methods on this page, each client
+trains a smaller part of one global model, and the server puts the parts together. After this
+page, you can run each method and set the size and the cost that a client can afford.
+
+| Method | Idea | When to use it |
+| --- | --- | --- |
+| [HeteroFL](#heterofl) | Five fixed widths, always the first channels | You want the baseline for the other methods |
+| [FedRolex](#fedrolex) | The chosen channels move on in every round | All parts of the global model should be trained |
+| [AnyCostFL](#anycostfl) | The most important channels first | Small clients should train what matters most |
+| [SysHeteroFL](#sysheterofl) | Search for depth and width of a ResNet | Clients differ in both memory and speed |
+
+All four examples train on CIFAR-10. HeteroFL, FedRolex and AnyCostFL work with
+`trainer.model_name = "resnet18"` only. SysHeteroFL always uses its own family of ResNets,
+whatever `trainer.model_name` says.
+
+## Set what a client can afford [#budget]
+
+All four methods read these settings. In every round, the server draws a new budget for each
+client that it selects, at random between the minimum and the maximum. A client can therefore
+get a small model in one round and a large one in the next.
+
+<Setting name="parameters.limitation" type="table">
+
+<Setting name="activated" type="true or false" default="false">
+
+With `true`, the budget decides what a client trains. With `false`, HeteroFL, FedRolex and AnyCostFL ignore the budget. They give each client a random
+width: all channels, or 1/2, 1/4, 1/8 or 1/16 of them. The HeteroFL example uses `false`.
+SysHeteroFL needs `true`.
+
+</Setting>
+
+<Setting name="min_size" type="number, MiB" default="none">
+
+The smallest budget for the size of the model. The full ResNet-18 has 43 MiB, and one with half of
+the channels has 11 MiB. This setting and the next three are required with `activated = true`.
+
+</Setting>
+
+<Setting name="max_size" type="number, MiB" default="none">
+
+The largest budget for the size of the model.
+
+</Setting>
+
+<Setting name="min_flops" type="number" default="none">
+
+The smallest budget for the cost of one 32×32 image, in units of 1,048,576 multiply-accumulate
+operations. The full ResNet-18 needs 531, and one with half of the channels needs 134.
+
+</Setting>
+
+<Setting name="max_flops" type="number" default="none">
+
+The largest budget for the cost of one image, in the same unit.
+
+</Setting>
+
+</Setting>
+
+## HeteroFL
+
+HeteroFL has five widths, from all channels of the ResNet down to 1/16 of them. A client with
+width 1/4 trains the first quarter of the channels in every layer. The server averages each weight
+over the clients that trained it. Use it as the baseline when clients can train models of different
+sizes.
+
+<MethodInfo
+  code="examples/model_search/heterofl"
+  paper="E. Diao, J. Ding, V. Tarokh. HeteroFL: Computation and Communication Efficient Federated Learning for Heterogeneous Clients. ICLR 2021"
+  link="https://openreview.net/forum?id=TNkPBBYFkXg"
+  settings="trainer.model_name, server.do_test"
+>
+
+```bash
+uv run --package heterofl examples/model_search/heterofl/heterofl.py -c examples/model_search/heterofl/heterofl_resnet18_dynamic.toml
+```
+
+</MethodInfo>
+
+The example trains for 400 rounds with 10 of 100 clients in each round. With
+`parameters.limitation.activated = true`, a client gets the largest of the five widths that fits
+its budget. If none fits, it gets the smallest.
+
+<Setting name="parameters.model" type="table">
+
+The arguments of the global model.
+
+<Setting name="model_rate" type="number from 0 to 1" default="1.0">
+
+The width of the global model. All examples use 1.0.
+
+</Setting>
+
+<Setting name="track" type="true or false" default="false">
+
+Whether batch normalization keeps running statistics. With `false`, it uses the statistics of each
+batch, also in tests. The HeteroFL example uses `true` for the global model. HeteroFL
+always tests with statistics that the server computes.
+
+</Setting>
+
+</Setting>
+
+<Setting name="parameters.client_model" type="table">
+
+The arguments of the clients' models.
+
+<Setting name="track" type="true or false" default="false">
+
+As above. With `false`, the clients send no statistics.
+
+</Setting>
+
+</Setting>
+
+**Differences from the paper.** The paper computes the statistics of batch normalization by asking
+the clients. In Plato, the server computes them from the whole training set after each round. The
+server therefore needs the training data, and without a GPU this adds minutes to each round. The paper also hides the
+classes that a client does not have from its loss; Plato does not.
+
+**Limits.** If no client of a round trained a part of the global model, the server sets the weights
+of this part to 0. This happens when no client gets the full width.
+
+## FedRolex
+
+FedRolex works like HeteroFL, but the channels that a small client trains move on by one in every
+round. After enough rounds, every part of the global model has been trained, also if no client can
+train all of it.
+
+<MethodInfo
+  code="examples/model_search/fedrolex"
+  paper="S. Alam et al. FedRolex: Model-Heterogeneous Federated Learning with Rolling Sub-Model Extraction. NeurIPS 2022"
+  link="https://openreview.net/forum?id=OtxyysUdBE"
+  settings="trainer.model_name"
+>
+
+```bash
+uv run --package fedrolex examples/model_search/fedrolex/fedrolex.py -c examples/model_search/fedrolex/example_ResNet.toml
+```
+
+</MethodInfo>
+
+The example trains for 400 rounds with 5 of 50 clients in each round. Its budgets are all large
+enough for the full ResNet-18, so every client trains almost the whole model. To see different
+widths, change them in a copy of the file:
+
+```toml title="Budgets between half and all of the channels"
+[parameters.limitation]
+activated = true
+min_size = 11
+max_size = 43
+min_flops = 134
+max_flops = 532
+```
+
+The tables `parameters.model` and `parameters.client_model` are the same as in
+[HeteroFL](#heterofl).
+
+**Differences from the paper.** In the paper, a weight that no client of the round trained keeps its
+value. In Plato, it becomes 0.
+
+**Limits.** The search for the width never goes below about half of the channels. With a smaller
+budget, the client still gets this half, and its model is larger than the budget. To give clients
+less than half, use `activated = false`.
+
+## AnyCostFL
+
+The server sorts the channels of each layer by the size of their weights (the L2 norm). A client
+with a small budget gets the channels with the largest weights. Use it to compare the choice of
+channels with HeteroFL and FedRolex.
+
+<MethodInfo
+  code="examples/model_search/anycostfl"
+  paper="P. Li et al. AnycostFL: Efficient On-Demand Federated Learning over Heterogeneous Edge Devices. INFOCOM 2023"
+  link="https://arxiv.org/abs/2301.03062"
+  settings="trainer.model_name"
+>
+
+```bash
+uv run --package anycostfl examples/model_search/anycostfl/anycostfl.py -c examples/model_search/anycostfl/example_ResNet.toml
+```
+
+</MethodInfo>
+
+The config file is the same as that of [FedRolex](#fedrolex). Change the budgets in the same way to
+see different widths.
+
+**Differences from the paper.** Plato has only the shrinking of the model. It does not have the
+compression of the updates, and it does not choose the width of each client from its delay and
+energy.
+
+**Limits.** The two limits of [FedRolex](#fedrolex) apply: weights that nobody trained become 0, and
+no client gets less than about half of the channels from a budget.
+
+## SysHeteroFL
+
+SysHeteroFL searches for models with different depth and width. The server remembers every model that
+it tried, with its size and its cost. For each client, it takes the largest known model that fits the
+budget, or tries a new one at random. Use it when clients differ in both memory and speed.
+
+<MethodInfo
+  code="examples/model_search/sysheterofl"
+  paper="D. Yao. Exploring System-Heterogeneous Federated Learning with Dynamic Model Selection. arXiv 2024"
+  link="https://arxiv.org/abs/2409.08858"
+  settings="trainer.max_concurrency"
+>
+
+```bash
+uv run --with ptflops examples/model_search/sysheterofl/sysheterofl.py -c examples/model_search/sysheterofl/config_ResNet152.toml
+```
+
+</MethodInfo>
+
+The option `--with ptflops` adds the package that counts the operations. The models have between 2, 2,
+2, 2 and 3, 8, 63, 3 blocks in their four parts, so the largest model is deeper than ResNet-152. They
+have ten classes. The example trains for 400 rounds with 5 of 50 clients in each round.
+
+SysHeteroFL reads two more settings in the table [`parameters.limitation`](#budget), and two more
+tables.
+
+<Setting name="parameters.limitation.epsilon" type="number above 0 and up to 1" required>
+
+How often the server uses a known model that fits. In the other cases, it tries a new one and then
+decides again. The example uses 0.8.
+
+</Setting>
+
+<Setting name="parameters.limitation.max_loop" type="integer" required>
+
+The most tries for one client. After that, the run stops with an error, even if a known model fits.
+With a low `epsilon`, raise this value, for example to 100. If no model fits, raise the budget. The
+example uses 5.
+
+</Setting>
+
+<Setting name="parameters.supernet" type="table">
+
+What the search can change besides the number of blocks, which always varies.
+
+<Setting name="width" type="true or false" required>
+
+With `true`, the first two of the four parts can also have half of their channels. This needs
+`depth = true`.
+
+</Setting>
+
+<Setting name="depth" type="true or false" required>
+
+With `false`, all models keep their full width.
+
+</Setting>
+
+</Setting>
+
+<Setting name="parameters.distillation" type="table">
+
+A step on the server after each round, in which small models learn from the global model on random
+noise.
+
+<Setting name="activate" type="true or false" default="false">
+
+Runs the step. The example turns it on.
+
+</Setting>
+
+<Setting name="iterations" type="integer" default="none">
+
+The number of noise images for each of the `clients.per_round` small models. Required with
+`activate = true`.
+
+</Setting>
+
+<Setting name="optimizer" type="table of arguments" default="none">
+
+The arguments of the Adam optimizer, such as `lr`. Required with `activate = true`.
+
+</Setting>
+
+</Setting>
+
+**Limits.** Turn the distillation off with `activate = false`. It does not change the weights of the
+global model, only the running statistics of its batch normalization, and these then fit the random
+noise. This happens after the server has measured the accuracy, so the saved model can be less accurate
+than the results say. As in the other three methods, weights that no client of the round trained become
+0.

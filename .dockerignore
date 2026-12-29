@@ -34,8 +34,6 @@ results
 .ckks_context
 build
 dist
-site
-docs/site
 **/*.egg-info
 **/.coverage*
 htmlcov

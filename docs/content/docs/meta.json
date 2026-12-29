@@ -1,0 +1,15 @@
+{
+  "title": "Plato",
+  "pages": [
+    "index",
+    "install",
+    "quickstart",
+    "how-plato-works",
+    "examples",
+    "guides",
+    "methods",
+    "configuration",
+    "extend",
+    "project"
+  ]
+}

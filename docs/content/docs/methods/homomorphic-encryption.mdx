@@ -1,0 +1,171 @@
+---
+title: "Homomorphic encryption"
+description: "Average the updates of the clients without letting the server read them."
+---
+
+A server that receives the update of a client can learn about the client's data from it.
+With homomorphic encryption, the clients encrypt their updates and the server averages the
+encrypted numbers. After this page, you can create the keys, run both methods, and say what
+each of them hides from the server.
+
+| Method | Idea | When to use it |
+| --- | --- | --- |
+| [FedAvg with encrypted updates](#fedavg-he) | Encrypt every weight | The server must not see any part of an update |
+| [MaskCrypt](#maskcrypt) | Encrypt a small share of the weights | Full encryption is too slow or sends too much data |
+
+Encryption hides the updates from the server. To test what a server can learn from updates
+that it does see, use the [gradient leakage](/methods/gradient-leakage) attacks.
+
+## Create the keys [#keys]
+
+Both methods need one pair of key files. Create it once for the whole group of machines, on a
+machine that you trust. For a simulation on one machine, run this in the repository root.
+
+```bash
+uv run python -m plato.utils.homo_enc
+```
+
+The command prints nothing and creates two files. If the folder `.ckks_context` exists, it
+stops and changes nothing.
+
+| File | Who needs it | What it can do |
+| --- | --- | --- |
+| `.ckks_context/public` | Server and clients | Encrypt weights and add encrypted weights. It holds no secret key. |
+| `.ckks_context/client` | Clients only | Decrypt. It holds the secret key, which all clients share. |
+
+The server and every client look for these files in the folder in which you start them, and
+stop with an error if a file is missing.
+
+On [separate machines](/guides/separate-machines), copy the files from this one setup over a
+connection you trust. Never copy `.ckks_context/client` to the server. Do not run the setup
+on each machine: files from two setups do not fit together.
+
+<Callout type="warn" title="A simulation shows the method and its cost, not its protection">
+
+In a simulation, the server and the clients run under your account and use the same folder.
+The server process could read the clients' key.
+
+</Callout>
+
+## FedAvg with encrypted updates [#fedavg-he]
+
+The clients decrypt the model that they receive, train it, and encrypt every weight before
+the upload. The server adds the encrypted weights and sends the encrypted average to the next
+clients. Plato uses the CKKS scheme of the TenSEAL library. Use this method when the server
+must not see any update.
+
+<MethodInfo
+  code="plato/servers/fedavg_he.py"
+  settings="server.type, server.do_test, clients.do_test, clients.inbound_processors, clients.outbound_processors"
+>
+
+```bash
+uv run plato.py -c configs/MNIST/fedavg_lenet5_he.toml
+```
+
+</MethodInfo>
+
+After each round, the server prints `Average client accuracy`. To encrypt another run with
+`algorithm.type = "fedavg"`, set all of these lines in its config file. With another value of
+`do_test`, the server stops with an error.
+
+```toml title="Settings for encrypted updates"
+[clients]
+do_test = true
+inbound_processors = ["model_decrypt"]
+outbound_processors = ["model_encrypt"]
+
+[server]
+type = "fedavg_he"
+do_test = false
+```
+
+**What the server sees.**
+
+| The server sees | The server does not see |
+| --- | --- |
+| The initial model, which is not encrypted | The update of any client |
+| Which client sent each update | The average of the updates |
+| Each client's report: number of samples, accuracy, training loss and times | |
+
+This protects against the server alone. Anyone who has both the clients' key and an encrypted
+update of a client can read that update. This includes every other client, if it gets hold of
+the upload.
+
+**Limits.**
+
+- The accuracy is the average of the clients' accuracies after their local training, weighted
+  by their number of samples. It can differ from the accuracy of the global model, which the
+  server cannot measure.
+- The checkpoints and the final model that the server saves hold the initial weights, because
+  the server never has the trained ones. In the example, this includes
+  `runtime/models/pretrained/lenet5.safetensors`.
+- `--resume` does not work with encrypted runs.
+- Every client must send its full model. Methods that [keep layers on the
+  client](/methods/personalized#what-the-client-keeps) cannot be encrypted, nor can models
+  that use one tensor in two layers, such as GPT-2.
+
+## MaskCrypt
+
+MaskCrypt encrypts only a share of the weights: those that would tell an attacker most. Each
+client proposes the positions of such weights, chosen with its gradients. The server combines
+the proposals into one mask, and all clients of the round encrypt the weights at the same
+positions. Use it when full encryption takes too long or sends too much data.
+
+<MethodInfo
+  code="examples/secure_aggregation/maskcrypt"
+  paper="C. Hu and B. Li. MaskCrypt: Federated Learning with Selective Homomorphic Encryption. IEEE Transactions on Dependable and Secure Computing, 2025"
+  link="https://iqua.ece.toronto.edu/papers/chenghao-tdsc24.pdf"
+  settings="clients.do_test, server.do_test, trainer.rounds"
+>
+
+```bash
+uv run examples/secure_aggregation/maskcrypt/maskcrypt.py -c examples/secure_aggregation/maskcrypt/maskcrypt_MNIST_lenet5.toml
+```
+
+</MethodInfo>
+
+For ResNet-18 and CIFAR-10, use `maskcrypt_CIFAR10_resnet18.toml` from the same folder. The
+[keys](#keys) are the same as above, and so are the required values of `do_test`.
+
+One training step takes two rounds. In an odd round, the clients train and send their
+proposals. In the even round that follows, the same clients send the trained weights,
+encrypted under the mask. Therefore set `trainer.rounds` to an even number. Both rounds
+report the same accuracy.
+
+<Setting name="clients.encrypt_ratio" type="number from 0 to 1" required>
+
+The share of the weights that each client proposes to encrypt. The examples use 0.05 for
+MNIST and 0.1 for CIFAR-10. The mask holds every position that at least one client proposed,
+so the encrypted share lies between this value and this value times the number of clients in
+the round.
+
+</Setting>
+
+<Setting name="clients.random_mask" type="true or false" required>
+
+With `true`, the clients propose random positions. Use it to compare the choice by gradients
+with chance.
+
+</Setting>
+
+**What the server sees.** Everything that it sees with [full encryption](#fedavg-he), and also
+the proposed positions and all weights outside the mask, for each client.
+
+**Differences from the paper.**
+
+- In the paper, the mask has a fixed size: the proposals are interleaved, and the first
+  positions fill the mask up to the ratio. In Plato, the mask is the union of all proposals.
+- In the paper, each client has its own pair of keys, and each part of the mask is encrypted
+  for another client. A client that works with the server then exposes only a part of the
+  encrypted weights. In Plato, as in the implementation that the paper measures, all clients
+  share one key, so one such client exposes all of them.
+- In the paper, the server gets the decrypted average back from the clients. In Plato, the
+  encrypted part of the average stays encrypted for the server.
+
+**Limits.** The limits of [FedAvg with encrypted updates](#fedavg-he) apply. The example also
+saves files for studying attacks, and these are not encrypted: the weights of each client, in
+`<checkpoint_path>/<data source>_<model>_<encrypt_ratio>/`, and the gradients, in the model
+folder. Each client's estimate of what the server has seen is in its
+[private state](/methods/personalized#what-the-client-keeps). Use data
+that is safe to expose, and keep these folders to yourself.

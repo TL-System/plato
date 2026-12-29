@@ -1,0 +1,94 @@
+---
+title: "Update pruning"
+description: "Send only the parts of an update that changed enough."
+---
+
+Clients with a slow connection need a long time to send a full update. After this page, you
+can run a method that shortens updates, set how much it leaves out, and read the result.
+
+Pruning that shrinks the model of each client is on other pages:
+[Hermes](/methods/personalized#hermes) and [model search](/methods/model-search).
+
+## FedSCR
+
+FedSCR prunes the update of a client after its local training. In each convolutional layer,
+it adds up the absolute weight changes of every filter and every channel. Filters and
+channels whose sum is below a threshold are set to zero. The client saves what it left out
+and adds it to its next update, so a small change that repeats is sent in the end. Other
+layers are sent in full.
+
+Use FedSCR for convolutional models when the traffic from the clients to the server limits
+the run.
+
+<MethodInfo
+  code="examples/model_pruning/fedscr"
+  paper="X. Wu et al. FedSCR: Structure-Based Communication Reduction for Federated Learning. IEEE Transactions on Parallel and Distributed Systems, 2021"
+  link="https://ieeexplore.ieee.org/document/9303442"
+  settings="clients.outbound_processors, server.inbound_processors, server.do_test"
+>
+
+```bash
+uv run examples/model_pruning/fedscr/fedscr.py -c examples/model_pruning/fedscr/fedscr_MNIST_lenet5.toml
+```
+
+</MethodInfo>
+
+In every round, each client prints a line with the share of its update that is zero, such as
+`SCR ratio (pruned amount): 36.86%`. The server adds the average of the updates, weighted by
+the number of samples, to the global model.
+
+<Setting name="clients.update_threshold" type="number" default="0.3">
+
+A filter or channel is left out when the sum of its absolute changes is below this value. A
+larger value leaves out more. The example uses 1.2. A good value depends on the model, the
+learning rate and the number of epochs, because all three change the size of an update.
+
+</Setting>
+
+<Setting name="clients.adaptive" type="true or false" default="false">
+
+Gives each client its own threshold, from its second participation on. The example turns it
+on. The client reports its loss, how far its model moved from the global model (the
+divergence), and its average update. The server then sends it `update_threshold` times the sigmoid of
+
+$$
+\begin{aligned}
+&\delta_1 \cdot \text{divergence} \\
+&+ \delta_2 \cdot \text{average update} \\
+&+ \delta_3 \cdot \text{variance of the losses}
+\end{aligned}
+$$
+
+The new threshold is never above `update_threshold`. A client prints it as
+`Received update threshold`.
+
+</Setting>
+
+<Setting name="clients.delta1" type="number" default="1.0">
+
+The weight $\delta_1$ of the divergence. Used with `clients.adaptive = true`.
+
+</Setting>
+
+<Setting name="clients.delta2" type="number" default="1.0">
+
+The weight $\delta_2$ of the average update. Used with `clients.adaptive = true`.
+
+</Setting>
+
+<Setting name="clients.delta3" type="number" default="1.0">
+
+The weight $\delta_3$ of the variance of the losses. Used with `clients.adaptive = true`.
+
+</Setting>
+
+**Limits.** Zeros alone do not make an update smaller. The example therefore compresses
+every update, with `model_compress` on the clients and `model_decompress` on the server. Keep
+both when you write your own config file.
+
+Read the accuracy of the global model, which the server measures with
+`server.do_test = true`. The `Test accuracy` that a client prints is not useful here: at that
+moment, the client's model holds the pruned update instead of the trained weights.
+
+The config file of the example keeps MNIST in a folder `data` next to the repository. To keep
+it in `runtime/data` like the other examples, delete the line `data_path` in the file.

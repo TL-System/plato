@@ -1,0 +1,12 @@
+{
+  "title": "Guides",
+  "pages": [
+    "lora",
+    "lighteval",
+    "mlx",
+    "docker",
+    "separate-machines",
+    "slurm",
+    "troubleshooting"
+  ]
+}

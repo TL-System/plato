@@ -1,0 +1,378 @@
+---
+title: "Trainer settings"
+navTitle: "trainer"
+description: "The model, the rounds and epochs, the optimizer and the schedule, in the section [trainer]."
+section: trainer
+---
+
+This section is required. The arguments of the model, the optimizer, the schedule and the loss are in [`[parameters]`](/configuration/parameters/).
+
+```toml
+[trainer]
+type = "basic"
+rounds = 50
+epochs = 5
+batch_size = 32
+max_concurrency = 4
+model_name = "lenet5"
+optimizer = "SGD"
+target_accuracy = 0.95
+```
+
+## Rounds and local training
+
+<Setting name="rounds" type="integer" required>
+
+The largest number of rounds. The server `fedavg_personalized` adds one final round after them.
+
+</Setting>
+
+<Setting name="epochs" type="integer" default="none, required without `local_steps_per_round`">
+
+How many times a client goes through its data in each round. With `local_steps_per_round`, you can leave it out. A cross-silo run always needs it, because the results have it as a column.
+
+</Setting>
+
+<Setting name="batch_size" type="integer" required>
+
+The number of samples in each mini-batch. Tests use the same size.
+
+</Setting>
+
+<Setting name="max_concurrency" type="integer" default="none">
+
+The largest number of clients that train at the same time on each GPU, or on the computer if it has no GPU. In cross-silo training, it counts for each edge server. Without it, all clients of a round train at the same time. Set it if they do not fit into memory together.
+
+Plato uses all GPUs. With `max_concurrency = 7` and 3 GPUs, up to 21 clients train at once. If a round has more clients, each worker plays several of them one after another. To get times as if all had trained together, set [`server.simulate_wall_time`](/configuration/server#simulate_wall_time).
+
+With this setting, every training and test runs in a new process. Starting it takes time, so small models such as `lenet5` can be faster without the setting.
+
+</Setting>
+
+<Setting name="target_accuracy" type="number from 0 to 1" default="none">
+
+The run ends after the first round in which the accuracy reaches this value. A run with a final round ignores it in the regular rounds.
+
+</Setting>
+
+<Setting name="target_perplexity" type="number" default="none">
+
+The same for the perplexity of a language model, where lower is better. If you set it, the log shows test results as perplexity.
+
+</Setting>
+
+<Setting name="local_steps_per_round" type="integer" default="none">
+
+The exact number of optimizer steps that a client takes in each round. It replaces `epochs`: training stops in the middle of an epoch, or goes through the data again. With gradient accumulation, only the updates count and not the mini-batches.
+
+[Schedules](#learning-rate-schedule) then count steps instead of epochs.
+
+It needs the server `fedavg`, `fedavg_lora` or `diloco`. Plato refuses it with [`clients.sleep_simulation`](/configuration/clients#sleep_simulation), with the trainers `diff_privacy`, `gan`, `mlx`, `self_supervised_learning` and `split_learning`, and in the examples for FedNova, Calibre and gradient leakage.
+
+</Setting>
+
+<Setting name="preserve_optimizer_state" type="true or false" default="false">
+
+Whether a client continues with the state that its optimizer had at the end of its last round, such as the averages of AdamW. The learning rate still comes from the config file and the schedule.
+
+The state stays on the client, in the folder `private/<session ID>/optimizer/` of [`server.model_path`](/configuration/server#model_path). For AdamW, one file is about twice as large as the trained parameters.
+
+It needs the same servers as `local_steps_per_round`, and the same trainers and the examples for Calibre and gradient leakage refuse it.
+
+</Setting>
+
+## Kind of trainer
+
+<Setting name="type" type="text" required>
+
+The training loop.
+
+| Value | Trainer |
+| --- | --- |
+| `basic` | A standard training loop in PyTorch. |
+| `composable` | The same loop, for programs that replace parts of it. See [Write a trainer](/extend/trainers/). |
+| `timm_basic` | The same loop with a schedule from the library timm. |
+| `HuggingFace` | Language models from Hugging Face. |
+| `mlx` | Training on Apple silicon with [MLX](/guides/mlx/). |
+| `diff_privacy` | Training with [differential privacy](#differential-privacy). |
+| `fedprox` | Adds the proximal term of [FedProx](/methods/client-training/) to the loss. |
+| `pfedgraph` | Adds the similarity term of [pFedGraph](/methods/personalized#pfedgraph). |
+| `self_supervised_learning` | [Self-supervised learning](/methods/self-supervised/). It needs the extra `ssl`. |
+| `split_learning` | [Split learning](/methods/split-learning/). |
+| `gan` | Generative adversarial networks, as in `configs/CelebA/fedavg_gan_dcgan.toml`. |
+
+</Setting>
+
+## Model
+
+<Setting name="model_name" type="text" required>
+
+The model. A program that passes its own model does not need it. Set the number of outputs with [`parameters.model.num_classes`](/configuration/parameters#model).
+
+| Value | Model |
+| --- | --- |
+| `lenet5` | A small network for images with 28 × 28 pixels and one channel. |
+| `resnet_18`, `resnet_34`, `resnet_50`, `resnet_101`, `resnet_152` | ResNet for small images such as CIFAR-10. |
+| `vgg_11`, `vgg_13`, `vgg_16`, `vgg_19` | VGG for small images. |
+| `multilayer` | A fully connected network for tables of numbers. |
+| `dcgan` | The two networks for the trainer `gan`. |
+
+With `model_type` set to a library, this is the name in that library, such as `HuggingFaceTB/SmolLM2-135M`.
+
+</Setting>
+
+<Setting name="model_type" type="text" default="the part of `model_name` before the first `_`">
+
+The library that the model comes from. The models in the table above do not need it.
+
+| Value | Models |
+| --- | --- |
+| `huggingface` | [Language models](https://huggingface.co/models) from Hugging Face. |
+| `torchvision` | [Models of Torchvision](https://docs.pytorch.org/vision/stable/models.html), such as `mobilenet_v3_small`. |
+| `cnn_encoder` | `lenet5`, a VGG, `resnet_18` or `resnet_50` without its last layer. It returns features. |
+| `general_multilayer` | Fully connected networks, such as `linear_mlp`. With `customized_mlp`, you describe the layers in `[parameters.model]`. |
+
+</Setting>
+
+<Setting name="model_framework" type="text" default="none" values="mlx">
+
+`model_framework = "mlx"` chooses the MLX model. It goes with `type = "mlx"`.
+
+</Setting>
+
+## Optimizer and loss
+
+<Setting name="optimizer" type="text" required>
+
+The optimizer. With MLX, you can leave it out. Its arguments, such as the learning rate, are in [`[parameters.optimizer]`](/configuration/parameters#optimizer).
+
+- PyTorch: `SGD`, `Adam`, `AdamW`, `Adadelta`, `Adagrad`, `Adamax`, `ASGD`, `LBFGS`, `NAdam`, `RAdam`, `RMSprop`, `Rprop`, `SparseAdam`.
+- timm: `LARS`.
+- MLX: `adam` (the default there), `adamw`, `sgd`, `momentum` (it needs the argument `momentum`), `rmsprop`, `lion`.
+
+</Setting>
+
+<Setting name="loss_criterion" type="text" default="CrossEntropyLoss">
+
+The loss. Its arguments are in [`[parameters.loss_criterion]`](/configuration/parameters#loss_criterion). FedProx, pFedGraph and FedDyn add their own term to this loss. The MLX trainer ignores the setting.
+
+- PyTorch: `CrossEntropyLoss`, `L1Loss`, `MSELoss`, `BCELoss`, `BCEWithLogitsLoss`, `NLLLoss`, `PoissonNLLLoss`, `HingeEmbeddingLoss`, `MarginRankingLoss`, `TripletMarginLoss`, `KLDivLoss`.
+- Lightly, for self-supervised learning with the extra `ssl`: `NTXentLoss`, `NegativeCosineSimilarity`, `BarlowTwinsLoss`, `DCLLoss`, `DCLWLoss`, `DINOLoss`, `PMSNCustomLoss`, `PMSNLoss`, `TiCoLoss`, `VICRegLoss`, `VICRegLLoss`, `MSNLoss`.
+
+Two notes on the losses of Lightly:
+
+- For `NTXentLoss`, set `memory_bank_size` in `[parameters.loss_criterion]` to `[capacity, projection_out_dim]` to use a memory bank, or to 0 for none.
+- `NegativeCosineSimilarity` compares one pair of views. For a symmetric loss, average it over both assignments, as [BYOL](/methods/self-supervised#byol) does.
+
+</Setting>
+
+<Setting name="gradient_accumulation_steps" type="integer" default="1">
+
+The number of mini-batches for one update of the weights. It saves memory with large models. Only the trainer `HuggingFace` and the example for FedDyn use it.
+
+`HuggingFace` averages over all target tokens of these mini-batches. The update is therefore the same as with one large batch of the same rows, apart from rounding and random layers such as dropout. If none of them has a target token, the weights do not change and the logged loss is `nan`.
+
+</Setting>
+
+<Setting name="gradient_checkpointing" type="true or false" default="false">
+
+Whether the trainer `HuggingFace` saves memory by computing some activations a second time.
+
+</Setting>
+
+## Learning rate schedule
+
+A schedule counts **completed epochs**. The first epoch has position 0, and all batches of an epoch use the same rate. A milestone of 30 changes the rate for epoch 31. The MLX trainer ignores these settings.
+
+<Setting name="lr_scheduler" type="text" default="none">
+
+The schedule. Its arguments are in [`[parameters.learning_rate]`](/configuration/parameters#learning_rate). Without it, the rate is constant.
+
+- One schedule: `CosineAnnealingLR`, `LambdaLR`, `MultiStepLR`, `StepLR`, `ReduceLROnPlateau`, `ConstantLR`, `LinearLR`, `ExponentialLR`, `CyclicLR`, `CosineAnnealingWarmRestarts`.
+- Several at once: `ChainedScheduler` and their names, separated by commas. All are applied in every epoch.
+- One after another: `SequentialLR` and their names. `lr_sequential_milestones` says when the next one starts.
+- A schedule from timm: `timm`, with `type = "timm_basic"`.
+
+</Setting>
+
+<Setting name="global_lr_scheduler" type="true or false" default="false">
+
+Whether the schedule runs over the whole training. With `false`, it starts again in every round and has `epochs` epochs. With `true`, it has `rounds × epochs` epochs, and round `r` starts at epoch `(r - 1) × epochs`, even if the client missed earlier rounds or the run was resumed.
+
+- The length of a cosine schedule and of a timm schedule follows from this. A `T_max` that you set takes precedence.
+- The final round starts its own schedule at epoch 0.
+- With `local_steps_per_round`, read "steps" for "epochs".
+- In [split learning](/methods/split-learning/), a turn of a client takes the place of a round.
+- `ReduceLROnPlateau` and timm's `plateau` need `false`. They follow the training loss of each epoch, and a client does not know the losses of other rounds. Plato refuses `true`.
+
+</Setting>
+
+<Setting name="lr_sequential_milestones" type="integer or text" default="2">
+
+For `SequentialLR`: the epoch at which the next schedule starts. With more than two schedules, separate the epochs with commas, such as `"2, 10"`.
+
+</Setting>
+
+**Multiply the rate by 0.1 after 80 rounds of five epochs:**
+
+```toml
+[trainer]
+rounds = 100
+epochs = 5
+lr_scheduler = "MultiStepLR"
+global_lr_scheduler = true
+
+[parameters.learning_rate]
+milestone_steps = "400ep"
+gamma = 0.1
+```
+
+**Two epochs of warmup, then a cosine schedule:**
+
+```toml
+[trainer]
+lr_scheduler = "SequentialLR,LinearLR,CosineAnnealingLR"
+lr_sequential_milestones = 2
+
+[parameters.learning_rate]
+start_factor = 0.5
+total_iters = 2
+```
+
+All parts of a combined schedule read the same `[parameters.learning_rate]`. `CosineAnnealingLR` and `LambdaLR` ignore arguments that they do not know. The others stop with an error.
+
+**A cosine schedule from timm with three epochs of warmup:**
+
+```toml
+[trainer]
+type = "timm_basic"
+lr_scheduler = "timm"
+
+[parameters.learning_rate]
+sched = "cosine"
+min_lr = 1.0e-6
+warmup_lr = 0.0001
+warmup_epochs = 3
+cooldown_epochs = 10
+```
+
+Plato supports timm's schedules only in epochs. It refuses `sched_on_updates = true` and `t_in_epochs = false`.
+
+## Language models
+
+These settings are for the trainer `HuggingFace`. [Fine-tune language models with LoRA](/guides/lora/) shows a complete run.
+
+<Setting name="tokenizer_name" type="text" default="same as `model_name`">
+
+The tokenizer, if it is in another repository than the model. This is useful for a base model without a chat template. With LoRA, it must not produce tokens that the model does not have; otherwise the run stops with an error.
+
+</Setting>
+
+<Setting name="model_revision" type="text" default="main">
+
+The version of the model on Hugging Face. Set the full commit to repeat a run with the same weights.
+
+</Setting>
+
+<Setting name="tokenizer_revision" type="text" default="same as `model_revision`">
+
+The version of the tokenizer. If the tokenizer is in another repository, the default is `main`.
+
+</Setting>
+
+<Setting name="model_dtype" type="text" default="`float32`, or the format of the checkpoint with LoRA" values="float32, float16, bfloat16">
+
+The number format of the weights.
+
+- **Full fine-tuning** always uses `float32`, so that small updates are not rounded away. Leave the setting out. Plato refuses another value.
+- **With [`[parameters.lora]`](/configuration/parameters#lora)**, the frozen base model can use 16 bits. Without the setting, it has the format of the checkpoint. If LoRA leaves some of the base weights trainable, for example with `modules_to_save`, Plato logs a warning and uses `float32` for the whole model.
+
+If the base model has 16-bit weights and `gradient_accumulation_steps` is 1, set `float32`: gradients in 16 bits are less exact. With OPT-125M, those of LoRA were about 16% off.
+
+</Setting>
+
+<Setting name="random_seed" type="integer" default="none">
+
+The seed for the model and for local training. Only the trainer `HuggingFace` uses it.
+
+</Setting>
+
+## MLX
+
+These settings are for the trainer `mlx`. [Train with MLX](/guides/mlx/) explains it.
+
+<Setting name="model_seed" type="integer" default="none">
+
+The seed for the first weights of the model. Without it, every run starts with others.
+
+</Setting>
+
+<Setting name="training_seed" type="integer" default="none">
+
+The seed for local training. Each client, round and epoch has its own random numbers from it.
+
+</Setting>
+
+<Setting name="clip_grad_norm" type="number" default="none">
+
+The largest norm of the gradient. A larger gradient is scaled down. The number must not be negative; 0 is allowed. Without it, gradients are not changed.
+
+</Setting>
+
+## Differential privacy
+
+The trainer `diff_privacy` runs DP-SGD on each client with the library Opacus: it draws random samples, limits the gradient of each sample and adds noise. What it protects is **one training sample**. It gives no guarantee for a whole client, and it does not protect the message of a client from the server. The guarantee covers the weights. The training loss, the number of samples and the accuracy of a client's test go to the server without noise, so do not publish them as private.
+
+It needs Opacus:
+
+```bash
+uv sync --extra dp
+uv run --extra dp plato.py -c configs/CIFAR10/fedavg_resnet18_dp.toml
+```
+
+Opacus does not support batch normalization. Plato replaces these layers by group normalization, so `resnet_18` is not the same model as with `basic`.
+
+<Setting name="dp_epsilon" type="number" default="10.0">
+
+The privacy budget (epsilon) of the whole run at `dp_delta`. The trainer chooses the noise for a client that trains in every round, for `rounds × epochs` epochs. In cross-silo training it counts `rounds × algorithm.local_rounds × epochs`. A client that trains less often usually spends less.
+
+The log shows what a client has spent in all rounds so far. This number is correct also when the client moves to another process or when you resume the run, because each client keeps its account in the folder `private/<session ID>/diff_privacy/` of [`server.model_path`](/configuration/server#model_path). The number is not sent to the server.
+
+- Keep the original `rounds` when you resume. More or repeated rounds can spend more than the budget, and the log then shows it.
+- If you delete the folder, the log does not include the earlier rounds.
+- If a training process is killed, for example because memory ran out, its steps in that round are missing from the number.
+- The budget counts a client's own records. If two clients have the same record, you have to count its use yourself. Of a client's samples, the trainer keeps each only once. It logs how many it drops and reports the rest as the client's number of samples. The example `configs/MNIST/fedavg_lenet5_dp.toml` gives each of ten clients 6,000 samples of its own.
+
+</Setting>
+
+<Setting name="dp_delta" type="number" default="1e-5">
+
+The delta that belongs to `dp_epsilon`. Choose it smaller than 1 divided by the number of samples of a client.
+
+</Setting>
+
+<Setting name="dp_max_grad_norm" type="number" default="1.0">
+
+The largest norm of the gradient of one sample. A larger gradient is scaled down.
+
+</Setting>
+
+<Setting name="max_physical_batch_size" type="integer" default="128">
+
+The largest number of samples that are in memory at once. A larger batch is computed in parts and still counts as one step for the privacy budget, which depends on `batch_size`.
+
+</Setting>
+
+## Second-order gradients
+
+<Setting name="create_graph" type="true or false" default="false">
+
+Whether the backward pass of the PyTorch trainers can itself be differentiated. Only a loss or a method that uses second derivatives needs it. It takes more memory.
+
+</Setting>
+
+<Setting name="retain_graph" type="true or false" default="same as `create_graph`">
+
+Whether the graph is kept after the backward pass.
+
+</Setting>

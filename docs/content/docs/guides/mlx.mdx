@@ -1,0 +1,118 @@
+---
+title: "Train with MLX"
+description: "Use the MLX backend to train on a Mac with Apple silicon."
+---
+
+[MLX](https://github.com/ml-explore/mlx) is a machine learning library for Apple silicon. This guide
+trains LeNet-5 on MNIST with it, on the GPU of your Mac. MLX replaces PyTorch for the model, the
+training and the tests; the rest of Plato stays the same.
+
+You need a Mac with Apple silicon and macOS 15 or newer.
+
+## Run the example
+
+```bash
+uv sync --locked --extra mlx
+uv run --extra mlx plato.py -c configs/MNIST/fedavg_lenet5_mlx.toml
+```
+
+The run ends like the [quick start](/quickstart), with a line for each round and a results file. Our
+run reached the target of 97% in the second round:
+
+```csv
+round,accuracy,elapsed_time
+1,0.9582,13.482120990753174
+2,0.9835,27.807450532913208
+```
+
+MLX uses the GPU by default. Add `--cpu` to train on the CPU. With `--mps`, the run stops if the GPU
+is not available.
+
+## What is supported
+
+- **Model:** LeNet-5. To use another architecture, [write it for MLX](#your-own-model). Plato does
+  not convert a PyTorch model or its weights.
+- **Aggregation:** federated averaging, weighted by the number of samples.
+- **Precision:** float32. Plato refuses to send bfloat16 weights.
+- **Loss and test:** cross entropy and accuracy.
+- **Not available:** learning rate schedules, mixed precision, gradient accumulation, language models
+  and LoRA, compiled training steps (`jit=True` in `DefaultMLXTrainingStepStrategy` stops the run with
+  an error), and [urgent requests](/configuration/server#request_update) for updates of slow clients.
+
+## Change the config
+
+Start from `configs/MNIST/fedavg_lenet5_mlx.toml`. These lines select the backend:
+
+```toml
+[trainer]
+type = "mlx"
+model_framework = "mlx"
+model_name = "lenet5"
+
+[algorithm]
+type = "mlx_fedavg"
+framework = "mlx"
+
+[parameters.model]
+framework = "mlx"
+```
+
+If you send updates over the network with
+[`clients.comm_simulation = false`](/configuration/clients#comm_simulation), keep the two processors
+of the example: `safetensor_encode` for the clients and `safetensor_decode` for the server.
+
+### Optimizer
+
+Set the name in `trainer.optimizer` and the arguments in `[parameters.optimizer]`. They go to the
+[MLX optimizer](https://ml-explore.github.io/mlx/build/html/python/optimizers/common_optimizers.html)
+as they are, so the learning rate is called `learning_rate`, not `lr`.
+
+| `trainer.optimizer` | Arguments besides `learning_rate` |
+| --- | --- |
+| `adam` (default) | `betas`, `eps`, `bias_correction` |
+| `adamw` | `betas`, `eps`, `weight_decay`, `bias_correction` |
+| `sgd` | `momentum`, `weight_decay`, `dampening`, `nesterov` |
+| `momentum` | The same as `sgd`, with `momentum` required |
+| `rmsprop` | `alpha`, `eps` |
+| `lion` | `betas`, `weight_decay` |
+
+### Repeat a run
+
+By default, the initial weights are random. Set these two seeds to repeat a run:
+
+```toml
+[trainer]
+model_seed = 17
+training_seed = 29
+```
+
+[`model_seed`](/configuration/trainer#model_seed) sets the initial weights.
+[`training_seed`](/configuration/trainer#training_seed) sets the random numbers during training, for
+example for dropout. They depend on the client, the round and the epoch, not on the process that
+trains the client. The order of the samples follows
+[`data.random_seed`](/configuration/data#random_seed) and needs no other seed. Keep
+[`server.random_seed`](/configuration/server#random_seed) as well, so that the same clients are
+selected. Results on the CPU and on the GPU agree only up to rounding.
+
+[`clip_grad_norm`](/configuration/trainer#clip_grad_norm) limits the norm of the gradients.
+
+## Your own model
+
+Pass a function that returns an `mlx.nn.Module` to `ComposableMLXTrainer` in `plato/trainers/mlx.py`.
+Plato then creates the model on the selected device and with `model_seed`. If you pass a finished
+model instead, neither applies. The trainer takes the same kinds of parts as the
+[PyTorch trainer](/extend/trainers): strategies for the loss, the optimizer, the training step, the
+data and the test. Their base classes are in the same file and start with `MLX`.
+
+With a training step of your own, `trainer.clip_grad_norm` has no effect, and no message says so. Limit the gradients
+in your step instead.
+
+A server hook or strategy that changes updates must keep their order: the update at position *i*
+belongs to the report at position *i*. Plato stops if it finds that the order has changed, but it
+cannot recognize copies that were swapped.
+
+Checkpoints hold the model as safetensors and the history of the run. The state of the optimizer is
+not saved; each client starts every round with a new optimizer.
+
+If you change the MLX backend itself, run
+[its tests](/project/contribute) on a Mac, because the tests on GitHub run on Linux.

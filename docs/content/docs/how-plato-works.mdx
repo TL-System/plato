@@ -1,0 +1,174 @@
+---
+title: "How Plato works"
+description: "What the server and the clients do in one round, and how Plato simulates many clients on one machine."
+---
+
+After this page, you know what the messages in the log mean and which part of Plato to change for
+your own method.
+
+## One round
+
+A run has one server and many clients. The server holds the global model. Each client holds its
+own share of the training data. A round has these steps:
+
+```mermaid One round: the server selects clients and sends them the global model. Each client trains on its own data and returns its weights with a report. The server aggregates the updates, tests the new global model and writes a row of results.
+sequenceDiagram
+    participant S as Server
+    participant A as Client 3
+    participant B as Client 2
+    S->>S: Select clients
+    S->>A: Global model
+    S->>B: Global model
+    A->>A: Train on own data
+    B->>B: Train on own data
+    A->>S: Update and report
+    B->>S: Update and report
+    S->>S: Aggregate updates
+    S->>S: Test global model
+    S->>S: Write results
+```
+
+1. The server selects [`clients.per_round`](/configuration/clients#per_round) of the
+   [`clients.total_clients`](/configuration/clients#total_clients) clients, at random by default.
+2. It sends the global model to each of them.
+3. Each client loads the model and trains it on its own samples for
+   [`trainer.epochs`](/configuration/trainer#epochs) epochs.
+4. The client returns an update, which is its trained weights, and a report. The report has the
+   number of samples, the training time, the training loss and, with
+   [`clients.do_test`](/configuration/clients#do_test), the accuracy on the client.
+5. The server combines the updates into the next global model. Federated averaging weights each
+   update by its number of samples.
+6. The server tests the global model on the test set, adds a row to the
+   [results file](/quickstart#read-the-results-file) and saves a checkpoint.
+
+The run ends after [`trainer.rounds`](/configuration/trainer#rounds) rounds, or earlier when it
+reaches [`trainer.target_accuracy`](/configuration/trainer#target_accuracy) or
+[`trainer.target_perplexity`](/configuration/trainer#target_perplexity).
+
+## The parts that do the work
+
+Each step belongs to one part. A config file selects these parts by name, and
+[you can replace each of them](/extend) with your own class.
+
+| Part | What it does | Selected with |
+| --- | --- | --- |
+| Client selection | Picks the clients of a round | A [strategy](/extend/servers) of the server class |
+| Aggregation strategy | Combines the updates | A [strategy](/extend/servers#aggregation-strategies) of the server class |
+| Trainer | Trains and tests a model | [`trainer.type`](/configuration/trainer#type) |
+| Algorithm | Takes the weights to send out of the model and loads received weights | [`algorithm.type`](/configuration/algorithm#type) |
+| Data source | Loads the training and test sets | [`data.datasource`](/configuration/data#datasource) |
+| Sampler | Chooses which samples belong to a client | [`data.sampler`](/configuration/data#sampler) |
+| Processors | Change what is sent, for example compress or encrypt it | [`clients.outbound_processors`](/configuration/clients#outbound_processors) and the same setting of the server |
+
+The server and the clients both have a trainer and an algorithm. The server uses its trainer to
+test the global model.
+
+## Many clients on one machine
+
+With one command, you start the server, and the server starts the clients. A run can have
+thousands of clients, but a machine cannot train them all at the same time. So Plato starts a
+few client processes, and each process takes the role of one selected client after the other.
+
+[`trainer.max_concurrency`](/configuration/trainer#max_concurrency) is the number of client
+processes for each GPU, or in total without a GPU. There are never more than `clients.per_round`.
+Without this setting, Plato starts one process for each client of a round.
+
+For example, a run selects 1,000 of 10,000 clients in each round, and seven of them fit into the
+memory of the GPU. With `max_concurrency = 7`, seven processes train the 1,000 clients one after
+the other. A client has the same samples in whichever process it runs: they depend on its ID and on
+[`data.random_seed`](/configuration/data#random_seed).
+
+- With `max_concurrency` and PyTorch, each training and each test runs in a short-lived process
+  of its own, which frees its GPU memory when it ends.
+- With several GPUs, clients are spread over them by their ID.
+- The client processes run on the same machine as the server, so models are passed on as files by
+  default. With [`clients.comm_simulation = false`](/configuration/clients#comm_simulation), they
+  go through the network connection. The logged amount of data counts in both cases.
+
+To run clients on other machines, see [Run on separate machines](/guides/separate-machines).
+
+### Simulated time
+
+If the clients of a round train one after the other, the clock on the wall says little about a real
+deployment, where they train at the same time. With
+[`server.simulate_wall_time = true`](/configuration/server#simulate_wall_time), the server keeps a
+clock of its own. A client finishes at the start of the round plus its training, processing and
+communication time. A synchronous round ends when its last client finishes. The column
+`elapsed_time` shows this clock. The time for tests on the server is not part of it.
+
+By default, all clients are equally fast and communication takes no time.
+[`clients.speed_simulation`](/configuration/clients#speed_simulation) gives each client its own
+speed, and [`clients.compute_comm_time`](/configuration/clients#compute_comm_time) adds the time
+to send a model with a given bandwidth.
+
+## Asynchronous training
+
+In synchronous training, a round ends when all selected clients have reported, so the slowest
+client sets the pace. With [`server.synchronous = false`](/configuration/server#synchronous), the
+server aggregates before all of them are done. Clients that still train go on with their model, and
+the server selects new clients in place of those that reported. A late update started from an older
+global model. Its *staleness* is the number of rounds between that model and the
+current one.
+
+When the server aggregates depends on the clock:
+
+- **With simulated time**, it takes the updates in the order of their simulated finish times. It
+  aggregates as soon as it has the first
+  [`server.minimum_clients_aggregated`](/configuration/server#minimum_clients_aggregated) of them.
+  This is the usual choice for experiments on one machine, because the order does not depend on
+  which client process was free first.
+- **With real time**, it looks every
+  [`server.periodic_interval`](/configuration/server#periodic_interval) seconds and aggregates if
+  at least `minimum_clients_aggregated` updates have arrived. If as many updates as
+  `clients.per_round` have arrived, it does not wait for the next look.
+
+In both cases, the server waits for a client whose model is more than
+[`server.staleness_bound`](/configuration/server#staleness_bound) rounds old. The default is 0, so
+set a higher bound to let slow clients fall behind.
+
+Try it with this command. Its config simulates clients with different speeds:
+
+```bash
+uv run plato.py -c configs/MNIST/fedavg_async_lenet5.toml --cpu
+```
+
+Its `max_concurrency` is 20, so five client processes train at the same time. On a small machine,
+lower it. [Asynchronous training](/methods/asynchronous) has methods that treat stale updates with
+more care than plain averaging.
+
+## Cross-silo training
+
+Cross-silo training has a third layer. Each edge server is responsible for its own group of clients,
+its *silo*. The central server combines the models of the edge servers.
+
+```mermaid Cross-silo training: the central server exchanges models with edge server 1 and edge server 2, and each edge server exchanges models with its own clients.
+flowchart TD
+    C[Central server] <--> E1[Edge server 1]
+    C <--> E2[Edge server 2]
+    E1 <--> A1[Clients 1 and 2]
+    E2 <--> A2[Client 3]
+```
+
+In one global round, each edge server gets the global model and runs
+[`algorithm.local_rounds`](/configuration/algorithm#local_rounds) rounds with its own clients. Then
+it sends its model to the central server, which aggregates the models of all edge servers.
+`trainer.rounds` counts the global rounds.
+
+Plato divides the clients into [`algorithm.total_silos`](/configuration/algorithm#total_silos)
+groups of consecutive IDs that are as equal as possible. It divides `clients.per_round` in the same
+way: with three clients per round and two silos, the first edge server selects two clients in each
+of its rounds and the second selects one.
+
+```bash
+uv run plato.py -c configs/MNIST/fedavg_cross_silo_lenet5.toml --cpu
+```
+
+This config writes its data, models and results to the folder `cross_silo` instead of `runtime`.
+
+The command starts the central server, two edge servers and two client processes. Each edge
+server uses a port of its own: `server.port` plus its ID, here 8004 and 8005. `max_concurrency`
+counts for each silo. All of them run on one machine; edge servers on other machines are not
+supported. The settings are under
+[Algorithm settings](/configuration/algorithm#cross_silo), and
+[Cross-silo training](/methods/cross-silo) has a method that adapts the number of epochs in each
+silo.

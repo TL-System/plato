@@ -1,0 +1,146 @@
+---
+title: "Contribute to Plato"
+description: "Set up a checkout, run the tests and send a change."
+---
+
+Plato is developed on [GitHub](https://github.com/TL-System/plato). This page takes you from a checkout to a pull
+request, with the same checks that run there. To write a new method, start with [Extend Plato](/extend).
+
+## Set up
+
+You need Git and uv 0.14.0 or newer. If you do not have write access to the repository, fork it on GitHub and clone your fork.
+
+```bash
+git clone https://github.com/TL-System/plato.git
+cd plato
+uv sync --locked --python 3.14
+```
+
+This also installs the tools for development: pytest, Ruff, the type checker ty, and Opacus, which some tests need.
+Plato supports Python 3.13 and later. Pull requests are tested with 3.14.
+
+Any editor with support for [Ruff](https://docs.astral.sh/ruff/) can format the code while you save it. It finds the settings in `pyproject.toml`.
+
+## Test your change
+
+First run the tests of the part that you changed. The folders in `tests/` have the same names as those in `plato/`:
+
+```bash
+uv run pytest tests/servers/test_fedavg_strategy.py
+```
+
+Then run what each pull request runs:
+
+```bash
+uv run pytest tests -m "not slow and (not runtime or integration)" -ra
+```
+
+It ends with a line that counts the tests that passed. The run includes one real round with a server and two clients on the CPU.
+
+### Write a test
+
+Put the test next to those of the same part. Pytest finds every file `test_*.py`. You do not register tests,
+and neither examples nor config files. `tests/conftest.py` has the common helpers: `temp_config` gives a test
+a small configuration and a folder of its own, and `tests/test_utils/fakes.py` has small models and data.
+
+These markers decide when a test runs:
+
+| Marker | For |
+| --- | --- |
+| `slow` | a real training that takes long; not in pull requests |
+| `runtime` | a test that starts processes or needs optional packages; not in pull requests |
+| `integration` | the round with two clients; in pull requests although it is also `runtime` |
+
+For a test that needs special hardware, use `pytest.mark.skipif` with a clear reason.
+
+### Run all tests
+
+The complete core tests need one more package, for the model search. Some of them start a program through the shell
+`zsh`. macOS has it; on Linux, install it with your package manager first, or these tests fail:
+
+```bash
+uv run --group test-model-search pytest tests -ra
+```
+
+Two folders are left out, even here, because they need other packages. Name them to run them:
+
+```bash
+uv run --extra mlx pytest tests/mlx_native -ra
+uv run --extra llm_eval pytest tests/llm_eval -ra
+```
+
+The first needs a Mac with Apple silicon, see [Train with MLX](/guides/mlx). The second runs
+[Lighteval](/guides/lighteval) on the CPU with a tiny model that it makes itself.
+
+### The weekly qualification
+
+The workflow **PyTorch Full Qualification** runs on GitHub every Monday. It tests an installation without optional packages,
+all core tests, Lighteval, the [self-supervised methods](/methods/self-supervised) with Lightly, and the image
+metrics of [gradient leakage](/methods/gradient-leakage).
+
+If your change touches one of these, start it yourself: open **Actions**, choose the workflow, then **Run
+workflow**, your branch, and Python 3.14 or 3.13. You need write access to the repository for this. The native MLX tests are not part of any workflow, so
+run them on your Mac if you change MLX code.
+
+## Style and types
+
+```bash
+uv run ruff format plato/servers/my_server.py
+uv run ruff check . --fix
+uv run ty check --error-on-warning
+```
+
+The first command formats code to 88 characters per line. Give it only the files that you wrote or changed: some files in the
+repository are formatted differently, and changing them makes your pull request hard to read. The second sorts the imports. The
+third checks the types. The last two print `All checks passed!` when everything is right, and pull requests run both.
+
+Write docstrings that say what a function is for, and type hints on public functions. Use `lowercase_with_underscores`
+for new settings, and give each one a default that keeps the behavior of existing config files.
+
+## Documentation
+
+Change the documentation together with the behavior that it describes. The pages of this website are in
+`docs/content/docs/`, one `.mdx` file each. You need [Bun](https://bun.sh):
+
+```bash
+cd docs
+bun install
+bun run dev
+```
+
+Open `http://localhost:3000/plato/docs/`. The pages follow your changes. Before you send them, build the site and check
+every link and anchor:
+
+```bash
+bun run build
+bun run check
+```
+
+`docs/README.md` explains how to write a page and how to describe a setting or a method.
+
+## The package
+
+Plato is published on PyPI as `plato-learn`. If you change `pyproject.toml` or the files that belong to the package, commit
+the change and check the package. New files that you have not committed make this check fail.
+
+```bash
+uv run --no-project --python 3.14 python .github/scripts/check_distribution.py
+```
+
+It builds the package, compares its files with your last commit, installs it into a new environment and
+imports it there. The results are in `ci-artifacts/docs-package`. This folder must not exist yet; choose another with `--output-dir`.
+
+A release on GitHub starts the workflow that publishes the package. You do not upload it yourself.
+
+If you change the dependencies, run `uv lock` and commit `uv.lock` too.
+
+## Send a pull request
+
+1. Make a branch, and commit related changes together. A commit subject is a sentence in the past tense with a capital letter and a
+   period, for example "Refactored FedBuff for the new strategy API."
+2. Open a pull request to `main`. Say what the problem was, what changed in settings or interfaces, and how you tested it. Link the issue. For a
+   change of the training, add the accuracy or the log of a run.
+3. Wait for the checks. They run the fast tests, the import order and the types, the build of this website and the package,
+   and the [Docker](/guides/docker) image on a CPU.
+
+If you could not run something, say so. Mention also what remains to be done.

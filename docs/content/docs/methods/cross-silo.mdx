@@ -1,0 +1,66 @@
+---
+title: "Cross-silo training"
+description: "Methods with edge servers between the clients and the central server."
+---
+
+When clients belong to a few organizations, called silos, each organization can combine the models of its own clients
+first. Only one model for each silo then crosses the slow connection to the central server.
+
+[How Plato works](/how-plato-works/) explains the three levels, and the
+[algorithm settings](/configuration/algorithm/) describe `total_silos` and `local_rounds`. This page has the config file for
+FedAvg with edge servers, and Tempo, a method that chooses how long the clients of each silo train.
+
+## FedAvg with edge servers
+
+Every edge server and the central server use FedAvg. Use it as the starting point for your own cross-silo training, and to
+compare it with Tempo.
+
+<MethodInfo
+  code="configs/MNIST/fedavg_cross_silo_lenet5.toml"
+  settings="server.type, algorithm.cross_silo, algorithm.total_silos, algorithm.local_rounds, server.edge_do_test"
+>
+
+```bash
+uv run plato.py -c configs/MNIST/fedavg_cross_silo_lenet5.toml
+```
+
+</MethodInfo>
+
+The example trains LeNet-5 on MNIST with three clients in two silos. In each of the three global rounds, an edge server trains
+four rounds with its clients and then sends its model to the central server. All files are in `cross_silo/`: the dataset
+in `cross_silo/data/` and the results in `cross_silo/results/`. Each edge server also writes a results file of its own.
+
+After each global round, the log shows the `Average client accuracy`. The central server tests the global model only with
+`server.do_test = true`, because the default is `false` with the server type `fedavg_cross_silo`.
+
+## Tempo
+
+Tempo gives every silo its own number of local epochs. A silo whose model is far from the global model trains less, so its clients
+move less in their own direction. A silo that is close trains more. Use it when the silos have different data.
+
+<MethodInfo
+  code="examples/three_layer_fl/tempo"
+  paper="C. Ying et al. Tempo: Improving Training Performance in Cross-Silo Federated Learning. ICASSP 2022"
+  link="https://iqua.ece.toronto.edu/papers/chenying-icassp22.pdf"
+  settings="algorithm.total_silos, algorithm.local_rounds, trainer.epochs, server.type"
+>
+
+```bash
+uv run examples/three_layer_fl/tempo/tempo.py -c examples/three_layer_fl/tempo/tempo_MNIST_lenet5.toml -b runtime/methods/tempo
+```
+
+</MethodInfo>
+
+The example trains LeNet-5 on MNIST for two global rounds. It has two silos with one client each, and an edge server trains two rounds with
+its client in each global round. Keep the option `-b runtime/methods/tempo`: the config file looks for the dataset three folders above the
+base folder, and with this option it finds `data/` in the repository. The results are in `runtime/methods/tempo/results/`.
+
+Tempo has no settings of its own. In the first global round, all clients train for `trainer.epochs`. After each global round, the
+central server measures how far the model of each silo is from the new global model, computes the number of epochs for each silo, and sends
+the numbers to the edge servers. An edge server gives its number to its clients.
+
+**Differences from the paper.** In the paper, the numbers lie between half and twice the number of epochs of the first round. In Plato, they lie between
+half and twice the number of **silos**: with $S$ silos, the silo that is farthest away gets about $S/2$ epochs, and the closest one gets about $2S$. Rounding can add one epoch.
+`trainer.epochs` therefore has an effect only in the first global round. Plato also multiplies the distance of a silo by its share of the samples, and the paper does not.
+
+**Limits.** Tempo needs at least two silos.

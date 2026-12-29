@@ -1,0 +1,93 @@
+---
+title: "Split learning"
+description: "Train the first layers of a model on the clients and the other layers on the server."
+---
+
+A client that cannot train a whole model can still train its first layers. In split learning, the images stay on the client, and the server does the rest of
+the work.
+
+A client runs a batch through its layers and sends the result, the activations at the cut, to the server together with the labels. The server runs the
+other layers, computes the loss, and sends back the gradient at the cut. With this gradient, the client trains its own layers.
+
+```mermaid One turn of a client in split learning
+sequenceDiagram
+    participant C as Client
+    participant S as Server
+    S->>C: Start your turn
+    loop Each batch
+        C->>S: Activations and labels
+        S->>C: Gradient at the cut
+    end
+    C->>S: Weights of its layers
+```
+
+After the last batch of its turn, the client sends the weights of its layers. The server then tests the whole model and starts the turn of the next client.
+
+<Callout type="warn" title="The server sees the labels">
+
+The images do not leave the client, but the server receives the label of every image and the activations of the client's last layer. Activations can also reveal
+something about the images.
+
+</Callout>
+
+## Split learning with ResNet-18
+
+Plato has split learning built in, for the ResNets of its own models. The server works with one client at a time. Use it when the clients are too weak for the whole
+model and the labels are not secret.
+
+<MethodInfo
+  code="configs/CIFAR10/split_learning_resnet18.toml"
+  paper="P. Vepakomma et al. Split Learning for Health: Distributed Deep Learning without Sharing Raw Patient Data. 2018"
+  link="https://arxiv.org/abs/1812.00564"
+  settings="clients.per_round, clients.do_test, trainer.type, server.type, algorithm.type, trainer.model_name, trainer.global_lr_scheduler, server.device_wait_timeout"
+>
+
+```bash
+uv run plato.py -c configs/CIFAR10/split_learning_resnet18.toml
+```
+
+</MethodInfo>
+
+The example trains ResNet-18 on CIFAR-10 with five clients. The first run downloads the dataset. At the end of each client's turn, the log shows the
+`Global model accuracy`. The server adds a line to the [results file](/configuration/results/) after every round, so also after every batch.
+Its accuracy is that of the last turn, and `nan` until the first turn after a start or a `--resume` has ended.
+
+To use split learning in your own config file, set `type = "split_learning"` in `[clients]`, `[server]`, `[trainer]` and `[algorithm]`, and in `[clients]`
+also `per_round = 1` and `do_test = false`. Both are required.
+
+<Setting name="clients.iteration" type="integer" default="1">
+
+How many batches a client trains in its turn. The example uses 100. After these batches, the client sends its weights, and the server selects the
+next client.
+
+</Setting>
+
+<Setting name="parameters.model.cut_layer" type="text" values="conv1, bn1, relu, layer1, layer2, layer3, layer4" required>
+
+The last layer that the clients train. The server trains all layers after it. The example uses `layer2`.
+
+</Setting>
+
+**Rounds and turns.** Each batch is one round, and sending the weights is another one, so a turn takes `clients.iteration + 1` rounds. The example runs for at most
+50,000 rounds, about 495 turns, and stops earlier if the accuracy is 90%. A target accuracy needs `server.do_test = true`, the default. Every client has one turn before the first client has its second one. The server combines the layers of the client with its own layers and
+tests this model. The clients never receive layers from the server or from other clients: each client starts with untrained layers and trains
+them only in its own turns.
+
+**Learning rate.** A schedule counts epochs. One epoch is the number of batches that cover the data of the client once: 8 batches for 1,000 samples and a
+batch size of 128. By default, the schedule starts again in every turn. In the example, a turn is 12.5 epochs long and never reaches the first step of the schedule at 80 epochs, so the learning rate stays at
+0.01. With `trainer.global_lr_scheduler = true`, the schedule covers all turns. A client with less data then counts more epochs in a turn, so the learning rate can
+rise again when the next client has more data. Client and server always use the same learning rate.
+
+**Training.** Each batch is a new random draw from the client's data, and client and server train on it once, so `trainer.epochs` has no effect. Both optimizers keep their state during a turn and start fresh in the
+next one. The training always runs in the client's and the server's own process, also if `trainer.max_concurrency` is set.
+
+**Clients on other machines.** If a [client on another machine](/guides/separate-machines/) disconnects during its turn, the server gives up this turn and goes on with the next connected client. When
+the client has its next turn, it continues with the layers that it has trained so far, or with untrained layers if its program was started again. If no other
+client is connected, the server waits for `server.device_wait_timeout` seconds and then stops.
+
+**Checkpoints.** The server saves a checkpoint at the end of each turn and in the last round. It keeps all of them: in the example, one has 45 MB, and all 50,000 rounds
+write about 22 GB. `--resume` continues after the last turn that ended. If the first turn has not ended, there is
+nothing to resume. The checkpoints do not contain the clients' own layers: clients that also start again, such as those on the same machine, begin with untrained layers.
+
+**Limits.** Of the models in Plato, only `resnet_18`, `resnet_34`, `resnet_50`, `resnet_101` and `resnet_152` can be split. The schedules `ReduceLROnPlateau` and timm's `plateau` do not work, because the
+clients do not know the loss.

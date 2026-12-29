@@ -1,0 +1,110 @@
+---
+title: "Run on a Slurm cluster"
+description: "Prepare and submit a batch job on a cluster of the Digital Research Alliance of Canada."
+---
+
+Compute nodes of a cluster often have no access to the internet. So you install Plato and download
+the data on a login node first, and then submit a job that uses both.
+
+The commands are written for the clusters of the [Alliance](https://docs.alliancecan.ca/wiki/Technical_documentation),
+such as [Narval](https://docs.alliancecan.ca/wiki/Narval/en) and
+[Rorqual](https://docs.alliancecan.ca/wiki/Rorqual/en), and work the same way on other clusters with
+Slurm. Replace each part in angle brackets. We have not run them on a cluster, so
+follow the documentation of your cluster where it differs.
+
+## Install Plato
+
+Log in, and go to a folder in your project or scratch space:
+
+```bash
+ssh <username>@<cluster>
+cd <project-folder>
+git clone --branch v2.0.1 https://github.com/TL-System/plato.git
+cd plato
+```
+
+Find a Python 3.14 module and load it. The job needs the same module later.
+
+```bash
+module spider python
+module load <python-3.14-module>
+```
+
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) 0.14.0 or newer in the way your
+cluster allows. Then create the environment with the Python of the module:
+
+```bash
+UV_PYTHON_DOWNLOADS=never uv sync --locked --python "$(command -v python)"
+.venv/bin/python --version
+```
+
+The last command must print Python 3.14. Add the [extras](/install#extras) that your experiment needs
+to `uv sync`, because the job cannot install them.
+
+## Download the data
+
+A job without internet stops when a data set is missing. For the MNIST example, this command
+downloads the data on the login node and does not train:
+
+```bash
+.venv/bin/python -c 'from torchvision.datasets import MNIST; MNIST("runtime/data", download=True)'
+```
+
+Other data sets in `torchvision.datasets` work in the same way. Put them into the folder that
+[`data.data_path`](/configuration/data#data_path) names, by default `runtime/data`.
+
+Language models and their data sets are kept below `runtime/models` and `runtime/data`. Set `HF_HUB_OFFLINE=1` and `HF_DATASETS_OFFLINE=1` in the job, so that it
+uses the downloaded files without asking Hugging Face.
+
+## Write the job
+
+```bash title="plato_job.sh"
+#!/bin/bash
+#SBATCH --account=<account>
+#SBATCH --time=01:00:00
+#SBATCH --nodes=1
+#SBATCH --cpus-per-task=2
+#SBATCH --mem=8G
+#SBATCH --output=plato-%j.out
+
+set -euo pipefail
+module load <python-3.14-module>
+cd <project-folder>/plato
+.venv/bin/python plato.py -c configs/MNIST/fedavg_lenet5.toml --cpu
+```
+
+The job starts Python from the environment directly. `uv run` would check the environment first and
+might try to download packages.
+
+For a GPU, ask for one as the documentation of your cluster describes, for example with
+`#SBATCH --gpus-per-node=1`, and remove `--cpu`. Server and clients run in one job on one node. Ask
+for memory and processors for all of them:
+[`trainer.max_concurrency`](/configuration/trainer#max_concurrency) is the number of clients that
+train at the same time on each GPU.
+
+## Submit and follow the job
+
+```bash
+sbatch plato_job.sh
+squeue --jobs=<job-id>
+tail -f plato-<job-id>.out
+```
+
+`sbatch` prints the ID of the job. The output file has the same log as the [quick start](/quickstart),
+and the results are in `runtime/results`. When the job is done, `sacct --jobs=<job-id>` shows the time
+and memory it used. `scancel <job-id>` stops it.
+
+If the time limit ends a job, submit it again with
+[`--resume`](/quickstart#continue-an-interrupted-run) added to the last line.
+
+<Callout type="info" title="Several jobs at the same time">
+
+Two jobs can share a node. Give each run its own [`server.port`](/configuration/server#port), with
+`-p`, and its own folder, with `-b`. Otherwise, the second server cannot start, or the runs
+overwrite each other's checkpoints.
+
+</Callout>
+
+For a test without a batch script, ask for an
+[interactive job](https://docs.alliancecan.ca/wiki/Running_jobs#Interactive_jobs) and run the last
+line of the script in it. [Solve problems](/guides/troubleshooting) helps with failed runs.

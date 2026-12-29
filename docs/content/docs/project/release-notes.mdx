@@ -1,0 +1,40 @@
+---
+title: "Release notes"
+description: "What each version of Plato offers, and which problems are known."
+---
+
+You find all versions under [Releases](https://github.com/TL-System/plato/releases) on GitHub.
+
+## 2.0.1
+
+- The FedAvg examples for MNIST send all weights of an update, without pruning. The [quick start](/quickstart) trains for up to five rounds.
+- [`clients.per_round`](/configuration/clients#per_round) must be from 1 to `clients.total_clients`. Otherwise, the run stops at startup with an error.
+- If the name of a setting looks misspelled, the log has a warning at startup.
+- Several clients can start with an empty data folder. One downloads the Torchvision data set, and the others wait for it.
+- [`outbound_processors`](/configuration/clients#outbound_processors) and `inbound_processors` must be lists. Otherwise, the run stops at startup with an error.
+- If a client, a processor, a model type or the config file does not exist, the error names it.
+- [Lighteval](/guides/lighteval) scores only the trained model. If the model or the trainer's `tokenizer` has no `save_pretrained()`, the run stops with an error.
+- Lighteval also scores models with [LoRA](/guides/lora).
+- Some settings had a second name. Only the names in this documentation work now.
+
+## 2.0.0
+
+- **Simulation or real devices.** Run all clients on one computer, or on [separate machines](/guides/separate-machines).
+- **Methods** for client training, aggregation, client selection, asynchronous and cross-silo training, split learning, model search, pruning and unlearning, each with an [example](/examples) that you can run.
+- **[Personalized models](/methods/personalized)**, such as FedALA and pFedGraph, and [self-supervised learning](/methods/self-supervised).
+- **[Server aggregation](/methods/server-aggregation)** with DiLoCo, in which clients take many steps between two exchanges with the server, and with FedDF, which combines the clients' models by distillation.
+- **Language models.** Train a [LoRA adapter for Qwen3](/guides/lora) or all weights of SmolLM2, on plain text or on [conversations](/configuration/data#text-from-hugging-face).
+- **[Lighteval](/guides/lighteval)** benchmarks for language models on the server during training.
+- **Privacy and security.** [Private training](/configuration/trainer#differential-privacy) with DP-SGD, [homomorphic encryption](/methods/homomorphic-encryption), and examples of [poisoning](/methods/poisoning-detection) and [gradient leakage](/methods/gradient-leakage) with defenses.
+- **Hardware.** NVIDIA GPUs, CPUs and the GPUs of Macs. [MLX](/guides/mlx) trains LeNet-5 on a Mac.
+- **[Your own method](/extend).** Replace one part of a client, server or trainer and keep the rest.
+
+## Known problems
+
+- **[Split learning](/methods/split-learning) with `--resume`:** clients that also start again, as in a simulation, begin with untrained layers.
+- **[Private training](/configuration/trainer#dp_epsilon):** the logged epsilon does not count records that several clients share, nor the steps of a training process that was killed.
+- **Language models trained on conversations or with the data source `LoRA`:** the server weights each client by its number of texts, not of tokens. This matters if some clients have much longer texts.
+- **[FedEMA](/methods/self-supervised) with `--resume`:** the measured scales are lost. Each client starts once from the global model, and its scale is measured again.
+- **[Homomorphic encryption](/methods/homomorphic-encryption):** the saved model has its initial weights, because the trained model stays encrypted. These runs cannot be resumed.
+- **Stopping the server during a test:** the round has no checkpoint, and `--resume` repeats it.
+- **Trusted networks only:** anyone who can reach the server port can run code on the server, because Plato's messages use pickle.

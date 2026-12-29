@@ -1,0 +1,22 @@
+{
+  "title": "Methods",
+  "pages": [
+    "---Training---",
+    "server-aggregation",
+    "client-selection",
+    "client-training",
+    "asynchronous",
+    "cross-silo",
+    "split-learning",
+    "---Models---",
+    "personalized",
+    "self-supervised",
+    "model-search",
+    "pruning",
+    "---Security and privacy---",
+    "homomorphic-encryption",
+    "unlearning",
+    "poisoning-detection",
+    "gradient-leakage"
+  ]
+}

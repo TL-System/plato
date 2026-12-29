@@ -12,6 +12,6 @@ include relevant metrics or logs. Mention checks you could not run. -->
 - [ ] I updated the documentation for any changes to user-facing behavior or commands.
 
 Pytest discovers tests automatically. Changes to examples and configs need no
-test registration. The [developer guide](https://platodocs.netlify.app/development/#fast-ci-and-full-qualification)
+test registration. The [page for contributors](https://iqua.ece.toronto.edu/plato/docs/project/contribute/)
 covers the pull request checks, including a two-client socket round, and the
 weekly and manual qualification runs.

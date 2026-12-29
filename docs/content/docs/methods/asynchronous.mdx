@@ -1,0 +1,197 @@
+---
+title: "Asynchronous training"
+description: "Methods in which the server does not wait for all clients of a round."
+---
+
+In synchronous training, every round lasts as long as its slowest client. An asynchronous server goes on when some
+clients have reported, but the updates of slow clients then belong to an old global model. The methods on this page
+decide what such a late update is worth.
+
+| Method | Idea | When to use it |
+| --- | --- | --- |
+| [FedAsync](#fedasync) | Every update changes the global model at once; late ones can change it less. | You want the smallest waiting time. |
+| [FedBuff](#fedbuff) | The server collects some updates and adds the mean of their changes. | You want a simple method that keeps the server's work small. |
+| [Port](#port) | Late updates and updates in an unusual direction get a lower weight. | Some clients are very slow, and you want to limit how late they can be. |
+
+[How Plato works](/how-plato-works/) explains asynchronous training and the simulated clock, and the
+[server settings](/configuration/server/) describe when the server aggregates. An update is $s$ rounds late if the server
+has aggregated $s$ times after it sent the model to this client. FedAvg and most methods compare a late model with the current global model. Only FedBuff compares it with the
+model that the client received.
+
+To compare with FedAvg in asynchronous training, use this config file:
+
+```bash
+uv run plato.py -c configs/MNIST/fedavg_async_lenet5.toml
+```
+
+It runs two rounds with 10 clients and downloads MNIST on the first run. `configs/EMNIST/fedavg_async_lenet5.toml` is a
+longer run on EMNIST, with 20 of 100 clients at the same time for at most 50 rounds. After each round, the log shows the `Global model accuracy`, and the server adds a line to the
+[results file](/configuration/results/). With a simulated clock, `elapsed_time` in this file is the simulated time in seconds.
+
+Asynchronous training also works with other methods: [Pisces](/methods/client-selection#pisces) and
+[Polaris](/methods/client-selection#polaris) select clients for it, and
+[AsyncFilter](/methods/poisoning-detection#asyncfilter) finds poisoned updates in it.
+
+## FedAsync
+
+FedAsync aggregates after each report. The new global model is a mix of the old one and the client's model:
+$w \leftarrow (1 - \alpha) w + \alpha w_{\mathrm{client}}$. Use it when waiting is expensive. It is also the method in which
+one client can change the global model the most.
+
+<MethodInfo
+  code="examples/async/fedasync"
+  paper="C. Xie, S. Koyejo, I. Gupta. Asynchronous Federated Optimization. OPT 2020"
+  link="https://opt-ml.org/papers/2020/paper_28.pdf"
+  settings="server.synchronous, server.minimum_clients_aggregated, server.staleness_bound, server.simulate_wall_time, server.periodic_interval"
+>
+
+```bash
+uv run examples/async/fedasync/fedasync.py -c examples/async/fedasync/fedasync_MNIST_lenet5.toml
+```
+
+</MethodInfo>
+
+The example trains LeNet-5 on MNIST until the accuracy is 98%, for at most 20 rounds, with 20 of 100 clients at the same time.
+`fedasync_CIFAR10_resnet18.toml` in the same folder trains ResNet-18 on CIFAR-10. Both set
+`server.minimum_clients_aggregated = 1`.
+
+<Setting name="server.mixing_hyperparameter" type="number between 0 and 1" default="0.9">
+
+The weight $\alpha$ of the client's model. The values 0 and 1 are not allowed. If the setting is missing or not allowed, the
+server logs a warning and uses 0.9.
+
+</Setting>
+
+<Setting name="server.adaptive_mixing" type="true or false" default="false">
+
+Whether late updates get a lower weight. The server then multiplies $\alpha$ by the value of
+`server.staleness_weighting_function`.
+
+</Setting>
+
+<Setting name="server.staleness_weighting_function" type="table">
+
+How the weight falls for an update that is $s$ rounds late. It has an effect only with `adaptive_mixing = true`.
+
+| `type` | Value |
+| --- | --- |
+| `constant` | 1 |
+| `polynomial` | $(s + 1)^{-a}$ |
+| `hinge` | 1 up to $s = b$, then $1 / (a(s - b) + 1)$ |
+
+<Setting name="type" type="text" values="constant, polynomial, hinge" default="constant">
+
+The function. Capital letters do not matter.
+
+</Setting>
+
+<Setting name="a" type="number" default="1.0">
+
+How fast the weight falls, for `polynomial` and `hinge`.
+
+</Setting>
+
+<Setting name="b" type="number" default="10">
+
+How many rounds late an update may be before its weight falls, for `hinge`.
+
+</Setting>
+
+</Setting>
+
+In the MNIST example, the server aggregates after every report. The CIFAR-10 example has no simulated clock, so the server looks for
+reports every `server.periodic_interval` seconds. If it finds several, it mixes them in one after another, each with its own weight. If a
+client keeps some layers private, the global model keeps its own values for them.
+
+**Differences from the paper.** In the paper, the clients also have a penalty for moving away from the global model, as in
+[FedProx](/methods/client-training#fedprox). In Plato, they train without it.
+
+## FedBuff
+
+FedBuff waits for a small number of reports, the buffer. It measures how far each client has moved from the model that this
+client received, and adds the mean of these changes to the current global model. Use it as a simple method for many
+clients, because the server aggregates less often than with FedAsync.
+
+<MethodInfo
+  code="examples/async/fedbuff"
+  paper="J. Nguyen et al. Federated Learning with Buffered Asynchronous Aggregation. AISTATS 2022"
+  link="https://arxiv.org/abs/2106.06639"
+  settings="server.synchronous, server.minimum_clients_aggregated, server.staleness_bound, server.request_update"
+>
+
+```bash
+uv run examples/async/fedbuff/fedbuff.py -c examples/async/fedbuff/fedbuff_cifar10.toml
+```
+
+</MethodInfo>
+
+The example trains ResNet-18 on CIFAR-10 until the accuracy is 75%, for at most 80 rounds, with 30 of 100 clients at the same time and a buffer of 15 reports. FedBuff has no
+settings of its own: `server.minimum_clients_aggregated` is the size of the buffer.
+
+For example, two clients start with a model that has one weight, 0, and the buffer has the size 1. The first client returns 1, so the global
+weight is 1. In the next round, the second client returns 2. It started from 0, so its change is 2, and the global weight becomes 3.
+
+All clients count the same, whatever their number of samples.
+
+**Differences from the paper.** The paper multiplies the mean change by a learning rate of the server, and Plato uses 1. The experiments of the
+paper give an update that is $s$ rounds late the weight $1/\sqrt{1 + s}$; in Plato, late updates count in full. The parts of the paper for
+differential privacy and secure hardware are not included.
+
+## Port
+
+Port gives a lower weight to an update that is late or that points away from the last change of the global model. It also sets a
+bound: if a client is too late, the server waits for it or asks it for the model that it has at that time. Use it when a few clients are
+much slower than the others and their data matters.
+
+<MethodInfo
+  code="examples/async/port"
+  paper="N. Su, B. Li. How Asynchronous can Federated Learning Be? IWQoS 2022"
+  link="https://ieeexplore.ieee.org/document/9812885"
+  settings="server.synchronous, server.minimum_clients_aggregated, server.staleness_bound, server.request_update, server.simulate_wall_time, clients.speed_simulation"
+>
+
+```bash
+uv run examples/async/port/port.py -c examples/async/port/port_cifar10.toml
+```
+
+</MethodInfo>
+
+The example trains ResNet-18 on CIFAR-10 until the accuracy is 75%, for at most 80 rounds, with 30 of 100 clients at the same time. The server aggregates after 15 reports. The log
+shows the similarity, the lateness and the weight of every update.
+
+<Setting name="server.staleness_weight" type="number" default="1">
+
+How much lateness counts. The example uses 3.
+
+</Setting>
+
+<Setting name="server.similarity_weight" type="number" default="1">
+
+How much the direction of the update counts.
+
+</Setting>
+
+An update that is $s$ rounds late gets the weight
+
+$$
+\frac{n_i}{n} \left( \alpha \frac{\Omega}{s + \Omega} + \beta \frac{c + 1}{2} \right),
+$$
+
+where $n_i / n$ is the client's share of the samples, $\alpha$ is `server.staleness_weight`, and $\beta$ is `server.similarity_weight`. The value $c$ is the cosine of the angle
+between the client's change and the last change of the global model. Plato measures the change of a client from the current global model. $\Omega$ is `server.staleness_bound`, which must be larger than 0; if it is missing, the formula uses 10. The server then
+scales the weights so that their sum is 1.
+
+With `server.request_update = true`, the server asks a client that is more than `server.staleness_bound` rounds late for its model, and does not wait
+until the client is done. The client sends the model of the last epoch that it had finished at this simulated time, or the model of its first epoch if it
+had finished none. The server uses this model and drops no client. This setting needs `server.synchronous = false` and
+`server.simulate_wall_time = true`, and the server ignores it otherwise. It also works with FedBuff and FedAvg.
+
+The [client settings](/configuration/clients/) `speed_simulation`, `avg_training_time`, `max_sleep_time` and `simulation_distribution` decide how slow the
+simulated clients are.
+
+**Differences from the paper.** Plato compares directions only for updates that are at least two rounds late. All other updates get the highest similarity.
+The paper has no such exception. In the paper, a client that is asked for its model first finishes its current epoch; in Plato, it sends an epoch that it
+has finished.
+
+**Limits.** The server saves the global model of every round in the [model folder](/configuration/server#model_path), because it needs earlier models to
+compare directions. A long run therefore needs much disk space.

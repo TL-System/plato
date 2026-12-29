@@ -1,0 +1,355 @@
+---
+title: "Server aggregation"
+description: "Methods that change how the server combines the updates of the clients."
+---
+
+FedAvg averages the models of the clients by their number of samples. This average is poor when the
+clients have different data or do different amounts of work. The methods on this page weigh the
+updates in another way, or replace the average by another step.
+
+| Method | Idea | When to use it |
+| --- | --- | --- |
+| [FedAtt](#fedatt) | A client whose layer changed more gets a higher weight for this layer. | You want a weight for each layer. |
+| [FedAdp](#fedadp) | A client whose update points in the common direction gets a higher weight. | Some clients have much more unusual data than others. |
+| [FedNova](#fednova) | The updates are scaled by the number of epochs. | The clients train for different numbers of epochs. |
+| [FedDF](#feddf) | The global model learns from the predictions of the clients. | You have inputs without labels that all clients may see. |
+| [DiLoCo](#diloco) | A second optimizer on the server uses the average change as its gradient. | The clients take many steps between two rounds. |
+
+Each command downloads its dataset on the first run. After each round, the log shows the
+`Global model accuracy`, and the server adds a line to the [results file](/configuration/results/).
+To write a method of your own, see [Extend the server](/extend/servers#aggregation-strategies).
+
+## FedAtt
+
+FedAtt gives every client a separate weight for each layer. The weights of a layer are the softmax of the
+distances between the client's layer and the global layer, so a larger change counts more. Use it to compare
+weights for each layer with one weight for each client.
+
+<MethodInfo
+  code="examples/server_aggregation/fedatt"
+  paper="S. Ji et al. Learning Private Neural Language Modeling with Attentive Aggregation. IJCNN 2019"
+  link="https://arxiv.org/abs/1812.07108"
+  settings="server.synchronous, server.minimum_clients_aggregated"
+>
+
+```bash
+uv run examples/server_aggregation/fedatt/fedatt.py -c examples/server_aggregation/fedatt/fedatt_FashionMNIST_lenet5.toml
+```
+
+</MethodInfo>
+
+The example trains LeNet-5 on FashionMNIST for 20 rounds. It runs asynchronously with 10 of 100 clients at
+the same time.
+
+<Setting name="algorithm.epsilon" type="number" default="1.2">
+
+The size of the server's step. With 1, the server moves by the weighted average of the changes.
+
+</Setting>
+
+<Setting name="algorithm.magnitude" type="number" default="0.001">
+
+The size of the Gaussian noise that the server adds to the new model. Set it to 0 to add no noise.
+
+</Setting>
+
+The number of samples of a client has no effect.
+
+**Differences from the paper.** In the paper, each client adds noise to its model before it sends it, and the
+step size also scales the noise. In Plato, the server adds the noise once, after the average, and
+`algorithm.epsilon` does not scale it. The
+[code of the authors](https://github.com/shaoxiongji/fed-att/blob/master/src/agg/aggregate.py) does the same.
+The noise therefore does not hide a client's model from the server.
+
+## FedAdp
+
+FedAdp measures the angle between the update of a client and the average update. A small angle means that the
+client agrees with the others, and it gets a higher weight. Use it when a few clients with unusual data disturb
+the training.
+
+<MethodInfo
+  code="examples/server_aggregation/fedadp"
+  paper="H. Wu, P. Wang. Fast-Convergent Federated Learning with Adaptive Weighting. IEEE TCCN 2021"
+  link="https://ieeexplore.ieee.org/abstract/document/9442814"
+  settings="server.synchronous, server.minimum_clients_aggregated"
+>
+
+```bash
+uv run examples/server_aggregation/fedadp/fedadp.py -c examples/server_aggregation/fedadp/fedadp_FashionMNIST_lenet5.toml
+```
+
+</MethodInfo>
+
+The example trains LeNet-5 on FashionMNIST for 20 rounds. It runs asynchronously with 10 of 100 clients at
+the same time.
+
+<Setting name="algorithm.alpha" type="number" default="5">
+
+How strongly the angle changes the weight. A larger value makes the difference between small and large angles
+larger.
+
+</Setting>
+
+The server averages the angle $\theta$ of each client over the rounds, turns it into the score
+$\alpha\bigl(1 - e^{-e^{-\alpha(\theta - 1)}}\bigr)$, and multiplies the client's number of samples by $e$ to the
+power of this score. It then scales the weights so that their sum is 1.
+
+**Differences from the paper.** The angle covers all layers, but the first tensor of the model in alphabetical
+order counts much less than the others. Plato divides the update by the learning rate before it computes the
+angle, and leaves out this one tensor.
+
+**Limits.** The averaged angles are not in the checkpoints. After `--resume`, they start again.
+
+## FedNova
+
+FedNova is for clients that train for different numbers of epochs. In FedAvg, a client with more epochs moves
+further and pulls the global model toward its own data. FedNova divides each update by the client's number of
+epochs, averages the results, and multiplies the average by the mean number of epochs.
+
+<MethodInfo
+  code="examples/server_aggregation/fednova"
+  paper="J. Wang et al. Tackling the Objective Inconsistency Problem in Heterogeneous Federated Optimization. NeurIPS 2020"
+  link="https://proceedings.neurips.cc/paper/2020/hash/564127c03caab942e503ee6f810f54fd-Abstract.html"
+  settings="trainer.epochs"
+>
+
+```bash
+uv run examples/server_aggregation/fednova/fednova.py -c examples/server_aggregation/fednova/fednova_MNIST_lenet5.toml
+```
+
+</MethodInfo>
+
+The example trains LeNet-5 on MNIST with three clients until the accuracy is 95%, for at most 100 rounds. The clients
+train for 6, 9 and 2 epochs, and the log shows this, such as `[Client #1] Training with 6 epochs.`
+
+<Setting name="algorithm.pattern" type="text" values="uniform_random, constant" default="constant">
+
+With `uniform_random`, each client gets a random number of epochs. The number depends only on the client ID, so it
+is the same in every round and every run. With `constant`, every client trains for `trainer.epochs`.
+
+</Setting>
+
+<Setting name="algorithm.max_local_epochs" type="integer" default="1">
+
+The largest number of epochs with `uniform_random`; the smallest is 2. You must set it to 2 or more with this
+pattern, because the default stops the client with an error.
+
+</Setting>
+
+Both averages use the number of samples as weights.
+
+**Differences from the paper.** The paper counts the steps of the optimizer, and Plato counts epochs. The two
+differ when the clients have different numbers of samples. The paper also has a correction for momentum, as in
+the [code of the authors](https://github.com/JYWa/FedNova/blob/master/distoptim/FedNova.py); Plato has none, and
+the example trains with momentum 0.9.
+
+**Limits.** FedNova does not work with
+[`trainer.local_steps_per_round`](/configuration/trainer#local_steps_per_round). Plato stops at the start if you
+set both.
+
+## FedDF
+
+FedDF does not average the models. The server sends a set of inputs without labels to the clients, and each client
+sends back what its trained model predicts for them. The server then trains the global model to give the average
+prediction. Use it when you have such inputs and want to combine what the clients know instead of their weights.
+
+<MethodInfo
+  code="examples/server_aggregation/feddf"
+  paper="T. Lin et al. Ensemble Distillation for Robust Model Fusion in Federated Learning. NeurIPS 2020"
+  link="https://arxiv.org/abs/2006.07242"
+  settings="data.unlabeled_split, server.synchronous, server.minimum_clients_aggregated"
+>
+
+```bash
+uv run examples/server_aggregation/feddf/feddf.py -c examples/server_aggregation/feddf/feddf_MNIST_lenet5.toml
+```
+
+</MethodInfo>
+
+The example trains LeNet-5 on MNIST for 20 rounds. It runs asynchronously with 10 of 100 clients at the same time.
+
+<Setting name="algorithm.proxy_set_size" type="integer" default="512">
+
+How many inputs the server sends to the clients.
+
+</Setting>
+
+<Setting name="algorithm.proxy_seed" type="integer" default="1">
+
+The seed that selects these inputs.
+
+</Setting>
+
+<Setting name="algorithm.proxy_batch_size" type="integer" default="128">
+
+How many of the inputs a client processes together. It does not change the result.
+
+</Setting>
+
+<Setting name="algorithm.temperature" type="number" default="1.0">
+
+A higher value makes the average prediction softer: the less likely classes count more.
+
+</Setting>
+
+<Setting name="algorithm.teacher_weighting" type="text" values="uniform, samples" default="uniform">
+
+With `uniform`, all clients count the same in the average prediction. With `samples`, they count by their number of
+samples.
+
+</Setting>
+
+<Setting name="algorithm.distillation_epochs" type="integer" default="5">
+
+How many epochs the server trains on the inputs in each round.
+
+</Setting>
+
+<Setting name="algorithm.distillation_batch_size" type="integer" default="128">
+
+The batch size of this training.
+
+</Setting>
+
+<Setting name="algorithm.learning_rate" type="number" default="0.001">
+
+The learning rate of this training.
+
+</Setting>
+
+<Setting name="algorithm.distillation_optimizer_name" type="text" values="adam, sgd" default="adam">
+
+The optimizer of this training.
+
+</Setting>
+
+<Setting name="algorithm.use_cosine_annealing" type="true or false" default="true">
+
+Whether the learning rate of the server falls along a cosine curve within each round.
+
+</Setting>
+
+<Setting name="algorithm.shuffle_batches" type="true or false" default="true">
+
+Whether the server shuffles the inputs in every epoch.
+
+</Setting>
+
+The inputs come from the unlabeled part of the dataset. MNIST has none, so the example sets
+`data.unlabeled_split = true`, which selects the training images. FedDF does not use their labels, but some of these
+images are also in the data of the clients.
+
+<Callout type="warn" title="Without unlabeled data, the accuracy is not a fair test">
+
+If the dataset has no unlabeled part and `data.unlabeled_split` is missing, FedDF takes the inputs from the test images.
+The server then trains on images that also measure its accuracy.
+
+</Callout>
+
+The time that the server needs for its training is part of the simulated time. To write it to the results file, add
+`feddf_server_distillation_time` to [`results.types`](/configuration/results#types).
+
+**Differences from the paper.** In the paper, the clients send their models, and the server computes the predictions. In
+Plato, the clients compute them and send only the predictions. The server therefore starts its training from the global
+model of the last round. The paper starts from the average of the client models and reports a lower accuracy for the start
+that Plato uses. The paper also stops the training of the server early when the accuracy stops rising; Plato always
+trains for `algorithm.distillation_epochs`.
+
+## DiLoCo
+
+DiLoCo lets the clients train for many steps before they talk to the server. Every client takes the same number of steps
+with its own optimizer, usually AdamW, and keeps the state of this optimizer for its next round. The server averages the
+changes of all clients and uses the result as the gradient for a second, outer optimizer. Use it when communication is
+expensive and all clients are always available.
+
+<MethodInfo
+  code="configs/MNIST/diloco_lenet5.toml"
+  paper="A. Douillard et al. DiLoCo: Distributed Low-Communication Training of Language Models. 2023"
+  link="https://arxiv.org/abs/2311.08105"
+  settings="trainer.local_steps_per_round, trainer.preserve_optimizer_state, trainer.global_lr_scheduler, server.type"
+>
+
+```bash
+uv run plato.py -c configs/MNIST/diloco_lenet5.toml
+```
+
+</MethodInfo>
+
+The example trains LeNet-5 on MNIST for at most 20 rounds with 50 clients, and each client takes 500 steps in a round. To compare it
+with FedAvg, run the same training with many short rounds:
+
+```bash
+uv run plato.py -c configs/MNIST/fedavg_lenet5_diloco_comparison.toml
+```
+
+This config file has the same local optimizer and schedule and almost the same number of steps: 63 rounds of 160 steps are
+10,080 steps, and the DiLoCo example takes 10,000. `configs/CIFAR10/diloco_resnet18.toml` and
+`configs/CIFAR10/fedavg_resnet18_diloco_comparison.toml` compare the two servers for ResNet-18 on CIFAR-10. There, both
+take at most 20 rounds of 500 steps.
+
+To use DiLoCo with your own config file, add these lines:
+
+```toml
+[server]
+type = "diloco"
+
+[trainer]
+local_steps_per_round = 500
+preserve_optimizer_state = true
+global_lr_scheduler = true
+```
+
+`local_steps_per_round` is required. Plato logs a warning if `preserve_optimizer_state` is not `true`, or if you use a learning
+rate schedule without `global_lr_scheduler`. `clients.per_round` must be equal to `clients.total_clients`.
+
+<Setting name="server.diloco" type="table">
+
+The settings of the outer optimizer. All of them are optional.
+
+<Setting name="outer_optimizer" type="text" values="nesterov, sgdm, sgd" default="nesterov">
+
+`nesterov` is SGD with Nesterov momentum, `sgdm` is SGD with ordinary momentum, and `sgd` has no momentum.
+
+</Setting>
+
+<Setting name="outer_learning_rate" type="number" default="0.7">
+
+The learning rate of the outer optimizer. It must be larger than 0.
+
+</Setting>
+
+<Setting name="outer_momentum" type="number" default="0.9">
+
+The momentum, from 0 to less than 1. `sgd` ignores it.
+
+</Setting>
+
+<Setting name="aggregation_weighting" type="text" values="uniform, num_samples" default="uniform">
+
+With `uniform`, all clients count the same. With `num_samples`, they count by their number of samples.
+
+</Setting>
+
+<Setting name="apply_outer_optimizer_to" type="text" values="parameters, all_floating" default="parameters">
+
+With `parameters`, the outer optimizer changes only the parameters that are trained. All other values, such as the averages of batch
+normalization, take the plain average of the clients. With `all_floating`, it changes every value that is a floating-point number.
+
+</Setting>
+
+</Setting>
+
+With `outer_optimizer = "sgd"`, `outer_learning_rate = 1.0` and `aggregation_weighting = "num_samples"`, the server computes the same
+result as FedAvg.
+
+**Differences from the paper.** The paper trains language models. The examples in Plato are small image classifiers and do not reproduce
+its results.
+
+**Limits.** DiLoCo needs synchronous training. It does not work with MLX, private training, `clients.sleep_simulation`, or the trainers for
+GANs, self-supervised learning and split learning. Plato stops at the start if one of these is set. You can use `local_steps_per_round` and
+`preserve_optimizer_state` without DiLoCo, but only with the server types `fedavg` and `fedavg_lora`.
+
+To continue with `--resume`, keep two folders. The [checkpoint folder](/configuration/server#checkpoint_path) has the momentum of the server in
+`diloco_momentum_<round>.pth`. The [model folder](/configuration/server#model_path) has the optimizer state of each client in
+`private/<session ID>/optimizer/`; the clients never send it. If the run stopped in the middle of a round, the clients that had finished this
+round train it again with their newer optimizer state and log a warning.

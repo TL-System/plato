@@ -1,0 +1,95 @@
+---
+title: "Installation"
+description: "Install Plato from its repository and check that it works."
+---
+
+This page installs Plato with [uv](https://docs.astral.sh/uv/). At the end you have a copy of the
+repository with all configs and examples, and a Python environment that runs them.
+
+Plato runs on Linux and macOS. The default is Python 3.14, and 3.13 is the oldest version that works.
+
+## Install Plato
+
+Install uv 0.14.0 or newer, if you do not have it:
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
+```
+
+Then open a new terminal, or run `source "$HOME/.local/bin/env"`, so that the shell finds `uv`.
+
+Get the repository and create the environment:
+
+```bash
+git clone --branch v2.0.1 https://github.com/TL-System/plato.git
+cd plato
+uv sync --locked --python 3.14
+```
+
+`uv sync` installs Python, if needed, and the exact package versions of `uv.lock` into the folder
+`.venv`. To work on Plato itself, leave out `--branch v2.0.1`; you then get the current state of
+`main`.
+
+Check the installation with a first run. It downloads MNIST and trains for a few minutes:
+
+```bash
+uv run plato.py -c configs/MNIST/fedavg_lenet5.toml --cpu
+```
+
+Near its end, the log says `Training concluded.` The [quick start](/quickstart) explains what you see.
+
+<Callout type="info" title="The package on PyPI">
+
+`pip install plato-learn` installs only the library, without configs and examples. Use it if your
+own project imports Plato.
+
+</Callout>
+
+To use Python 3.13, put `--python 3.13` after `uv sync` and after every `uv run`.
+
+## Extras
+
+Some features need more packages. They are in extras, which you name with `--extra`:
+
+| Extra | What it is for | Guide |
+| --- | --- | --- |
+| `mlx` | Training with MLX on a Mac with Apple silicon | [Train with MLX](/guides/mlx) |
+| `llm_eval` | Language model benchmarks with Lighteval | [Lighteval](/guides/lighteval) |
+| `ssl` | SimCLR, BYOL and FedEMA | [Self-supervised learning](/methods/self-supervised) |
+| `dp` | [Private training](/configuration/trainer#type). `uv sync` installs it by default; name it only together with `--no-default-groups` | |
+
+Put the extra into every `uv run` command, for example `uv run --extra mlx plato.py ...`. Without
+it, uv may change shared packages back to the versions for a run without this extra.
+
+`ssl` and `llm_eval` need different versions of the same package, so they cannot be in one
+environment, and `uv sync --all-extras` stops with an error. Give one of them an environment of its
+own:
+
+```bash
+export UV_PROJECT_ENVIRONMENT=.venv-ssl
+uv sync --locked --extra ssl
+```
+
+As long as this variable is set, `uv run` uses that environment. To go back, enter
+`unset UV_PROJECT_ENVIRONMENT`.
+
+## Examples with packages of their own
+
+Most examples need nothing more. These have a `pyproject.toml` with additional packages: Pisces,
+Polaris, Calibre, HeteroFL, FedRolex, AnyCostFL, federated unlearning, Knot, the poisoning detector
+and the gradient leakage attacks. `uv run` finds the file next to the program and installs the
+packages when you start it:
+
+```bash
+uv run examples/client_selection/pisces/pisces.py -c examples/client_selection/pisces/pisces_MNIST_lenet5.toml
+```
+
+Write the program directly after `uv run`, as here. With `uv run python examples/...`, uv does not
+look next to the program and the packages are missing. [All examples](/examples) has the command
+for each method.
+
+## Remove Plato
+
+Everything is in the folder of the repository. Delete `.venv` to remove the environment, or the
+whole folder to remove Plato with all results. `uv cache clean` also deletes the packages that uv
+keeps for other projects.

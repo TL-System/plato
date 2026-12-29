@@ -1,0 +1,10 @@
+{
+  "title": "Extend Plato",
+  "pages": [
+    "clients",
+    "servers",
+    "trainers",
+    "evaluators",
+    "data-and-models"
+  ]
+}

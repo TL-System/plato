@@ -1,0 +1,14 @@
+{
+  "title": "Configuration",
+  "pages": [
+    "general",
+    "clients",
+    "server",
+    "data",
+    "trainer",
+    "algorithm",
+    "parameters",
+    "evaluation",
+    "results"
+  ]
+}

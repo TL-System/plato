@@ -1,0 +1,41 @@
+---
+title: "General settings"
+navTitle: "general"
+description: "Settings of the whole run, in the section [general]."
+section: general
+---
+
+This section is optional. It says where Plato puts its files and what happens when a local worker crashes.
+
+```toml
+[general]
+base_path = "./runtime"
+debug = true
+```
+
+<Setting name="base_path" type="path" default="./runtime">
+
+The folder for data sets, models, checkpoints and results. A relative path starts at the folder in which you run the command. Plato creates the folder.
+
+The command line option `-b` takes precedence. Four settings place their files below this folder:
+
+| Setting | Holds | Default |
+| --- | --- | --- |
+| [`data.data_path`](/configuration/data#data_path) | data sets | `data` |
+| [`server.model_path`](/configuration/server#model_path) | pretrained and trained models | `models/pretrained` |
+| [`server.checkpoint_path`](/configuration/server#checkpoint_path) | files to resume a run, and models on their way between local processes | `checkpoints` |
+| [`results.result_path`](/configuration/results#result_path) | results files | `results` |
+
+Give two runs at the same time different base folders, or at least different checkpoint and model folders. They write files with the same names.
+
+</Setting>
+
+<Setting name="debug" type="true or false" default="true">
+
+What the server does when a local worker process crashes. With `true`, the run stops with an error and a nonzero exit status.
+
+With `false`, the remaining workers train the clients that are not finished. This needs [`trainer.max_concurrency`](/configuration/trainer#max_concurrency), because only then do workers take over other clients. A failure that Plato cannot recover from still ends the run.
+
+Clients that you start yourself on other machines follow one rule for both values: the server keeps the finished updates, drops the unfinished work of a lost device, and aggregates when the other clients of the round are done. If none is left, [`server.device_wait_timeout`](/configuration/server#device_wait_timeout) applies.
+
+</Setting>

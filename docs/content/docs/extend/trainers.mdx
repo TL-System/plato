@@ -1,0 +1,547 @@
+---
+title: "Custom trainers"
+description: "Change the local training with strategies, callbacks or a subclass."
+---
+
+A trainer runs the training loop on a client and tests the global model on the server. You change a part of the
+loop by giving `ComposableTrainer` a strategy; the loop itself stays the same. At the end of this page you can
+replace the loss, the optimizer, a training step and every other part of it.
+
+## A loss of your own
+
+This program adds a penalty to the loss that keeps the local model close to the model the server
+sent. It is the idea of FedProx.
+
+```py title="proximal.py"
+"""Keep the local model close to the model that the server sent."""
+
+import torch
+
+from plato.clients import simple
+from plato.servers import fedavg
+from plato.trainers.composable import ComposableTrainer
+from plato.trainers.strategies.base import LossCriterionStrategy
+
+
+class ProximalLoss(LossCriterionStrategy):
+    """Cross entropy plus the squared distance to the received model."""
+
+    def __init__(self, mu):
+        self.mu = mu
+        self.received = []
+
+    def on_train_start(self, context):
+        self.received = [p.detach().clone() for p in context.model.parameters()]
+
+    def compute_loss(self, outputs, labels, context):
+        distance = sum(
+            (new - old.to(new.device)).square().sum()
+            for new, old in zip(context.model.parameters(), self.received, strict=True)
+        )
+        loss = torch.nn.functional.cross_entropy(outputs, labels)
+        return loss + self.mu / 2 * distance
+
+
+class Trainer(ComposableTrainer):
+    """The default trainer with the proximal loss."""
+
+    def __init__(self, model=None, callbacks=None):
+        super().__init__(
+            model=model, callbacks=callbacks, loss_strategy=ProximalLoss(mu=0.1)
+        )
+
+
+if __name__ == "__main__":
+    client = simple.Client(trainer=Trainer)
+    server = fedavg.Server(trainer=Trainer)
+    server.run(client)
+```
+
+```bash
+uv run proximal.py -c configs/MNIST/fedavg_lenet5_noniid.toml
+```
+
+The log looks like that of any other training. In our run on a CPU, the global model reached 92.8% after three
+rounds. The accuracy also falls in some rounds, because only one client with its own mix of digits trains in each.
+
+`on_train_start` copies the model when the training starts: at this time, it is the model that the
+server sent. `compute_loss` replaces the loss of the config file. Everything else,
+such as `trainer.epochs` and the optimizer, comes from the config file as before.
+
+Plato has a complete version of this loss, `FedProxLossStrategy`. See
+[ready-made strategies](#ready-made-strategies) before you write one.
+
+## Combine strategies
+
+A trainer takes one strategy of each kind. What you leave out follows the config file.
+
+```py
+from plato.trainers.composable import ComposableTrainer
+from plato.trainers.strategies import (
+    AdamWOptimizerStrategy,
+    CosineAnnealingLRSchedulerStrategy,
+    GradientClippingStepStrategy,
+)
+
+
+class Trainer(ComposableTrainer):
+    def __init__(self, model=None, callbacks=None):
+        super().__init__(
+            model=model,
+            callbacks=callbacks,
+            optimizer_strategy=AdamWOptimizerStrategy(lr=0.001, weight_decay=0.01),
+            training_step_strategy=GradientClippingStepStrategy(max_norm=1.0),
+            lr_scheduler_strategy=CosineAnnealingLRSchedulerStrategy(T_max=5),
+        )
+```
+
+Pass the class, not an object, to both sides: `simple.Client(trainer=Trainer)` and
+`fedavg.Server(trainer=Trainer)`. Its constructor must accept `model` and `callbacks`.
+
+| Argument | Kind of strategy | Default |
+| --- | --- | --- |
+| `loss_strategy` | [loss](#loss) | [`trainer.loss_criterion`](/configuration/trainer#loss_criterion), else cross entropy |
+| `optimizer_strategy` | [optimizer](#optimizer) | [`trainer.optimizer`](/configuration/trainer#optimizer) |
+| `lr_scheduler_strategy` | [learning rate](#learning-rate) | [`trainer.lr_scheduler`](/configuration/trainer#lr_scheduler), else a constant rate |
+| `training_step_strategy` | [training step](#training-step) | forward, backward, one optimizer step |
+| `model_update_strategy` | [model update](#model-update) | does nothing |
+| `data_loader_strategy` | [data loader](#data-loader) | batches of [`trainer.batch_size`](/configuration/trainer#batch_size) |
+| `testing_strategy` | [testing](#testing) | accuracy |
+
+A trainer class replaces the one that [`trainer.type`](/configuration/trainer#type) selects.
+
+## What happens in one training
+
+The trainer calls the strategies in this order:
+
+1. `on_train_start` of the training step, the model update and the loss.
+2. `create_train_loader`, `create_optimizer` and `create_scheduler`.
+3. For each batch: `before_step`, then `training_step`, which calls `compute_loss`, then `on_optimizer_step` and
+   `after_step`.
+4. After each epoch: `step` of the learning rate.
+5. After the last epoch: `on_train_end` of the model update, then of the training step.
+
+The model moves to the training device after `create_scheduler`. A copy that you make in `on_train_start` is therefore on
+the device that the model had before. Use `.to(...)` when you compare the two, as the program above does.
+
+### Training in its own process
+
+With [`trainer.max_concurrency`](/configuration/trainer#max_concurrency), each training runs in a new process, on a
+copy of the trainer. What you set on the trainer before is in the copy. Afterwards, only this comes back:
+
+- the weights of the model,
+- `trainer.run_history`,
+- the state of a [model update strategy](#model-update) that asks for it.
+
+All other changes, for example to an attribute of your loss strategy or to `context.state`, are gone. Test your method
+with this setting, because most config files use it.
+
+In such a process, messages of `logging.info` appear only once the configuration is loaded. If
+yours are missing, call `Config()` first.
+
+## The context
+
+All strategies of a trainer share one `context`:
+
+| Attribute | Content |
+| --- | --- |
+| `model` | the model |
+| `device` | the device for the training |
+| `client_id` | the client; 0 on the server |
+| `current_round`, `current_epoch` | both from 1, during a training. In methods that run in the client's process, they stay 0 if the training has its own |
+| `config` | the section `[trainer]` as a dictionary |
+| `state` | a dictionary for your own values |
+
+Plato puts these values into `context.state` during a training: `train_loader`, `optimizer`,
+`num_samples`, `current_batch` (from 0), `is_last_batch`, `last_loss`, and `local_optimizer_steps`, the number of
+optimizer steps so far.
+
+## Reference: strategies
+
+The classes to start from are in `plato.trainers.strategies.base`. Every strategy can also have these three
+methods:
+
+<Method name="setup(context)">
+
+Called once when the trainer is created.
+
+</Method>
+
+<Method name="on_client_id_changed(context)">
+
+Called when the process continues with another client. Load what belongs to `context.client_id` here.
+
+</Method>
+
+<Method name="teardown(context)">
+
+Called when the trainer is removed. This can be when the process ends, so do not save results here.
+
+</Method>
+
+### Loss
+
+Write a class based on `LossCriterionStrategy`.
+
+<Method name="compute_loss(outputs, labels, context)">
+
+Returns the loss of one batch as a tensor with one value, from which gradients can be
+computed. Required.
+
+- `outputs`: what the model returned.
+- `labels`: the labels, on the same device.
+
+</Method>
+
+<Method name="on_train_start(context)">
+
+Called once before the first batch. Returns nothing.
+
+</Method>
+
+### Optimizer
+
+Write a class based on `OptimizerStrategy`.
+
+```py
+class Momentum(OptimizerStrategy):
+    def create_optimizer(self, model, context):
+        return torch.optim.SGD(model.parameters(), lr=0.01, momentum=0.9)
+```
+
+<Method name="create_optimizer(model, context)">
+
+Returns a PyTorch optimizer. Called at the start of each training, so its state does not last
+from round to round, unless [`trainer.preserve_optimizer_state`](/configuration/trainer#preserve_optimizer_state) is set. Required.
+
+</Method>
+
+<Method name="on_optimizer_step(optimizer, context)">
+
+Called after each optimizer step. Returns nothing.
+
+</Method>
+
+### Learning rate
+
+Write a class based on `LRSchedulerStrategy`.
+
+<Method name="create_scheduler(optimizer, context)">
+
+Returns a PyTorch scheduler, or `None` for a constant rate. Called at the start of each training. Required.
+
+</Method>
+
+<Method name="step(scheduler, context)">
+
+Called after each epoch, or with [`trainer.local_steps_per_round`](/configuration/trainer#local_steps_per_round) after
+each optimizer step. The default calls `scheduler.step()`.
+
+</Method>
+
+### Training step
+
+Write a class based on `TrainingStepStrategy` to change how a batch becomes an update of the model. This one adds
+noise to the gradients:
+
+```py
+class NoisyStep(TrainingStepStrategy):
+    def training_step(
+        self, model, optimizer, examples, labels, loss_criterion, context
+    ):
+        optimizer.zero_grad()
+        loss = loss_criterion(model(examples), labels)
+        loss.backward()
+        for parameter in model.parameters():
+            parameter.grad += 0.001 * torch.randn_like(parameter.grad)
+        optimizer.step()
+        return loss
+```
+
+<Method name="training_step(model, optimizer, examples, labels, loss_criterion, context)">
+
+Trains on one batch and returns its loss as a tensor. Required.
+
+- `examples`, `labels`: the batch, on the training device.
+- `loss_criterion(outputs, labels)`: calls the loss strategy.
+
+If a call does not step the optimizer, for example while it collects gradients, set
+`context.state["optimizer_step_completed"] = False`. Plato then does not count a step.
+
+</Method>
+
+<Method name="finalize(model, optimizer, context)">
+
+Optional. Called after the last batch of each epoch. If it steps the optimizer, set
+`context.state["optimizer_step_completed"] = True` and return the loss, else return `None`.
+
+</Method>
+
+<Method name="optimizer_steps_per_epoch(batches)">
+
+Returns how many optimizer steps an epoch with this number of batches has. Override it if that is not one for each
+batch. Learning-rate schedules can need it.
+
+</Method>
+
+The methods `on_train_start(context)` and `on_train_end(context)` are called before and after a training, the
+second also when it fails.
+
+### Model update
+
+Write a class based on `ModelUpdateStrategy` to change the model around the steps, or to keep a state for each
+client. This one counts the steps of each client over all rounds:
+
+```py
+class CountSteps(ModelUpdateStrategy):
+    def __init__(self):
+        self.steps = {}
+
+    def after_step(self, context):
+        self.steps[context.client_id] = self.steps.get(context.client_id, 0) + 1
+
+    @property
+    def requires_worker_state(self):
+        return True
+
+    def get_worker_state(self, context):
+        return self.steps
+
+    def load_worker_state(self, state, context):
+        self.steps = state
+```
+
+The last three methods bring the counts back when the [training has its own process](#training-in-its-own-process).
+A client can also change the process that plays it between two rounds. A state that must follow the client belongs in
+[a file for each client](/extend#rules-for-every-program).
+
+<Method name="on_train_start(context)">
+
+Called before the first batch, when the model is the one that the server sent.
+
+</Method>
+
+<Method name="before_step(context)">
+
+Called before each batch.
+
+</Method>
+
+<Method name="after_step(context)">
+
+Called after each optimizer step.
+
+</Method>
+
+<Method name="on_train_end(context)">
+
+Called after the last epoch. The model that it leaves is the one that is sent.
+
+</Method>
+
+<Method name="on_train_cleanup(context, successful)">
+
+Called after each training, also when it failed (`successful` is then `False`). Remove hooks and temporary values.
+Keep the state of the client: `get_worker_state` and `on_train_result_accepted` come after this method. If the training
+has its own process, this method is also called before it, with `successful=False`.
+
+</Method>
+
+<Method name="on_train_result_accepted(context)">
+
+Called when the result of the training is complete. Save the state of a client here, so that a training that
+failed leaves nothing behind.
+
+</Method>
+
+<Method name="requires_worker_state">
+
+A property. Return `True` to use the next two methods.
+
+</Method>
+
+<Method name="get_worker_state(context)">
+
+Called in the training process. Returns the state to bring back. It must be possible to pickle it.
+
+</Method>
+
+<Method name="load_worker_state(state, context)">
+
+Called in the client's process with this state.
+
+</Method>
+
+<Method name="get_update_payload(context)">
+
+Returns a dictionary with values that your client wants to send. The default client does not call it: call
+`context.trainer.model_update_strategy.get_update_payload(context.trainer.context)` in your
+[training strategy](/extend/clients#training) and add the result to the payload or the report.
+
+</Method>
+
+### Data loader
+
+Write a class based on `DataLoaderStrategy`.
+
+```py
+class FullBatches(DataLoaderStrategy):
+    def create_train_loader(self, trainset, sampler, batch_size, context):
+        return torch.utils.data.DataLoader(
+            trainset, batch_size=batch_size, sampler=sampler.get(), drop_last=True
+        )
+```
+
+<Method name="create_train_loader(trainset, sampler, batch_size, context)">
+
+Returns a loader that gives pairs of examples and labels. Called at the start of each training. `sampler` is a
+[Plato sampler](/extend/data-and-models#samplers): `sampler.get()` returns the sampler for PyTorch. Always use it, because it
+selects the client's own samples. Required.
+
+</Method>
+
+### Testing
+
+Write a class based on `TestingStrategy` to measure something else than the accuracy. This one counts a sample as correct
+if its class is among the two best:
+
+```py
+class TopTwo(TestingStrategy):
+    def test_model(self, model, config, testset, sampler, context):
+        loader = torch.utils.data.DataLoader(
+            testset,
+            batch_size=config["batch_size"],
+            sampler=sampler.get() if sampler is not None else None,
+        )
+        model.to(context.device)
+        model.eval()
+        correct = total = 0
+        with torch.no_grad():
+            for examples, labels in loader:
+                best = model(examples.to(context.device)).topk(2).indices.cpu()
+                correct += (best == labels.unsqueeze(1)).any(dim=1).sum().item()
+                total += len(labels)
+        return correct / total
+```
+
+Import `TestingStrategy` from `plato.trainers.strategies.base`.
+
+<Method name="test_model(model, config, testset, sampler, context)">
+
+Returns one number. The server reports it as the accuracy and compares it with
+[`trainer.target_accuracy`](/configuration/trainer#target_accuracy). Move the model to `context.device` yourself.
+Required.
+
+- `config`: the section `[trainer]` as a dictionary.
+- `sampler`: a Plato sampler, or `None` for the whole test set.
+
+</Method>
+
+To measure further numbers next to the accuracy, write an [evaluator](/extend/evaluators) instead.
+
+## Ready-made strategies
+
+These are in `plato.trainers.strategies`:
+
+| Kind | Classes |
+| --- | --- |
+| loss | `CrossEntropyLossStrategy`, `MSELossStrategy`, `BCEWithLogitsLossStrategy`, `NLLLossStrategy`, `L2RegularizationStrategy(weight=0.01)`, `CompositeLossStrategy(strategies)` |
+| optimizer | `SGDOptimizerStrategy`, `AdamOptimizerStrategy`, `AdamWOptimizerStrategy`, `RMSpropOptimizerStrategy`, `ParameterGroupOptimizerStrategy(optimizer_class, parameter_groups_fn, default_lr=None)`, `GradientClippingOptimizerStrategy(base_strategy, max_norm=1.0)` |
+| learning rate | `NoSchedulerStrategy`, `StepLRSchedulerStrategy`, `MultiStepLRSchedulerStrategy`, `ExponentialLRSchedulerStrategy`, `CosineAnnealingLRSchedulerStrategy`, `CosineAnnealingWarmRestartsSchedulerStrategy`, `LinearLRSchedulerStrategy`, `PolynomialLRSchedulerStrategy`, `ReduceLROnPlateauSchedulerStrategy`, `TimmLRSchedulerStrategy`, `WarmupSchedulerStrategy(warmup_epochs, warmup_start_lr, base_scheduler=None)` |
+| training step | `GradientClippingStepStrategy(max_norm=1.0)`, `GradientAccumulationStepStrategy(accumulation_steps=1)`, `MixedPrecisionStepStrategy(enabled=None)`, `MultipleForwardPassStepStrategy(num_passes=2)`, `CustomBackwardStepStrategy(backward_hook)`, `ValidateBeforeStepStrategy()` |
+| model update | `StateTrackingUpdateStrategy`, `CompositeUpdateStrategy(strategies)` |
+| data loader | `CustomCollateFnDataLoaderStrategy(collate_fn)`, `PrefetchDataLoaderStrategy(prefetch_factor=2, num_workers=2)`, `DynamicBatchSizeDataLoaderStrategy(initial_batch_size=32, max_batch_size=128)`, `ShuffleDataLoaderStrategy()` |
+
+The arguments that are not shown are those of the PyTorch class with the same name.
+Give the optimizer strategies their `lr`. Without it, they read `trainer.lr` and not the usual
+[`parameters.optimizer.lr`](/configuration/parameters), and stop if it is missing.
+
+The parts of published methods are in `plato.trainers.strategies.algorithms`, for example
+`FedProxLossStrategy(mu=0.01)`, `SCAFFOLDUpdateStrategy()`, `FedDynLossStrategy(alpha=0.01)`,
+`DittoUpdateStrategy(ditto_lambda=0.1)` and `FedPerUpdateStrategy(global_layer_names)`. Classes whose name ends
+in `FromConfig` read their values from the config file. Many of them need a client or server of the same method, so start
+from the example of that [method](/methods).
+
+`FedProxLossStrategy`, `FedDynLossStrategy` and `PFedGraphLossStrategy` add their term to the loss of the config file. To use
+your own loss, pass a function of outputs and labels as `base_loss_fn`. It goes before
+[`trainer.loss_criterion`](/configuration/trainer#loss_criterion).
+
+To use two strategies for the loss or the model update, combine them:
+`CompositeLossStrategy([(CrossEntropyLossStrategy(), 1.0), (L2RegularizationStrategy(), 0.1)])` adds the two with
+these weights, and `CompositeUpdateStrategy([first, second])` calls both.
+
+## Callbacks
+
+A callback watches the training without changing it. This one stores the number of batches
+of each training:
+
+```py
+from plato.callbacks.trainer import TrainerCallback
+
+
+class CountBatches(TrainerCallback):
+    def on_train_run_end(self, trainer, config, **kwargs):
+        trainer.run_history.update_metric("batches", len(trainer.train_loader))
+
+
+client = simple.Client(trainer_callbacks=[CountBatches])
+```
+
+| Method | When it is called |
+| --- | --- |
+| `on_train_run_start(trainer, config, **kwargs)` | before the training |
+| `on_train_epoch_start(trainer, config, **kwargs)` | before each epoch |
+| `on_train_step_start(trainer, config, batch, **kwargs)` | before each batch; `batch` is its number, from 0 |
+| `on_train_step_end(trainer, config, batch, loss, **kwargs)` | after each optimizer step |
+| `on_train_epoch_end(trainer, config, **kwargs)` | after each epoch |
+| `on_train_run_end(trainer, config, **kwargs)` | after the training |
+
+The trainer has the attributes `model`, `client_id`, `current_round`, `current_epoch`, `train_loader`, `optimizer` and `run_history`.
+
+### The run history
+
+`trainer.run_history` collects numbers during one training and is empty at the start of the
+next. Plato adds `train_loss` after each epoch. It also comes back from a training with its own process, so your
+client can read it afterwards and add a value to its report.
+
+| Method | What it does |
+| --- | --- |
+| `update_metric(name, value)` | adds a value |
+| `get_latest_metric(name)` | returns the last value; an error if there is none |
+| `get_metric_values(name)` | returns all values of this training |
+| `get_metric_names()` | returns the names |
+
+## Write a subclass
+
+If your method does not fit into this loop, for example because it trains two models in turn, override the loop
+itself. Write a subclass of `plato.trainers.basic.Trainer`, whose parts all follow the config file.
+
+<Method name="train_model(config, trainset, sampler, **kwargs)">
+
+The complete training of one round. It changes `self.model`. Your version must read `epochs`
+and `batch_size` from `config`, move the data to `self.device`, and use `sampler.get()`. The strategies and callbacks above are
+called by the default version only. Raise an error if the training fails.
+
+</Method>
+
+<Method name="test_model(config, testset, sampler=None, **kwargs)">
+
+The complete test. Returns one number. [Evaluators](/extend/evaluators) are called by the default version only.
+
+</Method>
+
+<Method name="save_model(filename=None, location=None)">
+
+Saves the model as a file that ends in `.safetensors`. Override it together with `load_model` if your trainer has
+more to save than `self.model`: Plato uses both to bring a model back from a training process.
+
+</Method>
+
+<Method name="load_model(filename=None, location=None)">
+
+Loads what `save_model` saved.
+
+</Method>
+
+MLX has a trainer of its own with the same kinds of strategies, `ComposableMLXTrainer` in `plato.trainers.mlx`.
+[Train with MLX](/guides/mlx) explains how to use it.

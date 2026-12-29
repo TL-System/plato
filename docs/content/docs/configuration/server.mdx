@@ -1,0 +1,343 @@
+---
+title: "Server settings"
+navTitle: "server"
+description: "The type of the server, its connection, rounds, tests and files, in the section [server]."
+section: server
+---
+
+This section is required. For a simulation on one computer, these settings are enough:
+
+```toml
+[server]
+address = "127.0.0.1"
+port = 8000
+random_seed = 1
+```
+
+## Type and address
+
+<Setting name="type" type="text" default="same as `algorithm.type`">
+
+The kind of server, which decides how the updates of the clients become the next global model.
+
+| Value | Server |
+| --- | --- |
+| `fedavg` | Averages the updates, weighted by the number of samples. `fedavg_lora` is another name for it. |
+| `fedavg_personalized` | Runs the regular rounds, then one final round. See below. |
+| `fedavg_cross_silo` | Works with edge servers instead of clients. It needs [`algorithm.cross_silo`](/configuration/algorithm#cross_silo). Set `algorithm.type` too, normally to `"fedavg"`. |
+| `diloco` | Uses the average change as a gradient for a second optimizer. It needs [`trainer.local_steps_per_round`](/configuration/trainer#local_steps_per_round), all clients in every round and synchronous mode. See [DiLoCo](/methods/server-aggregation#diloco). |
+| `fedavg_he` | Averages encrypted updates. It needs `server.do_test = false`, `clients.do_test = true` and the processors for encryption. See [Homomorphic encryption](/methods/homomorphic-encryption/). |
+| `split_learning` | Trains the last layers of a model on the features of one client at a time. It needs `clients.per_round = 1`. See [Split learning](/methods/split-learning/). |
+| `pfedgraph` | Sends each client its own average, based on which clients are similar. See [pFedGraph](/methods/personalized#pfedgraph). |
+| `fedavg_gan` | Averages the two networks of a generative adversarial network. See [`network_to_sync`](#network_to_sync). |
+
+**The final round.** After [`trainer.rounds`](/configuration/trainer#rounds) regular rounds, the server `fedavg_personalized` selects every client once, and each trains on its own data. This round does not change the global model.
+
+- An asynchronous run also waits for every client in this round. Before it starts, the server waits until no client is busy with a regular round. Updates of regular rounds that are not aggregated by then are dropped.
+- There is no time limit. A client that loses its connection is not waited for. With [`general.debug`](/configuration/general#debug)`= true`, a lost local worker stops the run, as in every round.
+- The server ignores a target accuracy in the regular rounds.
+
+</Setting>
+
+<Setting name="address" type="text" required>
+
+The address of the server. In a simulation, use `127.0.0.1`. The server listens on this address, so it must belong to the computer on which the server runs. The option `-s host:port` takes precedence on a client that you start yourself.
+
+</Setting>
+
+<Setting name="port" type="integer" required>
+
+The port of the server. The option `-p` takes precedence. Use different ports for two runs at the same time.
+
+In cross-silo training, each edge server listens on this port plus its own number. Edge servers are numbered after the clients: with port 8000 and 100 clients, the first one uses port 8101.
+
+<Callout type="warn" title="Only for computers you trust">
+Plato sends models in Python's pickle format, which can run code on the receiver. Only trusted computers may reach this port.
+</Callout>
+
+</Setting>
+
+<Setting name="use_https" type="true or false" default="false">
+
+Whether clients connect with HTTPS. The server itself does not speak HTTPS: set this to `true` when an HTTPS proxy stands in front of it. See [Run on separate machines](/guides/separate-machines/).
+
+</Setting>
+
+## Selection and tests
+
+<Setting name="random_seed" type="integer" default="none">
+
+The seed for selecting clients. Without it, every run selects other clients. In cross-silo training, each edge server has its own sequence from this seed. The samples for the server's test come from [`data.random_seed`](/configuration/data#random_seed).
+
+A run that you resume continues with the saved state of the random numbers.
+
+</Setting>
+
+<Setting name="do_test" type="true or false" default="true">
+
+Whether the server tests the global model after each round. The result is the accuracy, or the perplexity of a language model.
+
+- With `false`, the accuracy in the results file is the average of the clients that tested, and it is `nan` if none did.
+- In cross-silo training, the central server tests only if you set `true`.
+- In the final round of `fedavg_personalized`, the server tests and logs the global model, but `accuracy` in the results file is the average of the clients. It is `nan` with `clients.do_test = false`.
+- The server `split_learning` also tests after each client's turn with `false`, but then ignores [`trainer.target_accuracy`](/configuration/trainer#target_accuracy).
+
+[Benchmarks for language models](/configuration/evaluation/) run after this test, so they need `true`.
+
+</Setting>
+
+<Setting name="edge_do_test" type="true or false" default="false">
+
+In cross-silo training, whether each edge server tests its own model.
+
+</Setting>
+
+## Models and checkpoints
+
+<Setting name="model_path" type="path" default="models/pretrained">
+
+The folder for models, inside [`general.base_path`](/configuration/general#base_path). After a run, it has the final global model, such as `lenet5.safetensors`. Models of the clients are removed at the end. State that clients keep between rounds is in its subfolder `private`. Models from Hugging Face are also stored here.
+
+</Setting>
+
+<Setting name="checkpoint_path" type="path" default="checkpoints">
+
+The folder for checkpoints, inside [`general.base_path`](/configuration/general#base_path). The server saves the global model and the state of the run after every round. To continue an interrupted run, start it with the same config file and `-r`:
+
+```bash
+uv run plato.py -c my-run.toml -r
+```
+
+The run continues after the last finished round and writes a new results file. If all rounds are done, Plato logs a warning and stops. Raise `trainer.rounds` to continue. Encrypted runs cannot be resumed.
+
+Two runs with the same model and the same folder overwrite each other's checkpoints.
+
+Each new run has a random session ID. It is the name of the run's folder in `private` in the model folder. The file `session_id.txt` in the checkpoint folder has it, and a resumed run keeps it. It is not secret.
+
+</Setting>
+
+## Processors for the model
+
+<Setting name="outbound_processors" type="list of names" default="a list with `safetensor_encode`">
+
+The processors that the server applies to the model before sending it to the clients, in this order. Your list replaces the default. The [table of processors](/configuration/clients#processors-for-the-model) shows what they do and which partner the clients need.
+
+</Setting>
+
+<Setting name="inbound_processors" type="list of names" default="a list with `safetensor_decode`">
+
+The processors that the server applies to an update that it receives, in this order. Your list replaces the default. An update that they cannot read stops the run.
+
+</Setting>
+
+<Setting name="quantization_level" type="integer from 2 to 128" default="64">
+
+The number of levels if the server's `outbound_processors` has `model_quantize_qsgd`. The same setting of the [clients](/configuration/clients#quantization_level) explains it.
+
+</Setting>
+
+## Asynchronous training
+
+In asynchronous mode, the server does not wait for all clients of a round. [How Plato works](/how-plato-works/) explains the idea, and [Asynchronous training](/methods/asynchronous/) has the methods. This example aggregates as soon as five updates are there, in simulated time:
+
+```toml
+[server]
+synchronous = false
+simulate_wall_time = true
+minimum_clients_aggregated = 5
+staleness_bound = 10
+```
+
+<Setting name="synchronous" type="true or false" default="true">
+
+Whether the server waits for all selected clients before it aggregates. A complete example of asynchronous training is `configs/EMNIST/fedavg_async_lenet5.toml`.
+
+</Setting>
+
+<Setting name="simulate_wall_time" type="true or false" default="false">
+
+Whether the server calculates the time of the run from the times that the clients report, as if all clients of a round trained at the same moment. Use it when they train one after another because of [`trainer.max_concurrency`](/configuration/trainer#max_concurrency), or when [their speed is simulated](/configuration/clients#simulate-slow-clients).
+
+In asynchronous mode, the server then takes the updates in the order of these times.
+
+</Setting>
+
+<Setting name="minimum_clients_aggregated" type="integer" default="1">
+
+In asynchronous mode, the number of updates that the server needs before it aggregates. If all clients of a round have reported and fewer are there, it aggregates what it has.
+
+</Setting>
+
+<Setting name="staleness_bound" type="number of rounds" default="0">
+
+In asynchronous mode, how many rounds a client may be behind. If one is further behind, the server waits for it, even if it has enough updates.
+
+</Setting>
+
+<Setting name="periodic_interval" type="number of seconds" default="5">
+
+In asynchronous mode without `simulate_wall_time`, how often the server checks whether it can aggregate.
+
+</Setting>
+
+<Setting name="request_update" type="true or false" default="false">
+
+In asynchronous mode with `simulate_wall_time = true`, whether the server asks a client that is too far behind for its current model instead of waiting. The client then sends the model of the last epoch that it had finished by that time.
+
+In other runs, the server never asks, but the clients still save their model in `model_path` after every epoch, until the run ends. Leave the setting out there.
+
+</Setting>
+
+<Setting name="minimum_edges_aggregated" type="integer" default="same as `algorithm.total_silos`">
+
+In asynchronous cross-silo training, the number of edge servers from which the central server needs an update before it aggregates.
+
+</Setting>
+
+## Clients on other machines
+
+[Run on separate machines](/guides/separate-machines/) shows the steps. These settings control the connection.
+
+<Setting name="disable_clients" type="true or false" default="false">
+
+Whether you start the clients yourself. With `false`, the server starts local worker processes that play the clients. With `true`, it waits for clients that you start with their own number:
+
+```bash
+uv run python -m plato.client -c my-run.toml -i 1 -s 192.0.2.10:8000
+```
+
+Set it to the same value in the config files of all machines. The server then sends each task to the device with the selected number, always over the network, and ignores `trainer.max_concurrency`. A central server for cross-silo training starts no edge servers and no clients of theirs.
+
+</Setting>
+
+<Setting name="device_wait_timeout" type="number of seconds" default="60">
+
+With `disable_clients = true`, how long the server waits for a device after a round has lost all its clients without a finished update. A device that connects in time repeats the round. After that, the server exits with a nonzero status. The number must be positive. The wait before the first round has no limit.
+
+</Setting>
+
+<Setting name="ping_interval" type="number of seconds" default="25">
+
+The time between two pings that check whether a client is still connected.
+
+</Setting>
+
+<Setting name="ping_timeout" type="number of seconds" default="3600, or `payload_timeout` + 30 with `disable_clients = true`">
+
+How long the server waits for the answer to a ping before it treats the client as lost. An answer can wait behind the transfer of a model, so choose a time that is longer than such a transfer.
+
+Clients answer pings while they load data, train and test, and a server answers while it tests. Functions of your own server class run in the same loop as the pings and can delay them.
+
+</Setting>
+
+### S3 storage
+
+<Setting name="s3_endpoint_url" type="address" default="none">
+
+The address of an S3-compatible storage service. Models then go through this storage instead of the connection between server and client. It is used only when models go over the network: with `disable_clients = true` or [`clients.comm_simulation`](/configuration/clients#comm_simulation)`= false`.
+
+</Setting>
+
+<Setting name="s3_bucket" type="text" default="none">
+
+The bucket, such as `my-bucket` or `s3://my-bucket/folder`. It is required with `s3_endpoint_url`. Plato creates a bucket that does not exist.
+
+</Setting>
+
+<Setting name="access_key" type="text" default="the login in `~/.aws/credentials`">
+
+The access key for the storage. It is used only together with `secret_key`. Do not commit a config file that has it.
+
+</Setting>
+
+<Setting name="secret_key" type="text" default="the login in `~/.aws/credentials`">
+
+The secret key that belongs to `access_key`.
+
+</Setting>
+
+### Limits for transfers
+
+These limits protect the server from messages that are too large. Most runs need to change only the size of one model.
+
+<Setting name="max_payload_bytes" type="number of bytes" default="536870912">
+
+The largest size of one model or update on its way over the network. The default is 512 MiB. Raise it for a larger model.
+
+</Setting>
+
+<Setting name="max_buffered_bytes" type="number of bytes" default="enough for all updates of a round, at least `1073741824`">
+
+The memory for updates that wait for aggregation. By default it is the number of updates in a round times (`max_payload_bytes` + `max_report_bytes`), and at least 1 GiB. The number of updates is `clients.per_round`, a silo's share of it on an edge server, `algorithm.total_silos` on a central server, and `clients.total_clients` in the final round.
+
+Set it to protect a small machine. An update that does not fit is refused, which stops a run with local workers.
+
+</Setting>
+
+<Setting name="payload_timeout" type="number of seconds" default="120">
+
+The time in which the transfer of one model must finish. Raise it for a slow connection.
+
+</Setting>
+
+<Setting name="max_payload_chunks" type="integer" default="4096">
+
+The largest number of pieces in one transfer.
+
+</Setting>
+
+<Setting name="max_chunk_bytes" type="number of bytes" default="1048576">
+
+The largest size of one piece. The default is 1 MiB, the size in which Plato sends.
+
+</Setting>
+
+<Setting name="max_payload_parts" type="integer" default="1024">
+
+The largest number of parts, if a payload is a list of several objects.
+
+</Setting>
+
+<Setting name="max_report_bytes" type="number of bytes" default="1048576">
+
+The largest size of the report with the numbers of a client, such as its samples and times.
+
+</Setting>
+
+All limits must be positive, and all but `payload_timeout` must be integers. Otherwise the run stops at startup.
+
+## Bandwidth for the simulated transfer time
+
+With [`clients.compute_comm_time`](/configuration/clients#compute_comm_time)`= true`, Plato divides the size of a model by these numbers. The clients of a round share each bandwidth equally. In asynchronous mode, `minimum_clients_aggregated` clients (or `minimum_edges_aggregated` edge servers) share the uplink.
+
+<Setting name="downlink_bandwidth" type="number of Mbps" default="100">
+
+From the server to the clients. In cross-silo training, from the central server to the edge servers.
+
+</Setting>
+
+<Setting name="uplink_bandwidth" type="number of Mbps" default="100">
+
+From the clients to the server. In cross-silo training, from the edge servers to the central server.
+
+</Setting>
+
+<Setting name="edge_downlink_bandwidth" type="number of Mbps" default="same as `downlink_bandwidth`">
+
+From an edge server to its clients.
+
+</Setting>
+
+<Setting name="edge_uplink_bandwidth" type="number of Mbps" default="same as `uplink_bandwidth`">
+
+From the clients to their edge server.
+
+</Setting>
+
+## Generative adversarial networks
+
+<Setting name="network_to_sync" type="text" default="both" values="both, generator, discriminator, none">
+
+With `type = "fedavg_gan"`, the network that the server sends to the clients in each round. Use it together with the trainer, algorithm and datasource in `configs/CelebA/fedavg_gan_dcgan.toml`.
+
+</Setting>

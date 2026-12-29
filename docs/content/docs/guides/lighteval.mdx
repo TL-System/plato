@@ -1,0 +1,130 @@
+---
+title: "Evaluate language models with Lighteval"
+navTitle: "Lighteval benchmarks"
+description: "Run language model benchmarks on the server during training."
+---
+
+[Lighteval](https://github.com/huggingface/lighteval) runs known benchmarks, such as HellaSwag and
+ARC, on a language model. With this guide, the server runs them on the global model after each round
+and writes the scores into the results file next to the perplexity.
+
+## Install the extra
+
+```bash
+uv sync --locked --extra llm_eval
+uv run --extra llm_eval python -m nltk.downloader punkt punkt_tab
+```
+
+The second command downloads the sentence rules that one of the benchmarks needs.
+
+Write `--extra llm_eval` in every `uv run` command from here on. Lighteval needs older versions of
+some shared packages, and `uv run` without the extra puts the default versions back. The extra cannot
+be in the same environment as [`ssl`](/install#extras).
+
+## Run the example
+
+The example fine-tunes all weights of `HuggingFaceTB/SmolLM2-135M` on conversations from
+`HuggingFaceTB/smol-smoltalk`. It has two clients with 512 conversations each. The config
+allows five rounds, but the run stops earlier if the perplexity reaches `target_perplexity`, which is
+50. To train for all five rounds, copy the config and set `target_perplexity = { null = true }`. The
+first run downloads the model, the conversations and the benchmarks.
+
+```bash
+uv run --extra llm_eval plato.py -c configs/HuggingFace/fedavg_smol_smoltalk_smollm2_135m.toml
+```
+
+The config expects a CUDA GPU for the benchmarks. Without one, copy the config, set
+`device = "cpu"` in `[evaluation]`, and add `--cpu` to the command.
+
+After each round, the log names the steps of the evaluation:
+
+```text
+[Lighteval] Preparing model reference (1/5).
+[Lighteval] Initializing Lighteval for 5 task(s) (2/5).
+[Lighteval] Running benchmark tasks (3/5).
+[Lighteval] Collecting evaluation metrics (4/5).
+[Lighteval] Normalizing evaluation metrics (5/5).
+```
+
+## Read the scores
+
+The preset `smollm_round_fast` runs five benchmarks. Each has a column in the results file:
+
+| Column | Benchmark |
+| --- | --- |
+| `evaluation_ifeval_avg` | IFEval, following instructions. Mean of the strict and the loose score. |
+| `evaluation_hellaswag` | HellaSwag, choosing the end of a text |
+| `evaluation_arc_easy` | ARC, easy questions |
+| `evaluation_arc_challenge` | ARC, hard questions |
+| `evaluation_arc_avg` | Mean of the two ARC scores |
+| `evaluation_piqa` | PIQA, everyday physics |
+
+All scores go from 0 to 1, and higher is better. Plato adds these columns by itself, and also the
+detailed scores of each benchmark, such as `evaluation_ifeval_prompt_level_strict_acc` and
+`evaluation_arc_challenge_acc_stderr`. If you name the main columns in
+[`results.types`](/configuration/results#types), they stay in this order:
+
+```toml
+[results]
+types = "round, elapsed_time, accuracy, train_loss, evaluation_ifeval_avg, evaluation_hellaswag, evaluation_arc_avg, evaluation_piqa"
+```
+
+The column `accuracy` holds the perplexity on the test conversations.
+
+<Callout type="warn" title="Do not compare these scores with a leaderboard">
+
+The example sets `max_samples = 32`, so each benchmark uses 32 questions. The same questions are used
+in every round, so you can compare rounds. For scores that you can compare with other work, remove
+the setting. You cannot compare `evaluation_piqa` even then: Plato asks these questions in its own
+way, from a copy of PIQA that has only the validation part.
+
+</Callout>
+
+## Use it in your own config
+
+Add the section `[evaluation]`, and let the server test the model:
+
+```toml
+[server]
+do_test = true
+
+[clients]
+do_test = false
+
+[evaluation]
+type = "lighteval"
+preset = "smollm_round_fast"
+max_samples = 32
+device = "cuda:0"
+fail_on_error = true
+```
+
+- With `clients.do_test = true`, each client runs the benchmarks as well. This takes long, and Plato does not save these scores.
+- If a benchmark fails, Plato logs the error and goes on without scores.
+  [`fail_on_error = true`](/configuration/evaluation#fail_on_error) stops the run instead.
+- `batch_size = 1` and `model_parallel = false` are the defaults. They keep the evaluation on one GPU
+  and within predictable memory. Raise [`batch_size`](/configuration/evaluation#batch_size) if there
+  is memory left.
+
+[Evaluation settings](/configuration/evaluation) lists all settings. To run a benchmark that is not in
+the preset, [write an evaluator](/extend/evaluators).
+
+## Memory and disk
+
+The example trains all weights, so it needs more than [LoRA](/guides/lora):
+
+- **Memory.** The model has 134,515,008 parameters, which are 513 MiB in float32. Training one client
+  took 5.4 GiB at its peak. We measured this on a Mac with Apple silicon, for one epoch with 512
+  conversations. The evaluation on the server needs memory of its own.
+- **Size of an update.** Each update has 513 MiB, which is more than the default limit of 512 MiB.
+  The example therefore sets
+  [`server.max_payload_bytes`](/configuration/server#max_payload_bytes) to 640 MiB. Do the same for
+  every model whose weights exceed the limit.
+- **Disk.** For each evaluation, the server saves the model to a temporary folder and deletes it
+  afterwards. The downloads stay in the cache of Hugging Face.
+
+The model and the trainer's `tokenizer` need `save_pretrained()`; without it the run stops with an error. The
+trainer `HuggingFace` has both.
+
+With [LoRA](/guides/lora), the server adds the adapter to a copy of the model and evaluates that. This needs
+memory for a second copy of the model while it is saved.

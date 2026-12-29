@@ -1,0 +1,107 @@
+---
+title: "Evaluation settings"
+navTitle: "evaluation"
+description: "Benchmarks for language models during training, in the section [evaluation]."
+section: evaluation
+---
+
+This section is optional. It runs benchmarks after each test of the global model and writes their results into the results file. Without it, Plato records only the accuracy or perplexity. [Evaluate language models with Lighteval](/guides/lighteval/) shows how to install it and how to run it.
+
+```toml
+[server]
+do_test = true
+
+[evaluation]
+type = "lighteval"
+max_samples = 32
+device = "cuda:0"
+```
+
+The benchmarks run on the server after its test, so [`server.do_test`](/configuration/server#do_test) must be `true`. They also run on each client that tests its model, but Plato does not save those scores. Set `clients.do_test = false` to run them only on the server. A complete example is `configs/HuggingFace/fedavg_smol_smoltalk_smollm2_135m.toml`.
+
+For Lighteval, the model and the trainer's `tokenizer` need `save_pretrained()`; without it the run stops with an error. The trainer `HuggingFace` has both. A model with [LoRA](/guides/lora) works too.
+
+## Choose an evaluator
+
+<Setting name="type" type="text" required>
+
+The evaluator. `lighteval` is built in. You can [add your own](/extend/evaluators/). An unknown name stops the run at its first test, whatever `fail_on_error` says.
+
+</Setting>
+
+<Setting name="fail_on_error" type="true or false" default="false">
+
+Whether an error in a benchmark stops the run. With `false`, Plato logs the error and continues without the results. Set it to `true` if you need them.
+
+</Setting>
+
+## Lighteval
+
+<Setting name="preset" type="text" default="smollm_round_fast">
+
+The set of benchmarks. `smollm_round_fast` is the only one. It has `ifeval`, `hellaswag`, `arc_easy`, `arc_challenge` and `piqa`.
+
+</Setting>
+
+<Setting name="max_samples" type="integer" default="none">
+
+The largest number of samples **for each benchmark**. Without it, all samples are used. The samples are the same in every round. With this setting, do not compare the results with published ones: they cover only a part of each benchmark.
+
+</Setting>
+
+<Setting name="primary_metric" type="text" default="ifeval_avg">
+
+The result that is also written to the column `evaluation_primary_value`.
+
+</Setting>
+
+<Setting name="batch_size" type="integer" default="1">
+
+The number of samples that the model processes at once. Lighteval does not try larger values by itself.
+
+</Setting>
+
+<Setting name="max_length" type="number of tokens" default="none">
+
+The longest input. Without it, Lighteval decides.
+
+</Setting>
+
+<Setting name="device" type="text" default="none">
+
+Where the benchmarks run, such as `cuda:0`, `cuda:1` or `cpu`. Without it, they use the device of the run.
+
+</Setting>
+
+<Setting name="dtype" type="text" default="none">
+
+The number format of the model in the benchmarks. It is independent of the training. Without it, Lighteval decides.
+
+</Setting>
+
+<Setting name="model_parallel" type="true or false" default="false">
+
+Whether Lighteval divides the model among several GPUs.
+
+</Setting>
+
+<Setting name="backend" type="text" default="transformers">
+
+How Lighteval runs the model. `transformers` and `accelerate` are the same. Another name must be a launcher of Lighteval; otherwise the benchmark fails.
+
+</Setting>
+
+<Setting name="show_progress" type="true or false" default="true">
+
+Whether to show a progress bar.
+
+</Setting>
+
+## Columns in the results file
+
+Plato adds these columns when the first results arrive. You do not have to list them in [`results.types`](/configuration/results#types), but if you do, their order is fixed.
+
+- `evaluation_primary_value`: the result that `primary_metric` names.
+- `evaluation_ifeval_avg`, `evaluation_hellaswag`, `evaluation_arc_easy`, `evaluation_arc_challenge`, `evaluation_piqa`: one result for each benchmark. `evaluation_ifeval_avg` is the average of the strict and the loose score per prompt.
+- `evaluation_arc_avg`: the average of the two ARC benchmarks.
+- More detailed results of Lighteval, such as `evaluation_ifeval_prompt_level_strict_acc` or `evaluation_arc_challenge_acc_stderr`.

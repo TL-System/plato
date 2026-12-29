@@ -296,3 +296,22 @@ def test_dataset_cache_identity_includes_revision_local_path_and_content(tmp_pat
     assert changed_content != _dataset_cache_path(
         str(tmp_path), dataset_revision="pin-a", **kwargs
     )
+
+
+def test_missing_dataset_revision_is_an_error(temp_config, monkeypatch):
+    """The pinned revision is requested, and no other one replaces it."""
+    from plato.datasources import huggingface
+
+    config = Config()
+    config.data.dataset_name = "dataset"
+    config.data.dataset_revision = "missing-pin"
+    calls = []
+
+    def unavailable(name, **kwargs):
+        calls.append(kwargs["revision"])
+        raise OSError("Pinned dataset is unavailable")
+
+    monkeypatch.setattr(huggingface, "load_dataset", unavailable)
+    with pytest.raises(OSError, match="Pinned dataset"):
+        huggingface.DataSource()
+    assert calls == ["missing-pin"]
