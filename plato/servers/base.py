@@ -653,12 +653,6 @@ class Server:
             count = self.clients_per_round - len(busy)
             if self._fixed_ids:
                 pool = [client for client in pool if client in sessions]
-            elif (
-                self.asynchronous_mode
-                and self.simulate_wall_time
-                and self.reported_clients
-            ):
-                count = len(self.current_processed_clients)
             if not self._batched:
                 count = min(count, len(idle))
             count = min(count, len(pool))
