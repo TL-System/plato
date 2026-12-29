@@ -112,6 +112,8 @@ The run continues after the last finished round and writes a new results file. I
 
 A new run with the same model and the same folder takes the place of the earlier one, also before its first round is finished. Then `-r` stops with an error.
 
+`-r` also stops with an error if the last run had another `algorithm.type`, or a method that saves other files. To keep the runs of several methods with the same model, give each its own `server.checkpoint_path`.
+
 Each new run has a random session ID. It is the name of the run's folder in `private` in the model folder. The file `run.json` has it, and a resumed run keeps it. It is not secret.
 
 </Setting>

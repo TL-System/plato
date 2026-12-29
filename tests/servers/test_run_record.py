@@ -2,6 +2,7 @@
 
 import asyncio
 import csv
+import json
 import random
 from pathlib import Path
 
@@ -12,7 +13,7 @@ from safetensors.torch import load_file
 
 from plato.callbacks.server import ServerCallback
 from plato.config import Config
-from plato.servers import base, fedavg, fedavg_personalized, pfedgraph
+from plato.servers import base, diloco, fedavg, fedavg_personalized, pfedgraph
 from plato.trainers.composable import ComposableTrainer
 from tests.integration.utils import build_minimal_config, configure_environment
 
@@ -256,6 +257,69 @@ def test_pfedgraph_continues_with_the_models_of_its_clients(runs):
     )
     server.selected_client_id = 10
     assert server.customize_server_payload("global") is server.client_models[10]
+
+
+DILOCO = {
+    "server": diloco.Server,
+    "config": {
+        "clients": {"per_round": 10},
+        "trainer": {"local_steps_per_round": 2},
+    },
+}
+PERSONALIZED = {
+    "server": fedavg_personalized.Server,
+    "config": {"algorithm": {"type": "fedavg_personalized"}},
+}
+
+
+@pytest.mark.parametrize(
+    "earlier,resumed",
+    [
+        ([DILOCO, {}], DILOCO),  # The momentum of the first run is still there.
+        ([DILOCO], {}),
+        ([PERSONALIZED], {}),
+        ([{}], PERSONALIZED),
+    ],
+    ids=["stale", "diloco", "personalized", "regular"],
+)
+def test_resume_refuses_the_run_of_another_method(runs, earlier, resumed):
+    for method in earlier:
+        server = runs.start(rounds=1, **method)
+        for _ in range(server._last_round()):
+            runs.finish_round(server)
+        folder = Path(Config.params["checkpoint_path"])
+        runs.close()
+    files = {path: path.read_bytes() for path in folder.iterdir()}
+
+    started = runs.started
+    with pytest.raises(SystemExit, match="from the method .*server.checkpoint_path"):
+        runs.start(rounds=2, resume=True, **resumed)
+    assert runs.started == started
+    assert {path: path.read_bytes() for path in folder.iterdir()} == files
+
+
+def test_a_record_without_a_method_is_from_another_method(runs):
+    server = runs.start()
+    runs.finish_round(server)
+    path = server._record_path()
+    record = json.loads(path.read_text())
+    del record["method"]
+    path.write_text(json.dumps(record))
+    runs.close()
+    with pytest.raises(SystemExit, match="from the method None"):
+        runs.start(resume=True)
+
+
+def test_a_server_that_saves_nothing_more_resumes_a_fedavg_run(runs):
+    """The gradient leakage attack continues the model of a FedAvg training."""
+
+    class Attack(fedavg.Server):
+        pass
+
+    runs.finish_round(runs.start(rounds=1), 6)
+    runs.close()
+    server = runs.start(server=Attack, rounds=2, resume=True)
+    assert (server.current_round, weight(server)) == (1, 6)
 
 
 def test_a_damaged_record_stops_with_a_clear_error(runs):

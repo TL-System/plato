@@ -76,8 +76,8 @@ def assert_numpy_state_equal(expected):
     assert actual[2:] == expected[2:]
 
 
-def save_committed_round(unrelated_draws=0):
-    server = make_server()
+def save_committed_round(unrelated_draws=0, server_type=None):
+    server = make_server(server_type)
     server.configure()
     random.seed(17)
     np.random.seed(19)
@@ -268,13 +268,16 @@ def test_resume_starts_only_an_unfinished_run(
 ):
     from plato.servers import fedavg, fedavg_personalized
 
+    kind = fedavg_personalized.Server if personalized else fedavg.Server
     config = runtime_config(False, 17)
+    config["trainer"]["rounds"] = 2
+    if personalized:
+        config["algorithm"]["type"] = "fedavg_personalized"
+    with configure_environment(config, runtime_root=tmp_path):
+        save_committed_round(server_type=kind)
     config["trainer"]["rounds"] = rounds
     with configure_environment(config, runtime_root=tmp_path):
-        save_committed_round()
-        server = make_server(
-            fedavg_personalized.Server if personalized else fedavg.Server
-        )
+        server = make_server(kind)
         launches = intercept_process_launches(monkeypatch)
         Config.args.resume = True
         started = []

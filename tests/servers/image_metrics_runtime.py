@@ -7,6 +7,7 @@ import pytest
 import torch
 
 from plato.config import TomlConfigLoader
+from plato.servers import fedavg
 from tests.integration.utils import configure_environment
 
 
@@ -18,6 +19,8 @@ def test_pretrained_vgg_distance_and_ssim(monkeypatch):
     with configure_environment(config), torch.no_grad():
         server = importlib.import_module("dlg_server")
         assert server.cross_entropy.reduction == "mean"
+        # So that the attack can resume a checkpoint of `fedavg_pretraining.py`.
+        assert server.Server.save_extra is fedavg.Server.save_extra
         metrics = importlib.import_module("utils.evaluations")
         image = torch.linspace(-1, 1, 3 * 32 * 32).reshape(1, 3, 32, 32)
         distance = metrics.LOSS_FN

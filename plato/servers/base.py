@@ -1625,9 +1625,19 @@ class Server:
     def _record_path(self) -> Path:
         return Path(Config.params["checkpoint_path"], "run.json")
 
+    def _method(self) -> list[str | None]:
+        """Name the method by its algorithm and by the code that saves its state."""
+        hook = type(self).save_extra
+        algorithm = getattr(Config().algorithm, "type", None)
+        return [algorithm, f"{hook.__module__}.{hook.__qualname__}"]
+
     def _write_record(self, **changes: Any) -> None:
         """Replace the record in one step, after all files that it refers to."""
-        self._record |= {"session_id": Config.params["session_id"], **changes}
+        self._record |= {
+            "method": self._method(),
+            "session_id": Config.params["session_id"],
+            **changes,
+        }
         path = self._record_path()
         temporary = path.with_suffix(".tmp")
         temporary.write_text(json.dumps(self._record, indent=2) + "\n")
@@ -1644,6 +1654,13 @@ class Server:
             raise SystemExit(
                 f"Cannot resume: {path} has no completed round. "
                 "Start the run again without --resume."
+            )
+        saved, method = record.get("method"), self._method()
+        if saved != method:
+            raise SystemExit(
+                f"Cannot resume: {path} is from the method {saved}, but this run "
+                f"uses {method}. Resume with the method of that run, or set another "
+                "server.checkpoint_path and start without --resume."
             )
         logging.info("[%s] Resuming after round %d.", self, record["round"])
         self.load_extra(record["round"])
