@@ -1,11 +1,13 @@
 """Public S3 methods against an isolated, credential-free HTTP service."""
 
+import asyncio
 import pickle
 import threading
 import time
 from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from urllib.parse import parse_qs, unquote, urlparse
 from xml.sax.saxutils import escape
 
@@ -117,6 +119,101 @@ def storage(service, prefix=""):
         secret_key="local-test-secret",
         bucket="s3://bucket/" + prefix,
     )
+
+
+def test_personalized_s3_models_survive_other_sends_in_the_same_round(
+    temp_config, service
+):
+    from plato.clients.strategies.base import ClientContext
+    from plato.clients.strategies.defaults import DefaultPayloadStrategy
+    from plato.servers import pfedgraph
+
+    async def scenario():
+        server = pfedgraph.Server()
+        server.current_round = 2
+        server.comm_simulation = False
+        sio = AsyncMock()
+        server.sio = sio
+        server.s3_client = storage(service)
+        server.algorithm = SimpleNamespace(extract_weights=dict)
+        client = ClientContext()
+        client.comm_simulation = False
+        client.s3_client = server.s3_client
+        client.current_round = 2
+        strategy = DefaultPayloadStrategy()
+        transfers = []
+        # A local round number can recur at an edge, even for the same client.
+        for cid, weight in [(1, 10), (2, 20), (1, 30)]:
+            server.selected_client_id = cid
+            server.client_models[cid] = {"w": weight}
+            await server._send_assignment("worker", cid)
+            key = sio.emit.await_args.args[1]["s3_key"]
+            transfers.append((cid, key, weight))
+
+        for cid, key, weight in transfers:
+            client.client_id = cid
+            strategy.reset_payload(client)
+            payload = await strategy.finalise_inbound_payload(client, cid, s3_key=key)
+            assert payload == {"w": weight}
+        assert len(service.objects) == 3
+
+        for cid, current_round in [(2, 2), (1, 3)]:
+            client.client_id = cid
+            client.current_round = current_round
+            strategy.reset_payload(client)
+            with pytest.raises(ValueError, match="S3 payload key"):
+                await strategy.finalise_inbound_payload(
+                    client, cid, s3_key=transfers[0][1]
+                )
+
+    asyncio.run(scenario())
+
+
+def test_s3_upload_belongs_to_the_assigned_round_even_at_an_edge(temp_config, service):
+    from plato.clients.strategies.base import ClientContext
+    from plato.clients.strategies.defaults import DefaultCommunicationStrategy
+    from plato.servers import fedavg_cs
+
+    temp_config.algorithm.update(cross_silo=True, total_silos=1)
+    temp_config.args.id = 3
+    temp_config.args.port = 8227
+
+    async def scenario():
+        server = fedavg_cs.Server()
+        server.comm_simulation = False
+        server.s3_client = storage(service)
+        server.clients = {"worker": 1}
+        server.training_clients[1] = {"starting_round": 1}
+        server._assign_client("worker", 1)
+        server.process_client_info = AsyncMock()
+        client = ClientContext()
+        client.owner = SimpleNamespace(edge_server_id=3)
+        client.client_id = client.current_round = 1
+        client.comm_simulation = False
+        client.sio = SimpleNamespace(emit=AsyncMock())
+        client.s3_client = server.s3_client
+        strategy = DefaultCommunicationStrategy()
+        await strategy.send_payload(client, {"w": 10})
+        key = client.sio.emit.await_args.args[1]["s3_key"]
+        # The same worker can send a second payload for its previous assignment.
+        client.client_id = client.current_round = 2
+        report = SimpleNamespace(client_id=1)
+        await strategy.send_report_and_payload(client, report, {"w": 20})
+        second_key = client.sio.emit.await_args.args[1]["s3_key"]
+        assert len(service.objects) == 2
+
+        # A late but valid upload arrives after the server has advanced.
+        server.current_round = 2
+        await server._client_report_arrived("worker", 1, pickle.dumps(report))
+        await server._client_payload_done("worker", 1, second_key)
+        assert server.client_payload["worker"] == {"w": 20}
+        server._clear_inbound_transfer("worker")
+        server.training_clients[1]["starting_round"] = 2
+        await server._client_report_arrived("worker", 1, pickle.dumps(report))
+        with pytest.raises(ValueError, match="S3 payload key"):
+            await server._client_payload_done("worker", 1, key)
+
+    asyncio.run(scenario())
 
 
 @pytest.mark.parametrize("prefix", ["", "namespace/rounds", "namespace/rounds/"])

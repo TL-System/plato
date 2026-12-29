@@ -9,6 +9,7 @@ import asyncio
 import io
 import math
 import pickle
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -82,6 +83,14 @@ class TransportLimits:
 
 class TransferError(ValueError):
     """A peer sent invalid data for the current transfer."""
+
+
+def validate_s3_key(key: str, prefix: str) -> None:
+    """Require the expected assignment and a full transfer ID before reading."""
+    if not isinstance(key, str) or not re.fullmatch(
+        rf"{re.escape(prefix)}_[0-9a-f]{{32}}", key
+    ):
+        raise TransferError("S3 payload key does not match the client assignment.")
 
 
 def load_pickle(data: bytes) -> Any:

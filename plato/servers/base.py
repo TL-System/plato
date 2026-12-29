@@ -10,7 +10,6 @@ import multiprocessing as mp
 import os
 import pickle
 import random
-import re
 import sys
 import time
 from abc import abstractmethod
@@ -38,6 +37,7 @@ from plato.clients.transport import (
     load_pickle,
     receive_s3_payload,
     use_file_transport,
+    validate_s3_key,
 )
 from plato.config import Config
 from plato.servers.strategies.base import ServerContext
@@ -943,7 +943,7 @@ class Server:
         metadata = {"id": client_id}
 
         if self.s3_client is not None:
-            s3_key = f"server_payload_{os.getpid()}_{self.current_round}"
+            s3_key = f"server_payload_{client_id}_{self.current_round}_{uuid4().hex}"
             self.s3_client.send_to_s3(s3_key, payload)
             data_size = sys.getsizeof(pickle.dumps(payload))
             metadata["s3_key"] = s3_key
@@ -1155,16 +1155,11 @@ class Server:
             if s3_key is None:
                 self.client_payload[sid] = transfer.finish()
             else:
-                if (
-                    not isinstance(s3_key, str)
-                    or re.fullmatch(
-                        rf"client_payload_{client_id}_[A-F0-9]{{6}}", s3_key
-                    )
-                    is None
-                ):
-                    raise TransferError(
-                        "S3 payload key does not match the client assignment."
-                    )
+                server_id = Config().args.id if Config().is_edge_server() else 0
+                assigned_round = self.training_clients[client_id]["starting_round"]
+                validate_s3_key(
+                    s3_key, f"client_payload_{client_id}_{server_id}_{assigned_round}"
+                )
                 if transfer.chunk_count or transfer.part_count:
                     raise TransferError(
                         "S3 payload cannot replace an active socket payload."

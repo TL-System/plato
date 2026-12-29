@@ -201,7 +201,7 @@ def test_actual_s3_client_failure_clears_transfer(
         secret_key="local-test-secret",
         bucket="s3://bucket/nested/prefix/",
     )
-    logical_key = "server_payload_1_1"
+    logical_key = "server_payload_7_1_" + "a" * 32
     storage.send_to_s3(logical_key, {"w": [1.0, 2.0, 3.0]})
     physical_key = f"bucket/nested/prefix/{logical_key}"
     assert set(local_object_store.objects) == {physical_key}
@@ -309,10 +309,9 @@ def test_client_buffer_cap_applies_below_payload_cap(
                     # Use a nonempty prefix here so the original prefix bug does not
                     # mask the independently reproduced client buffer-cap defect.
                     context.s3_client = local_object_store.adapter("prefix")
-                    local_object_store.objects["bucket/prefix/server_payload_1_1"] = raw
-                    await strategy.finalise_inbound_payload(
-                        context, 7, s3_key="server_payload_1_1"
-                    )
+                    key = "server_payload_7_1_" + "a" * 32
+                    local_object_store.objects[f"bucket/prefix/{key}"] = raw
+                    await strategy.finalise_inbound_payload(context, 7, s3_key=key)
             assert context.chunks == [] and context.server_payload is None
             assert "inbound_transfer" not in context.state
         finally:

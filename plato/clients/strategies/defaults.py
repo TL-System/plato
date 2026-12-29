@@ -8,7 +8,6 @@ import asyncio
 import logging
 import math
 import pickle
-import re
 import sys
 import time
 import uuid
@@ -28,6 +27,7 @@ from plato.clients.transport import (
     InboundTransfer,
     TransportLimits,
     receive_s3_payload,
+    validate_s3_key,
 )
 from plato.config import Config
 from plato.datasources import registry as datasources_registry
@@ -237,13 +237,9 @@ class DefaultPayloadStrategy(PayloadStrategy):
             if s3_key is not None:
                 if context.s3_client is None:
                     raise RuntimeError("S3 client not initialised for payload.")
-                if (
-                    not isinstance(s3_key, str)
-                    or re.fullmatch(
-                        rf"server_payload_\d+_{context.current_round}", s3_key
-                    ) is None
-                ):
-                    raise ValueError("S3 payload key does not match the current round.")
+                validate_s3_key(
+                    s3_key, f"server_payload_{client_id}_{context.current_round}"
+                )
                 if transfer.chunk_count or transfer.part_count:
                     raise ValueError("S3 payload cannot replace an active socket payload.")
                 payload = await receive_s3_payload(
@@ -535,8 +531,15 @@ class DefaultCommunicationStrategy(CommunicationStrategy):
         metadata: dict[str, Any] = {"id": client_id}
 
         if context.s3_client is not None:
-            unique_key = uuid.uuid4().hex[:6].upper()
-            s3_key = f"client_payload_{client_id}_{unique_key}"
+            # A reused worker may send another payload for an earlier assignment.
+            rounds = context.state.setdefault("s3_rounds", {})
+            if client_id == context.client_id:
+                rounds[client_id] = context.current_round
+            server_id = getattr(context.owner, "edge_server_id", None) or 0
+            s3_key = (
+                f"client_payload_{client_id}_{server_id}_{rounds[client_id]}_"
+                f"{uuid.uuid4().hex}"
+            )
             context.s3_client.send_to_s3(s3_key, payload)
             data_size = sys.getsizeof(pickle.dumps(payload))
             metadata["s3_key"] = s3_key

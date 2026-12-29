@@ -236,6 +236,8 @@ Clients answer pings while they load data, train and test, and a server answers 
 
 The address of an S3-compatible storage service. Models then go through this storage instead of the connection between server and client. It is used only when models go over the network: with `disable_clients = true` or [`clients.comm_simulation`](/configuration/clients#comm_simulation)`= false`.
 
+Each transfer uses a separate object, even when an edge server repeats a local round number. Use the same version of Plato on the server and clients so that both recognize the object keys.
+
 </Setting>
 
 <Setting name="s3_bucket" type="text" default="none">
