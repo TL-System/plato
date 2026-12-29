@@ -417,7 +417,6 @@ class DefaultReportingStrategy(ReportingStrategy):
         report.training_time = min(report.training_time, requested_time)
         report.accuracy = math.nan
         report.train_loss = None
-        report.comm_time = time.time()
         report.update_response = True
         return report
 

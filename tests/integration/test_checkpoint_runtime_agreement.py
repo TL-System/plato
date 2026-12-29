@@ -383,13 +383,14 @@ def _personalized_round(algorithm, round_id):
     trainer.train(torch.utils.data.TensorDataset(torch.ones(1)), [])
 
 
-def _personalized_upload(algorithm):
+def _personalized_upload(algorithm, early=False):
     context = ClientContext()
     context.client_id = algorithm.client_id
     context.owner = SimpleNamespace(outbound_ready=lambda *_: None)
     context.algorithm = algorithm
     payload = algorithm.extract_weights()
-    FedAvgPersonalizedPayloadStrategy().outbound_ready(context, None, payload)
+    report = SimpleNamespace(update_response=early)
+    FedAvgPersonalizedPayloadStrategy().outbound_ready(context, report, payload)
     return payload
 
 
@@ -511,6 +512,7 @@ def test_actual_personalized_outbound_hook_to_local_layer_reader(
         trainer.model.bias.data.fill_(4)
         with pytest.raises(RuntimeError, match="No accepted"):
             _personalized_upload(algorithm)
+        _personalized_upload(algorithm, early=True)
         _personalized_round(algorithm, 1)
         _personalized_upload(algorithm)
         root = Path(Config.params["model_path"])

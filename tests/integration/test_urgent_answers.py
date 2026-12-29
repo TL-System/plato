@@ -288,6 +288,15 @@ def test_both_answers_take_the_same_steps(method, tmp_path, monkeypatch):
             model=lambda: torch.nn.Linear(4, 2), datasource=FakeDatasource, **strategies
         )
         recorder = Recorder(client)
+        strategy, built = client._composable.training_strategy, []
+        build = strategy.payload
+
+        def payload_and_time(*args):
+            payload = build(*args)
+            built.append(time.time())
+            return payload
+
+        monkeypatch.setattr(strategy, "payload", payload_and_time)
 
         def wrap(weights):
             if method != "logits":
@@ -303,3 +312,4 @@ def test_both_answers_take_the_same_steps(method, tmp_path, monkeypatch):
         assert normal == [("hook", 1, 1), ("callback", 1, 1), ("processor", names)]
         assert sorted(payload) == names
         assert report.processing_time > 0
+        assert report.comm_time >= built[-1]

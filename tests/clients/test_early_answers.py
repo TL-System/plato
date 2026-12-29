@@ -116,5 +116,5 @@ def test_callback_added_later_is_checked_too(temp_config):
 def test_mlx_trainer_refuses(temp_config):
     """This check needs neither MLX nor its hardware."""
     Config().server.request_update = True
-    with pytest.raises(ValueError, match="MLX.*server\.request_update"):
+    with pytest.raises(ValueError, match=r"MLX.*server\.request_update"):
         mlx.ComposableMLXTrainer()

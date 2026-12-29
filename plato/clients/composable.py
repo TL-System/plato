@@ -13,6 +13,7 @@ import logging
 import os
 import pickle
 import sys
+import time
 from collections.abc import Iterable, Sequence
 from typing import Any
 
@@ -506,6 +507,7 @@ class ComposableClient:
         report = self.reporting_strategy.early_report(context, requested_time)
         model = context.trainer.obtain_model_at_time(client_id, requested_time)
         payload = self.training_strategy.payload(context, model, report)
+        report.comm_time = time.time()
         await self.payload_strategy.send(
             context, report, payload, self.communication_strategy
         )
