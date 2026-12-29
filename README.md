@@ -15,3 +15,5 @@ uv run plato.py -c configs/MNIST/fedavg_lenet5.toml --cpu
 
 The [documentation](https://iqua.ece.toronto.edu/plato/docs/) has guides, all methods with their
 commands, every setting, and how to write your own method.
+
+Plato is open source under the [Apache License 2.0](LICENSE).

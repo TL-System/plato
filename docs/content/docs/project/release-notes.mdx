@@ -14,7 +14,8 @@ These changes are in the branch `main` and not in the release 2.0.0.
 - If the name of a setting looks misspelled, the log has a warning at startup.
 - Several clients can start with an empty data folder. One downloads the Torchvision data set, and the others wait for it.
 - [`outbound_processors`](/configuration/clients#outbound_processors) and `inbound_processors` must be lists. Otherwise, the run stops at startup with an error.
-- If the name of a model, client, processor, server or other part is unknown, the run stops with an error that names it.
+- If a client, a processor, a model type or the config file does not exist, the error names it.
+- [Lighteval](/guides/lighteval) scores only the trained model. If the model or the trainer's `tokenizer` has no `save_pretrained()`, the run stops with an error.
 
 ## 2.0.0
 

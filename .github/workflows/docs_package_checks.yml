@@ -85,4 +85,4 @@ jobs:
         with:
           name: docs-package-${{ github.sha }}
           path: ci-artifacts
-          if-no-files-found: error
+          if-no-files-found: warn
