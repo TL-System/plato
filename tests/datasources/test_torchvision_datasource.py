@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+import threading
+import time
 import types
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
+import pytest
 import torch
 from torchvision import transforms as tv_transforms
 
@@ -52,6 +57,34 @@ class _DummyCelebA:
         if self.target_transform is not None:
             label = self.target_transform(label)
         return self.data[index], label
+
+
+class _SlowDownload:
+    """A dataset whose download takes a while to write its only file."""
+
+    def __init__(self, root, train=True, transform=None, download=False):
+        del train, transform
+        file = Path(root) / "data.txt"
+        if download and not file.exists():
+            file.parent.mkdir(parents=True, exist_ok=True)
+            with file.open("x") as stream:
+                stream.write("first half, ")
+                stream.flush()
+                time.sleep(0.5)
+                stream.write("second half")
+        if not file.exists() or file.read_text() != "first half, second half":
+            raise RuntimeError("Dataset not found or corrupted.")
+
+
+def _use_slow_download(monkeypatch, data_path, **data):
+    config = _build_config(
+        data_path,
+        {"datasource": "Torchvision", "dataset_name": "SlowDownload", **data},
+    )
+    monkeypatch.setattr(
+        torchvision_ds, "datasets", types.SimpleNamespace(SlowDownload=_SlowDownload)
+    )
+    monkeypatch.setattr(torchvision_ds, "Config", lambda: config)
 
 
 def _build_config(tmp_path, data_dict):
@@ -176,7 +209,8 @@ def test_torchvision_datasource_supports_boolean_splits_and_kwargs(
 
     assert datasource.trainset is not None
     assert datasource.trainset.train is True
-    assert datasource.trainset.download is True
+    # The first try, without a download, found the data.
+    assert datasource.trainset.download is False
     assert datasource.trainset.sample_rate == 0.5
 
     assert datasource.testset is not None
@@ -350,3 +384,70 @@ def test_torchvision_datasource_celeba_identity_only(monkeypatch, tmp_path):
     _, label = datasource.trainset[2]
     assert isinstance(label, int)
     assert label == 2
+
+
+@pytest.mark.parametrize("linked", [False, True])
+def test_clients_can_download_the_same_dataset_at_once(monkeypatch, tmp_path, linked):
+    """A client waits for the files that another one is still writing."""
+    data_path = tmp_path / "data"
+    if linked:
+        (tmp_path / "disk").mkdir()
+        data_path.symlink_to(tmp_path / "disk")
+    _use_slow_download(monkeypatch, data_path)
+
+    with ThreadPoolExecutor(2) as pool:
+        clients = [pool.submit(torchvision_ds.DataSource) for _ in range(2)]
+    for client in clients:
+        assert client.result().trainset is not None
+
+
+def test_clients_load_complete_files_together(monkeypatch, tmp_path):
+    """Only a download makes the other clients wait."""
+    (tmp_path / "data.txt").write_text("first half, second half")
+    _use_slow_download(monkeypatch, tmp_path, load_test=False)
+    together = threading.Barrier(2)
+
+    class LoadedTogether(_SlowDownload):
+        def __init__(self, root, train=True, transform=None, download=False):
+            super().__init__(root, train, transform, download)
+            together.wait(timeout=5)
+
+    monkeypatch.setattr(torchvision_ds.datasets, "SlowDownload", LoadedTogether)
+    with ThreadPoolExecutor(2) as pool:
+        clients = [pool.submit(torchvision_ds.DataSource) for _ in range(2)]
+    for client in clients:
+        assert client.result().trainset is not None
+
+
+def test_dataset_errors_reach_the_user(monkeypatch, tmp_path):
+    """The first try, without a download, must not hide a real error."""
+    (tmp_path / "data.txt").write_text("corrupted")
+    _use_slow_download(monkeypatch, tmp_path)
+    with pytest.raises(RuntimeError, match="not found or corrupted"):
+        torchvision_ds.DataSource()
+
+    _use_slow_download(monkeypatch, tmp_path, train_kwargs={"wrong": 1})
+    with pytest.raises(TypeError, match="wrong"):
+        torchvision_ds.DataSource()
+
+
+@pytest.mark.parametrize("download", [False, True])
+def test_complete_dataset_loads_from_a_read_only_folder(
+    monkeypatch, tmp_path, download
+):
+    """`download = true` is the default, also for a shared folder."""
+    (tmp_path / "data.txt").write_text("first half, second half")
+    tmp_path.chmod(0o555)
+    try:
+        _use_slow_download(monkeypatch, tmp_path, download=download)
+        assert torchvision_ds.DataSource().trainset is not None
+    finally:
+        tmp_path.chmod(0o755)
+
+
+def test_no_lock_file_without_a_download(monkeypatch, tmp_path):
+    """Loading existing files leaves the data folder as it is."""
+    (tmp_path / "data.txt").write_text("first half, second half")
+    _use_slow_download(monkeypatch, tmp_path, download=False)
+    torchvision_ds.DataSource()
+    assert [file.name for file in tmp_path.iterdir()] == ["data.txt"]

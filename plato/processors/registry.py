@@ -85,20 +85,23 @@ def get(
         config = Config().clients
 
     # Check both sections here: the server gets here before it starts any client.
-    for section in (Config().server, Config().clients):
+    for name, section in (("server", Config().server), ("clients", Config().clients)):
         if hasattr(section, "quantization_level"):
             model_quantize_qsgd.check_level(section.quantization_level)
+        for setting in ("outbound_processors", "inbound_processors"):
+            value = getattr(section, setting, [])
+            if not isinstance(value, list):
+                raise ValueError(
+                    f"{name}.{setting} must be a list, for example "
+                    f'{setting} = ["name", "another_name"], not {value!r}.'
+                )
     if hasattr(config, "quantization_level"):
         kwargs["quantization_level"] = config.quantization_level
 
-    if hasattr(config, "outbound_processors") and isinstance(
-        config.outbound_processors, list
-    ):
+    if hasattr(config, "outbound_processors"):
         outbound_processors = config.outbound_processors
 
-    if hasattr(config, "inbound_processors") and isinstance(
-        config.inbound_processors, list
-    ):
+    if hasattr(config, "inbound_processors"):
         inbound_processors = config.inbound_processors
 
     if not outbound_processors:
