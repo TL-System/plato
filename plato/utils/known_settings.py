@@ -98,7 +98,7 @@ SETTINGS = {
         base_path debug
     """.split(),
     "parameters": """
-        client_model distillation huggingface_token learning_rate limitation
+        client_model distillation encoder huggingface_token learning_rate limitation
         lora loss_criterion model optimizer personalization supernet
     """.split(),
     "evaluation": """

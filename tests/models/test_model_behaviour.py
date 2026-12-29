@@ -8,7 +8,7 @@ import torch
 import torch.nn.functional as F
 
 from plato.config import TomlConfigLoader
-from plato.models import lenet5, registry, resnet
+from plato.models import cnn_encoder, lenet5, registry, resnet
 from tests.integration.utils import configure_environment
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -50,6 +50,32 @@ def test_shipped_classifier_matches_dataset(path, shape, classes):
     with configure_environment(TomlConfigLoader(path).load()), torch.no_grad():
         model = registry.get().eval()
         assert model(torch.zeros(1, *shape)).shape == (1, classes)
+
+
+@pytest.mark.parametrize(
+    "datasource, dataset_name",
+    [("CIFAR10", None), ("CIFAR100", "ImageNet"), ("Torchvision", "cifar100")],
+)
+def test_cifar_encoder_preserves_image_size(temp_config, datasource, dataset_name):
+    temp_config.data.datasource = datasource
+    if dataset_name:
+        temp_config.data.dataset_name = dataset_name
+    encoder = cnn_encoder.Model.get("resnet_18")
+    assert isinstance(encoder.conv1, torch.nn.Conv2d)
+    assert isinstance(encoder.maxpool, torch.nn.Identity)
+    images = torch.zeros(1, 3, 32, 32)
+    assert encoder.conv1(images).shape == (1, 64, 32, 32)
+
+
+def test_imagenet_encoder_keeps_standard_downsampling(temp_config):
+    temp_config.data.update(datasource="Torchvision", dataset_name="ImageNet")
+    encoder = cnn_encoder.Model.get("resnet_50")
+    assert isinstance(encoder.conv1, torch.nn.Conv2d)
+    assert encoder.conv1.kernel_size == (7, 7)
+    assert encoder.conv1.stride == (2, 2)
+    assert isinstance(encoder.maxpool, torch.nn.MaxPool2d)
+    with torch.no_grad():
+        assert encoder.eval()(torch.zeros(1, 3, 224, 224)).shape == (1, 2048)
 
 
 def test_lenet5_forward_produces_log_probs():

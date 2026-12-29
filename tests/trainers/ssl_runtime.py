@@ -25,6 +25,44 @@ class FeatureEncoder(torch.nn.Sequential):
     encoding_dim: int = 4
 
 
+@pytest.fixture(
+    params=[
+        ("simclr", "SimCLRModel"),
+        ("byol", "BYOLModel"),
+        ("fedema", "BYOLModel"),
+        ("calibre", "CalibreNet"),
+    ],
+    ids=lambda item: item[0],
+)
+def ssl_example(request, monkeypatch):
+    method, name = request.param
+    config = TomlConfigLoader(SSL / f"configs/{method}_CIFAR10_resnet18.toml").load()
+    monkeypatch.syspath_prepend(str(SSL / method))
+    return config, getattr(importlib.import_module(f"{method}_model"), name)
+
+
+def test_shipped_ssl_encoder_preserves_cifar_resolution(ssl_example):
+    config, model = ssl_example
+    with configure_environment(config), torch.no_grad():
+        encoder = model().encoder.eval()
+        images = torch.zeros(2, 3, 32, 32)
+        assert encoder.conv1.kernel_size == (3, 3)
+        assert encoder.conv1.stride == (1, 1)
+        assert isinstance(encoder.maxpool, torch.nn.Identity)
+        assert encoder.conv1(images).shape[-2:] == (32, 32)
+        assert encoder(images).shape == (2, 512)
+
+
+def test_encoder_setting_overrides_the_dataset(ssl_example):
+    config, model = ssl_example
+    config["data"]["datasource"] = "CIFAR10"
+    config["parameters"]["encoder"] = {"datasource": "ImageNet"}
+    with configure_environment(config):
+        encoder = model().encoder
+        assert encoder.conv1.kernel_size == (7, 7)
+        assert isinstance(encoder.maxpool, torch.nn.MaxPool2d)
+
+
 def test_simclr_backpropagates_through_both_views(monkeypatch):
     config = TomlConfigLoader(SSL / "configs/simclr_CIFAR10_resnet18.toml").load()
     monkeypatch.syspath_prepend(str(SSL / "simclr"))
