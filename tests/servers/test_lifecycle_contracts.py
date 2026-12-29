@@ -315,6 +315,14 @@ def test_server_refuses_more_clients_per_round_than_there_are(temp_config, per_r
         registry.get()
 
 
+def test_unknown_server_is_named(temp_config):
+    from plato.servers import registry
+
+    Config().server.type = "missing"
+    with pytest.raises(ValueError, match="No such server: missing"):
+        registry.get()
+
+
 def test_import_server_needs_no_config(tmp_path):
     env = os.environ.copy()
     env.pop("config_file", None)

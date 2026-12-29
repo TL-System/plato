@@ -229,6 +229,18 @@ def test_heterogeneous_feature_batches_are_rejected_before_compression():
         compress.Processor().process(data)
 
 
+@pytest.mark.parametrize("section", ["clients", "server"])
+@pytest.mark.parametrize("setting", ["outbound_processors", "inbound_processors"])
+def test_server_refuses_processors_written_as_text(section, setting):
+    config = build_minimal_config()
+    config["server"]["do_test"] = False
+    config[section][setting] = "model_quantize"
+    message = rf"{section}\.{setting} must be a list, .*, not 'model_quantize'"
+    with configure_environment(config):
+        with pytest.raises(ValueError, match=message):
+            fedavg.Server().configure()
+
+
 def test_client_rejects_unknown_processor_at_configuration():
     config = build_minimal_config()
     config["clients"]["outbound_processors"] = ["missing"]
