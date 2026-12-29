@@ -11,6 +11,8 @@ from numbers import Real
 from pathlib import Path
 from typing import Any, Generator, Protocol, cast
 
+import torch
+
 from plato.config import Config
 from plato.evaluators import registry
 from plato.evaluators.base import EvaluationInput, EvaluationResult, Evaluator
@@ -284,7 +286,15 @@ def _resolve_model_reference(
     if hasattr(model, "merge_and_unload"):
         # A LoRA model saves only its adapter, which Lighteval cannot load. Merging
         # changes the model, so use a copy; it is freed on return.
-        model = copy.deepcopy(model).merge_and_unload()
+        model = copy.deepcopy(model)
+        base = model.get_base_model()
+        layers = base.get_input_embeddings(), base.get_output_embeddings()
+        embedding, head = (getattr(layer, "base_layer", layer) for layer in layers)
+        if head.weight is embedding.weight and layers != (embedding, head):
+            # Merging into the shared weight would change both layers.
+            head.weight = torch.nn.Parameter(head.weight.clone())
+            base.config.tie_word_embeddings = False
+        model = model.merge_and_unload()
     model.save_pretrained(export_dir)
     cast(Any, request.tokenizer).save_pretrained(export_dir)
     return LightevalModelReference(model_name=export_dir, tokenizer_name=export_dir)

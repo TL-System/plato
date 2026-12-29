@@ -585,8 +585,11 @@ def test_lighteval_stops_instead_of_scoring_the_untrained_model(
         )
 
 
+@pytest.mark.parametrize("tied_layer", [[], ["embed_tokens"], ["lm_head"]])
 @pytest.mark.parametrize("training", [False, True])
-def test_lighteval_gets_a_lora_model_with_its_adapter(monkeypatch, tmp_path, training):
+def test_lighteval_gets_a_lora_model_with_its_adapter(
+    monkeypatch, tmp_path, training, tied_layer
+):
     """The export is a normal model; the one in training stays as it is."""
     from peft import LoraConfig, get_peft_model
     from transformers import AutoModelForCausalLM, AutoTokenizer
@@ -599,7 +602,7 @@ def test_lighteval_gets_a_lora_model_with_its_adapter(monkeypatch, tmp_path, tra
     untrained_logits = untrained(input_ids=inputs).logits
     model = get_peft_model(
         untrained,
-        LoraConfig(target_modules=["q_proj", "v_proj"], lora_dropout=0.5),
+        LoraConfig(target_modules=["q_proj", "v_proj", *tied_layer], lora_dropout=0.5),
     )
     with torch.no_grad():
         for parameter in model.parameters():
@@ -613,9 +616,11 @@ def test_lighteval_gets_a_lora_model_with_its_adapter(monkeypatch, tmp_path, tra
             {name: type(module) for name, module in model.named_modules()},
             {name: module.training for name, module in model.named_modules()},
             {name: value.requires_grad for name, value in model.named_parameters()},
+            model.get_input_embeddings().weight is model.get_output_embeddings().weight,
         )
 
     before = snapshot()
+    assert before[-1], "The two layers must share their weight."
     weights = {name: value.clone() for name, value in model.state_dict().items()}
     copies = []
 
