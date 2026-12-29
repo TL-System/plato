@@ -1,5 +1,6 @@
 """The server's part of hierarchical gradient blending, lines 1 to 11."""
 
+import json
 import logging
 from types import SimpleNamespace
 
@@ -69,3 +70,11 @@ class Server(fedavg.Server):
                 self,
                 {name: round(weight, 3) for name, weight in self.z.items()},
             )
+
+    def save_extra(self, round_number: int) -> None:
+        """Save z, which the next round needs besides the model."""
+        self.extra_path(round_number, "z.json").write_text(json.dumps(self.z))
+
+    def load_extra(self, round_number: int) -> None:
+        """Continue with z of the restored round."""
+        self.z = json.loads(self.extra_path(round_number, "z.json").read_text())

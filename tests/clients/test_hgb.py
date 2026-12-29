@@ -358,6 +358,20 @@ def test_order_of_arrival_does_not_change_the_result(example, config, enabled):
             assert torch.equal(weight, weights[name]), name
 
 
+def test_resumed_run_continues_with_the_weights_of_the_losses(example, config):
+    def new_server():
+        return example("server").Server(model=example("model").Model)
+
+    with config.enter():
+        server = new_server()
+        server.z = z = dict(zip(EQUAL, (0.1, 0.2, 0.7)))
+        server.save_extra(3)
+        resumed = new_server()
+        assert resumed.z == EQUAL
+        resumed.load_extra(3)
+        assert resumed.z == z
+
+
 def test_result_does_not_depend_on_the_process(example, config):
     """A reused trainer and a training process of its own change nothing."""
     config.settings["data"]["modalities_per_client"] = "random"
