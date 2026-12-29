@@ -76,9 +76,11 @@ can send a full model to a new client. A returning client restores its saved lay
 model it receives.
 
 The trainer restores private state before training starts. It keeps the last two accepted
-versions in `<model_path>/private/<session ID>/<method>/`. If a client repeats a round, it
-loads the most recent version from an earlier round. A failed training callback leaves the
-saved versions unchanged.
+versions in `<model_path>/private/<session ID>/<method>/`. With ResNet-18, the two versions
+in each client's folder take about 90 MB for Ditto and 270 MB for APFL.
+
+If a client repeats a round, it loads the most recent version from an earlier round.
+A failed training callback leaves the saved versions unchanged.
 
 | Method | Private state |
 | --- | --- |
