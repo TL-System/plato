@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
+import copy
 import logging
-import shutil
-import stat
 import tempfile
 from contextlib import contextmanager
 from dataclasses import dataclass
 from numbers import Real
 from pathlib import Path
 from typing import Any, Generator, Protocol, cast
+
+import torch
 
 from plato.config import Config
 from plato.evaluators import registry
@@ -263,41 +264,40 @@ def _normalize_metrics(raw_metrics: dict[str, Any]) -> dict[str, float]:
     return metrics
 
 
+def check_exportable(model: Any, tokenizer: Any) -> None:
+    """Refuse a model that cannot be handed to Lighteval as it was trained."""
+    missing = [
+        name
+        for name, value in (("model", model), ("tokenizer", tokenizer))
+        if not callable(getattr(value, "save_pretrained", None))
+    ]
+    if missing:
+        raise ValueError(
+            "Lighteval needs save_pretrained() on the trainer's model and on its "
+            "`tokenizer` attribute to score the trained model instead of the "
+            f"untrained trainer.model_name; missing: {' and '.join(missing)}."
+        )
+
+
 def _resolve_model_reference(
-    request: EvaluationInput,
-    export_dir: str | None = None,
+    request: EvaluationInput, export_dir: str
 ) -> LightevalModelReference:
     model = request.model
-    tokenizer = request.tokenizer
-    if export_dir is not None and model is not None and tokenizer is not None:
-        save_model = getattr(model, "save_pretrained", None)
-        save_tokenizer = getattr(tokenizer, "save_pretrained", None)
-        if callable(save_model) and callable(save_tokenizer):
-            save_model(export_dir)
-            save_tokenizer(export_dir)
-            return LightevalModelReference(
-                model_name=export_dir,
-                tokenizer_name=export_dir,
-            )
-
-    trainer_cfg = getattr(Config(), "trainer", None)
-    configured_model_name = _config_value(trainer_cfg, "model_name")
-    if isinstance(configured_model_name, str) and configured_model_name:
-        tokenizer_name = _config_value(
-            trainer_cfg,
-            "tokenizer_name",
-            configured_model_name,
-        )
-        if not isinstance(tokenizer_name, str) or not tokenizer_name:
-            tokenizer_name = configured_model_name
-        return LightevalModelReference(
-            model_name=configured_model_name,
-            tokenizer_name=tokenizer_name,
-        )
-
-    raise ValueError(
-        "Lighteval evaluator requires either a configured model reference or a model and tokenizer with save_pretrained()."
-    )
+    if hasattr(model, "merge_and_unload"):
+        # A LoRA model saves only its adapter, which Lighteval cannot load. Merging
+        # changes the model, so use a copy; it is freed on return.
+        model = copy.deepcopy(model)
+        base = model.get_base_model()
+        layers = base.get_input_embeddings(), base.get_output_embeddings()
+        embedding, head = (getattr(layer, "base_layer", layer) for layer in layers)
+        if head.weight is embedding.weight and layers != (embedding, head):
+            # Merging into the shared weight would change both layers.
+            head.weight = torch.nn.Parameter(head.weight.clone())
+            base.config.tie_word_embeddings = False
+        model = model.merge_and_unload()
+    model.save_pretrained(export_dir)
+    cast(Any, request.tokenizer).save_pretrained(export_dir)
+    return LightevalModelReference(model_name=export_dir, tokenizer_name=export_dir)
 
 
 @contextmanager
@@ -305,64 +305,11 @@ def _materialize_model_reference(
     request: EvaluationInput,
     progress: _ProgressReporter | None = None,
 ) -> Generator[LightevalModelReference]:
-    """Export current artifacts or independently copy configured local trees.
-
-    Whole local directories are copied once per distinct source. This fallback
-    can require substantial temporary storage for large checkpoints.
-    """
-    model = request.model
-    tokenizer = request.tokenizer
-    save_model = getattr(model, "save_pretrained", None)
-    save_tokenizer = getattr(tokenizer, "save_pretrained", None)
-
-    if callable(save_model) and callable(save_tokenizer):
-        with tempfile.TemporaryDirectory(prefix="plato-lighteval-") as export_dir:
-            if progress is not None:
-                progress.note(
-                    "Exporting the current model and tokenizer for evaluation."
-                )
-            yield _resolve_model_reference(request, export_dir=export_dir)
-        return
-
-    reference = _resolve_model_reference(request)
-    local_references = {
-        name: Path(value)
-        for name, value in (
-            ("model_name", reference.model_name),
-            ("tokenizer_name", reference.tokenizer_name),
-        )
-        if value is not None and Path(value).is_dir()
-    }
-    if not local_references:
-        yield reference
-        return
-
-    # Lighteval 0.13 hashes configuration, not local weight bytes, and places
-    # response caches inside absolute model paths. Independent copies keep each
-    # run fresh without modifying configured source artifacts or private APIs.
+    """Export the current model and tokenizer for one evaluation."""
     with tempfile.TemporaryDirectory(prefix="plato-lighteval-") as export_dir:
         if progress is not None:
-            progress.note("Copying configured local artifacts for evaluation.")
-        copies: dict[Path, str] = {}
-        materialized = {
-            "model_name": reference.model_name,
-            "tokenizer_name": reference.tokenizer_name,
-        }
-        for name, source in local_references.items():
-            identity = source.resolve()
-            if identity not in copies:
-                destination = Path(export_dir) / name.removesuffix("_name")
-                shutil.copytree(identity, destination)
-                copies[identity] = str(destination)
-            materialized[name] = copies[identity]
-
-        if "model_name" in local_references:
-            model_copy = Path(materialized["model_name"])
-            model_copy.chmod(model_copy.stat().st_mode | stat.S_IWUSR | stat.S_IXUSR)
-        yield LightevalModelReference(
-            model_name=materialized["model_name"],
-            tokenizer_name=materialized["tokenizer_name"],
-        )
+            progress.note("Exporting the current model and tokenizer for evaluation.")
+        yield _resolve_model_reference(request, export_dir=export_dir)
 
 
 def _resolve_launcher_type(backend: str, parallelism_manager: Any) -> Any:

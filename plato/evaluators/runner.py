@@ -10,6 +10,7 @@ import torch
 from plato.config import Config
 from plato.evaluators import registry
 from plato.evaluators.base import EvaluationInput, EvaluationResult
+from plato.evaluators.lighteval import LIGHTEVAL_EVALUATOR, check_exportable
 from plato.trainers.strategies.base import TrainingContext
 
 EVALUATION_RESULTS_KEY = "evaluation_results"
@@ -40,6 +41,12 @@ def _evaluation_fail_on_error() -> bool:
         fail_on_error = getattr(evaluation_cfg, "fail_on_error", False)
 
     return bool(fail_on_error)
+
+
+def check_configured_evaluation(model: Any, tokenizer: Any | None) -> None:
+    """Refuse a trainer that the configured evaluator can never evaluate."""
+    if _configured_evaluator_type() == LIGHTEVAL_EVALUATOR:
+        check_exportable(model, tokenizer)
 
 
 def run_configured_evaluation(
@@ -79,6 +86,9 @@ def run_configured_evaluation(
         context.state.pop(EVALUATION_RESULTS_KEY, None)
         context.state.pop(EVALUATION_PRIMARY_KEY, None)
         return None
+
+    # A wrong setup stops the run; `fail_on_error` covers failed evaluations only.
+    check_configured_evaluation(model, tokenizer)
 
     request = EvaluationInput(
         model=model,
