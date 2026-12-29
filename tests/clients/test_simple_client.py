@@ -87,6 +87,8 @@ def test_simple_client_trains_with_default_strategies(temp_config):
     # With partition_size=4 each client receives four samples.
     assert report.num_samples == 4
     assert math.isnan(report.accuracy)
+    history = client.trainer.run_history
+    assert report.train_loss == history.get_latest_metric("train_loss")
     assert isinstance(payload, dict)
     assert all(isinstance(value, torch.Tensor) for value in payload.values())
 
