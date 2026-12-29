@@ -25,7 +25,7 @@ def test_disconnect_removes_only_owned_temporary_checkpoints(temp_config, tmp_pa
         "1_2_0.25.safetensors",
         "1_2_0.25.safetensors.pkl",
         "1_2_0.25.safetensors.hf",
-        "1_3_1.5.pth",
+        "1_3_1.5.safetensors",
     ]
     preserved = [
         "2_2_0.25.safetensors",
@@ -34,8 +34,8 @@ def test_disconnect_removes_only_owned_temporary_checkpoints(temp_config, tmp_pa
         "checkpoint_lenet5_2.safetensors",
         "current_round.pkl",
         "random_state_2.pkl",
-        "1_2_0x25.pth",
-        "1_2_0.25.pth.backup",
+        "1_2_0x25.safetensors",
+        "1_2_0.25.safetensors.backup",
         "notes.txt",
     ]
     for name in owned + preserved:

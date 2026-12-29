@@ -16,9 +16,7 @@ def private_state_path(
 ) -> str:
     """Resolve one client's state file for the current run and method."""
     params = Config().params
-    session = params.get("session_id")
-    # Without an ID, from an older server, every run uses the same folder.
-    folder = Path("private", checkpoint_name(session) if session else "")
+    folder = Path("private", checkpoint_name(params["session_id"]))
     filename = checkpoint_name(
         Config().trainer.model_name, client_id, state, suffix=suffix
     )

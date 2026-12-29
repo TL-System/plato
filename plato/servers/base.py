@@ -65,7 +65,7 @@ class ServerEvents(socketio.AsyncNamespace):
     async def trigger_event(self, event: str, *args: Any) -> Any:
         """Reject malformed input locally and propagate server failures to run()."""
         server = self.plato_server
-        # Socket.IO's legacy signature fallback retries any TypeError in
+        # Socket.IO's own dispatch retries any TypeError in
         # on_disconnect, including one raised by aggregation after a loss.
         handler = getattr(self, f"on_{event}", None)
         if handler is None or server._closing:
@@ -1617,19 +1617,13 @@ class Server:
         trainer.load_model(filename, checkpoint_root)
 
         marker = Path(checkpoint_path(checkpoint_root, "session_id.txt"))
-        try:
-            Config.params["session_id"] = marker.read_text(encoding="utf-8")
-        except FileNotFoundError:
-            logging.warning("Checkpoint has no session ID. Saving a new one.")
-            marker.write_text(Config.params["session_id"], encoding="utf-8")
+        Config.params["session_id"] = marker.read_text(encoding="utf-8")
 
     def _save_random_states(self, round_to_save, checkpoint_root):
         """Save NumPy state and the server's client-selection continuation state.
 
         The existing Python tuple represents the owned selection stream, not
-        unrelated global draws. Restore still installs it globally. Legacy tuples
-        remain readable, but a previously lost selection boundary cannot be
-        reconstructed from a saved global state.
+        unrelated global draws. Restore still installs it globally.
         """
         states_to_save = [
             f"numpy_prng_state_{round_to_save}",

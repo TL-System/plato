@@ -1,6 +1,6 @@
 """Shared checkpoint names and explicit paths under a configured root.
 
-Ordinary ASCII names retain their historical spelling. Names containing path
+Ordinary ASCII names are used as they are. Names containing path
 separators or other special characters use a reserved '~' plus SHA-256 digest.
 The reserved prefix is itself encoded, so 'org/model', 'org_model' and a literal
 encoded-looking name remain distinct. Call this on logical components, never
@@ -23,7 +23,7 @@ def checkpoint_component(value: str | int) -> str:
 
 
 def checkpoint_name(*components: str | int, suffix: str = "") -> str:
-    """Join logical components with historical underscores and an extension."""
+    """Join logical components with underscores and an extension."""
     if not components or not re.fullmatch(r"(?:\.[A-Za-z0-9]+)*", suffix):
         raise ValueError("Checkpoint names require components and a file suffix")
     name = "_".join(checkpoint_component(item) for item in components) + suffix
@@ -59,15 +59,11 @@ def checkpoint_path(root: str | PathLike, filename: str | PathLike) -> str:
 
 
 def snapshot_details(filename: str) -> tuple[int, int, float] | None:
-    """Identify owned epoch/time snapshots, including historical cleanup sidecars.
-
-    Safetensors readers still select their supported format explicitly. This
-    recognizes historical Torch names for cleanup without broadening readers.
-    """
+    """Return the client, epoch and time of a snapshot or a file beside it."""
     match = re.fullmatch(
         r"(?P<client>\d+)_(?P<epoch>\d+)_"
         r"(?P<time>\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)"
-        r"\.(?:safetensors|pth)(?:\.(?:pkl|hf))?", filename,
+        r"\.safetensors(?:\.(?:pkl|hf))?", filename,
     )
     if match is None:
         return None

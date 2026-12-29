@@ -465,8 +465,7 @@ class Trainer(ComposableTrainer):
             filename: Optional filename (without path)
             location: Optional directory path
         """
-        # Worker and urgent snapshots share the ordinary tree reader contract.
-        # Historical default/explicit .pth pairs retain their existing format.
+        # Checkpoints, worker files and snapshots hold both networks in one file.
         if filename is not None and filename.endswith(".safetensors"):
             return super().save_model(filename, location)
         model_path = Config().params["model_path"] if location is None else location
@@ -540,8 +539,7 @@ class Trainer(ComposableTrainer):
         """
         model_path = Config().params["model_path"] if location is None else location
         model_name = Config().trainer.model_name
-        if (filename is not None and filename.endswith(".safetensors")
-                and os.path.isfile(checkpoint_path(model_path, filename))):
+        if filename is not None and filename.endswith(".safetensors"):
             return super().load_model(filename, location)
 
         if filename is not None:
@@ -587,30 +585,14 @@ class Trainer(ComposableTrainer):
         history_path = checkpoint_sidecar(
             model_path, checkpoint_path(model_path, history_name)
         )
-        # GAN checkpoints historically contain torch.save data, including
-        # worker files whose supplied name ends in .safetensors. File handles
-        # avoid torch.load's suffix-based Safetensors dispatch for these files.
-        with open(net_gen_path, "rb") as generator_file:
-            generator_state = torch.load(
-                generator_file, map_location="cpu", weights_only=True
-            )
-        with open(net_disc_path, "rb") as discriminator_file:
-            discriminator_state = torch.load(
-                discriminator_file, map_location="cpu", weights_only=True
-            )
+        generator_state = torch.load(
+            net_gen_path, map_location="cpu", weights_only=True
+        )
+        discriminator_state = torch.load(
+            net_disc_path, map_location="cpu", weights_only=True
+        )
         self.generator.load_state_dict(generator_state)
         self.discriminator.load_state_dict(discriminator_state)
         if os.path.isfile(history_path):
             with open(history_path, "rb") as history_file:
                 self.run_history = pickle.load(history_file)
-
-    def pause_training(self):
-        """Remove this worker's ordinary artifacts and any historical GAN pair."""
-        super().pause_training()
-        if hasattr(Config().trainer, "max_concurrency"):
-            worker = checkpoint_name(Config().trainer.model_name, self.client_id,
-                                     Config().params["run_id"], suffix=".safetensors")
-            for prefix in ("Generator", "Discriminator"):
-                path = checkpoint_path(Config().params["model_path"], f"{prefix}_{worker}")
-                if os.path.isfile(path):
-                    os.remove(path)

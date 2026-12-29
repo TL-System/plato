@@ -1,4 +1,4 @@
-"""PORT's actual writer and historical reader must agree on checkpoints."""
+"""PORT's server and strategy must agree on the saved round models."""
 
 import asyncio
 import importlib.util
@@ -15,10 +15,7 @@ from plato.servers.strategies.base import ServerContext
 from plato.trainers.composable import ComposableTrainer
 
 
-@pytest.mark.parametrize("legacy", [False, True])
-def test_actual_port_hook_to_stale_similarity_and_aggregation(
-    temp_config, tmp_path, legacy
-):
+def test_actual_port_hook_to_stale_similarity_and_aggregation(temp_config, tmp_path):
     path = Path(__file__).resolve().parents[2] / "examples/async/port/port_server.py"
     spec = importlib.util.spec_from_file_location("phase2b_port_server", path)
     assert spec is not None and spec.loader is not None
@@ -38,9 +35,6 @@ def test_actual_port_hook_to_stale_similarity_and_aggregation(
     server.weights_aggregated([])
     assert (tmp_path / "model_1.safetensors").exists()
     assert (tmp_path / "model_1.safetensors.pkl").exists()
-    if legacy:
-        torch.save(model.state_dict(), tmp_path / "model_1.pth")
-        (tmp_path / "model_1.safetensors").unlink()
 
     with torch.no_grad():
         model.weight.copy_(torch.tensor([[3.0, 2.0]]))

@@ -13,10 +13,6 @@ from plato.trainers.strategies.algorithms.apfl_strategy import (
 )
 from plato.trainers.strategies.algorithms.ditto_strategy import DittoUpdateStrategy
 from plato.trainers.strategies.algorithms.fedala_strategy import FedALAUpdateStrategy
-from plato.trainers.strategies.algorithms.feddyn_strategy import (
-    FedDynLossStrategy,
-    FedDynUpdateStrategy,
-)
 from plato.trainers.strategies.algorithms.scaffold_strategy import (
     SCAFFOLDUpdateStrategy,
 )
@@ -110,8 +106,7 @@ def test_identity_reassignment_isolates_and_reloads_actual_personal_state(
     tmp_path, family, name
 ):
     if family == "feddyn":
-        # Corrected FedDyn's authority is a versioned server dispatch, rather
-        # than the old mathematically inconsistent per-client disk trajectory.
+        # The server keeps the history of every FedDyn client.
         from tests.integration.test_feddyn_round_flow import run_partial
 
         run_partial(tmp_path, reuse=True, model_name=name)
@@ -132,11 +127,6 @@ def test_identity_reassignment_isolates_and_reloads_actual_personal_state(
             training_step_strategy = APFLStepStrategy()
             loss_strategy = None
             path_attr = "personalized_model_path"
-        elif family == "feddyn":
-            strategy = FedDynUpdateStrategy(save_path=str(custom))
-            training_step_strategy = None
-            loss_strategy = FedDynLossStrategy()
-            path_attr = "grad_vector_path"
         elif family == "scaffold":
             strategy = SCAFFOLDUpdateStrategy(save_path=str(custom))
             training_step_strategy = None
@@ -185,11 +175,6 @@ def test_identity_reassignment_isolates_and_reloads_actual_personal_state(
             }
             if isinstance(strategy, APFLUpdateStrategy):
                 torch.save(0.23, strategy.alpha_path)
-        elif isinstance(strategy, FedDynUpdateStrategy):
-            assert strategy.cumulative_grad_vector is not None
-            first_state = {
-                k: v.clone() for k, v in strategy.cumulative_grad_vector.items()
-            }
         elif isinstance(strategy, SCAFFOLDUpdateStrategy):
             assert strategy.client_control_variate is not None
             first_state = {
@@ -214,10 +199,6 @@ def test_identity_reassignment_isolates_and_reloads_actual_personal_state(
             if isinstance(strategy, APFLUpdateStrategy):
                 assert strategy.alpha == 0.5
                 assert "apfl_personalized_optimizer" not in trainer.context.state
-        elif isinstance(strategy, FedDynUpdateStrategy):
-            assert isinstance(trainer.loss_strategy, FedDynLossStrategy)
-            assert strategy.cumulative_grad_vector is None
-            assert trainer.loss_strategy.cumulative_grad_vector is None
         elif isinstance(strategy, SCAFFOLDUpdateStrategy):
             assert strategy.client_control_variate is None
         else:
@@ -242,11 +223,6 @@ def test_identity_reassignment_isolates_and_reloads_actual_personal_state(
                     trainer.context.state["apfl_personalized_optimizer"]
                     == "same client"
                 )
-        elif isinstance(strategy, FedDynUpdateStrategy):
-            assert isinstance(trainer.loss_strategy, FedDynLossStrategy)
-            actual_state = strategy.cumulative_grad_vector
-            trainer.loss_strategy.on_train_start(trainer.context)
-            assert trainer.loss_strategy.cumulative_grad_vector is actual_state
         elif isinstance(strategy, SCAFFOLDUpdateStrategy):
             actual_state = strategy.client_control_variate
         else:
@@ -255,47 +231,6 @@ def test_identity_reassignment_isolates_and_reloads_actual_personal_state(
         assert actual_state is not None
         for key, value in actual_state.items():
             torch.testing.assert_close(value, first_state[key])
-
-
-def test_feddyn_exact_legacy_prefix_load_is_same_client_and_canonical_wins(tmp_path):
-    with configure_environment(build_minimal_config(), runtime_root=tmp_path):
-        custom = tmp_path / "personal"
-        custom.mkdir()
-        legacy = Path(str(custom) + "_feddyn_grad_1.pth")
-        saved = {
-            name: torch.full_like(value, 3.0)
-            for name, value in model().named_parameters()
-        }
-        torch.save(saved, legacy)
-        torch.save(
-            {
-                name: torch.full_like(value, 99.0)
-                for name, value in model().named_parameters()
-            },
-            Path(str(custom) + "_feddyn_grad_0.pth"),
-        )
-        original = legacy.read_bytes()
-        strategy = FedDynUpdateStrategy(save_path=str(custom))
-        trainer = ComposableTrainer(
-            model=model,
-            model_update_strategy=strategy,
-            loss_strategy=FedDynLossStrategy(),
-        )
-        trainer.set_client_id(1)
-        inspected = strategy.read_legacy_history(trainer.context)
-        for name, value in saved.items():
-            torch.testing.assert_close(inspected[name], value)
-        with pytest.raises(ValueError, match="read-only"):
-            strategy.on_train_start(trainer.context)
-        trainer.set_client_id(2)
-        assert strategy.read_legacy_history(trainer.context) is None
-        torch.save(
-            {name: value + 1 for name, value in saved.items()},
-            custom / "feddyn_grad_1.pth",
-        )
-        trainer.set_client_id(1)
-        assert strategy.read_legacy_history(trainer.context)["weight"][0, 0].item() == 4.0
-        assert legacy.read_bytes() == original
 
 
 @pytest.mark.parametrize("family", ["ditto", "apfl", "feddyn", "fedala"])
@@ -334,9 +269,6 @@ def test_actual_spawn_returns_personal_state_and_optimizer_across_rounds(tmp_pat
             elif family == "apfl":
                 strategy = APFLUpdateStrategy(model_fn=model, save_path=str(tmp_path / label))
                 training_step_strategy = APFLStepStrategy()
-            elif family == "feddyn":
-                strategy = FedDynUpdateStrategy(save_path=str(tmp_path / label))
-                loss_strategy = FedDynLossStrategy()
             else:
                 strategy = FedALAUpdateStrategy(save_state=False, max_ala_epochs=2, rand_percent=100)
             trainer = ComposableTrainer(
@@ -381,19 +313,3 @@ def test_actual_spawn_returns_personal_state_and_optimizer_across_rounds(tmp_pat
                 assert actual_strategy.start_phase is expected_strategy.start_phase is False
                 for actual, expected in zip(actual_strategy.weights, expected_strategy.weights):
                     torch.testing.assert_close(actual, expected)
-
-
-def test_apfl_historical_numpy_alpha_reader_and_primitive_writer(tmp_path):
-    import numpy as np
-
-    with configure_environment(build_minimal_config(), runtime_root=tmp_path):
-        strategy = APFLUpdateStrategy(model_fn=model, save_path=str(tmp_path / "personal"))
-        trainer = ComposableTrainer(model=model, model_update_strategy=strategy,
-                                    training_step_strategy=APFLStepStrategy())
-        trainer.set_client_id(1)
-        torch.save(np.float64(.23), strategy.alpha_path)
-        strategy.on_train_start(trainer.context)
-        assert strategy.alpha == pytest.approx(.23)
-        strategy.on_train_end(trainer.context)
-        loaded = torch.load(strategy.alpha_path, weights_only=True)
-        assert isinstance(loaded, float) and loaded == pytest.approx(.23)

@@ -143,7 +143,7 @@ class Server(fedavg.Server):
             )
 
     def warm_start_model(self, weights):
-        """Explicit model-only fresh run; old unversioned histories are ignored."""
+        """Start a new run from given weights, with zero histories."""
         full = validate_tensors(weights, self._model().state_dict(), "warm-start model")
         self._model().load_state_dict(full)
         self.run_id = uuid.uuid4().hex
@@ -597,9 +597,7 @@ class Server(fedavg.Server):
             "rng",
         }
         if not isinstance(bundle, dict) or set(bundle) != keys:
-            raise ValueError(
-                "FedDyn requires a complete versioned history bundle; old model-only checkpoints require an explicit fresh warm start."
-            )
+            raise ValueError("FedDyn requires a complete versioned history bundle.")
         if type(bundle["version"]) is not int or bundle["version"] != 1:
             raise ValueError("FedDyn checkpoint version must be 1.")
         if not same_state(bundle["config"], self.settings) or not same_state(
@@ -667,9 +665,7 @@ class Server(fedavg.Server):
     def _resume_from_checkpoint(self):
         path = self.checkpoint_bundle_path()
         if not os.path.isfile(path):
-            raise ValueError(
-                "FedDyn resume needs its complete versioned bundle; inspect legacy history or explicitly warm-start a new run."
-            )
+            raise ValueError(f"FedDyn cannot resume: {path} is missing.")
         bundle = self._validate_bundle(
             torch.load(path, weights_only=True, map_location="cpu")
         )

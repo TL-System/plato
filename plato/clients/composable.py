@@ -358,7 +358,7 @@ class ComposableClient:
         self._sync_context_from_owner()
 
         self._check_device_id(response["id"])
-        session_id = response.get("session_id")
+        session_id = response["session_id"]
         new_run = session_id != Config.params.get("session_id")
         Config.params["session_id"] = session_id
         if new_run and self.context.trainer is not None:

@@ -48,7 +48,9 @@ def sent(worker, action):
 def train(worker, client_id, weight):
     async def action():
         core = worker._composable
-        await core.on_payload_to_arrive({"id": client_id, "current_round": 1})
+        await core.on_payload_to_arrive(
+            {"id": client_id, "current_round": 1, "session_id": "test"}
+        )
         start = {"weight": torch.full((2, 4), weight), "bias": torch.zeros(2)}
         await core.handle_server_payload(serialize_tree(start))
 

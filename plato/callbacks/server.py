@@ -64,7 +64,7 @@ class ClientModelHistory(ServerCallback):
 
     def path_for(self, client_id: int) -> Path:
         """Return the same path for this client on every worker."""
-        session_id = Config().params.get("session_id") or ""
+        session_id = Config().params["session_id"]
         name = checkpoint_name(client_id, session_id, suffix=".safetensors")
         return Path(self._directory.name) / name
 
