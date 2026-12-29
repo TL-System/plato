@@ -130,7 +130,7 @@ feat_threshold = 1e-06
 
 # # Defense related
 # Choose from GradDefense, Soteria, GC (model compression), DP (differential privacy), Outpost (ours)...
-defense = "DP"
+defense = "no"
 
 # for Outpost
 # controls iteration decay speed
