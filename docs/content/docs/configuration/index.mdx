@@ -95,6 +95,8 @@ An NVIDIA GPU is used without an option. With several GPUs, the clients are divi
 
 The environment variable `config_file` takes precedence over `-c`. If it points to a missing file, correct it or unset it before using `-c`.
 
+In a Python program, call `Config.reset()` before loading a different file in the same process. The server registry uses the new settings. If `Config()` failed, you can correct the file and retry without a reset.
+
 ## One file in another
 
 Several runs often share a section. Write it in its own file and include it with `include`:

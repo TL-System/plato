@@ -459,11 +459,30 @@ def test_unknown_server_is_named(temp_config):
         registry.get()
 
 
+def test_server_lookup_follows_config_reset(tmp_path, monkeypatch):
+    from plato.servers import fedavg, fedavg_he
+    from plato.utils import homo_enc
+
+    configs = Path(__file__).resolve().parents[2] / "configs/MNIST"
+    monkeypatch.setattr(sys, "argv", ["plato", "--base", str(tmp_path)])
+    monkeypatch.setattr(homo_enc, "get_ckks_context", object)
+    for suffix, expected in [
+        ("", fedavg.Server),
+        ("_he", fedavg_he.Server),
+        ("", fedavg.Server),
+    ]:
+        Config.reset()
+        monkeypatch.setenv("config_file", str(configs / f"fedavg_lenet5{suffix}.toml"))
+        from plato.servers import registry
+
+        assert type(registry.get()) is expected
+
+
 def test_import_server_needs_no_config(tmp_path):
     env = os.environ.copy()
     env.pop("config_file", None)
     result = subprocess.run(
-        [sys.executable, "-c", "import plato.servers.base"],
+        [sys.executable, "-c", "import plato.servers.base, plato.servers.registry"],
         cwd=tmp_path,
         env=env,
         capture_output=True,
