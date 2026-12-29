@@ -376,6 +376,8 @@ class Trainer(ComposableTrainer):
     """
 
     supports_local_steps = False
+    # Raw loss is for local history only. DP-SGD protects the model update.
+    report_train_loss = False
 
     def __init__(self, model=None, callbacks=None):
         """

@@ -137,8 +137,8 @@ A client that was selected more often than this is not selected again.
   reports.
 - The paper limits very high scores, so that a client with wrong data cannot win every round. Plato does not.
 
-**Limits.** Raise `server.blacklist_num` for a long run, or if `clients.per_round` is a large share of `clients.total_clients`. If every client was selected too often, no client is left, and
-the server waits without end. With 10 clients, two in each round and the default of 10, this happens after about 55 rounds.
+**Limits.** Raise `server.blacklist_num` for a long run, or if `clients.per_round` is a large share of `clients.total_clients`.
+If too few clients remain for a round, the server stops with an error. With 10 clients, two in each round and the default of 10, this happens after about 55 rounds.
 The loss is always cross-entropy, whatever `trainer.loss_criterion` says.
 
 ## Pisces

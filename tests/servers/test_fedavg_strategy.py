@@ -635,6 +635,35 @@ def test_fedavg_server_prefers_custom_delta_strategy_over_inherited_weights(
     assert torch.allclose(server.algorithm.current["bias"], torch.ones(1))
 
 
+def test_csv_omits_missing_losses_from_the_weighted_average(temp_config):
+    from plato.config import Config
+    from plato.servers import fedavg
+
+    Config.params["result_types"] = "round, train_loss"
+    server = fedavg.Server()
+    server.current_round = 1
+    server.updates = [_runtime_update()]
+    server.callback_handler.call_event("on_clients_processed", server)
+
+    first, second = _runtime_update(), _runtime_update()
+    first.report.train_loss = 2.0
+    second.report.train_loss = 6.0
+    second.report.num_samples = 12
+    server.current_round = 2
+    server.updates.extend([first, second])
+    server.callback_handler.call_event("on_clients_processed", server)
+    server.updates.reverse()
+    assert server.get_logged_items()["train_loss"] == 5.0
+
+    result = next(Path(Config.params["result_path"]).glob("*.csv"))
+    with result.open(newline="") as rows:
+        assert list(csv.reader(rows)) == [
+            ["round", "train_loss"],
+            ["1", ""],
+            ["2", "5.0"],
+        ]
+
+
 def test_fedavg_server_logged_items_flatten_evaluator_metrics(
     temp_config, tmp_path
 ):
