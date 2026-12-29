@@ -14,6 +14,7 @@ ROOT = Path(os.environ["PLATO_STARTUP_ROOT"])
 CASE = os.environ["PLATO_STARTUP_CASE"]
 OPTIONS = json.loads(os.environ["PLATO_STARTUP_OPTIONS"])
 LOOPS = []
+TASKS = []  # A loop keeps only weak references to its tasks.
 
 
 def emit(event: str, **fields):
@@ -213,15 +214,15 @@ def bootstrap():
                     assert self.loop is self.captured_loop
                     self.loop.call_soon(self.gate.set_result, "server-future")
                 if OPTIONS.get("secondary"):
-                    self.loop.create_task(pending_work())
+                    TASKS.append(self.loop.create_task(pending_work()))
                 if OPTIONS.get("fallback_resources"):
-                    self.loop.create_task(pending_work())
+                    TASKS.append(self.loop.create_task(pending_work()))
                     self.stream = resource_generator()
 
                     async def open_stream():
                         await anext(self.stream)
 
-                    self.loop.create_task(open_stream())
+                    TASKS.append(self.loop.create_task(open_stream()))
 
                     def executor_job():
                         import time
