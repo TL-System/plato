@@ -91,6 +91,10 @@ def test_encoder_override_precedence(temp_config):
     assert isinstance(configured.maxpool, torch.nn.Identity)
     assert isinstance(explicit.maxpool, torch.nn.MaxPool2d)
 
+    temp_config.parameters.encoder = None  # `null = true` clears an inherited table.
+    cleared = cnn_encoder.Model.get("resnet_18")
+    assert isinstance(cleared.maxpool, torch.nn.MaxPool2d)
+
 
 def test_lenet5_forward_produces_log_probs():
     """The full LeNet-5 forward pass should emit log-probabilities per class."""

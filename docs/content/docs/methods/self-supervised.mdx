@@ -50,9 +50,8 @@ Plato selects the same encoder for `data.datasource = "CIFAR10"` and for
 `data.datasource = "Torchvision"` with `data.dataset_name = "CIFAR10"`. Other data
 sets such as ImageNet keep the 7×7 convolution with stride 2 and max pooling.
 
-The CIFAR-10 examples in Plato 2.1.0 used the ImageNet version. Start a new run to
-use the smaller kernel. To load a checkpoint with the old 7×7 weights, keep the
-old first layers by adding this table to the config. It leaves the data unchanged.
+To load a checkpoint with 7×7 weights, choose the ImageNet layers with this table in
+the config. It leaves the data unchanged.
 
 ```toml
 [parameters.encoder]
@@ -61,17 +60,15 @@ datasource = "ImageNet"
 
 ### Time per regular round
 
-Keeping the larger feature maps takes more computation. We timed three versions of
-each method on CIFAR-10. Starting with Plato 2.1.0, we first changed only the encoder.
-We then included the new image augmentations and, for BYOL and FedEMA, the new
-target updates.
+Keeping the larger feature maps takes more computation. With the ImageNet layers, a
+round of these examples is about six times as fast.
 
-| Method | Plato 2.1.0 | Only the encoder changed | Updated example |
-| --- | ---: | ---: | ---: |
-| SimCLR | 3.44 s | 21.62 s | 21.90 s |
-| BYOL | 4.96 s | 29.73 s | 29.26 s |
-| FedEMA | 5.24 s | 30.50 s | 29.10 s |
-| Calibre | 4.11 s | 25.88 s | 25.13 s |
+| Method | Time per round |
+| --- | ---: |
+| SimCLR | 21.90 s |
+| BYOL | 29.26 s |
+| FedEMA | 29.10 s |
+| Calibre | 25.13 s |
 
 Two clients ran in parallel on an AMD Threadripper PRO 5965WX, with one CPU thread
 each. Each trained for one epoch on 256 images in batches of 128. The table gives

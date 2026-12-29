@@ -99,7 +99,7 @@ class Model:
                 # Loading unrelated models should not import every data provider.
                 from plato.datasources.registry import get_dataset_name
 
-                params = getattr(Config(), "parameters", {}).get("encoder", {})
+                params = getattr(Config(), "parameters", {}).get("encoder") or {}
                 datasource = params.get("datasource") or get_dataset_name()
             if datasource.upper() in {"CIFAR10", "CIFAR100"}:
                 # Keep the 32x32 resolution through the stem (SimCLR, Appendix B.9).
