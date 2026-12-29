@@ -12,9 +12,6 @@ Per-client control variates are local to a single training run.
 
 import logging
 import math
-import os
-import pickle
-import tempfile
 from collections import OrderedDict
 from collections.abc import Mapping
 from typing import Any
@@ -22,7 +19,6 @@ from typing import Any
 import torch
 from torch import nn
 
-from plato.algorithms.private_state import private_state_path
 from plato.trainers.strategies.base import ModelUpdateStrategy, TrainingContext
 
 
@@ -75,12 +71,13 @@ class SCAFFOLDUpdateStrategy(ModelUpdateStrategy):
     the federated example requires a current, validated inbound control payload.
     """
 
+    private_state_name = "scaffold"
+
     def __init__(self, save_path: str | None = None):
         self.save_path = save_path
         self.client_control_variate: OrderedDict[str, torch.Tensor] | None = None
         self.server_control_variate: OrderedDict[str, torch.Tensor] | None = None
         self.global_model_weights: OrderedDict[str, torch.Tensor] | None = None
-        self.client_control_variate_path: str | None = None
         self.local_steps = 0
         self.learning_rate: float | None = None
         self._step_hook = None
@@ -99,20 +96,12 @@ class SCAFFOLDUpdateStrategy(ModelUpdateStrategy):
             raise ValueError("SCAFFOLD requires a model in the training context.")
         return context.model
 
-    def setup(self, context: TrainingContext) -> None:
-        path = private_state_path(
-            "scaffold",
-            context.client_id,
-            "controls",
-            suffix=".pkl",
-            root=self.save_path,
-        )
-        self.client_control_variate_path = path
-        if context.client_id and os.path.isfile(path):
-            with open(path, "rb") as state_file:
-                self.client_control_variate = validate_control_variates(
-                    self._model(context), pickle.load(state_file)
-                )
+    def load_private_state(self, state: Any, context: TrainingContext) -> None:
+        # Validate against the trainable parameters at the start of the round.
+        self.client_control_variate = state
+
+    def get_private_state(self, context: TrainingContext) -> Any:
+        return self.client_control_variate
 
     def on_client_id_changed(self, context: TrainingContext) -> None:
         self.on_train_cleanup(context, successful=False)
@@ -120,7 +109,6 @@ class SCAFFOLDUpdateStrategy(ModelUpdateStrategy):
         self.server_control_variate = None
         self.global_model_weights = None
         context.state.pop("server_control_variate", None)
-        self.setup(context)
 
     def on_train_start(self, context: TrainingContext) -> None:
         self.on_train_cleanup(context, successful=False)
@@ -283,31 +271,9 @@ class SCAFFOLDUpdateStrategy(ModelUpdateStrategy):
         self._result_accepted = False
 
     def on_train_result_accepted(self, context: TrainingContext) -> None:
-        """Atomically persist controls only after model/result acceptance.
-
-        Workers export provisional controls without touching the canonical
-        file. Direct training commits after callbacks; the parent commits a
-        spawned result after validating its current token and loading both parts.
-        """
+        """Make the delta available only after the parent accepts this result."""
         if not self._run_completed or not self._has_pending_controls:
             raise RuntimeError("SCAFFOLD has no current result to accept.")
-        path = self.client_control_variate_path
-        if path is None:
-            raise RuntimeError("SCAFFOLD client state path is not initialized.")
-        temporary = None
-        try:
-            descriptor, temporary = tempfile.mkstemp(
-                prefix=".scaffold_cv_", dir=os.path.dirname(path)
-            )
-            with os.fdopen(descriptor, "wb") as state_file:
-                pickle.dump(self.client_control_variate, state_file)
-            os.replace(temporary, path)
-        except BaseException:
-            self.on_train_cleanup(context, successful=False)
-            raise
-        finally:
-            if temporary is not None and os.path.exists(temporary):
-                os.remove(temporary)
         self._has_pending_controls = False
         self._controls_before_acceptance = None
         self._result_accepted = True
@@ -336,10 +302,6 @@ class SCAFFOLDUpdateStrategy(ModelUpdateStrategy):
                 "SCAFFOLD has no successful current-round control delta."
             )
         return {"control_variate_delta": delta}
-
-    @property
-    def requires_worker_state(self) -> bool:
-        return True
 
     def get_worker_state(self, context: TrainingContext) -> dict[str, Any]:
         delta = context.state.get("client_control_variate_delta")

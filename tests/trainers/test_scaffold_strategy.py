@@ -2,16 +2,15 @@
 
 import copy
 import logging
-import pickle
 from collections import OrderedDict
-from pathlib import Path
 
 import pytest
 import torch
+from safetensors import SafetensorError
 from torch.utils.data import TensorDataset
 
+from plato.algorithms.private_state import PrivateState
 from plato.callbacks.trainer import TrainerCallback
-from plato.config import Config
 from plato.trainers.composable import ComposableTrainer
 from plato.trainers.strategies.algorithms.scaffold_strategy import (
     SCAFFOLDUpdateStrategy,
@@ -38,6 +37,29 @@ def quadratic_loss(outputs, labels):
 
 def scalar_controls(value):
     return OrderedDict(theta=torch.tensor([value], dtype=torch.double))
+
+
+def control_store(trainer, round_id):
+    context = copy.copy(trainer.context)
+    context.current_round = round_id
+    return PrivateState(
+        "scaffold", context, root=trainer.model_update_strategy.save_path
+    )
+
+
+def restore_controls(trainer, round_id=1):
+    trainer.current_round = round_id
+    trainer._set_run_context()
+    trainer._load_private_state()
+    return trainer.model_update_strategy.client_control_variate
+
+
+def seed_controls(trainer, value=1.0):
+    """Make the oracle's nonzero starting controls an accepted earlier visit."""
+    store = control_store(trainer, 0)
+    store.save({"strategy": scalar_controls(value)})
+    restore_controls(trainer)
+    return store.path
 
 
 def prepare(context, strategy, optimizer, ci=1.0, c=2.0):
@@ -86,7 +108,7 @@ def test_independent_main_equations(tmp_path, gradients, expected_y, expected_ci
 
 @pytest.mark.parametrize("microbatches", [1, 3, 4])
 def test_real_accumulation_updates_tail_and_empty_round(tmp_path, microbatches):
-    config = build_minimal_config()
+    config = build_minimal_config(rounds=2)
     config["trainer"].update(batch_size=2, epochs=1)
     config["parameters"]["optimizer"]["lr"] = 0.1
     with configure_environment(config, runtime_root=tmp_path):
@@ -100,7 +122,7 @@ def test_real_accumulation_updates_tail_and_empty_round(tmp_path, microbatches):
         assert isinstance(trainer.loss_strategy, MSELossStrategy)
         trainer.loss_strategy._criterion = quadratic_loss
         trainer.set_client_id(1)
-        strategy.client_control_variate = scalar_controls(1.0)
+        seed_controls(trainer)
         trainer.context.state["server_control_variate"] = scalar_controls(2.0)
         # Smaller last physical batch exercises equal microbatch weighting.
         size = microbatches * 2 - 1
@@ -120,11 +142,13 @@ def test_real_accumulation_updates_tail_and_empty_round(tmp_path, microbatches):
         assert strategy.local_steps == (microbatches + 1) // 2
         assert trainer.model is not None
         assert trainer.model.theta.item() == pytest.approx(expected, abs=1e-12)
+        assert strategy.client_control_variate is not None
         assert strategy.client_control_variate["theta"].item() == pytest.approx(
             sum(gradients) / len(gradients), abs=1e-12
         )
         saved_ci = strategy.client_control_variate["theta"].clone()
         empty = TensorDataset(torch.empty(0, 1).double(), torch.empty(0, 1).double())
+        trainer.current_round = 2
         trainer.train_model(run, empty, [])
         assert strategy.local_steps == 0
         torch.testing.assert_close(strategy.client_control_variate["theta"], saved_ci)
@@ -166,8 +190,7 @@ def test_invalid_executed_rate_fails_before_update(tmp_path, rate):
         with pytest.raises(ValueError, match="SCAFFOLD.*positive"):
             optimizer.step()
         assert context.model.theta.item() == 1.0
-        assert strategy.client_control_variate_path is not None
-        assert not Path(strategy.client_control_variate_path).exists()
+        assert not list(tmp_path.rglob("*.safetensors"))
         strategy.on_train_cleanup(context, successful=False)
         with pytest.raises(RuntimeError, match="successful"):
             strategy.get_update_payload(context)
@@ -194,7 +217,7 @@ def test_missing_optimizer_and_post_step_rate_capture_then_tail_rejection(tmp_pa
         trainer.set_client_id(1)
         with pytest.raises(ValueError, match="actual optimizer"):
             strategy.before_step(trainer.context)
-        strategy.client_control_variate = scalar_controls(1.0)
+        seed_controls(trainer)
         trainer.context.state["server_control_variate"] = scalar_controls(2.0)
         assert isinstance(trainer.loss_strategy, MSELossStrategy)
         trainer.loss_strategy._criterion = lambda outputs, labels: outputs.sum() * 0
@@ -207,8 +230,7 @@ def test_missing_optimizer_and_post_step_rate_capture_then_tail_rejection(tmp_pa
         assert trainer.model is not None
         assert trainer.model.theta.item() == pytest.approx(0.9)
         assert strategy.local_steps == 1
-        assert strategy.client_control_variate_path is not None
-        assert not Path(strategy.client_control_variate_path).exists()
+        assert not control_store(trainer, 1).path.exists()
         assert trainer.context.state.get("client_control_variate_delta") is None
         assert trainer.optimizer is not None
         assert not trainer.optimizer._optimizer_step_pre_hooks
@@ -231,7 +253,7 @@ def test_final_tail_denominator_uses_executed_rate_before_post_hook(tmp_path):
             loss_strategy=MSELossStrategy(),
         )
         trainer.set_client_id(1)
-        strategy.client_control_variate = scalar_controls(1.0)
+        seed_controls(trainer)
         trainer.context.state["server_control_variate"] = scalar_controls(2.0)
         assert isinstance(trainer.loss_strategy, MSELossStrategy)
         trainer.loss_strategy._criterion = lambda outputs, labels: outputs.sum() * 0
@@ -242,6 +264,7 @@ def test_final_tail_denominator_uses_executed_rate_before_post_hook(tmp_path):
         assert trainer.optimizer is not None
         assert trainer.optimizer.param_groups[0]["lr"] == 0.025
         assert strategy.learning_rate == 0.1 and strategy.local_steps == 1
+        assert strategy.client_control_variate is not None
         assert strategy.client_control_variate["theta"].item() == pytest.approx(
             0.0, abs=1e-12
         )
@@ -389,51 +412,40 @@ def test_scaffold_reads_controls_only_from_the_run_folder(tmp_path):
         root = tmp_path / "personal"
         root.mkdir()
 
-        def dump(path, value):
-            path.parent.mkdir(parents=True, exist_ok=True)
-            with path.open("wb") as state_file:
-                pickle.dump(scalar_controls(value), state_file)
-
-        dump(root / "scaffold_cv_1.pkl", 3.0)
+        (root / "scaffold_cv_1.pkl").write_bytes(b"outside the session")
         strategy = SCAFFOLDUpdateStrategy(save_path=str(root))
         trainer = ComposableTrainer(model=ScalarModel(), model_update_strategy=strategy)
-        assert strategy.client_control_variate is None
         trainer.set_client_id(1)
-        assert strategy.client_control_variate is None
-        assert strategy.client_control_variate_path is not None
-        scoped_path = Path(strategy.client_control_variate_path)
-        assert scoped_path.is_relative_to(root / "private")
-        dump(scoped_path, 4.0)
+        assert restore_controls(trainer) is None
+        path = seed_controls(trainer, 4.0)
+        assert path.is_relative_to(root / "private")
         trainer.set_client_id(2)
-        assert strategy.client_control_variate is None
+        assert restore_controls(trainer) is None
         trainer.set_client_id(1)
-        assert strategy.client_control_variate is not None
-        assert strategy.client_control_variate["theta"].item() == 4.0
+        assert restore_controls(trainer)["theta"].item() == 4.0
 
 
 def test_persistence_and_worker_state_failures_cannot_emit_old_delta(tmp_path):
-    with configure_environment(build_minimal_config(), runtime_root=tmp_path):
-        context = TrainingContext()
-        context.model, context.client_id = ScalarModel(), 1
+    config = build_minimal_config(rounds=2)
+    with configure_environment(config, runtime_root=tmp_path):
         strategy = SCAFFOLDUpdateStrategy()
-        optimizer = torch.optim.SGD(context.model.parameters(), lr=0.1)
-        prepare(context, strategy, optimizer)
-        strategy.on_train_end(context)
-        strategy.on_train_result_accepted(context)
-        strategy.on_train_start(context)
-        strategy.client_control_variate_path = str(tmp_path)  # directory, not a file
+        trainer = ComposableTrainer(model=ScalarModel(), model_update_strategy=strategy)
+        trainer.set_client_id(1)
+        trainer.current_round = 1
+        data = TensorDataset(torch.empty(0, 1), torch.empty(0, 1))
+        trainer.train_model(config["trainer"], data, [])
+        assert strategy.get_update_payload(trainer.context)
+        trainer.current_round = 2
+        control_store(trainer, 2).path.mkdir()
         with pytest.raises(OSError):
-            strategy.on_train_end(context)
-            strategy.on_train_result_accepted(context)
+            trainer.train_model(config["trainer"], data, [])
         with pytest.raises(RuntimeError, match="successful"):
-            strategy.get_update_payload(context)
+            strategy.get_update_payload(trainer.context)
         with pytest.raises(ValueError, match="missing"):
-            strategy.load_worker_state(None, context)
-        context.client_id = 2
-        strategy.on_client_id_changed(context)
-        Path(strategy.client_control_variate_path).write_bytes(b"corrupt")
-        with pytest.raises(pickle.UnpicklingError):
-            strategy.on_client_id_changed(context)
+            strategy.load_worker_state(None, trainer.context)
+        control_store(trainer, 1).path.write_bytes(b"corrupt")
+        with pytest.raises(SafetensorError):
+            trainer.train_model(config["trainer"], data, [])
 
 
 @pytest.mark.parametrize("existing_checkpoint", [False, True])
@@ -460,22 +472,22 @@ def test_direct_callback_failure_keeps_only_accepted_controls(
         trainer.set_client_id(1)
         trainer.device = "cpu"
         trainer.context.device = torch.device("cpu")
-        assert trainer.model is not None
-        strategy.client_control_variate = scalar_controls(1.0)
+        trainer.current_round = 1
         trainer.context.state["server_control_variate"] = scalar_controls(2.0)
-        assert strategy.client_control_variate_path is not None
-        canonical = Path(strategy.client_control_variate_path)
+        canonical = control_store(trainer, 0).path
         if existing_checkpoint:
-            canonical.write_bytes(pickle.dumps(scalar_controls(1.0)))
+            seed_controls(trainer)
         original = canonical.read_bytes() if existing_checkpoint else None
         data = TensorDataset(torch.ones(2, 1).double(), torch.zeros(2, 1).double())
         with pytest.raises(RuntimeError, match="callback interruption"):
             trainer.train_model({**config["trainer"], "run_id": "direct-failure"},
                                 data, [0, 1])
-        assert strategy.client_control_variate["theta"].item() == 1.0
+        assert strategy.client_control_variate is not None
+        assert strategy.client_control_variate["theta"].item() == int(existing_checkpoint)
+        assert not control_store(trainer, 1).path.exists()
         assert canonical.exists() is existing_checkpoint
         if existing_checkpoint:
             assert canonical.read_bytes() == original
         with pytest.raises(RuntimeError, match="successful"):
             strategy.get_update_payload(trainer.context)
-        assert not list(canonical.parent.glob(".scaffold_cv_*"))
+        assert all(p == canonical for p in canonical.parent.glob("*"))
