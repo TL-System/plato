@@ -24,7 +24,8 @@ class HGBAggregationStrategy(FedAvgAggregationStrategy):
             )
             if weights is None:
                 logging.info(
-                    "[%s] No client generalized better. Using the numbers of samples.",
+                    "[%s] No client generalized better, or a loss is not finite. "
+                    "Using the numbers of samples.",
                     context.server,
                 )
             else:
@@ -49,6 +50,12 @@ class Server(fedavg.Server):
     def __init__(self, **parts):
         super().__init__(**parts)
         self.z = dict.fromkeys(LOSSES, 1 / len(LOSSES))
+
+    async def _process_reports(self) -> None:
+        # Sums depend a little on the order, and a delta O near 0 enlarges the
+        # difference. The order of arrival would make every run a different one.
+        self.updates.sort(key=lambda update: update.client_id)
+        await super()._process_reports()
 
     def customize_server_response(self, server_response: dict, client_id) -> dict:
         server_response["z"] = self.z

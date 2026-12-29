@@ -135,19 +135,20 @@ def test_rule_for_undefined_weights(example):
 @pytest.mark.parametrize(
     "validation_after, enabled, z",
     [
+        # Before training, all training losses are 0.9 and all validation losses 1.1.
         # Changes on validation data: 0.2, 0.1, -0.1. Overfitting: 0.2, 0.3, 0.6.
         # 0.2 / (2 * 0.2^2) = 2.5, 0.1 / (2 * 0.3^2) = 5 / 9, 0. Ratio 9 : 2 : 0.
-        ((0.8, 0.9, 1.1), True, (9 / 11, 2 / 11, 0)),
+        ((0.9, 1.0, 1.2), True, (9 / 11, 2 / 11, 0)),
         # Nothing generalizes better, so the client keeps what it received.
-        ((1.1, 1.2, 1.3), True, (0.5, 0.3, 0.2)),
-        ((0.8, 0.9, 1.1), False, (0.5, 0.3, 0.2)),
+        ((1.2, 1.3, 1.4), True, (0.5, 0.3, 0.2)),
+        ((0.9, 1.0, 1.2), False, (0.5, 0.3, 0.2)),
     ],
 )
 def test_client_report(example, config, monkeypatch, validation_after, enabled, z):
     names = list(EQUAL)
-    training_after = (0.6, 0.6, 0.5)
+    training_after = (0.5, 0.5, 0.4)
     measured = [
-        [dict.fromkeys(names, 1.0), dict.fromkeys(names, 1.0)],
+        [dict.fromkeys(names, 0.9), dict.fromkeys(names, 1.1)],
         [
             dict(zip(names, training_after)),
             dict(zip(names, validation_after)),
@@ -180,11 +181,11 @@ def test_client_report(example, config, monkeypatch, validation_after, enabled, 
 
     assert report.z == pytest.approx(dict(zip(names, z)))
     # Line 21: both losses are blended with the new z before they are compared.
-    before = sum(z)
     training = sum(w * loss for w, loss in zip(z, training_after))
     validation = sum(w * loss for w, loss in zip(z, validation_after))
-    assert report.delta_g == pytest.approx(before - validation)
-    assert report.delta_o == pytest.approx(validation - training)
+    assert report.delta_g == pytest.approx(1.1 - validation)
+    assert report.delta_o == pytest.approx(validation - training - (1.1 - 0.9))
+    assert report.epochs == 1
 
 
 @pytest.mark.parametrize("setting", ["all", 1, "random"])
@@ -197,6 +198,16 @@ def test_modalities_depend_on_the_seed_and_the_client(example, config, setting):
     sizes = {len(modalities) for modalities in chosen}
     assert sizes == {"all": {2}, 1: {1}, "random": {1, 2}}[setting]
     assert {name for names in chosen for name in names} == set(EQUAL) - {"fusion"}
+
+
+def test_one_modality_for_all_clients_and_the_server(example, config):
+    config.settings["data"]["modalities_per_client"] = "gyroscope"
+    with config.enter():
+        assert example("model").Model().modalities == ["gyroscope"]
+        client = new_client(example)
+        for client_id in range(1, 9):
+            assign(client, client_id, EQUAL)
+            assert client.trainer.model.modalities == ["gyroscope"]
 
 
 @pytest.mark.parametrize("setting", [0, 3, "some"])
@@ -299,6 +310,52 @@ def test_equation_14(example, config, gains, enabled, expected):
             )
         )
     assert average["w"].item() == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_order_of_arrival_does_not_change_the_result(example, config, enabled):
+    config.settings["algorithm"]["blend_clients"] = enabled
+    config.settings["server"]["do_test"] = False
+    generator = torch.Generator().manual_seed(1)
+    numbers = torch.rand(6, 5, generator=generator).tolist()
+
+    def results(order):
+        with config.enter():
+            torch.manual_seed(1)
+            server = example("server").Server(
+                model=example("model").Model,
+                aggregation_strategy=example("server").HGBAggregationStrategy(),
+            )
+            server.configure()
+            received = server.algorithm.extract_weights()
+            server.updates = [
+                SimpleNamespace(
+                    client_id=index,
+                    payload={
+                        name: weight * (1 + numbers[index][0])
+                        for name, weight in received.items()
+                    },
+                    report=SimpleNamespace(
+                        num_samples=10 + index,
+                        processing_time=0,
+                        training_time=0,
+                        comm_time=0,
+                        delta_g=numbers[index][0],
+                        delta_o=numbers[index][1],
+                        z=dict(zip(EQUAL, numbers[index][2:])),
+                    ),
+                )
+                for index in order
+            ]
+            asyncio.run(server._process_reports())
+            return server.z, server.algorithm.extract_weights()
+
+    z, weights = results([0, 1, 2, 3, 4, 5])
+    for order in ([5, 4, 3, 2, 1, 0], [3, 0, 5, 1, 4, 2]):
+        other_z, other_weights = results(order)
+        assert other_z == z
+        for name, weight in other_weights.items():
+            assert torch.equal(weight, weights[name]), name
 
 
 def test_result_does_not_depend_on_the_process(example, config):
