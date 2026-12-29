@@ -8,7 +8,7 @@ import tomllib
 from collections import OrderedDict
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import numpy as np
 import pytest
@@ -421,6 +421,60 @@ def test_knot_aggregates_first_two_rounds(knot_module, optimized):
     assert [knot_payload(server, i) for i in (1, 2)] == pytest.approx(
         [initial, initial] if optimized else [initial, 7]
     )
+
+
+@pytest.mark.parametrize("mode", ["simulated", "real", "synchronous"])
+def test_knot_trains_all_clients_twice_with_fewer_workers(
+    knot_module, monkeypatch, mode
+):
+    Config().clients.total_clients = 5
+    Config().clients.per_round = 3
+    Config().trainer.rounds = 5
+    Config().server.synchronous = mode == "synchronous"
+    Config().server.simulate_wall_time = mode == "simulated"
+    Config().server.minimum_clients_aggregated = 3
+    server = configured_knot_server(knot_module, optimized=True)
+    Config().server.do_test = False
+    knot_module.solver.solve = lambda *_: [[1, 0, 1, 0, 1], [0, 1, 0, 1, 0]]
+    assert server.uplink_bandwidth == pytest.approx(100 / 5)
+    sent, rounds = [], []
+
+    async def send(sid, client_id):
+        server.selected_client_id = client_id
+        server.customize_server_payload(server.algorithm.extract_weights())
+        sent.append((server.current_round, client_id))
+
+    async def aggregate():
+        rounds.append(sorted(update.client_id for update in server.updates))
+        await server._aggregate_reports()
+        server.clients_processed()
+
+    monkeypatch.setattr(server, "_send_assignment", send)
+    monkeypatch.setattr(server, "_process_reports", aggregate)
+    monkeypatch.setattr(server, "_periodic", AsyncMock())
+
+    async def scenario():
+        server.clients = {"a": 1, "b": 2, "c": 3}  # One worker for each regular place
+        await server._select_clients()
+        while server.current_round < 4:
+            sid, client_id = next(iter(server._session_assignments.items()))
+            update = knot_update(client_id, float(client_id))
+            vars(update.report).update(
+                client_id=client_id, processing_time=0, comm_time=0
+            )
+            server.reports[sid] = update.report
+            server.client_payload[sid] = update.payload
+            server._inbound_transfers[sid] = Mock(buffered_bytes=0)
+            await server.process_client_info(client_id, sid)
+
+    asyncio.run(scenario())
+    for number in (1, 2):
+        chosen = [client_id for current, client_id in sent if current == number]
+        assert sorted(chosen) == [1, 2, 3, 4, 5]
+    assert rounds[:2] == [[1, 2, 3, 4, 5]] * 2
+    assert len(rounds[2]) == 3 and set(server.clusters.values()) == {0, 1}
+    assert server.uplink_bandwidth == pytest.approx(100 / 3)
+    assert not server._batched
 
 
 def test_knot_untrained_cluster_keeps_initial_weights(knot_module):
