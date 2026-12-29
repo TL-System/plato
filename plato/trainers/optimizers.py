@@ -2,7 +2,7 @@
 Optimizers for training workloads.
 """
 
-from typing import Any, Union
+from typing import Any
 
 from timm import optim as timm_optim
 from torch import optim
@@ -43,8 +43,11 @@ def get(model, **kwargs: Any) -> optim.Optimizer:
     if "optimizer_params" in kwargs:
         optimizer_params = kwargs["optimizer_params"]
     else:
-        params_section = getattr(Config().parameters, "optimizer", None)
+        config = Config()
+        params_section = getattr(getattr(config, "parameters", None), "optimizer", None)
         optimizer_params = params_section._asdict() if params_section else {}
+        if "lr" not in optimizer_params and "lr" in config.trainer:
+            optimizer_params["lr"] = config.trainer.lr
 
     if not isinstance(optimizer_params, dict):
         raise TypeError(

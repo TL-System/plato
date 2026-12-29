@@ -24,11 +24,11 @@ from plato.trainers.strategies.algorithms.pfedgraph_strategy import (
 from plato.trainers.strategies.base import TrainingContext
 from plato.trainers.strategies.loss_criterion import (
     CompositeLossStrategy,
-    MSELossStrategy,
+    DefaultLossCriterionStrategy,
 )
 from plato.trainers.strategies.optimizer import (
+    DefaultOptimizerStrategy,
     GradientClippingOptimizerStrategy,
-    SGDOptimizerStrategy,
 )
 from plato.trainers.strategies.training_step import (
     GradientAccumulationStepStrategy,
@@ -94,8 +94,7 @@ def test_accumulation_run_epoch_and_exception_cleanup(tmp_path):
             model=torch.nn.Linear(2, 1),
             callbacks=[recorder],
             training_step_strategy=strategy,
-            loss_strategy=MSELossStrategy(),
-            optimizer_strategy=SGDOptimizerStrategy(lr=0.01),
+            loss_strategy=DefaultLossCriterionStrategy(torch.nn.MSELoss()),
         )
         trainer.device = "cpu"
         trainer.context.device = torch.device("cpu")
@@ -418,7 +417,7 @@ def test_fedmos_evaluates_previous_weights_on_current_batch_each_round(temp_conf
     trainer = ComposableTrainer(
         model=model,
         callbacks=[RecordMomentum()],
-        loss_strategy=MSELossStrategy(),
+        loss_strategy=DefaultLossCriterionStrategy(torch.nn.MSELoss()),
         optimizer_strategy=FedMosOptimizerStrategy(lr=0.1, a=0.25, mu=0.0),
         model_update_strategy=FedMosUpdateStrategy(),
         training_step_strategy=FedMosStepStrategy(),
@@ -463,10 +462,9 @@ def test_fedmos_distinct_same_shape_parameters_keep_corresponding_global_referen
 
 
 def test_gradient_clipping_limits_real_updates_including_accumulation_tail(tmp_path):
-    from plato.trainers.strategies.loss_criterion import DefaultLossCriterionStrategy
-
     config = build_minimal_config()
     config["trainer"].update(batch_size=1, epochs=1)
+    config["parameters"]["optimizer"]["lr"] = 0.1
     with configure_environment(config, runtime_root=tmp_path):
         model = torch.nn.Linear(1, 1, bias=False).double()
         model.weight.data.fill_(1.0)
@@ -479,7 +477,7 @@ def test_gradient_clipping_limits_real_updates_including_accumulation_tail(tmp_p
                 lambda outputs, labels: 10 * outputs.mean()
             ),
             optimizer_strategy=GradientClippingOptimizerStrategy(
-                SGDOptimizerStrategy(lr=0.1), max_norm=1.0
+                DefaultOptimizerStrategy(), max_norm=1.0
             ),
         )
         data = TensorDataset(torch.ones(3, 1).double(), torch.zeros(3, 1).double())
@@ -539,7 +537,8 @@ def test_personalization_freezes_restore_model_ownership_after_failure(
         else:
             training_step_strategy = LGFedAvgStepStrategy(["0."], ["1."])
         trainer = ComposableTrainer(
-            model=model, loss_strategy=MSELossStrategy(),
+            model=model,
+            loss_strategy=DefaultLossCriterionStrategy(torch.nn.MSELoss()),
             model_update_strategy=model_update_strategy,
             training_step_strategy=training_step_strategy,
         )

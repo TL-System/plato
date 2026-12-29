@@ -12,6 +12,7 @@ Strategy Types:
     - LRSchedulerStrategy: Customize learning rate scheduling
     - ModelUpdateStrategy: Manage state and model updates
     - DataLoaderStrategy: Customize data loading
+    - TestingStrategy: Customize evaluation (in strategies.base)
 
 Example:
     >>> from plato.trainers.composable import ComposableTrainer
@@ -42,34 +43,22 @@ from plato.trainers.strategies.base import (
 from plato.trainers.strategies.data_loader import (
     CustomCollateFnDataLoaderStrategy,
     DefaultDataLoaderStrategy,
-    DynamicBatchSizeDataLoaderStrategy,
-    PrefetchDataLoaderStrategy,
-    ShuffleDataLoaderStrategy,
 )
 
 # Loss criterion strategies
 from plato.trainers.strategies.loss_criterion import (
-    BCEWithLogitsLossStrategy,
     CompositeLossStrategy,
     CrossEntropyLossStrategy,
     DefaultLossCriterionStrategy,
     L2RegularizationStrategy,
-    MSELossStrategy,
-    NLLLossStrategy,
 )
 
 # LR scheduler strategies
 from plato.trainers.strategies.lr_scheduler import (
     CosineAnnealingLRSchedulerStrategy,
-    CosineAnnealingWarmRestartsSchedulerStrategy,
     DefaultLRSchedulerStrategy,
-    ExponentialLRSchedulerStrategy,
-    LinearLRSchedulerStrategy,
-    MultiStepLRSchedulerStrategy,
     NoSchedulerStrategy,
-    PolynomialLRSchedulerStrategy,
     ReduceLROnPlateauSchedulerStrategy,
-    StepLRSchedulerStrategy,
     TimmLRSchedulerStrategy,
     WarmupSchedulerStrategy,
 )
@@ -84,12 +73,9 @@ from plato.trainers.strategies.model_update import (
 # Optimizer strategies
 from plato.trainers.strategies.optimizer import (
     AdamOptimizerStrategy,
-    AdamWOptimizerStrategy,
     DefaultOptimizerStrategy,
     GradientClippingOptimizerStrategy,
     ParameterGroupOptimizerStrategy,
-    RMSpropOptimizerStrategy,
-    SGDOptimizerStrategy,
 )
 
 # Training step strategies
@@ -116,17 +102,11 @@ __all__ = [
     # Loss criterion
     "DefaultLossCriterionStrategy",
     "CrossEntropyLossStrategy",
-    "MSELossStrategy",
-    "BCEWithLogitsLossStrategy",
-    "NLLLossStrategy",
     "CompositeLossStrategy",
     "L2RegularizationStrategy",
     # Optimizer
     "DefaultOptimizerStrategy",
-    "SGDOptimizerStrategy",
     "AdamOptimizerStrategy",
-    "AdamWOptimizerStrategy",
-    "RMSpropOptimizerStrategy",
     "ParameterGroupOptimizerStrategy",
     "GradientClippingOptimizerStrategy",
     # Training step
@@ -140,14 +120,8 @@ __all__ = [
     # LR scheduler
     "DefaultLRSchedulerStrategy",
     "NoSchedulerStrategy",
-    "StepLRSchedulerStrategy",
-    "MultiStepLRSchedulerStrategy",
-    "ExponentialLRSchedulerStrategy",
     "CosineAnnealingLRSchedulerStrategy",
-    "CosineAnnealingWarmRestartsSchedulerStrategy",
     "ReduceLROnPlateauSchedulerStrategy",
-    "LinearLRSchedulerStrategy",
-    "PolynomialLRSchedulerStrategy",
     "TimmLRSchedulerStrategy",
     "WarmupSchedulerStrategy",
     # Model update
@@ -157,7 +131,4 @@ __all__ = [
     # Data loader
     "DefaultDataLoaderStrategy",
     "CustomCollateFnDataLoaderStrategy",
-    "PrefetchDataLoaderStrategy",
-    "DynamicBatchSizeDataLoaderStrategy",
-    "ShuffleDataLoaderStrategy",
 ]

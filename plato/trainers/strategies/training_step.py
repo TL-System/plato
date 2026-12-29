@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from math import ceil
-from typing import List, Optional
 
 import torch
 import torch.nn as nn
@@ -21,7 +20,24 @@ BackwardHook = Callable[[nn.Module, torch.Tensor, TrainingContext], None]
 AggregateFn = Callable[[list[torch.Tensor]], torch.Tensor]
 
 
-class DefaultTrainingStepStrategy(TrainingStepStrategy):
+def require_custom_step(context: TrainingContext, component: str) -> None:
+    """Check a component selected at setup or returned later by a factory."""
+    if context.state.get("_standard_training_step"):
+        raise ValueError(f"{component} requires a custom training_step_strategy.")
+    context.state["_requires_custom_step"] = component
+
+
+class _StandardStep(TrainingStepStrategy):
+    """These steps call loss(outputs, labels) and optimizer.step() without a closure."""
+
+    def setup(self, context: TrainingContext) -> None:
+        # The trainer sets up the loss and optimizer before the step.
+        context.state["_standard_training_step"] = True
+        if component := context.state.pop("_requires_custom_step", None):
+            require_custom_step(context, component)
+
+
+class DefaultTrainingStepStrategy(_StandardStep):
     """
     Default training step strategy: forward -> loss -> backward -> step.
 
@@ -74,7 +90,7 @@ class DefaultTrainingStepStrategy(TrainingStepStrategy):
         return loss
 
 
-class GradientAccumulationStepStrategy(TrainingStepStrategy):
+class GradientAccumulationStepStrategy(_StandardStep):
     """
     Training step strategy with gradient accumulation.
 
@@ -107,6 +123,7 @@ class GradientAccumulationStepStrategy(TrainingStepStrategy):
 
     def setup(self, context: TrainingContext) -> None:
         """Reset step counter on setup."""
+        super().setup(context)
         self.current_step = 0
         self._loss_total = None
 
@@ -186,7 +203,7 @@ class GradientAccumulationStepStrategy(TrainingStepStrategy):
         return loss
 
 
-class MixedPrecisionStepStrategy(TrainingStepStrategy):
+class MixedPrecisionStepStrategy(_StandardStep):
     """
     Training step strategy with automatic mixed precision (AMP).
 
@@ -210,6 +227,7 @@ class MixedPrecisionStepStrategy(TrainingStepStrategy):
 
     def setup(self, context: TrainingContext) -> None:
         """Setup gradient scaler for mixed precision."""
+        super().setup(context)
         if self.enabled is None:
             # Auto-detect: enable if CUDA is available
             self.enabled = torch.cuda.is_available()
@@ -271,7 +289,7 @@ class MixedPrecisionStepStrategy(TrainingStepStrategy):
         return loss
 
 
-class GradientClippingStepStrategy(TrainingStepStrategy):
+class GradientClippingStepStrategy(_StandardStep):
     """
     Training step strategy with gradient clipping.
 
@@ -328,7 +346,7 @@ class GradientClippingStepStrategy(TrainingStepStrategy):
         return loss
 
 
-class CustomBackwardStepStrategy(TrainingStepStrategy):
+class CustomBackwardStepStrategy(_StandardStep):
     """
     Training step strategy with custom backward hook.
 
@@ -383,7 +401,7 @@ class CustomBackwardStepStrategy(TrainingStepStrategy):
         return loss
 
 
-class MultipleForwardPassStepStrategy(TrainingStepStrategy):
+class MultipleForwardPassStepStrategy(_StandardStep):
     """
     Training step strategy with multiple forward passes.
 
