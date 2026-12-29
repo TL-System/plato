@@ -198,6 +198,16 @@ def test_each_sent_update_is_the_farthest_feasible_one(attack, name):
         )
 
 
+def test_min_sum_uses_the_largest_distance_sum_of_the_paper(attack):
+    # The mean is 4. The sums of squared distances are 18, 9 and 9.
+    updates = [torch.tensor([x]) for x in (6.0, 3.0, 3.0, 1.0)]
+    _, sent = attack("Min-Sum", [1, 2, 3], updates=updates)
+    for weights in sent[:3]:
+        torch.testing.assert_close(weights, torch.tensor([2.0]))
+        distances = sum((weights - update).square() for update in updates[:3])
+        torch.testing.assert_close(distances, torch.tensor([18.0]))
+
+
 @pytest.mark.parametrize("name", ["Min-Max", "Min-Sum"])
 def test_zero_mean_has_no_direction_to_move_in(attack, name):
     updates = [torch.tensor([x]) for x in (-1.0, 1.0, 2.0, 3.0)]

@@ -12,7 +12,7 @@ These changes are in the branch `main` and not in a release yet.
 - In the [gradient leakage](/methods/gradient-leakage#defenses) example, an unknown defense stops the run at startup. So does a defense that would leave the statistics of batch normalization unprotected.
 - The LeNet model of this example works with the data sets of Torchvision that the page lists, and `fishing.toml` attacks without a defense.
 - [LIE and Oblivion-lie](/methods/poisoning-detection#attacks) use the normal quantile from Algorithm 3 of the LIE preprint to set their strength.
-- [Min-Sum](/methods/poisoning-detection#attacks) computes one shared update subject to a limit on the sum of squared distances to the attackers' original updates.
+- [Min-Sum](/methods/poisoning-detection#attacks) computes one shared update within the distance limit in Equation 7 of the paper.
 - [Min-Max](/methods/poisoning-detection#attacks) keeps every simulated attacker's update within the maximum distance between the original updates.
 - [FLDetector](/methods/poisoning-detection#fldetector) predicts each client's update from its own history, saves a ten-round window and drops updates only when the gap statistic finds more than one group.
 

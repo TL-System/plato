@@ -191,9 +191,10 @@ The strength is 1.75 standard deviations for 24 attackers among 50 clients and 0
 **Differences from the papers.** The NeurIPS version of LIE uses a different quantile and gives
 1.43 for 24 attackers among 50 clients. Both versions send one shared update. Plato's `LIE` subtracts
 the same shift from each attacker's own update. For `Min-Sum`, each original update has a sum of
-squared distances to the others. Plato uses the smallest of these sums as the limit, as in the
-authors' code. Equation 7 of the paper uses the largest. For models with batch counters, `Min-Max`
-and `Min-Sum` round each counter's average change to the nearest integer before checking the limit.
+squared distances to the others. Plato uses the largest of these sums as the limit, as in Equation 7
+of the paper. The authors' code uses the smallest, which makes the attack weaker. For models with
+batch counters, `Min-Max` and `Min-Sum` round each counter's average change to the nearest integer
+before checking the limit.
 
 **Limits.** With a single attacker, all three attacks leave its update alone. If the attackers are
 more than half of `clients.per_round`, the LIE quantile has no finite value. The server prints a

@@ -339,7 +339,7 @@ def min_sum_attack(
     num_attackers,
     dev_type="unit_vec",
 ):
-    """Min-Sum with the distance bound in the NDSS 2021 reference code."""
+    """NDSS 2021, Eq. (7). Every attacker sends the same bounded update."""
     if num_attackers == 1:
         return weights_received
 
@@ -347,7 +347,7 @@ def min_sum_attack(
     mean = updates.mean(0)
     # The sum of squared distances to x equals a constant plus n ||x - mean||².
     # A rounded counter already uses part of the squared distance budget.
-    radius_squared = (updates - mean).square().sum(1).min()
+    radius_squared = (updates - mean).square().sum(1).max()
     remaining = radius_squared - (center - mean).square().sum()
     update = center - remaining.clamp_min(0).sqrt() * direction
     return replace_weights(weights_received, flatten_weight(baseline_weights) + update)
