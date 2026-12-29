@@ -437,10 +437,31 @@ after the last round.
 
 </Method>
 
-<Method name="save_to_checkpoint()">
+<Method name="save_extra(round_number)">
 
-Saves the global model after each round, so that `--resume` can continue. If your server
-has a state of its own, save it here and then call `super().save_to_checkpoint()`.
+If your server has a state of its own, save it here, so that `--resume` can continue. The
+server calls this after each round. Get the path of each file from
+`self.extra_path(round_number, name)`. The server keeps the files of the last round only. In a
+[personalized run](/methods/personalized), it does not call this after the final round.
+
+</Method>
+
+<Method name="load_extra(round_number)">
+
+Loads what `save_extra` saved. The server calls this before it loads the model. If something is
+wrong with a file, raise an error.
+
+```python
+def save_extra(self, round_number):
+    path = self.extra_path(round_number, "momentum.safetensors")
+    path.write_bytes(serialize_tree(self.momentum))
+
+def load_extra(self, round_number):
+    path = self.extra_path(round_number, "momentum.safetensors")
+    self.momentum = deserialize_tree(path.read_bytes())
+```
+
+Both functions are in `plato.serialization.safetensor`.
 
 </Method>
 

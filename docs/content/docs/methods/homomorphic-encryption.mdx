@@ -103,7 +103,7 @@ the upload.
 - The checkpoints and the final model that the server saves hold the initial weights, because
   the server never has the trained ones. In the example, this includes
   `runtime/models/pretrained/lenet5.safetensors`.
-- `--resume` does not work with encrypted runs.
+- Encrypted runs cannot be resumed. With `--resume`, the server stops with an error.
 - Every client must send its full model. Methods that [keep layers on the
   client](/methods/personalized#what-the-client-keeps) cannot be encrypted, nor can models
   that use one tensor in two layers, such as GPT-2.
@@ -169,7 +169,7 @@ the proposed positions and all weights outside the mask, for each client.
 
 **Limits.** The limits of [FedAvg with encrypted updates](#fedavg-he) apply. The example also
 saves files for studying attacks, and these are not encrypted: the weights of each client, in
-`<checkpoint_path>/<data source>_<model>_<encrypt_ratio>/`, and the gradients, in the model
+`<checkpoint_path>/<model>/<data source>_<model>_<encrypt_ratio>/`, and the gradients, in the model
 folder. Each client's estimate of what the server has seen is in its
 [private state](/methods/personalized#what-the-client-keeps). Use data
 that is safe to expose, and keep these folders to yourself.

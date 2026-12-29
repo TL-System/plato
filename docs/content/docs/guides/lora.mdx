@@ -72,7 +72,8 @@ model = PeftModel.from_pretrained(base, str(adapter))
 If you used [`-b`](/quickstart#options-on-the-command-line), replace `runtime` by that folder.
 The checkpoints after each round are in the format of Plato: a `.safetensors` file with a `.hf` file
 for the names of the model and tokenizer, and a `.pkl` file for the history. Keep the three together.
-The state of the optimizer is not saved.
+The state of the optimizer is not saved. To continue with `--resume`, keep the `r`, `lora_alpha`
+and `target_modules` of the run. With other values, the server stops with an error.
 
 ## Use your own model and data
 

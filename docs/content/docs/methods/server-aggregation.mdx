@@ -349,6 +349,6 @@ GANs, self-supervised learning and split learning. Plato stops at the start if o
 `preserve_optimizer_state` without DiLoCo, but only with the server types `fedavg` and `fedavg_lora`.
 
 To continue with `--resume`, keep two folders. The [checkpoint folder](/configuration/server#checkpoint_path) has the momentum of the server in
-`diloco_momentum_<round>.pth`. The [model folder](/configuration/server#model_path) has the optimizer state of each client in
+`extra_<round>_diloco_momentum.safetensors`. The [model folder](/configuration/server#model_path) has the optimizer state of each client in
 `private/<session ID>/optimizer/`. The clients never send it. When a client repeats an interrupted round, it loads
 the optimizer state from its last visit before that round.

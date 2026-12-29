@@ -190,9 +190,9 @@ the round and one of the models of all clients. Plato reports only the global mo
 FedDyn is tested on the CPU only. The server stores one history for each client and sends it with the
 model, so this method needs more memory and twice the download traffic.
 
-With `--resume`, the server continues after the last completed round. It needs the file
-`feddyn_<model name>.pth` from the [checkpoint folder](/configuration/server#checkpoint_path) and the same
-settings and data. To start from a model that you already have, call `warm_start_model(weights)` of the
+With `--resume`, the server continues after the last completed round. It needs the
+[checkpoint folder](/configuration/server#checkpoint_path) and the same settings and data. The file
+`extra_<round>_feddyn.pth` there has the model, the histories of all clients and the random states. To start from a model that you already have, call `warm_start_model(weights)` of the
 FedDyn server in your own script; there is no option for this on the command line.
 
 ## MOON

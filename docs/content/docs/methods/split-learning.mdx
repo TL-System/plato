@@ -50,7 +50,7 @@ uv run plato.py -c configs/CIFAR10/split_learning_resnet18.toml
 
 The example trains ResNet-18 on CIFAR-10 with five clients. The first run downloads the dataset. At the end of each client's turn, the log shows the
 `Global model accuracy`. The server adds a line to the [results file](/configuration/results/) after every round, so also after every batch.
-Its accuracy is that of the last turn, and `nan` until the first turn after a start or a `--resume` has ended.
+Its accuracy is that of the last turn, and `nan` until the first turn has ended.
 
 To use split learning in your own config file, set `type = "split_learning"` in `[clients]`, `[server]`, `[trainer]` and `[algorithm]`, and in `[clients]`
 also `per_round = 1` and `do_test = false`. Both are required.
@@ -86,7 +86,7 @@ the client has its next turn, it continues with the layers that it has trained s
 client is connected, the server waits for `server.device_wait_timeout` seconds and then stops.
 
 **Checkpoints.** The server saves a checkpoint at the end of each turn and in the last round. It keeps all of them: in the example, one has 45 MB, and all 50,000 rounds
-write about 22 GB. `--resume` continues after the last turn that ended. If the first turn has not ended, there is
+write about 22 GB. `--resume` continues after the last turn that ended, with the same order of clients. If the first turn has not ended, there is
 nothing to resume. The checkpoints do not contain the clients' own layers: clients that also start again, such as those on the same machine, begin with untrained layers.
 
 **Limits.** Of the models in Plato, only `resnet_18`, `resnet_34`, `resnet_50`, `resnet_101` and `resnet_152` can be split. The schedules `ReduceLROnPlateau` and timm's `plateau` do not work, because the
