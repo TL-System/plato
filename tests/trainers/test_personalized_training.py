@@ -102,16 +102,14 @@ def test_ditto_final_test_uses_private_model_but_uploads_global(tmp_path, monkey
     monkeypatch.setattr(registry, "get", classifier)
     config = build_minimal_config(rounds=1)
     with configure_environment(config, runtime_root=tmp_path):
-        model = classifier(shared=True)
+        model = classifier()
         trainer = ditto_trainer.Trainer(model=model)
         trainer.set_client_id(1)
-        trainer.current_round = 2
         dataset = TensorDataset(torch.ones(2, 1), torch.ones(2, dtype=torch.long))
-        # A returning client, whose own model differs from the shared one.
-        torch.save(
-            classifier().state_dict(),
-            trainer.model_update_strategy.personalized_model_path,
-        )
+        trainer.current_round = 1
+        trainer.train_model(config["trainer"], dataset, [])
+        model.load_state_dict(classifier(shared=True).state_dict())
+        trainer.current_round = 2
         trainer.train_model(config["trainer"], dataset, [0, 1])
         algorithm = Algorithm(trainer)
         algorithm.set_client_id(1)
@@ -131,6 +129,7 @@ def test_ditto_uses_configured_optimizer_for_personal_steps(tmp_path):
             ditto_lambda=0, model_fn=classifier, personalization_epochs=2
         )
         update.setup(context)
+        update.load_private_state(None, context)
         update.on_train_start(context)
         batch = torch.ones(1, 1), torch.tensor([0])
         context.state["train_loader"] = [batch]
@@ -164,6 +163,7 @@ def test_personal_training_honors_configured_loss(tmp_path, family):
                 model_fn=lambda: copy.deepcopy(model), personalization_epochs=1
             )
             ditto.setup(context)
+            ditto.load_private_state(None, context)
             ditto.on_train_start(context)
             ditto.on_train_end(context)
             assert isinstance(ditto.personalized_model, torch.nn.Linear)
