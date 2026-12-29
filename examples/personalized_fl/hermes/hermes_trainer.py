@@ -6,17 +6,41 @@ to implement structured pruning for personalized federated learning.
 """
 
 import logging
-import os
-import pickle
+from typing import Any
 
 import hermes_pruning as pruning
+from torch.nn import Module
 from torch.nn.utils import prune
 
-from plato.algorithms.private_state import private_state_path
 from plato.callbacks.trainer import TrainerCallback
 from plato.config import Config
 from plato.datasources import registry as datasources_registry
 from plato.trainers import basic
+from plato.trainers.strategies.base import ModelUpdateStrategy, TrainingContext
+
+
+class HermesMask(ModelUpdateStrategy):
+    """Keep the mask with the same accepted model that produced it."""
+
+    private_state_name = "hermes"
+
+    def get_private_state(self, context: TrainingContext) -> Any:
+        return context.state["hermes_mask"]
+
+    def load_private_state(self, state: Any, context: TrainingContext) -> None:
+        context.state["hermes_mask"] = state
+
+    def on_train_cleanup(self, context: TrainingContext, successful: bool) -> None:
+        if not successful and context.model is not None:
+            # A failed step may leave torch's pruning reparameterization installed.
+            remove_masks(context.model)
+
+
+def remove_masks(model: Module) -> None:
+    """Restore ordinary state dict keys for the next broadcast."""
+    for layer in model.modules():
+        if hasattr(layer, "weight_mask"):
+            prune.remove(layer, "weight")
 
 
 class HermesPruningCallback(TrainerCallback):
@@ -32,7 +56,6 @@ class HermesPruningCallback(TrainerCallback):
 
     def __init__(self):
         """Initialize Hermes pruning state."""
-        self.mask = None
         self.pruning_target = Config().clients.pruning_target * 100
         self.pruned_amount = 0
         self.pruning_rate = Config().clients.pruning_amount * 100
@@ -54,12 +77,11 @@ class HermesPruningCallback(TrainerCallback):
             "[Client #%d] Testing the model for prune decision.", trainer.client_id
         )
         accuracy = trainer.test_model(config, self.testset, None)
-        self.pruned_amount = pruning.compute_pruned_amount(
-            trainer.model, trainer.mask_path
-        )
+        mask = trainer.context.state["hermes_mask"]
+        self.pruned_amount = pruning.compute_pruned_amount(trainer.model, mask)
 
-        # Apply the mask to the incoming server payload model to create the model for training
-        trainer.model = self._apply_mask(trainer, trainer.model)
+        if mask is not None:
+            pruning.apply_mask(trainer.model, list(mask), trainer.device)
 
         # Send the model to the device used for training
         trainer.model.to(trainer.device)
@@ -81,14 +103,14 @@ class HermesPruningCallback(TrainerCallback):
 
             remaining = self.pruning_target - self.pruned_amount
             if remaining < self.pruning_rate:
-                self.mask = pruning.structured_pruning(
+                mask = pruning.structured_pruning(
                     trainer.model, remaining / 100, adjust_rate=self.pruned_amount
                 )
             else:
                 rate = self.pruning_rate / (100 - self.pruned_amount)
-                self.mask = pruning.structured_pruning(trainer.model, rate)
+                mask = pruning.structured_pruning(trainer.model, rate)
 
-            self._save_mask(trainer, self.mask)
+            trainer.context.state["hermes_mask"] = mask
             self.need_prune = True
         else:
             logging.info("[Client #%d] No need to prune.", trainer.client_id)
@@ -96,34 +118,15 @@ class HermesPruningCallback(TrainerCallback):
 
     def on_train_run_end(self, trainer, config, **kwargs):
         """Make pruning permanent if it was conducted."""
-        if self.need_prune or self.pruned_amount > 0:
-            for layer in trainer.model.modules():
-                if hasattr(layer, "weight_mask"):
-                    prune.remove(layer, "weight")
-
-            self.pruned_amount = pruning.compute_pruned_amount(
-                trainer.model, trainer.mask_path
-            )
+        mask = trainer.context.state["hermes_mask"]
+        if mask is not None:
+            remove_masks(trainer.model)
+            self.pruned_amount = pruning.compute_pruned_amount(trainer.model, mask)
             logging.info(
                 "[Client #%d] Pruned Amount: %.2f%%",
                 trainer.client_id,
                 self.pruned_amount,
             )
-
-    def _apply_mask(self, trainer, model):
-        """Apply the mask onto the incoming personalized model."""
-        if not os.path.exists(trainer.mask_path):
-            return model
-        else:
-            with open(trainer.mask_path, "rb") as mask_file:
-                mask = pickle.load(mask_file)
-
-        return pruning.apply_mask(model, mask, trainer.device)
-
-    def _save_mask(self, trainer, mask):
-        """Save the mask for merging in future rounds if pruning has occurred."""
-        with open(trainer.mask_path, "wb") as payload_file:
-            pickle.dump(mask, payload_file)
 
 
 class Trainer(basic.Trainer):
@@ -155,8 +158,4 @@ class Trainer(basic.Trainer):
 
         # Initialize parent trainer with combined callbacks
         super().__init__(model=model, callbacks=all_callbacks)
-
-    def set_client_id(self, client_id):
-        """Resolve the mask's path here: training processes have no session ID."""
-        super().set_client_id(client_id)
-        self.mask_path = private_state_path("hermes", client_id, "mask")
+        self.model_update_strategy = HermesMask()

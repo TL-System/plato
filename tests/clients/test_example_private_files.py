@@ -16,19 +16,31 @@ EXAMPLES = Path(__file__).resolve().parents[2] / "examples"
 
 def hermes_client(client_id):
     trainer_module = importlib.import_module("hermes_trainer")
-    processor = importlib.import_module("hermes_processor").SendMaskProcessor(client_id)
     trainer = trainer_module.Trainer(model=lambda: torch.nn.Linear(2, 2))
     trainer.set_client_id(client_id)
-    callback = trainer_module.HermesPruningCallback()
 
     def save():
-        callback._save_mask(trainer, [np.array([[1.0, 1.0], [0.0, 0.0]])])
+        trainer.current_round = 1
+        trainer._set_run_context()
+        trainer.context.state["hermes_mask"] = [np.array([[1.0, 1.0], [0.0, 0.0]])]
+        trainer._accept_result()
 
     def load_in_training():
-        model = callback._apply_mask(trainer, torch.nn.Linear(2, 2))
-        return hasattr(model, "weight_mask") and model.weight_mask.tolist()
+        trainer.current_round = 2
+        trainer._set_run_context()
+        trainer._load_private_state()
+        mask = trainer.context.state["hermes_mask"]
+        if mask is None:
+            return False
+        model = trainer_module.pruning.apply_mask(
+            torch.nn.Linear(2, 2), list(mask), trainer.device
+        )
+        return model.weight_mask.tolist()
 
     def load_in_client():
+        processor = importlib.import_module("hermes_processor").SendMaskProcessor(
+            client_id, trainer.context.state["hermes_mask"]
+        )
         mask = processor.process({})[1]
         return mask is not None and mask[0].tolist()
 

@@ -506,7 +506,8 @@ learning rate.
 ## Hermes
 
 Each client prunes the channels with the smallest weights once its model is accurate enough. It
-sends its model and a mask of what it kept. The server averages a weight only if every client of
+saves the mask with the accepted round and sends the model and mask to the server.
+The server averages a weight only if every client of
 the round kept it. Otherwise, each client keeps its own value. Biases and other parameters without a
 mask are averaged as in FedAvg.
 

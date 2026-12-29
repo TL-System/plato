@@ -2,7 +2,6 @@
 Utility functions for pruning.
 """
 
-import os
 from math import floor
 
 import numpy as np
@@ -19,14 +18,9 @@ def make_init_mask(model: torch.nn.Module) -> list[np.ndarray]:
     ]
 
 
-def compute_pruned_amount(model, mask_path):
-    """
-    Computes the pruned percentage
-    :param model: a pytorch model
-    :param mask_path: the client's saved mask, which exists once it has pruned
-    :return pruned percentage, number of remaining weights:
-    """
-    if not os.path.exists(mask_path):
+def compute_pruned_amount(model, mask):
+    """Count zeros only for a client that has already pruned."""
+    if mask is None:
         return 0
 
     nonzero = 0
