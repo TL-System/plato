@@ -30,20 +30,14 @@ from plato.servers.strategies.base import AggregationStrategy, ServerContext
 class BoundaryClient(Client):
     """Concrete client for checkpoint and composable-boundary tests."""
 
-    async def _train(self):
-        raise AssertionError("Unexpected training at checkpoint boundary.")
-
     def configure(self) -> None:
         raise AssertionError("Unexpected configuration at checkpoint boundary.")
 
-    def _load_data(self) -> None:
-        raise AssertionError("Unexpected data load at checkpoint boundary.")
 
-    def _allocate_data(self) -> None:
-        raise AssertionError("Unexpected allocation at checkpoint boundary.")
-
-    def _load_payload(self, server_payload) -> None:
-        raise AssertionError("Unexpected payload load at checkpoint boundary.")
+async def train(client: Client):
+    """Train a configured client and complete its report, without sending them."""
+    report, payload = await client.training_strategy.train(client)
+    return client.reporting_strategy.build_report(client, report), payload
 
 
 class FakeModel(torch.nn.Module):
@@ -163,7 +157,7 @@ class IdentityLifecycleStrategy(LifecycleStrategy):
         context.datasource = self._datasource_factory()
 
     def configure(self, context: ClientContext) -> None:
-        if context.model is None and hasattr(context, "custom_model"):
+        if context.model is None:
             context.model = context.custom_model
 
         if context.trainer is None and self._trainer_factory is not None:
@@ -184,8 +178,7 @@ class InMemoryReportingStrategy(ReportingStrategy):
 
     def build_report(self, context: ClientContext, report):
         context.state["built_report"] = report
-        customiser = getattr(context, "report_customizer", None)
-        return customiser(report) if callable(customiser) else report
+        return context.customize_report(report)
 
     def early_report(self, context: ClientContext, requested_time: float):
         return context.state.get("last_report")
@@ -301,14 +294,13 @@ class RecordingPayloadStrategy(PayloadStrategy):
         self.events.append("handle_start")
         context.state.setdefault("event_log", []).append("handle_start")
 
-        owner = context.owner or context
         callbacks = context.callback_handler
         inbound_processor = context.inbound_processor
 
         self.inbound_received(context)
 
         if callbacks is not None:
-            callbacks.call_event("on_inbound_received", owner, inbound_processor)
+            callbacks.call_event("on_inbound_received", context, inbound_processor)
 
         if inbound_processor is not None:
             processed_inbound = inbound_processor.process(server_payload)
@@ -321,7 +313,7 @@ class RecordingPayloadStrategy(PayloadStrategy):
         context.state["last_train_payload"] = outbound_payload
 
         if callbacks is not None:
-            callbacks.call_event("on_inbound_processed", owner, processed_inbound)
+            callbacks.call_event("on_inbound_processed", context, processed_inbound)
 
         report = reporting.build_report(context, report)
         context.state["last_report"] = report

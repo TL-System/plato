@@ -47,10 +47,3 @@ class HeteroFLLifecycleStrategy(DefaultLifecycleStrategy):
             context.algorithm.model = model
         if context.trainer is not None:
             context.trainer.model = model
-
-        owner = context.owner
-        if owner is not None:
-            if owner.algorithm is not None:
-                owner.algorithm.model = model
-            if owner.trainer is not None:
-                owner.trainer.model = model

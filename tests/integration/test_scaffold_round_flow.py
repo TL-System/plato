@@ -111,23 +111,23 @@ def create_client(client_id):
     client = simple.Client(
         model=ScalarModel, trainer=QuadraticTrainer, callbacks=[ScaffoldCallback]
     )
-    client.client_id = client._context.client_id = client_id
+    client.client_id = client_id
     client.configure()  # Assign identity before the inbound callback/processor.
     return client
 
 
 def local_round(client, payload, *, round_id, target, samples):
-    context = client._context
-    context.current_round = client.current_round = round_id
-    context.trainset = TensorDataset(
+    client.current_round = round_id
+    client.share_identity()
+    client.trainset = TensorDataset(
         torch.ones(samples, 1).double(),
         torch.full((samples, 1), target, dtype=torch.double),
     )
-    context.sampler = torch.utils.data.SequentialSampler(context.trainset)
+    client.sampler = torch.utils.data.SequentialSampler(client.trainset)
     capture = CaptureResult()
     asyncio.run(
         client.payload_strategy.handle_server_payload(
-            context,
+            client,
             serialize_tree(payload),
             training=client.training_strategy,
             reporting=client.reporting_strategy,
@@ -350,7 +350,7 @@ def run_failed_worker_scenario(root, mode):
         client.trainer.__class__ = QuadraticTrainer
         strategy.__class__ = SCAFFOLDUpdateStrategy
         for client_id in (2, 1):
-            client.client_id = client._context.client_id = client_id
+            client.client_id = client_id
             client.configure()
         reconstructed = create_client(1)
         for trainer in (client.trainer, reconstructed.trainer):
@@ -404,7 +404,7 @@ def test_reused_and_reconstructed_clients_match_dedicated_two_round_controls(tmp
             seed_controls(reused.trainer, float(client_id))
         reused.trainer.set_client_id(0)
         for round_id, client_id in enumerate((1, 2, 1, 2), 1):
-            reused.client_id = reused._context.client_id = client_id
+            reused.client_id = client_id
             reused.configure()
             payload = [
                 scalar_controls(1 + round_id / 10),

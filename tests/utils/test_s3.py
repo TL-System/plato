@@ -187,7 +187,7 @@ def test_s3_upload_belongs_to_the_assigned_round_even_at_an_edge(temp_config, se
         server._assign_client("worker", 1)
         server.process_client_info = AsyncMock()
         client = ClientContext()
-        client.owner = SimpleNamespace(edge_server_id=3)
+        client.edge_server_id = 3
         client.client_id = client.current_round = 1
         client.comm_simulation = False
         client.sio = SimpleNamespace(emit=AsyncMock())

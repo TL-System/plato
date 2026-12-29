@@ -20,6 +20,7 @@ from plato.config import Config
 from plato.servers import fedavg as fedavg_server
 from plato.servers.base import ServerEvents
 from plato.trainers.composable import ComposableTrainer
+from tests.test_utils.fakes import train
 
 
 class ToyDataset(Dataset):
@@ -165,16 +166,14 @@ def test_simple_client_trains_with_default_strategies(temp_config):
 
     # Assign identifiers expected by the client runtime.
     client.client_id = 1
-    client._context.client_id = 1
     client.current_round = 1
-    client._context.current_round = 1
 
     # Prepare data and runtime components.
-    client._load_data()
+    client.lifecycle_strategy.load_data(client)
     client.configure()
-    client._allocate_data()
+    client.lifecycle_strategy.allocate_data(client)
 
-    report, payload = asyncio.run(client._train())
+    report, payload = asyncio.run(train(client))
 
     assert report.client_id == 1
     # With partition_size=4 each client receives four samples.
@@ -191,14 +190,13 @@ def test_empty_partition_reports_zero_on_a_nonempty_dataset(temp_config, delete_
     from plato.clients.strategies.unlearning import _RetainedPartition
 
     client = _build_client()
-    client._load_data()
+    client.lifecycle_strategy.load_data(client)
     client.configure()
-    client._allocate_data()
-    context = client._context
-    assert len(context.trainset) == 8
-    context.sampler = _RetainedPartition(context.sampler, 1.0) if delete_all else []
+    client.lifecycle_strategy.allocate_data(client)
+    assert len(client.trainset) == 8
+    client.sampler = _RetainedPartition(client.sampler, 1.0) if delete_all else []
 
-    report, _ = asyncio.run(client._train())
+    report, _ = asyncio.run(train(client))
 
     assert type(report.num_samples) is int and report.num_samples == 0
     assert client.trainer.context.state["num_samples"] == 0
@@ -215,11 +213,11 @@ def test_report_without_a_countable_sampler_is_still_integral(
 ):
     client = _build_client()
     client.configure()
-    client._context.sampler = None
-    client._context.trainset = dataset
-    client._context.state.update(state)
+    client.sampler = None
+    client.trainset = dataset
+    client.state.update(state)
     client.trainer.train = Mock(return_value=1)
-    report, _ = asyncio.run(client._train())
+    report, _ = asyncio.run(train(client))
     assert type(report.num_samples) is int and report.num_samples == expected
 
 
@@ -228,9 +226,9 @@ def test_skipped_test_does_not_report_zero(temp_config):
     Config().clients.test_interval = 2
     client = _build_client()
     client.configure()
-    client._context.current_round = 1
+    client.current_round = 1
     client.trainer.train = Mock(return_value=1)
-    report, _ = asyncio.run(client._train())
+    report, _ = asyncio.run(train(client))
     assert math.isnan(report.accuracy)
 
 
@@ -246,7 +244,7 @@ def test_negative_delay_never_shortens_reported_training_time(temp_config):
     client = _build_client()
     client.configure()
     client.trainer.train = Mock(return_value=7.0)
-    report, _ = asyncio.run(client._train())
+    report, _ = asyncio.run(train(client))
     assert report.training_time == 2
 
 
@@ -259,10 +257,10 @@ def test_interval_does_not_skip_the_personalization_round(temp_config, cross_sil
     client = _build_client()
     client.configure()
     Config().algorithm.cross_silo = cross_silo
-    client._context.current_round = 3
+    client.current_round = 3
     client.trainer.train = Mock(return_value=1)
     client.trainer.test = Mock(return_value=0.5)
-    report, _ = asyncio.run(client._train())
+    report, _ = asyncio.run(train(client))
     assert math.isnan(report.accuracy) if cross_silo else report.accuracy == 0.5
 
 
@@ -272,7 +270,8 @@ def test_device_never_adopts_another_identity(temp_config):
     client = _build_client()
     assert not client.comm_simulation
     with pytest.raises(ValueError, match="identity"):
-        asyncio.run(client._payload_to_arrive({"id": 2, "current_round": 1}))
+        core = client._require_composable()
+        asyncio.run(core.on_payload_to_arrive({"id": 2, "current_round": 1}))
     assert client.client_id == 1
 
 
@@ -281,7 +280,7 @@ def test_reconnect_announces_device_again(temp_config, monkeypatch):
     Config().clients.shutdown_delay = 0
     client = _build_client()
     client._clear_checkpoint_files = Mock()
-    client._context.sio = AsyncMock()
+    client.sio = AsyncMock()
     events = ComposableClientEvents("/", client._require_composable())
     disconnect = events.on_disconnect
 
@@ -295,14 +294,14 @@ def test_reconnect_announces_device_again(temp_config, monkeypatch):
         await events.trigger_event("connect")
         await events.trigger_event("disconnect", "transport error")
         client._clear_checkpoint_files.assert_called_once()
-        client._context.state["socket_error"] = ValueError("old transfer")
+        client.state["socket_error"] = ValueError("old transfer")
         await events.trigger_event("connect")
-        assert "socket_error" not in client._context.state
+        assert "socket_error" not in client.state
 
     asyncio.run(scenario())
     assert [
         (call.args[0], call.args[1]["id"])
-        for call in client._context.sio.emit.await_args_list
+        for call in client.sio.emit.await_args_list
     ] == [("client_alive", 1), ("client_alive", 1)]
 
 
@@ -326,10 +325,10 @@ def test_loading_data_and_model_leaves_loop_responsive(temp_config):
         client.training_strategy.load_payload = load
         client.training_strategy.train = AsyncMock(return_value=(Mock(), {}))
         client.communication_strategy.send_report_and_payload = AsyncMock()
-        await client._payload_to_arrive(
+        await client._require_composable().on_payload_to_arrive(
             {"id": 1, "current_round": 1, "session_id": "test"}
         )
-        await client._handle_payload({})
+        await client._require_composable().handle_server_payload({})
         assert len(completed) == 4
 
     asyncio.run(scenario())
@@ -351,7 +350,7 @@ def test_training_and_testing_leave_loop_responsive(temp_config):
 
         client.trainer.train = work
         client.trainer.test = work
-        report, _ = await client._train()
+        report, _ = await train(client)
         assert report.accuracy == 0.25
 
     asyncio.run(scenario())
@@ -363,7 +362,7 @@ def test_failed_training_does_not_build_a_report(temp_config):
     client.trainer.train = Mock(side_effect=ValueError("training failed"))
     client.algorithm.extract_weights = Mock()
     with pytest.raises(ValueError, match="training failed"):
-        asyncio.run(client._train())
+        asyncio.run(train(client))
     client.algorithm.extract_weights.assert_not_called()
 
 
@@ -381,14 +380,14 @@ def test_training_result_cannot_cross_connections(temp_config):
 
     client.training_strategy.train = reconnect
     client.training_strategy.load_payload = Mock()
-    asyncio.run(client._handle_payload({}))
+    asyncio.run(client._require_composable().handle_server_payload({}))
     client.communication_strategy.send_report_and_payload.assert_not_awaited()
 
 
 def test_two_drops_discard_chunks_queued_during_training(temp_config):
     client = _build_client()
     core = client._require_composable()
-    core.context.sio = AsyncMock(sid="first")
+    client.sio = AsyncMock(sid="first")
     events = ComposableClientEvents("/", core)
     core.on_chunk = AsyncMock()
 
@@ -396,17 +395,17 @@ def test_two_drops_discard_chunks_queued_during_training(temp_config):
         started = asyncio.Event()
         release = asyncio.Event()
 
-        async def train(client_id):
+        async def finish(client_id):
             started.set()
             await release.wait()
 
-        core.on_payload_done = train
+        core.on_payload_done = finish
         training = asyncio.create_task(events.trigger_event("payload_done", {"id": 1}))
         await asyncio.wait_for(started.wait(), 2)
-        core.context.sio.sid = "second"
+        client.sio.sid = "second"
         queued = asyncio.create_task(events.trigger_event("chunk", {"data": b"old"}))
         await asyncio.sleep(0)
-        core.context.sio.sid = "third"
+        client.sio.sid = "third"
         release.set()
         await asyncio.gather(training, queued)
         await events.trigger_event("chunk", {"data": b"current"})
@@ -422,7 +421,7 @@ def test_test_failure_does_not_build_a_report(temp_config):
     client.trainer.train = Mock(return_value=1)
     client.trainer.test = Mock(return_value=-1)
     with pytest.raises(ValueError, match="testing"):
-        asyncio.run(client._train())
+        asyncio.run(train(client))
 
 
 def _disconnect_device(monkeypatch, reason, cleanup_error=None):
