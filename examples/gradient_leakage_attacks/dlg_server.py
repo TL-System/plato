@@ -251,6 +251,8 @@ class Server(fedavg.Server):
                 "CIFAR100": (consts.cifar100_mean, consts.cifar100_std),
                 "TinyImageNet": (consts.imagenet_mean, consts.imagenet_std),
                 "MNIST": (consts.mnist_mean, consts.mnist_std),
+                # Plato scales the images of FashionMNIST like those of MNIST.
+                "FashionMNIST": (consts.mnist_mean, consts.mnist_std),
                 "EMNIST": (consts.emnist_mean, consts.emnist_std),
             }
             dataset_name = getattr(Config().data, "dataset_name", None)

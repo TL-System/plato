@@ -24,7 +24,8 @@ def compute_sens(
 
     x = x.to(device).requires_grad_()
     y = y.to(device)
-    model = model.to(device)
+    # In training mode, this pass would store batch statistics of the real images.
+    model = model.to(device).eval()
 
     if loss_fn is None:
         loss_fn = nn.CrossEntropyLoss()

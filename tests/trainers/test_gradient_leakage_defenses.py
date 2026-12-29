@@ -170,3 +170,22 @@ def test_lenet_fits_the_torchvision_dataset(algorithm, dataset, shape):
     data.datasource, data.dataset_name = "Torchvision", dataset
     model = importlib.import_module("dlg_model").get()()
     assert model(torch.zeros(2, *shape)).shape == (2, 10)
+
+
+@pytest.mark.parametrize("defense", ["Outpost", "GradDefense", "GC", "DP"])
+def test_a_defended_model_keeps_its_batch_statistics(algorithm, defense):
+    algorithm.defense, algorithm.target_eval, algorithm.clip = defense, True, True
+    trainer = importlib.import_module("dlg_trainer").Trainer(
+        model=lambda: torch.nn.Sequential(
+            torch.nn.Conv2d(1, 4, kernel_size=5, stride=4),
+            torch.nn.BatchNorm2d(4),
+            torch.nn.Sigmoid(),
+            torch.nn.Flatten(),
+            torch.nn.Linear(144, 10),
+        )
+    )
+    trainer.set_client_id(1)
+    before = {name: value.clone() for name, value in trainer.model.named_buffers()}
+    trainer.train_model({"epochs": 1, "batch_size": 2}, Images(), range(4))
+    after = dict(trainer.model.named_buffers())
+    assert before and all(torch.equal(before[name], after[name]) for name in before)
