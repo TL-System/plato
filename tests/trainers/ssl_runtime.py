@@ -233,6 +233,10 @@ def test_calibre_personalization_trains_only_the_classifier(monkeypatch, tmp_pat
         torch.testing.assert_close(
             trainer.local_layers.state_dict(), head, rtol=0, atol=0
         )
+        # Another client gets the classifier as it was before the training.
+        trainer.set_client_id(trainer.client_id + 1)
+        for name, value in trainer.local_layers.state_dict().items():
+            assert not torch.equal(value, head[name])
 
 
 @pytest.mark.parametrize("device", ["cpu", "mps"])
