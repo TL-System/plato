@@ -56,7 +56,7 @@ llm_eval = [
 [project.urls]
 Homepage = "https://github.com/TL-System/plato"
 Repository = "https://github.com/TL-System/plato"
-Documentation = "https://platodocs.netlify.app/"
+Documentation = "https://iqua.ece.toronto.edu/plato/docs/"
 
 # Basic tool configuration
 [tool.ruff]
@@ -72,10 +72,7 @@ lint.select = ["I"]
 
 [tool.hatch.build]
 exclude = [
-    ".venv-docs/**",
-    ".venv-docs-bootstrap/**",
     "ci-artifacts/**",
-    "docs/site/**",
     "docs/.source/**",
     "docs/dist/**",
     "docs/node_modules/**",
@@ -130,10 +127,6 @@ dev = [
 ]
 build = [
     "hatchling>=1.33.0",
-]
-docs = [
-    "mkdocs>=1.6.1",
-    "mkdocs-material>=9.8.3",
 ]
 audit = [
     "pip-audit>=2.10.1",

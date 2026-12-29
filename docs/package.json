@@ -2,6 +2,7 @@
   "name": "plato-docs",
   "private": true,
   "type": "module",
+  "packageManager": "bun@1.5.0",
   "sideEffects": false,
   "scripts": {
     "dev": "vite dev",

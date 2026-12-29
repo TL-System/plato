@@ -116,8 +116,9 @@ def forbidden_payload(name: str) -> bool:
         "source-cache",
         "source-caches",
         "ci-artifacts",
+        "node_modules",
     }
-    return parts[:2] == ("docs", "site") or any(
+    return parts[:2] == ("docs", "dist") or any(
         part in excluded or part.startswith(".venv") for part in parts
     )
 

@@ -12,6 +12,9 @@ These changes are in the branch `main` and not in the release 2.0.0.
 - The FedAvg examples for MNIST send all weights of an update, without pruning. The [quick start](/quickstart) trains for up to five rounds.
 - [`clients.per_round`](/configuration/clients#per_round) must be from 1 to `clients.total_clients`. Otherwise, the run stops at startup with an error.
 - If the name of a setting looks misspelled, the log has a warning at startup.
+- Several clients can start with an empty data folder. One downloads the Torchvision data set, and the others wait for it.
+- [`outbound_processors`](/configuration/clients#outbound_processors) and `inbound_processors` must be lists. Otherwise, the run stops at startup with an error.
+- If the name of a model, client, processor, server or other part is unknown, the run stops with an error that names it.
 
 ## 2.0.0
 

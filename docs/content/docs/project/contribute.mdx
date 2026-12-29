@@ -118,23 +118,6 @@ bun run check
 
 `docs/README.md` explains how to write a page and how to describe a setting or a method.
 
-### The MkDocs pages
-
-The pages at [platodocs.netlify.app](https://platodocs.netlify.app/) are in `docs/docs/` and are built with MkDocs.
-
-{/* Until the switch to the new website. Then delete this sentence and the rest of this section. */}
-A pull request that changes behavior updates both these pages and those in `docs/content/docs/`.
-
-Pull requests check this build. From the root folder:
-
-```bash
-PLATO_DOCS_PYTHON="$(uv python find 3.14)" ./docs/build.sh
-.venv-docs/bin/python -m mkdocs serve --strict -f docs/mkdocs.yml
-```
-
-The first command writes the pages to `docs/site`, the second shows them at `http://127.0.0.1:8000/`. Both use
-an environment of their own, `.venv-docs`. Set `PLATO_DOCS_ENVIRONMENT` to put it elsewhere.
-
 ## The package
 
 Plato is published on PyPI as `plato-learn`. If you change `pyproject.toml` or the files that belong to the package, commit
@@ -157,7 +140,7 @@ If you change the dependencies, run `uv lock` and commit `uv.lock` too.
    period, for example "Refactored FedBuff for the new strategy API."
 2. Open a pull request to `main`. Say what the problem was, what changed in settings or interfaces, and how you tested it. Link the issue. For a
    change of the training, add the accuracy or the log of a run.
-3. Wait for the checks. They run the fast tests, the import order and the types, the MkDocs build and the package,
+3. Wait for the checks. They run the fast tests, the import order and the types, the build of this website and the package,
    and the [Docker](/guides/docker) image on a CPU.
 
 If you could not run something, say so. Mention also what remains to be done.

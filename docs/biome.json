@@ -7,16 +7,7 @@
   },
   "files": {
     "ignoreUnknown": true,
-    "includes": [
-      "**",
-      "!node_modules",
-      "!.source",
-      "!dist",
-      "!docs",
-      "!site",
-      "!content",
-      "!src/routeTree.gen.ts"
-    ]
+    "includes": ["**", "!node_modules", "!.source", "!dist", "!content", "!src/routeTree.gen.ts"]
   },
   "formatter": {
     "enabled": true,

@@ -27,10 +27,9 @@ Adding, editing or deleting an example or config needs no test registration,
 checksums or inventory updates. Use a reasoned `skipif` for hardware constraints.
 The test group supplies Opacus, which core runs require.
 
-Pass `tests/mlx_native` or `tests/llm_eval` explicitly after following the
-[native MLX](docs/docs/mlx.md#run-native-checks) or
-[Lighteval](docs/docs/references/evaluators.md#optional-runtime-qualification)
-setup. [Full qualification](docs/docs/development.md#fast-ci-and-full-qualification)
+Pass `tests/mlx_native` or `tests/llm_eval` explicitly, with the extra that
+[each needs](docs/content/docs/project/contribute.mdx#run-all-tests).
+[Full qualification](docs/content/docs/project/contribute.mdx#the-weekly-qualification)
 runs weekly and on demand, including Lighteval, Lightly and image metrics.
 Run MLX locally on Apple Silicon.
 

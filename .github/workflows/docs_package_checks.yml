@@ -21,7 +21,6 @@ jobs:
       run:
         shell: zsh -lc ". {0}"
     env:
-      PLATO_DOCS_ARTIFACT_DIR: ${{ github.workspace }}/ci-artifacts/docs
       CUDA_VISIBLE_DEVICES: ""
       OMP_NUM_THREADS: "1"
       MKL_NUM_THREADS: "1"
@@ -52,34 +51,35 @@ jobs:
         with:
           version: "0.14.0"
 
-      - name: Record docs provenance and validate build configuration
-        run: |
-          set -eu
-          mkdir -p ci-artifacts/docs
-          git rev-parse HEAD > ci-artifacts/docs/commit.txt
-          sha256sum uv.lock netlify.toml docs/build.sh docs/requirements.txt > ci-artifacts/docs/source-hashes.txt
-          python --version > ci-artifacts/docs/python.txt
-          uv --version > ci-artifacts/docs/uv.txt
-          sh -n docs/build.sh
-          python - <<'PY'
-          import tomllib
-          from pathlib import Path
-          configuration = tomllib.loads(Path("netlify.toml").read_text())
-          assert configuration["build"]["base"] == "."
-          assert configuration["build"]["publish"] == "docs/site"
-          assert configuration["build"]["command"] == "./docs/build.sh"
-          assert configuration["build"]["environment"]["PYTHON_VERSION"] == "3.14"
-          PY
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: docs/package.json
 
-      - name: Build strict docs and verify locked requirements parity
-        env:
-          PLATO_DOCS_ENVIRONMENT: ${{ runner.temp }}/plato-docs/.venv-docs
-        run: ./docs/build.sh > ci-artifacts/docs/build.log 2>&1
+      - name: Install the packages of the documentation website
+        working-directory: docs
+        run: bun install --frozen-lockfile
+
+      - name: Build the documentation website
+        working-directory: docs
+        run: bun run build
+
+      - name: Check its pages, links and anchors
+        working-directory: docs
+        run: bun run check
+
+      - name: Check its code style
+        working-directory: docs
+        run: bun run lint
+
+      - name: Check its types
+        working-directory: docs
+        run: bun run types:check
 
       - name: Build and validate distributions
         run: python .github/scripts/check_distribution.py
 
-      - name: Upload docs and package evidence
+      - name: Upload package evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
