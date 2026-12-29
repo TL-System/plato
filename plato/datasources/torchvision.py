@@ -9,6 +9,7 @@ parameters and constructor arguments taken from the experiment configuration.
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import inspect
 import logging
 import os
@@ -557,9 +558,17 @@ class DataSource(base.DataSource):
 
         with contextlib.ExitStack() as guard:
             if kwargs.get("download"):
-                # The data folder may be a link. If it is read-only, it must hold
-                # the files already, so load them without the lock.
+                # The data folder may be a link, which the guard refuses.
                 root = os.path.realpath(os.path.expanduser(kwargs["root"]))
+                # Clients that find complete files load them together. After any
+                # error, the code below downloads the files or raises it again.
+                with contextlib.suppress(Exception):
+                    with self._download_guard(root, fcntl.LOCK_SH):
+                        dataset = dataset_cls(*args, **{**kwargs, "download": False})
+                        self._attach_metadata(dataset)
+                        return dataset
+                # A read-only folder must hold the files already, so load them
+                # without the lock.
                 with contextlib.suppress(OSError):
                     guard.enter_context(self._download_guard(root))
             dataset = dataset_cls(*args, **kwargs)

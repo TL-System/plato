@@ -35,7 +35,7 @@ class DataSource:
 
     @staticmethod
     @contextlib.contextmanager
-    def _download_guard(data_path: str):
+    def _download_guard(data_path: str, operation: int = fcntl.LOCK_EX):
         """Serialise dataset downloads to avoid concurrent corruption."""
         if Path(data_path).is_symlink():
             raise UnsafeArchiveError(
@@ -49,7 +49,7 @@ class DataSource:
         # bypass a waiter on the previous inode. The kernel releases the lock
         # even if the owning process exits without executing this finally block.
         with open(lock_file, "a+b") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
+            fcntl.flock(lock, operation)
             try:
                 yield
             finally:
