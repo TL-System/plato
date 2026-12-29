@@ -17,6 +17,9 @@ bun run types:check
 `bun run check:browser` opens all pages in Chromium and WebKit, on a large screen and a
 phone, light and dark. Install the browsers first: `bun x playwright install chromium webkit`.
 
+The group's server builds the website from the `main` branch when its update command,
+`iquaupdate`, is run there. A merge alone does not change the public pages.
+
 The address is `base` in `vite.config.ts`. The text font, Söhne, is commercial: its files
 are on the group's website and must not enter this repository. Without them, the pages use
 Helvetica Neue or Arial.
