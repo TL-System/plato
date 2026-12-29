@@ -833,7 +833,10 @@ class Server:
         # Asynchronous runs on the simulated clock process even one reply.
         # On the real clock, clients still training count toward the minimum.
         required = clients_count
-        if self.disable_clients or (self.asynchronous_mode and self.simulate_wall_time):
+        if self.disable_clients:
+            # The round can finish with a client that still trains or has replied.
+            required = 0 if self.training_clients or self.reported_clients else 1
+        elif self.asynchronous_mode and self.simulate_wall_time:
             required = 1
         elif self.asynchronous_mode:
             required = min(

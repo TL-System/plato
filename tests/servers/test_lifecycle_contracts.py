@@ -82,6 +82,29 @@ def test_busy_client_can_supply_the_only_required_async_reply(temp_config):
     server._send_assignment.assert_not_awaited()
 
 
+@pytest.mark.parametrize("simulated", [False, True])
+def test_separate_client_can_finish_a_round_without_a_new_selection(
+    temp_config, simulated
+):
+    server = _limited_server(0)
+    server.asynchronous_mode = True
+    server.simulate_wall_time = simulated
+    server.disable_clients = True
+    server.current_round = 1
+    server._process_clients = AsyncMock()
+    reply = (0.0, 2, {})
+    if simulated:
+        server.reported_clients = [reply]
+    else:
+        server._assign_client("b", 2)
+        server.training_clients[2] = {"starting_round": 1}
+
+    asyncio.run(server._select_clients())
+    server._send_assignment.assert_not_awaited()
+    if simulated:
+        server._process_clients.assert_awaited_once_with(reply)
+
+
 def test_fedbuff_preserves_uniform_research_weighting(temp_config):
     context = ServerContext()
     context.trainer = SimpleNamespace(zeros=torch.zeros)
