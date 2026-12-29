@@ -144,6 +144,23 @@ def test_edge_forwards_central_session_to_its_clients(tmp_path):
         assert assignment(local, 1)["session_id"] == session_id
 
 
+def test_edge_builds_a_private_trainer_before_it_has_a_session(tmp_path):
+    from plato.servers import fedavg_cs
+
+    config = build_minimal_config(trainer_type="diff_privacy")
+    config["server"].update(disable_clients=True, edge_do_test=False)
+    config["trainer"].update(dp_epsilon=8.0, dp_delta=1e-5, dp_max_grad_norm=1.0)
+    config["algorithm"].update(cross_silo=True, total_silos=1, local_rounds=1)
+    with configure_environment(config, runtime_root=tmp_path):
+        Config.args.id, Config.args.port = 3, 8003
+        local = fedavg_cs.Server(
+            model=lambda: torch.nn.Linear(2, 2), datasource=FakeDatasource
+        )
+        assert "session_id" not in Config.params
+        local.configure()
+        assert local.trainer is not None
+
+
 @pytest.mark.parametrize(
     ("example", "path_name"),
     [
