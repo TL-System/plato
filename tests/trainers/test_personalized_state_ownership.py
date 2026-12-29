@@ -264,11 +264,11 @@ def test_actual_spawn_returns_personal_state_and_optimizer_across_rounds(tmp_pat
             [1.433, 1.9717445, 1.47705273425], abs=1e-12
         )
         return
-    config = build_minimal_config(model_name="org/model")
+    config = build_minimal_config(model_name="org/model", rounds=2)
     config["trainer"].update(batch_size=2, epochs=1, max_concurrency=1)
     config["clients"]["random_seed"] = 17
     config["parameters"]["optimizer"]["momentum"] = .9
-    with configure_environment(config, runtime_root=tmp_path):
+    with configure_environment(config, runtime_root=tmp_path) as run:
         def create(label):
             training_step_strategy = None
             loss_strategy = None
@@ -279,7 +279,7 @@ def test_actual_spawn_returns_personal_state_and_optimizer_across_rounds(tmp_pat
                 strategy = APFLUpdateStrategy(model_fn=model, save_path=str(tmp_path / label))
                 training_step_strategy = APFLStepStrategy()
             else:
-                strategy = FedALAUpdateStrategy(save_state=False, max_ala_epochs=2, rand_percent=100)
+                strategy = FedALAUpdateStrategy(max_ala_epochs=2, rand_percent=100)
             trainer = ComposableTrainer(
                 model=model,
                 model_update_strategy=strategy,
@@ -297,7 +297,9 @@ def test_actual_spawn_returns_personal_state_and_optimizer_across_rounds(tmp_pat
                 assert isinstance(trainer.model, torch.nn.Linear)
                 trainer.model.weight.data.fill_(float(round_id))
                 trainer.model.bias.data.zero_()
+            run.params["session_id"] = "worker"
             worker.train(data, torch.utils.data.SequentialSampler(data))
+            run.params["session_id"] = "reference"
             reference.train_model({**config["trainer"], "run_id": "direct"}, data,
                                   torch.utils.data.SequentialSampler(data))
             for actual, expected in zip(worker.model.parameters(), reference.model.parameters()):

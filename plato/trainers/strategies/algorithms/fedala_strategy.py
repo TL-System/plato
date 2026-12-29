@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import copy
 import logging
-import os
 import random
 from collections.abc import Callable
 from typing import Any, Iterable
@@ -33,7 +32,6 @@ import torch
 import torch.nn as nn
 import torch.utils.data
 
-from plato.algorithms.private_state import private_state_path
 from plato.config import Config
 from plato.trainers import loss_criterion
 from plato.trainers.strategies.base import ModelUpdateStrategy, TrainingContext
@@ -63,8 +61,9 @@ class FedALAUpdateStrategy(ModelUpdateStrategy):
             (default: 10).
         loss_fn: Loss function used for ALA weight learning. If None, uses
             the configured trainer loss criterion.
-        save_state: Persist local model and ALA weights to disk (default: True).
     """
+
+    private_state_name = "fedala"
 
     def __init__(
         self,
@@ -76,7 +75,6 @@ class FedALAUpdateStrategy(ModelUpdateStrategy):
         num_pre_loss: int = 10,
         max_ala_epochs: int | None = 20,
         loss_fn: Callable[[torch.Tensor, torch.Tensor], torch.Tensor] | None = None,
-        save_state: bool = True,
     ) -> None:
         if layer_idx < 0:
             raise ValueError(f"layer_idx must be non-negative, got {layer_idx}")
@@ -105,7 +103,6 @@ class FedALAUpdateStrategy(ModelUpdateStrategy):
             int(max_ala_epochs) if max_ala_epochs is not None else None
         )
         self.loss_fn = loss_fn if loss_fn is not None else loss_criterion.get()
-        self.save_state = save_state
 
         self.weights: list[torch.Tensor] | None = None
         self.start_phase = True
@@ -113,21 +110,32 @@ class FedALAUpdateStrategy(ModelUpdateStrategy):
         self._ala_applied = False
         self._rng = random.Random()
 
-        self._local_model_path: str | None = None
-        self._ala_state_path: str | None = None
-        self._cached_client_id: int | None = None
-        self._client_states: dict[int, dict[str, Any]] = {}
-
     def on_client_id_changed(self, context: TrainingContext) -> None:
+        self.load_private_state(None, context)
+
+    def load_private_state(self, state: Any, context: TrainingContext) -> None:
+        """Restore the previous visit, even when this worker has seen it before."""
         self._ala_applied = False
-        self._resolve_state_paths(context)
+        if state is None:
+            self.local_model_state = None
+            self.weights = None
+            self.start_phase = True
+            self._rng = random.Random()
+        else:
+            self.local_model_state = state["local_model"]
+            self.weights = state["weights"]
+            self.start_phase = state["start_phase"]
+            self._rng.setstate(state["rng"])
+
+    def get_private_state(self, context: TrainingContext) -> dict[str, Any]:
+        return {
+            "local_model": self.local_model_state,
+            "weights": self.weights,
+            "start_phase": self.start_phase,
+            "rng": self._rng.getstate(),
+        }
 
     def on_train_start(self, context: TrainingContext) -> None:
-        """Prepare FedALA state for this training round."""
-        self._resolve_state_paths(context)
-        self._load_state(context)
-        self._ala_applied = False
-
         if hasattr(Config(), "clients") and hasattr(Config().clients, "random_seed"):
             seed = int(Config().clients.random_seed)
             seed += int(context.client_id)
@@ -152,7 +160,7 @@ class FedALAUpdateStrategy(ModelUpdateStrategy):
             )
 
     def on_train_end(self, context: TrainingContext) -> None:
-        """Persist local model and ALA weights after training."""
+        """Capture the local weights before the next broadcast replaces them."""
         model = context.model
         if model is None:
             return
@@ -161,133 +169,6 @@ class FedALAUpdateStrategy(ModelUpdateStrategy):
             name: param.detach().cpu().clone()
             for name, param in model.state_dict().items()
         }
-
-        if self.save_state:
-            self._save_state(context)
-
-    def _resolve_state_paths(self, context: TrainingContext) -> None:
-        if self._cached_client_id == context.client_id and self._local_model_path:
-            return
-        if self._cached_client_id is not None and self._cached_client_id != context.client_id:
-            self._client_states[self._cached_client_id] = self.get_worker_state(context)
-
-        saved = self._client_states.get(context.client_id)
-        if saved is None:
-            self.weights = None
-            self.start_phase = True
-            self.local_model_state = None
-            self._rng = random.Random()
-        else:
-            self.local_model_state = copy.deepcopy(saved["local_model"])
-            self.weights = copy.deepcopy(saved["weights"])
-            self.start_phase = saved["start_phase"]
-            self._rng.setstate(saved["rng"])
-
-        self._local_model_path = private_state_path(
-            "fedala", context.client_id, "local"
-        )
-        self._ala_state_path = private_state_path("fedala", context.client_id, "state")
-        self._cached_client_id = context.client_id
-
-    @property
-    def requires_worker_state(self) -> bool:
-        return True
-
-    def get_worker_state(self, context: TrainingContext) -> dict[str, Any]:
-        return copy.deepcopy({"local_model": self.local_model_state,
-                              "weights": self.weights, "start_phase": self.start_phase,
-                              "rng": self._rng.getstate()})
-
-    def load_worker_state(self, state: Any, context: TrainingContext) -> None:
-        if not isinstance(state, dict) or not isinstance(state.get("local_model"), dict):
-            raise ValueError("FedALA worker local state is missing.")
-        self.local_model_state = copy.deepcopy(state["local_model"])
-        self.weights = copy.deepcopy(state["weights"])
-        self.start_phase = state["start_phase"]
-        self._rng.setstate(state["rng"])
-
-    def _load_state(self, context: TrainingContext) -> None:
-        if self.save_state:
-            self._load_local_model_state(context)
-            self._load_ala_state(context)
-
-    def _load_local_model_state(self, context: TrainingContext) -> None:
-        if self._local_model_path is None:
-            return
-        if not os.path.exists(self._local_model_path):
-            return
-
-        try:
-            self.local_model_state = torch.load(
-                self._local_model_path,
-                map_location=torch.device("cpu"),
-            )
-            LOGGER.info(
-                "[Client #%d] Loaded FedALA local model state.",
-                context.client_id,
-            )
-        except Exception as exc:  # pragma: no cover - best effort load
-            LOGGER.warning(
-                "[Client #%d] Failed to load FedALA local model state: %s",
-                context.client_id,
-                exc,
-            )
-
-    def _load_ala_state(self, context: TrainingContext) -> None:
-        if self._ala_state_path is None:
-            return
-        if not os.path.exists(self._ala_state_path):
-            return
-
-        try:
-            state = torch.load(
-                self._ala_state_path,
-                map_location=torch.device("cpu"),
-                weights_only=True,
-            )
-            self.weights = state.get("weights")
-            self.start_phase = state.get("start_phase", True)
-            LOGGER.info(
-                "[Client #%d] Loaded FedALA weight state.",
-                context.client_id,
-            )
-        except Exception as exc:  # pragma: no cover - best effort load
-            LOGGER.warning(
-                "[Client #%d] Failed to load FedALA weight state: %s",
-                context.client_id,
-                exc,
-            )
-
-    def _save_state(self, context: TrainingContext) -> None:
-        if self._local_model_path is None or self._ala_state_path is None:
-            return
-        local_state = self.local_model_state
-        if local_state is not None:
-            try:
-                torch.save(local_state, self._local_model_path)
-            except Exception as exc:  # pragma: no cover - best effort save
-                LOGGER.warning(
-                    "[Client #%d] Failed to save FedALA local model state: %s",
-                    context.client_id,
-                    exc,
-                )
-
-        if self.weights is not None:
-            weights = [weight.detach().cpu().clone() for weight in self.weights]
-        else:
-            weights = None
-
-        try:
-            torch.save(
-                {"weights": weights, "start_phase": self.start_phase},
-                self._ala_state_path,
-            )
-        except Exception as exc:  # pragma: no cover - best effort save
-            LOGGER.warning(
-                "[Client #%d] Failed to save FedALA weight state: %s",
-                context.client_id,
-                exc,
-            )
 
     def _apply_adaptive_local_aggregation(self, context: TrainingContext) -> bool:
         if self.local_model_state is None:
@@ -324,15 +205,7 @@ class FedALAUpdateStrategy(ModelUpdateStrategy):
 
         global_model = model
         local_model = copy.deepcopy(model)
-        try:
-            local_model.load_state_dict(self.local_model_state, strict=True)
-        except Exception as exc:
-            LOGGER.warning(
-                "[Client #%d] Failed to load local model for FedALA: %s",
-                context.client_id,
-                exc,
-            )
-            return False
+        local_model.load_state_dict(self.local_model_state)
 
         global_model.to(device)
         local_model.to(device)
@@ -424,9 +297,6 @@ class FedALAUpdateStrategy(ModelUpdateStrategy):
         params_l = list(local_model.parameters())
 
         if not params_g or not params_l:
-            return False
-
-        if torch.sum(params_g[0] - params_l[0]).item() == 0:
             return False
 
         layer_idx = self._resolve_layer_idx(len(params_l))
