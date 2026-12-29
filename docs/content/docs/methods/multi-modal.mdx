@@ -144,4 +144,7 @@ not reproduce its results.
   the modalities, but without this term nothing would train the fusion network. The
   [work that HGB builds on](https://arxiv.org/abs/1905.12681) does the same.
 - The rule for weights that cannot be computed is Plato's own.
+- The paper defines $\Delta G$ as an absolute value, so a loss that rose can still get a weight. The example keeps the sign and gives
+  such a loss the weight 0. This does not change the outcome: with the absolute value and without the lower limit for $\Delta O^2$,
+  HGB reaches 82.0% ± 3.7 with all modalities and 81.8% ± 2.4 with random ones, on the same five seeds.
 - The paper also has clients with different amounts of data for each modality. The example does not.
