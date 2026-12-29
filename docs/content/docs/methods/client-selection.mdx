@@ -20,7 +20,8 @@ the server adds a line to the [results file](/configuration/results/) after each
 All four methods use [`server.random_seed`](/configuration/server#random_seed) for their random draws. With the same seed,
 available clients and reports, they select the same clients. With asynchronous training, reports can arrive in a different order.
 
-`--resume` continues the sequence of random draws. The scores are not in the checkpoints, so all clients count as new.
+The checkpoints contain the scores and the state of the random draws. A synchronous run that you stop and continue with `--resume` therefore selects the same clients as a
+run without a stop.
 
 ## AFL
 

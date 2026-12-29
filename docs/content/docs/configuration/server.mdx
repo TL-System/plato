@@ -69,7 +69,7 @@ Whether clients connect with HTTPS. The server itself does not speak HTTPS: set 
 
 The seed for selecting clients. Without it, every run selects other clients. In cross-silo training, each edge server has its own sequence from this seed. The samples for the server's test come from [`data.random_seed`](/configuration/data#random_seed).
 
-A run that you resume continues with the saved state of the random numbers.
+The selection has a random generator of its own, so other random draws do not change it. A run that you resume continues with its saved state.
 
 </Setting>
 

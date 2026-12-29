@@ -109,6 +109,19 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
   and no training loss.
 - [FedUnlearning](/methods/unlearning#fedunlearning) clients report the numbers of their samples only
   with `server.mia_eval = true`.
+- A [selection strategy](/extend/servers#client-selection) draws from `context.rng`, for example with
+  `context.rng.sample(clients_pool, clients_count)`. `context.state["prng_state"]` and the server's
+  `prng_state` no longer exist. Without `server.random_seed`, the selection does not follow
+  `random.seed()` in your script. Seeded runs select the same clients as before.
+- In your own server, [`choose_clients`](/extend/servers#methods-to-override) can call
+  `super().choose_clients(clients_pool, clients_count)`. Replace `_select_clients_with_strategy` by it. The
+  server checks the choice, also that of a strategy: only available clients, none twice, and no more than
+  the free places. `on_clients_selected` of the strategy gets the result.
+- Each reply waits in `server.reported_clients` until the server takes it. `current_processed_clients`
+  no longer exists.
+- `--resume` restores the scores of [AFL, Oort, Pisces and Polaris](/methods/client-selection).
+- [Knot](/methods/unlearning#knot) with optimized clustering trains all clients for two rounds, also with
+  fewer client processes than clients and in synchronous runs. Then it returns to `clients.per_round`.
 
 ## 2.1.0
 
