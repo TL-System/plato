@@ -24,7 +24,7 @@ random_seed = 1
 # Loaded by hgb_datasource.py
 datasource = "HAR"
 
-# The modalities of each client: "all", "random" or a number
+# The modalities of each client: "all", "random", a number, or a name for one alone
 modalities_per_client = "all"
 
 # Number of samples in each partition

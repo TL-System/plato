@@ -26,6 +26,8 @@ def random_numbers(client_id: int, *purpose: int) -> np.random.Generator:
 def choose_modalities(client_id: int) -> list[str]:
     """Return the modalities that a client has."""
     count = getattr(Config().data, "modalities_per_client", "all")
+    if count in MODALITIES:
+        return [count]
     rng = random_numbers(client_id, 1)
     if count == "all":
         count = len(MODALITIES)
@@ -33,8 +35,8 @@ def choose_modalities(client_id: int) -> list[str]:
         count = rng.integers(1, len(MODALITIES) + 1)
     elif count not in range(1, len(MODALITIES) + 1):
         raise ValueError(
-            'data.modalities_per_client must be "all", "random" or a number from 1 '
-            f"to {len(MODALITIES)}, got {count!r}."
+            'data.modalities_per_client must be "all", "random", a number from 1 to '
+            f"{len(MODALITIES)} or one of {list(MODALITIES)}, got {count!r}."
         )
     chosen = rng.permutation(len(MODALITIES))[:count]
     return [name for index, name in enumerate(MODALITIES) if index in chosen]
@@ -89,7 +91,9 @@ class HGBTrainingStrategy(DefaultTrainingStrategy):
         received = context.state["z"]
         z = normalize({name: received[name] for name in names})
         if z is None:
-            logging.info("[%s] Received no weight to use. Taking equal shares.", context)
+            logging.info(
+                "[%s] Received no weight to use. Taking equal shares.", context
+            )
             z = dict.fromkeys(names, 1 / len(names))
         context.trainer.context.state["z"] = z
 
@@ -119,12 +123,14 @@ class HGBTrainingStrategy(DefaultTrainingStrategy):
             blended = blend(generalization, overfitting)
             if blended is None:
                 logging.info(
-                    "[%s] No loss generalized better. Keeping the received weights.",
+                    "[%s] No loss generalized better, or one is not finite. "
+                    "Keeping the received weights.",
                     context,
                 )
             else:
                 z = blended
 
+        report.epochs = getattr(Config().trainer, "epochs", 1)  # for FedNova
         report.z = z
         # The change of a weighted sum of losses is the weighted sum of the changes.
         report.delta_g = sum(z[name] * generalization[name] for name in names)
@@ -146,4 +152,6 @@ class HGBTrainingStrategy(DefaultTrainingStrategy):
                     for name, outputs in model.predictions(inputs).items()
                 }
             )
+        # A training process of its own must not receive a model on the GPU.
+        model.cpu()
         return results

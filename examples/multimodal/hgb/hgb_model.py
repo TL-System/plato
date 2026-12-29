@@ -4,6 +4,8 @@ import torch
 from hgb_datasource import ACTIVITIES, MODALITIES
 from torch import nn
 
+from plato.config import Config
+
 FUSION = "fusion"
 LOSSES = [*MODALITIES, FUSION]
 
@@ -20,8 +22,10 @@ class Model(nn.Module):
 
     def __init__(self):
         super().__init__()
-        # A client that lacks a modality removes it here.
-        self.modalities = list(MODALITIES)
+        # The server tests with all modalities, unless the run has only one. A client
+        # that lacks a modality removes it here.
+        setting = getattr(Config().data, "modalities_per_client", "all")
+        self.modalities = [setting] if setting in MODALITIES else list(MODALITIES)
         self.encoders = nn.ModuleDict(
             {
                 name: nn.Sequential(
