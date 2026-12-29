@@ -230,6 +230,11 @@ def test_configured_server_trainer(tmp_path: Path, family: str) -> None:
     _run_case(tmp_path / family, family, "trainer", 30)
 
 
+@pytest.mark.parametrize("case", ["search", "minimum", "infeasible"])
+def test_sysheterofl_server(tmp_path: Path, case: str) -> None:
+    _run_case(tmp_path / case, "sysheterofl", case, 60)
+
+
 def test_sysheterofl_subnet_round(tmp_path: Path) -> None:
     _run_case(tmp_path / "sysheterofl", "sysheterofl", "subnet", 180)
 

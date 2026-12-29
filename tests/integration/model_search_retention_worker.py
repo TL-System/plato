@@ -654,6 +654,39 @@ def sysheterofl_round(module: Any) -> None:
     emit("success")
 
 
+def sysheterofl_search(module: Any, case: str) -> None:
+    import pytest
+
+    factory = module.resnet.ResnetWrapper
+    algorithm = module.Algorithm()
+    algorithm.model = factory(configs=([2] * 4, [1.0] * 4))
+    algorithm.initialize_arch_map(factory)
+    smallest = ([2] * 4, [0.5, 0.5, 1.0, 1.0])
+    size, cost = resource_profile(factory(configs=smallest))
+    if case == "minimum":
+        # The length of the serialized state can vary by a few bytes.
+        assert algorithm.choose_config((size + 0.01, cost)) == smallest
+    elif case == "infeasible":
+        for budget in ((40.1, 316), (41, 315.75)):
+            with pytest.raises(RuntimeError, match="smallest model") as exc:
+                algorithm.choose_config(budget)
+            for detail in (*map(str, budget), f"{size:.2f}", f"{cost:.2f}"):
+                assert detail in str(exc.value)
+    else:
+        # Even a draw that always requests exploration must stop at max_loop.
+        candidate = ([3, 2, 2, 2], [1.0] * 4)
+        profile = resource_profile(factory(configs=candidate))
+        with (
+            patch("random.random", return_value=0.99),
+            patch.object(
+                algorithm, "find_new_arch", return_value=(candidate, *profile)
+            ) as explore,
+        ):
+            assert algorithm.choose_config((50, 700)) == candidate
+            assert explore.call_count == algorithm.max_loop
+    emit("success")
+
+
 def main() -> None:
     from plato.config import Config
 
@@ -671,6 +704,8 @@ def main() -> None:
         socket_round(module)
     elif case == "trainer":
         configured_trainer(module)
+    elif case in ("search", "minimum", "infeasible"):
+        sysheterofl_search(module, case)
     elif case == "budget":
         activated_budget(module)
     elif case == "update":

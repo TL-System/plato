@@ -8,7 +8,7 @@ import copy
 import pickle
 import random
 import sys
-from typing import Callable, Dict, List, Optional, Sequence, Tuple, cast
+from typing import Callable, Sequence, cast
 
 import ptflops
 import torch
@@ -61,14 +61,12 @@ class Algorithm(fedavg.Algorithm):
         limitation_params = Config().parameters.limitation
         self.current_config: SysHeteroConfig | None = None
         self.model_class: Callable[..., ResnetWrapper] | None = None
-        self.epsilon: float = limitation_params.epsilon  # 0.8
-        self.max_loop: int = limitation_params.max_loop  # 50
+        self.epsilon: float = limitation_params.epsilon
+        self.max_loop: int = limitation_params.max_loop
         self.configs: list[int] = []
-        self.arch_list: Dict[int, SysHeteroConfig] = {}
-        self.min_configs_size_flops: tuple[float, float] | None = None
+        self.arch_list: dict[int, SysHeteroConfig] = {}
         self.size_flops_counts_dict: list[list[float | int]] = []
         self.arch_counts: int = 0
-        self.min_configs: list[SysHeteroConfig] = []
         self.biggest_net: SysHeteroConfig | None = None
 
     def extract_weights(self, model: Module | None = None):
@@ -82,28 +80,16 @@ class Algorithm(fedavg.Algorithm):
         return self.get_local_parameters()
 
     def initialize_arch_map(self, model_class: Callable[..., ResnetWrapper]):
-        """
-        First add largest net into the map.
-        """
+        """Seed the search with both extremes of the enabled search space."""
         self.model_class = model_class
         model = self._require_model()
         if Config().parameters.supernet.width and Config().parameters.supernet.depth:
-            object.__setattr__(
-                model,
-                "channel_rate_lists",
-                [[1.0], [1.0], [1.0], [1.0]],
-            )
+            model.channel_rate_lists = [[0.5, 1.0], [0.5, 1.0], [1.0], [1.0]]
         for func in [min, max]:
             raw_config = model.get_net(func)
             config = self._normalise_config(raw_config)
             size, macs = self.calculate_flops_size(config)
             self.add_into_config(config, size, macs)
-        if Config().parameters.supernet.width and Config().parameters.supernet.depth:
-            object.__setattr__(
-                model,
-                "channel_rate_lists",
-                [[0.5, 1.0], [0.5, 1.0], [1.0], [1.0]],
-            )
 
     def add_into_config(self, config: SysHeteroConfig, size: float, macs: float):
         """
@@ -146,10 +132,7 @@ class Algorithm(fedavg.Algorithm):
         )
         if macs is None:
             raise RuntimeError("Unable to compute model complexity statistics.")
-        macs_value = float(macs) / 1024**2
-        size = int(size * 10) / 10.0
-        macs_value = int(macs_value * 10) / 10.0
-        return size, macs_value
+        return size, float(macs) / 1024**2
 
     def get_local_parameters(self):
         """
@@ -242,30 +225,23 @@ class Algorithm(fedavg.Algorithm):
             )
         return global_parameters
 
-    # pylint:disable=too-many-locals
-    def choose_config(self, limitation: Sequence[float]):
-        """
-        Choose a compression rate based on current limitation.
-        Update the sub model for the client.
-        """
-        size_limitation = int(limitation[0] * 10) / 10.0
-        flops_limitation = int(limitation[1] * 10) / 10.0
-        # Greedy to exploration
-        current_config = self.find_arch(size_limitation, flops_limitation)
-        count_loop = 0
-        while current_config is None or random.random() > self.epsilon:
-            if count_loop > self.max_loop:
-                raise RuntimeError(
-                    "Cannot find suitable model in current search space!"
-                )
+    def choose_config(self, limitation: Sequence[float]) -> SysHeteroConfig:
+        """Explore up to max_loop new models and use the largest one that fits."""
+        for _ in range(self.max_loop):
+            if random.random() <= self.epsilon:
+                break
             new_arch, size, macs = self.find_new_arch()
-            if not new_arch in self.arch_list.values():
+            if new_arch not in self.arch_list.values():
                 self.add_into_config(new_arch, size, macs)
-            current_config = self.find_arch(size_limitation, flops_limitation)
-            count_loop += 1
+
+        current_config = self.find_arch(*limitation)
         if current_config is None:
+            smallest = self.configs[-1]
+            size, cost, _ = self.size_flops_counts_dict[smallest]
             raise RuntimeError(
-                "Unable to select a configuration for the provided limitations."
+                f"Client budget (size={limitation[0]} MiB, flops={limitation[1]}) "
+                f"cannot fit the smallest model {self.arch_list[smallest]} "
+                f"(size={size:.2f} MiB, flops={cost:.3f})."
             )
         chosen_config = self.arch_list[current_config]
         self.current_config = chosen_config
@@ -306,8 +282,6 @@ class Algorithm(fedavg.Algorithm):
         raw_arch = model.get_net(func=random.choice)
         new_arch = self._normalise_config(raw_arch)
         size, macs = self.calculate_flops_size(new_arch)
-        size = int(size * 10) / 10.0
-        macs = int(macs * 10) / 10.0
         return new_arch, size, macs
 
     def distillation(self):
