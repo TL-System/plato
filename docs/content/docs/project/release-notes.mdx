@@ -14,6 +14,7 @@ These changes are in the branch `main` and not in a release yet.
 - All four [model search methods](/methods/model-search) keep the previous value of a weight when no client trained it in the round.
 - [HeteroFL](/methods/model-search#heterofl) tests and saves the global model with the batch normalization statistics computed in each round.
 - The [FedRolex](/methods/model-search#fedrolex) and [AnyCostFL](/methods/model-search#anycostfl) examples choose different model widths that fit each client's size and computation budgets.
+- The smallest FedRolex model fits the 0.21 MiB minimum budget even when clients track batch normalization statistics.
 - [SysHeteroFL](/methods/model-search#sysheterofl) distillation updates the global weights before testing and keeps the batch normalization statistics from training.
 - SysHeteroFL uses the largest model it found that fits the budget and reports the cost of the smallest model if none fits.
 - The model search trainers build the server model with `parameters.model` and accept user callbacks directly.

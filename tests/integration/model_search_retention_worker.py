@@ -539,6 +539,9 @@ def activated_budget(module: Any) -> None:
             high = (limits.max_size, limits.max_flops)
             minimum = 1 / 16 if family == "fedrolex" else 0.5
             assert algorithm.choose_rate(low, model) == minimum
+            if family == "fedrolex":
+                with patch.object(Config().parameters.client_model, "track", True):
+                    assert algorithm.choose_rate(low, model) == minimum
             assert algorithm.choose_rate(high, model) == 1.0
             for budget in ((2.7, high[1]), (high[0], 34)):
                 assert algorithm.choose_rate(budget, model) == 0.25

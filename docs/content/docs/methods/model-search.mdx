@@ -148,9 +148,10 @@ uv run --package fedrolex examples/model_search/fedrolex/fedrolex.py -c examples
 </MethodInfo>
 
 The example trains for 400 rounds with 5 of 50 clients in each round. It draws a size budget
-from 0.2 to 64 MiB and a cost budget from 2.3 to 800. Each client gets the widest model that
-fits both limits, with 1/16, 1/8, 1/4, 1/2 or all of the channels. For example, a client with
-3 MiB and a cost budget of 40 trains a quarter of the channels.
+from 0.21 to 64 MiB and a cost budget from 2.3 to 800. With `parameters.client_model.track = true`,
+the smallest model takes about 0.205 MiB. Each client gets the widest model that fits both
+limits, with 1/16, 1/8, 1/4, 1/2 or all of the channels. For example, a client with 3 MiB and a
+cost budget of 40 trains a quarter of the channels.
 
 The tables `parameters.model` and `parameters.client_model` are the same as in
 [HeteroFL](#heterofl).
