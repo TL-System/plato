@@ -10,7 +10,6 @@ import random
 import sys
 from typing import Callable, cast
 
-import numpy as np
 import ptflops
 import torch
 from torch.nn import Module
@@ -55,53 +54,46 @@ class Algorithm(fedavg.Algorithm):
         limitation: tuple[float, float],
         model_class: Callable[..., Module],
     ) -> float:
-        """
-        Choose a compression rate based on current limitation.
-        Update the sub model for the client.
-        """
+        """Choose the widest ResNet that fits both limits."""
         self.model_class = model_class
-        if (
-            hasattr(Config().parameters, "limitation")
-            and hasattr(Config().parameters.limitation, "activated")
-            and Config().parameters.limitation.activated
-        ):
-            smallest = 0.5
-            biggest = 1.0
-            last = 0.0
-            while True:
-                rate = (smallest + biggest) / 2
-                if abs(last - rate) < 0.01:
-                    break
-                pre_model = model_class(
-                    model_rate=rate, **Config().parameters.client_model._asdict()
+        limits = getattr(Config().parameters, "limitation", None)
+        if not getattr(limits, "activated", False):
+            self.current_rate = random.choice(self.rates)
+            return self.current_rate
+
+        # The widest stage has 512 channels. Search only distinct channel counts.
+        full_width = 512
+        low, high = 0, full_width
+        while low < high:
+            channels = (low + high + 1) // 2
+            rate = channels / full_width
+            pre_model = model_class(
+                model_rate=rate, **Config().parameters.client_model._asdict()
+            )
+            payload = pre_model.state_dict()
+            size = sys.getsizeof(pickle.dumps(payload)) / 1024**2
+            in_channel = (
+                1 if hasattr(Config().parameters.client_model, "channels") else 3
+            )
+            macs, _ = ptflops.get_model_complexity_info(
+                pre_model,
+                (in_channel, 32, 32),
+                as_strings=False,
+                print_per_layer_stat=False,
+                verbose=False,
+            )
+            if macs is None:
+                raise RuntimeError(
+                    "Unable to compute model complexity for AnyCostFL."
                 )
-                payload = pre_model.state_dict()
-                size = sys.getsizeof(pickle.dumps(payload)) / 1024**2
-                in_channel = (
-                    1 if hasattr(Config().parameters.client_model, "channels") else 3
-                )
-                macs, _ = ptflops.get_model_complexity_info(
-                    pre_model,
-                    (in_channel, 32, 32),
-                    as_strings=False,
-                    print_per_layer_stat=False,
-                    verbose=False,
-                )
-                if macs is None:
-                    raise RuntimeError(
-                        "Unable to compute model complexity for AnyCostFL."
-                    )
-                macs_value = float(macs) / 1024**2
-                if macs_value <= limitation[1] and size <= limitation[0]:
-                    smallest = rate
-                else:
-                    biggest = rate
-                last = rate
-            self.current_rate = rate
-        else:
-            # In the original implementation, the rate are uniformly sampled
-            rate = float(random.choice(self.rates))
-            self.current_rate = rate
+            macs_value = float(macs) / 1024**2
+            if size <= limitation[0] and macs_value <= limitation[1]:
+                low = channels
+            else:
+                high = channels - 1
+        if low == 0:
+            raise ValueError(f"No AnyCostFL width fits the client budget {limitation}.")
+        self.current_rate = low / full_width
         return self.current_rate
 
     def get_local_parameters(self):
@@ -141,59 +133,21 @@ class Algorithm(fedavg.Algorithm):
         return local_parameters
 
     def aggregation(self, weights_received):
-        """
-        Aggregate weights of different complexities.
-        """
-        model = self._require_model()
-        global_parameters = copy.deepcopy(model.state_dict())
-        for key, value in model.state_dict().items():
-            if "weight" in key or "bias" in key:
-                count = torch.zeros(value.shape)
-                for local_weights in weights_received:
-                    if value.dim() == 4:
-                        global_parameters[key][
-                            : local_weights[key].shape[0],
-                            : local_weights[key].shape[1],
-                            ...,
-                        ] += copy.deepcopy(local_weights[key])
-                        count[
-                            : local_weights[key].shape[0],
-                            : local_weights[key].shape[1],
-                            ...,
-                        ] += torch.ones(local_weights[key].shape)
-                    if value.dim() == 3:
-                        global_parameters[key][
-                            : local_weights[key].shape[0],
-                            : local_weights[key].shape[1],
-                            : local_weights[key].shape[2],
-                            ...,
-                        ] += copy.deepcopy(local_weights[key])
-                        count[
-                            : local_weights[key].shape[0],
-                            : local_weights[key].shape[1],
-                            : local_weights[key].shape[2],
-                            ...,
-                        ] += torch.ones(local_weights[key].shape)
-                    elif value.dim() == 2:
-                        global_parameters[key][
-                            : local_weights[key].shape[0],
-                            : local_weights[key].shape[1],
-                        ] += copy.deepcopy(local_weights[key])
-                        count[
-                            : local_weights[key].shape[0],
-                            : local_weights[key].shape[1],
-                        ] += torch.ones(local_weights[key].shape)
-                    elif value.dim() == 1:
-                        global_parameters[key][: local_weights[key].shape[0]] += (
-                            copy.deepcopy(local_weights[key])
-                        )
-                        count[: local_weights[key].shape[0]] += torch.ones(
-                            local_weights[key].shape
-                        )
-                count = torch.where(count == 0, torch.ones(count.shape), count)
-                global_parameters[key] = torch.div(
-                    global_parameters[key] - value, count
-                )
+        """Average each entry over contributors, keeping the rest of the model."""
+        global_parameters = self._require_model().state_dict()
+        for key, value in global_parameters.items():
+            if "weight" not in key and "bias" not in key:
+                continue
+            total = torch.zeros_like(value)
+            count = torch.zeros_like(value)
+            for weights in weights_received:
+                local = weights[key]
+                region = tuple(slice(n) for n in local.shape)
+                total[region] += local
+                count[region] += 1
+            global_parameters[key] = torch.where(
+                count > 0, total / count.clamp_min(1), value
+            )
         return global_parameters
 
     # pylint:disable=too-many-branches

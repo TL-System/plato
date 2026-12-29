@@ -37,7 +37,7 @@ Whether to write a second file, such as `12345_accuracy.csv`, with one line for 
 | `round` | The number of the round. |
 | `accuracy` | The accuracy of the global model from 0 to 1, or its perplexity for a language model. |
 | `accuracy_std` | The standard deviation of the clients' accuracy, if the server does not test. |
-| `train_loss` | The training loss of the clients, weighted by their number of samples. |
+| `train_loss` | The mean loss of the clients that report it, weighted by their number of samples. Empty with [`diff_privacy`](/configuration/trainer#differential-privacy). |
 | `elapsed_time` | Seconds since the start of the training. With [`server.simulate_wall_time`](/configuration/server#simulate_wall_time), this is simulated time. |
 | `round_time` | Seconds that the slowest client needed for training, processors and communication. |
 | `processing_time` | The longest time for processors on a client, in seconds. |

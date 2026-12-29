@@ -14,7 +14,7 @@ name as attackers before the defense sees them. No client process sends a harmfu
 | Defense | Idea | When to use it |
 | --- | --- | --- |
 | [AsyncFilter](#asyncfilter) | Compare the updates that are equally late, and drop the outliers | Asynchronous training |
-| [FLDetector](#fldetector) | Predict the next updates from the last round, and drop those that differ | Synchronous training, the same clients in every round |
+| [FLDetector](#fldetector) | Look for clients whose updates repeatedly differ from their predictions | Synchronous training, the same clients in every round |
 | [Robust averaging](#robust-averaging) | Combine the updates with a rule that outliers cannot move far | You need a baseline, or a second defense after a filter |
 
 ## AsyncFilter
@@ -69,11 +69,15 @@ attack and the filter, with the attack only, and without both.
 
 ## FLDetector
 
-FLDetector makes one prediction for all clients, from the average update of the last round and the
-changes of the global model. It measures how far each update is from this prediction. The server
-averages this distance for each client over all rounds, divides the clients into two clusters, and
-drops the cluster with the larger distance. Use it for synchronous training in which every client
-takes part in every round.
+FLDetector predicts each client's update from that client's last update. It uses L-BFGS to estimate
+how the change in the global model affects the prediction. Use it for synchronous training with the
+same clients in every round.
+
+The server measures the distance between each prediction and the update it receives. It divides each
+distance by the sum of the distances in that round and averages each client's share over ten rounds.
+If the gap statistic finds only one group of scores, the server keeps every update. Otherwise, it
+uses k-means to split the scores into two groups and drops the updates in the group with the higher
+average score.
 
 There is no config file for FLDetector. Copy one of the files above and change its section `[server]`.
 
@@ -101,16 +105,16 @@ uv run --package detector examples/detector/detector.py -c examples/detector/fld
 
 </MethodInfo>
 
-The server prints `malicious_ids:` with the positions of the dropped updates, counted from 0. In the
-first round the list is empty, because FLDetector has no history yet.
+The server prints `malicious_ids:` with the positions of the dropped updates, counted from 0.
+The first two rounds give the server enough history to make a prediction. It can first test for
+an attack in round 12, using the prediction errors from rounds 3 through 12.
 
-**Differences from the paper.** The paper first tests whether there is an attack at all (with Gap
-statistics) and removes clients only then. Plato does not test this: from the second round on, it
-drops one of the two clusters in every round, also without an attack. The paper predicts each client
-from its own last update and looks at the last ten rounds. Plato compares all clients with one
-prediction and uses all rounds. Honest clients with unusual data can therefore be dropped.
+**Differences from the paper.** The experiments in the paper start detection in round 50 by default.
+The paper removes the clients it detects and restarts training. Plato checks each round from round
+12 on and drops updates for that round only.
 
-**Limits.** After `--resume`, FLDetector starts again without its history.
+**Limits.** The gap test needs at least three clients and can mistake honest clients for attackers.
+The window starts again if the set of clients changes. Updates may arrive in any order.
 
 ## Robust averaging
 
@@ -159,9 +163,9 @@ The attack, written exactly as in this table. Without it, there is no attack.
 
 | Value | What the attackers send |
 | --- | --- |
-| `LIE` | Their updates, moved by a part of the standard deviation of their updates. Needs two attackers or more in a round. |
-| `Min-Max` | Their updates, moved against the direction of training. The average of the moved updates is not farther from the others than these are from each other; a single one can be. |
-| `Min-Sum` | As `Min-Max`, with a limit on the sum of the distances. See the limits below. |
+| `LIE` | Each attacker's own update, shifted down by a multiple of the standard deviation of the attackers' updates. |
+| `Min-Max` | One shared update, moved from the attackers' average against the direction of training. Its distance to each original update stays within the largest distance between two original updates. |
+| `Min-Sum` | One shared update, moved in the same direction as in `Min-Max`, with a limit on the sum of squared distances to the original updates. |
 | `Gassian_attack` | Their updates plus random noise with a standard deviation of 1. The name is spelled this way. |
 | `Lambda_attack` | Their updates minus their average update times `clients.lambada_value`. |
 | `Fang` | Updates against the direction of training that Krum still accepts. |
@@ -180,17 +184,21 @@ All attacks except `Fang` use only the updates of the attackers themselves. `Min
 from [Shejwalkar and Houmansadr](https://www.ndss-symposium.org/ndss-paper/manipulating-the-byzantine-optimizing-model-poisoning-attacks-and-defenses-for-federated-learning/)
 (NDSS 2021).
 
-**Differences from the papers.** In the [LIE paper](https://arxiv.org/abs/1902.06156), the size of the
-change comes from the inverse of the normal distribution. Plato uses the distribution itself, so the
-size is always between 0.69 and 0.84 standard deviations for up to half of the clients as attackers.
-With 24 attackers among 50 clients, the arXiv version of the paper uses 1.75 (the NeurIPS version
-1.43) and Plato 0.83. In the papers of LIE, Min-Max and Min-Sum, all attackers send the same update.
-In Plato, each attacker moves its own. The limit of `Min-Sum` is the smallest sum of distances from
-one attacker's update to those of the others; the paper uses the largest.
+`LIE` and `Oblivion-lie` use the normal quantile in
+[Algorithm 3 of the LIE preprint](https://arxiv.org/abs/1902.06156).
+The strength is 1.75 standard deviations for 24 attackers among 50 clients and 0.50 for 20 among 100.
 
-**Limits.** The search of `Min-Sum` starts from whole weights instead of updates. If it finds no
-strength, the attackers send their normal updates. If it finds one, they send values about as large as
-whole weights. The log does not say which of the two happened. Do not use `Min-Sum` to judge a defense.
+**Differences from the papers.** The NeurIPS version of LIE uses a different quantile and gives
+1.43 for 24 attackers among 50 clients. Both versions send one shared update. Plato's `LIE` subtracts
+the same shift from each attacker's own update. For `Min-Sum`, each original update has a sum of
+squared distances to the others. Plato uses the largest of these sums as the limit, as in Equation 7
+of the paper. The authors' code uses the smallest, which makes the attack weaker. For models with
+batch counters, `Min-Max` and `Min-Sum` round each counter's average change to the nearest integer
+before checking the limit.
+
+**Limits.** With a single attacker, all three attacks leave its update alone. If the attackers are
+more than half of `clients.per_round`, the LIE quantile has no finite value. The server prints a
+warning and skips `LIE` or `Oblivion-lie` in that round.
 
 ### Fang
 
@@ -255,4 +263,4 @@ uses the largest.
 
 The server saves what the filter and the attackers remember in the checkpoint folder, in files named
 `detector_<session ID>_<name>.pkl`. A new run starts without them. `--resume` continues with them,
-except for FLDetector.
+including FLDetector's ten-round window.

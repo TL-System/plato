@@ -1,8 +1,6 @@
 import logging
 import os
 import pickle
-import uuid
-from collections import OrderedDict
 from typing import cast
 
 import numpy as np
@@ -10,12 +8,11 @@ import torch
 import torch.nn.functional as F
 from aggregations import flatten_weight, flatten_weights
 from detector_state import state_path
-from sklearn.cluster import AgglomerativeClustering, KMeans
+from sklearn.cluster import KMeans
 
 from plato.config import Config
 
-# Process IDs repeat in containers, so they cannot tell two processes apart.
-PROCESS_NAME = uuid.uuid4().hex
+WINDOW_SIZE = 10
 
 
 def get():
@@ -31,138 +28,74 @@ def get():
 
     if detector_type in registered_detectors:
         registered_defence = registered_detectors[detector_type]
-        logging.info(f"Clients perform {detector_type} attack.")
+        logging.info("Server applies %s.", detector_type)
         return registered_defence
 
     raise ValueError(f"No such defence: {detector_type}")
 
 
-def lbfgs(weights_attacked, global_weights_record, gradients_record, last_weights):
-    # Approximate integrated Hessian value
-    # Transfer lists of tensor into tensor matrix
-    global_weights = torch.stack(global_weights_record)
-    gradients = torch.stack(gradients_record)
-    global_times_gradients = torch.matmul(global_weights, gradients.T)
-    global_times_global = torch.matmul(global_weights, global_weights.T)
+def lbfgs(steps: list[torch.Tensor]) -> torch.Tensor:
+    """Project the current global step using FLDetector's Algorithm 1."""
+    # Plato adds the aggregate update to the global model. Consecutive
+    # model steps therefore also give us the changes in aggregate updates.
+    history = torch.stack(steps)
+    v = history[-1]
+    s = history[:-1]
+    y = history.diff(dim=0)
+    # A constant model or update supplies no curvature information.
+    usable = (s * y).sum(dim=1) != 0
+    if not usable.any():
+        return torch.zeros_like(v)
+    s, y = s[usable], y[usable]
+    products = s @ y.T
+    sigma = products[-1, -1] / (s[-1] @ s[-1])
 
-    # Get its diagonal matrix and lower triangular submatrix
-    R_k = np.triu(global_times_gradients.numpy())
-    L_k = global_times_gradients - torch.tensor(R_k)
-
-    # Step 3 in Algorithm 1
-    sigma_k = torch.matmul(
-        torch.transpose(global_weights_record[-1], 0, -1), gradients_record[-1]
-    ) / (
-        torch.matmul(torch.transpose(gradients_record[-1], 0, -1), gradients_record[-1])
-    )
-    D_k_diag = torch.diag(global_times_gradients)
-
-    upper_mat = torch.cat(((sigma_k * global_times_global), L_k), dim=1)
-    lower_mat = torch.cat((L_k.T, -torch.diag(D_k_diag)), dim=1)
-    mat = torch.cat((upper_mat, lower_mat), dim=0)
-    mat_inv = torch.inverse(mat)
-
-    v = weights_attacked - last_weights  # deltas_attacked from selected clients
-    v = torch.mean(v, dim=0)
-    approx_prod = sigma_k * v
-    p_mat = torch.cat(
-        (torch.matmul(global_weights, (sigma_k * v).T), torch.matmul(gradients, v.T)),
-        dim=0,
-    )
-    approx_prod -= torch.matmul(
-        torch.matmul(
-            torch.cat((sigma_k * global_weights.T, gradients.T), dim=1), mat_inv
-        ),
-        p_mat,
-    ).T
-    return approx_prod
-
-
-def gap_statistics(score):
-    nrefs = 10
-    ks = range(1, 3)
-    gaps = np.zeros(len(ks))
-    gapDiff = np.zeros(len(ks) - 1)
-    sdk = np.zeros(len(ks))
-    min = np.min(score)
-    max = np.max(score) + 1  #!
-    score = (score - min) / (max - min)
-    for i, k in enumerate(ks):
-        estimator = KMeans(n_clusters=k)
-        estimator.fit(score.reshape(-1, 1))
-        labels = estimator.labels_
-        if labels is None:
-            raise RuntimeError("KMeans labels are unavailable.")
-        center = estimator.cluster_centers_
-        if center is None:
-            raise RuntimeError("KMeans cluster centers are unavailable.")
-        center_array = cast(np.ndarray, center)
-        label_array = cast(np.ndarray, labels)
-        Wk = np.sum(
-            [
-                np.square(score[m] - center_array[label_array[m]])
-                for m in range(len(score))
-            ]
+    # Compact BFGS form. Only the small history matrix needs a solve.
+    lower = products.tril(-1)
+    diagonal = products.diagonal().diag()
+    matrix = torch.cat(
+        (
+            torch.cat((sigma * (s @ s.T), lower), dim=1),
+            torch.cat((lower.T, -diagonal), dim=1),
         )
-
-        WkRef = np.zeros(nrefs)
-        for j in range(nrefs):
-            rand = np.random.uniform(0, 1, len(score))
-            estimator = KMeans(n_clusters=k)
-            estimator.fit(rand.reshape(-1, 1))
-            labels = estimator.labels_
-            if labels is None:
-                raise RuntimeError("KMeans labels are unavailable.")
-            center = estimator.cluster_centers_
-            if center is None:
-                raise RuntimeError("KMeans cluster centers are unavailable.")
-            center_array = cast(np.ndarray, center)
-            label_array = cast(np.ndarray, labels)
-            WkRef[j] = np.sum(
-                [
-                    np.square(rand[m] - center_array[label_array[m]])
-                    for m in range(len(rand))
-                ]
-            )
-        gaps[i] = np.log(np.mean(WkRef)) - np.log(Wk)
-        sdk[i] = np.sqrt((1.0 + nrefs) / nrefs) * np.std(np.log(WkRef))
-
-        if i > 0:
-            gapDiff[i - 1] = gaps[i - 1] - gaps[i] + sdk[i]
-
-    select_k = None
-    for i in range(len(gapDiff)):
-        if gapDiff[i] >= 0:
-            select_k = i + 1
-            break
-    if select_k == 1:
-        print("No attack detected!")
-        return 0
-    else:
-        print("Attack Detected!")
-        return 1
+    )
+    basis = torch.cat((sigma * s, y))
+    coefficients = torch.linalg.lstsq(matrix, basis @ v).solution
+    return sigma * v - basis.T @ coefficients
 
 
-def detection(score):
-    estimator = KMeans(n_clusters=2)
-    estimator.fit(score.reshape(-1, 1))
-    labels = estimator.labels_
-    if labels is None:
-        raise RuntimeError("KMeans labels are unavailable.")
-    label_array = cast(np.ndarray, labels)
-    # Print the members in each cluster
-    for cluster in np.unique(label_array):
-        cluster_members = score[label_array == cluster]
-        logging.info(f"Cluster {cluster + 1} members: %s", cluster_members)
-    if np.mean(score[label_array == 0]) < np.mean(score[label_array == 1]):
-        # cluster with smaller mean value is clean clients
-        clean_ids = np.where(label_array == 0)[0]
-        malicious_ids = np.where(label_array == 1)[0]
-    else:
-        clean_ids = np.where(label_array == 1)[0]
-        malicious_ids = np.where(label_array == 0)[0]
-    # logging.info(f"clean_ids: %s", clean_ids)
-    return malicious_ids, clean_ids
+def gap_statistics(score: np.ndarray) -> bool:
+    """Check whether one cluster suffices using FLDetector's Algorithm 2."""
+    if len(score) <= 2 or np.ptp(score) == 0:
+        return False
+
+    # Only the comparison between one and two clusters affects detection.
+    score = (score - score.min()) / np.ptp(score)
+    nrefs = 20
+    rng = np.random.default_rng(getattr(Config().server, "random_seed", 1))
+    references = rng.uniform(size=(nrefs, len(score)))
+    gaps = []
+    for k in (1, 2):
+        dispersions = [
+            KMeans(n_clusters=k, random_state=0, n_init=10)
+            .fit(sample.reshape(-1, 1))
+            .inertia_
+            for sample in (score, *references)
+        ]
+        if dispersions[0] == 0:
+            return k == 2
+        logs = np.log(dispersions)
+        gaps.append(logs[1:].mean() - logs[0])
+    error = np.sqrt(1 + 1 / nrefs) * logs[1:].std()
+    return bool(gaps[0] < gaps[1] - error)
+
+
+def detection(score: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Return the positions in the high and low scoring clusters."""
+    estimator = KMeans(n_clusters=2, random_state=0, n_init=10)
+    labels = estimator.fit_predict(score.reshape(-1, 1))
+    high = np.argmax(estimator.cluster_centers_)
+    return np.flatnonzero(labels == high), np.flatnonzero(labels != high)
 
 
 def detection_cos(score):
@@ -244,6 +177,7 @@ def async_filter(
     deltas_attacked,
     received_ids,
     received_staleness,
+    current_round=None,
 ):
     # first group clients based on their staleness
     staleness_bound = Config().server.staleness_bound
@@ -335,124 +269,49 @@ def fl_detector(
     deltas_attacked,
     received_ids,
     received_staleness,
+    current_round=None,
 ):
-    # https://arxiv.org/pdf/2207.09209.pdf
-    # torch.set_printoptions(threshold=10**8)
-    # malicious_ids_list = [] # for test case only, will be remove after finished
-
-    clean_weights = weights_attacked
-
-    flattened_weights_attacked = flatten_weights(weights_attacked)
-    flattened_baseline_weights = flatten_weight(baseline_weights)
-    flattened_deltas_attacked = flatten_weights(deltas_attacked)
-    id_temp = [x - 1 for x in received_ids]
-    local_update_current = torch.stack(
-        [x[1] for x in sorted(zip(id_temp, flattened_deltas_attacked))]
-    )
-
-    window_size = 0
-    malicious_ids = []
-
-    # A resumed server is a new process and starts without this history. It may
-    # repeat a round that is already in it, and that round would count twice.
-    file_path = state_path(f"fl_detector_{PROCESS_NAME}")
+    """Score each client's prediction error over the last ten rounds."""
+    file_path = state_path("fl_detector")
+    previous = None
     if os.path.exists(file_path):
-        logging.info(f"loading parameters from file.")
         with open(file_path, "rb") as file:
-            # download dict from file
-            # below are records for fldetector
-            global_weights_record = pickle.load(file)
-            gradients_record = pickle.load(file)
-            last_weights = pickle.load(file)
-            last_gradients = pickle.load(file)
-            malicious_score_dict = pickle.load(file)
+            saved_round, before, after = pickle.load(file)
+        # The server can stop after filtering but before saving the round.
+        repeated = current_round is not None and current_round == saved_round
+        previous = before if repeated else after
 
-        # get weights for received clients at this round only
-        malicious_score = []
-        # last_move = []
-        for received_id in received_ids:
-            # last_move.append(last_move_dict[received_id]) # for avg
-            malicious_score.append(
-                list(filter(lambda x: x is not None, malicious_score_dict[received_id]))
-            )  # for fldetector
+    # Predictions and errors stay in client ID order across rounds. Only the
+    # positions returned to the server use this round's arrival order.
+    order = np.argsort(received_ids)
+    clients = [received_ids[i] for i in order]
+    weights = flatten_weight(baseline_weights)
+    updates = flatten_weights(deltas_attacked)[order]
+    steps, errors = [], []
+    malicious_ids = []
+    if previous is not None and clients == previous[0]:
+        _, last_weights, last_updates, steps, errors = previous
+        steps = steps + [weights - last_weights]
+        if len(steps) >= 2:
+            prediction = last_updates + lbfgs(steps)
+            distances = torch.linalg.vector_norm(updates - prediction, dim=1)
+            normalized = F.normalize(distances, p=1, dim=0).numpy()
+            errors = (errors + [normalized])[-WINDOW_SIZE:]
+    if len(errors) == WINDOW_SIZE:
+        scores = np.mean(errors, axis=0)
+        if gap_statistics(scores):
+            suspicious, _ = detection(scores)
+            malicious_ids = order[suspicious].tolist()
 
-        moving_avg = torch.mean(flattened_deltas_attacked, dim=0) + 1e-10  # for avg
-
-        if len(global_weights_record) >= window_size + 1:
-            """Below are fldetector"""
-            # Make predication by Cauchy mean value theorem in fldetector
-            hvp = lbfgs(
-                flattened_weights_attacked,
-                global_weights_record,
-                gradients_record,
-                last_weights,
-            )
-
-            pred_grad = torch.add(last_gradients, hvp)
-
-            # Calculate distance for scoring
-            distance1 = torch.norm(
-                (pred_grad - flattened_deltas_attacked), dim=1
-            ).numpy()
-            logging.info(f"distance in fldetectors before normalization: %s", distance1)
-            # Normalize distance
-            distance1 = distance1 / np.sum(distance1)
-            logging.info(f"the fldetector distance after normalization: %s", distance1)
-
-            # add new distance score into malicious score record
-            # moving averaging
-            malicious_score_current = []
-            for scores, dist in zip(malicious_score, distance1):
-                scores.append(dist)
-                score = sum(scores) / len(scores)
-                malicious_score_current.append(score)
-            logging.info(
-                f"the malicious score current round: %s", malicious_score_current
-            )
-            # cluserting and detection (smaller score represents benign clients)
-            malicious_ids, clean_ids = detection(
-                np.array(malicious_score_current)
-            )  # np.sum(malicious_score[-10:], axis=0))
-            logging.info(f"fldetector malicious ids: %s", malicious_ids)
-
-            clean_weights = []
-            for i, weight in enumerate(weights_attacked):
-                if i not in malicious_ids:
-                    clean_weights.append(weight)
-
-    else:
-        logging.info(f"initializing fl parameter record")
-        global_weights_record = []
-        gradients_record = []
-        last_gradients = torch.zeros(len(flattened_baseline_weights))
-        last_weights = torch.zeros(len(flattened_baseline_weights))
-        malicious_score_dict = {
-            client_id + 1: [] for client_id in range(Config().clients.total_clients)
-        }  # len(received_ids)*[0]
-        distance1 = len(received_ids) * [None]  # none to keep update consistent
-
-    # update record
-    for index, received_id in enumerate(received_ids):  # self_consistency_pre):
-        malicious_score_dict[received_id].append(
-            distance1[index]
-        )  # distance should be initialized (this one is for fldetector)
-
-    global_weights_record.append(flattened_baseline_weights - last_weights)
-    gradients_record.append(
-        torch.mean(flattened_deltas_attacked, dim=0) - last_gradients
-    )
-    last_weights = flattened_baseline_weights
-    last_gradients = torch.mean(flattened_deltas_attacked, dim=0)
-
-    # save into local file
+    history = (clients, weights, updates, steps[-WINDOW_SIZE:], errors)
     with open(file_path, "wb") as file:
-        pickle.dump(global_weights_record, file)
-        pickle.dump(gradients_record, file)
-        pickle.dump(last_weights, file)
-        pickle.dump(last_gradients, file)
-        pickle.dump(malicious_score_dict, file)
-    logging.info(f"malicious_ids: %s", malicious_ids)
-    return malicious_ids, clean_weights
+        pickle.dump((current_round, previous, history), file)
+
+    logging.info("malicious_ids: %s", malicious_ids)
+    rejected = set(malicious_ids)
+    return malicious_ids, [
+        weight for i, weight in enumerate(weights_attacked) if i not in rejected
+    ]
 
 
 registered_detectors = {

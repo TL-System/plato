@@ -80,8 +80,8 @@ class Server(fedavg.Server):
         trainer.biggest_net_config = algorithm.biggest_net
         return super().customize_server_response(server_response, client_id)
 
-    def clients_processed(self) -> None:
-        super().clients_processed()
+    def weights_aggregated(self, updates) -> None:
+        super().weights_aggregated(updates)
         if (
             hasattr(Config().parameters, "distillation")
             and hasattr(Config().parameters.distillation, "activate")

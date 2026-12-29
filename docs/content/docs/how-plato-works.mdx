@@ -34,8 +34,9 @@ sequenceDiagram
 3. Each client loads the model and trains it on its own samples for
    [`trainer.epochs`](/configuration/trainer#epochs) epochs.
 4. The client returns an update, which is its trained weights, and a report. The report has the
-   number of samples, the training time, the training loss and, with
-   [`clients.do_test`](/configuration/clients#do_test), the accuracy on the client.
+   number of samples, the training time and, with [`clients.do_test`](/configuration/clients#do_test),
+   the accuracy on the client. The training loss is included unless the client uses
+   [differential privacy](/configuration/trainer#differential-privacy).
 5. The server combines the updates into the next global model. Federated averaging weights each
    update by its number of samples.
 6. The server tests the global model on the test set, adds a row to the
