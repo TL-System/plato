@@ -19,6 +19,10 @@ These changes are in the branch `main` and not in a release yet.
 - If a [selection strategy](/extend/servers#client-selection) chooses too few clients to finish a round, the server stops and reports the strategy name and the client counts.
 - [SCAFFOLD](/methods/client-training#scaffold) restores the server's correction from the checkpoint when you use `--resume`.
 - With [`diff_privacy`](/configuration/trainer#differential-privacy), the training loss stays on the client and the `train_loss` column stays empty.
+- [LIE and Oblivion-lie](/methods/poisoning-detection#attacks) use the normal quantile from Algorithm 3 of the LIE preprint to set their strength.
+- [Min-Sum](/methods/poisoning-detection#attacks) computes one shared update within the distance limit in Equation 7 of the paper.
+- [Min-Max](/methods/poisoning-detection#attacks) keeps every simulated attacker's update within the maximum distance between the original updates.
+- [FLDetector](/methods/poisoning-detection#fldetector) predicts each client's update from its own history, saves a ten-round window and drops updates only when the gap statistic finds more than one group.
 
 ## 2.0.1
 

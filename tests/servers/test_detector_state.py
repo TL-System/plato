@@ -60,15 +60,13 @@ def run(tmp_path, monkeypatch):
     monkeypatch.setattr(os, "getpid", lambda: 1)
     monkeypatch.chdir(tmp_path)
     config = build_minimal_config()
-    config["clients"].update(total_clients=2, per_round=2, attacker_ids="1")
-    config["server"]["staleness_bound"] = 20
+    config["clients"].update(total_clients=4, per_round=4, attacker_ids="1")
+    config["server"].update(staleness_bound=20, detector_type="FLDetector")
     config["algorithm"].update(low_momentum=0.5)
 
     def start_process():
         monkeypatch.delitem(sys.modules, "detectors", raising=False)
-        detectors = importlib.import_module("detectors")
-        monkeypatch.setattr(detectors, "detection", lambda scores: ([], [0, 1]))
-        monkeypatch.setattr(detectors, "lbfgs", lambda *records: torch.zeros(2))
+        monkeypatch.delitem(sys.modules, "detector_server", raising=False)
 
     def run(session, use_history, new_process=False, **arguments):
         if new_process:
@@ -83,21 +81,15 @@ def run(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("use_history", "resumes"),
-    [
-        (afa, True),
-        (smoothing, True),
-        (detector("async_filter"), True),
-        (detector("fl_detector"), False),
-    ],
-    ids=["afa", "attack", "async_filter", "fl_detector"],
+    "use_history",
+    [afa, smoothing, detector("async_filter")],
+    ids=["afa", "attack", "async_filter"],
 )
-def test_a_new_run_never_continues_from_saved_history(run, use_history, resumes):
+def test_a_new_run_never_continues_from_saved_history(run, use_history):
     first = run("first", use_history)
     assert run("first", use_history) != first
     # A resumed server is a new process with the same session ID.
-    resumed = run("first", use_history, new_process=True)
-    assert (resumed != first) == resumes
+    assert run("first", use_history, new_process=True) != first
     assert run("second", use_history) == first
 
 
@@ -109,6 +101,106 @@ def test_afa_counts_a_repeated_round_once(run):
     interrupted.pop()
     interrupted += [run("stopped", afa, current_round=number) for number in (2, 3)]
     assert interrupted == expected
+
+
+def fl_round(number, offsets):
+    """Return approved client IDs in arrival order, which changes every round."""
+    server = importlib.import_module("detector_server").Server
+    order = [3, 1, 4, 2] if number % 2 else [2, 4, 1, 3]
+    # Model steps alternate between +1 and -1 on the first axis. The
+    # Hessian term predicts this change regardless of the client offsets.
+    x = float(number % 2)
+    baseline = {"weight": torch.tensor([x, 0.0])}
+    weights = [
+        {"weight": torch.tensor([1 - x, 10 * i + offsets[i - 1]])} for i in order
+    ]
+    algorithm = SimpleNamespace(
+        extract_weights=lambda: baseline,
+        compute_weight_deltas=lambda base, received: [
+            {"weight": w["weight"] - base["weight"]} for w in received
+        ],
+    )
+    instance = SimpleNamespace(
+        updates=[SimpleNamespace(client_id=i, staleness=0) for i in order],
+        current_round=number,
+        blacklist=[],
+        _require_algorithm=lambda: algorithm,
+    )
+    approved = server.weights_filter(instance, weights)
+    kept = [update.client_id for update in instance.updates]
+    torch.testing.assert_close(approved, [weights[order.index(i)] for i in kept])
+    return kept
+
+
+def test_fl_detector_uses_each_clients_last_ten_errors_once(run, monkeypatch):
+    scores = []
+    pairs = []
+
+    def rounds(root, numbers):
+        module = importlib.import_module("detectors")
+        project = module.lbfgs
+
+        def record(*args):
+            pairs.append(len(args[0]) - 1)
+            return project(*args)
+
+        monkeypatch.setattr(module, "lbfgs", record)
+        monkeypatch.setattr(module, "gap_statistics", lambda s: scores.append(s))
+        monkeypatch.setattr(module, "detection", lambda s: pytest.fail("no attack"))
+        for number in numbers:
+            # Only client 1 changes in round 3. After that all change equally.
+            offsets = [max(number - 3, 0)] * 4
+            offsets[0] += int(number >= 3)
+            assert len(fl_round(number, offsets)) == 4
+
+    run("first", rounds, numbers=range(1, 9))
+    # The server stopped after filtering round 8 but before its checkpoint.
+    run("first", rounds, new_process=True, numbers=range(8, 14))
+    assert pairs[-2:] == [10, 10]
+    assert len(scores) == 2
+    np.testing.assert_allclose(scores[0], [0.325, 0.225, 0.225, 0.225], atol=1e-6)
+    np.testing.assert_allclose(scores[1], [0.25] * 4)
+    run("second", rounds, numbers=[1])
+    assert len(scores) == 2
+
+
+def test_fl_detector_removes_the_high_score_in_arrival_order(run, monkeypatch):
+    def rounds(root):
+        module = importlib.import_module("detectors")
+        monkeypatch.setattr(module, "gap_statistics", lambda s: True)
+        monkeypatch.setattr(
+            module, "detection", lambda s: (np.flatnonzero(s > 0.5), [])
+        )
+        for number in range(1, 14):
+            kept = fl_round(number, [0, number, 0, 0])
+            if number < 12:
+                assert len(kept) == 4
+        assert kept == [3, 1, 4]
+
+    run("first", rounds)
+
+
+def test_fl_detector_projects_the_global_step_with_ten_secant_pairs(run):
+    def project(root):
+        module = importlib.import_module("detectors")
+        # The first nine corrections affect only x. The last pair is
+        # s=(1, 0), y=(2, 1), so sigma=2 and H=[[2, 1], [1, 2.5]].
+        steps = [torch.tensor([2.0 - i % 2, 0.0]) for i in range(10)]
+        steps.append(torch.tensor([3.0, 1.0]))
+        result = module.lbfgs(steps)
+        torch.testing.assert_close(result, torch.tensor([7.0, 5.5]))
+        torch.testing.assert_close(module.lbfgs([steps[0]] * 2), torch.zeros(2))
+
+    run("first", project)
+
+
+def test_gap_statistics_accepts_a_single_group(run):
+    def check(root):
+        gap = importlib.import_module("detectors").gap_statistics
+        assert not gap(np.ones(4))
+        assert not gap(np.array([0.1, 0.2]))
+
+    run("first", check)
 
 
 @pytest.mark.parametrize("staleness", [19, 20, 21])
