@@ -36,6 +36,7 @@ from plato.processors import registry as processor_registry
 from plato.samplers import registry as samplers_registry
 from plato.samplers.sampler_utils import count_samples
 from plato.trainers import registry as trainers_registry
+from plato.trainers.base import simulated_training_time
 from plato.utils import fonts
 from plato.utils.checkpoint_paths import checkpoint_name, checkpoint_path
 
@@ -358,19 +359,12 @@ class DefaultTrainingStrategy(TrainingStrategy):
             else:
                 LOGGER.info("[%s] Test accuracy: %.2f%%", context, 100 * accuracy)
 
-        if (
-            hasattr(Config().clients, "sleep_simulation")
-            and Config().clients.sleep_simulation
-        ):
-            sleep_times = Config().client_sleep_times
-            if sleep_times is None:
-                sleep_times = Config.simulate_client_speed()
-            index = max(context.client_id - 1, 0)
-            sleep_seconds = float(sleep_times[index])
-            avg_training_time = Config().clients.avg_training_time
-            training_time = (
-                avg_training_time + sleep_seconds
-            ) * Config().trainer.epochs
+        # A run with trainer.local_steps_per_round has no trainer.epochs.
+        simulated_time = simulated_training_time(
+            context.client_id, getattr(Config().trainer, "epochs", 1)
+        )
+        if simulated_time is not None:
+            training_time = simulated_time
 
         report = SimpleNamespace(
             client_id=context.client_id,
@@ -418,8 +412,11 @@ class DefaultReportingStrategy(ReportingStrategy):
         return final_report
 
     def early_report(self, context: ClientContext, requested_time: float) -> Any:
-        """Copy the report, so that the one of the whole training stays as it is."""
+        """Copy the report and leave out what only the whole training can tell."""
         report = copy.deepcopy(context.state["reports"][context.client_id])
+        report.training_time = min(report.training_time, requested_time)
+        report.accuracy = math.nan
+        report.train_loss = None
         report.comm_time = time.time()
         report.update_response = True
         return report

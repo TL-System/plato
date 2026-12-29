@@ -89,6 +89,10 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
 - An early answer uses the processors, the number and the round of the client that answers.
   [FedDF](/methods/server-aggregation#feddf) sends its logits early, too. It counts the time for them as
   processing time, not as training time.
+- With `clients.sleep_simulation = true`, an early answer holds the model of the epoch that had ended at
+  the simulated time. Before, it often held the last epoch. Results change with
+  `server.request_update = true`. Its report has the training time up to the request, the accuracy `nan`
+  and no training loss.
 - [FedUnlearning](/methods/unlearning#fedunlearning) clients report the numbers of their samples only
   with `server.mia_eval = true`.
 

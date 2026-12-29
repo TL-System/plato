@@ -148,7 +148,7 @@ Whether clients have different training speeds. With `sleep_simulation = false`,
 
 <Setting name="sleep_simulation" type="true or false" default="false">
 
-Whether the delay is only added to the reported training time. The reported time of a round is then `(avg_training_time + delay) × trainer.epochs`. The delay is used even with `speed_simulation = false`.
+Whether the delay is only added to the reported training time. The reported time of a round is then `(avg_training_time + delay) × trainer.epochs`. The delay is used even with `speed_simulation = false`. With [`server.request_update`](/configuration/server#request_update), each epoch ends after `avg_training_time + delay`.
 
 It needs `avg_training_time` and cannot be combined with [`trainer.local_steps_per_round`](/configuration/trainer#local_steps_per_round).
 

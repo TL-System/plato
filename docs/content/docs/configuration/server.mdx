@@ -182,7 +182,7 @@ In asynchronous mode without `simulate_wall_time`, how often the server checks w
 
 <Setting name="request_update" type="true or false" default="false">
 
-In asynchronous mode with `simulate_wall_time = true`, whether the server asks a client that is too far behind for its current model instead of waiting. The client then sends the model of the last epoch that it had finished by that time. A method that needs the end of the training, the MLX trainer and cross-silo training refuse this setting at the start.
+In asynchronous mode with `simulate_wall_time = true`, whether the server asks a client that is too far behind for its current model instead of waiting. The client then sends the model of the last epoch that it had finished by that time. The report has the training time up to then, no accuracy and no training loss. A method that needs the end of the training, the MLX trainer and cross-silo training refuse this setting at the start.
 
 In other runs, the server never asks, but the clients still save their model in `model_path` after every epoch, until the run ends. Leave the setting out there.
 

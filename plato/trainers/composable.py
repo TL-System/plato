@@ -183,7 +183,7 @@ class ComposableTrainer(base.Trainer):
         self.optimizer = None
         self.lr_scheduler = None
         self.current_epoch = 0
-        self.training_start_time = time.time()
+        self.training_start_time = time.perf_counter()
         self.model_state_dict = None
 
     def _require_model(self) -> nn.Module:
@@ -677,7 +677,6 @@ class ComposableTrainer(base.Trainer):
 
         # Training epochs
         epochs = itertools.count(1) if local_steps else range(1, config["epochs"] + 1)
-        tic = time.perf_counter()
         training_stop_requested = False
         try:
             total_batches = len(self.train_loader)
@@ -886,20 +885,7 @@ class ComposableTrainer(base.Trainer):
             ):
                 self.simulate_sleep_time()
 
-            # Save model for asynchronous mode
-            if (
-                hasattr(Config().server, "request_update")
-                and Config().server.request_update
-            ):
-                model = self._require_model()
-                model.cpu()
-                training_time = time.perf_counter() - tic
-                filename = checkpoint_name(
-                    self.client_id, self.current_epoch, str(training_time),
-                    suffix=".safetensors",
-                )
-                self.save_model(filename)
-                model.to(self.device)
+            self._save_epoch()
 
             # Update metrics
             self.run_history.update_metric("train_loss", self._loss_tracker.average)
@@ -937,11 +923,10 @@ class ComposableTrainer(base.Trainer):
         self._set_run_context()
         self.context.config = config
 
-        # Set the start time of training in absolute time
-        self.training_start_time = time.time()
+        # The clock of this training. A worker process reads the same one.
+        self.training_start_time = time.perf_counter()
 
         if "max_concurrency" in config:
-            tic = time.perf_counter()
             self.model_update_strategy.on_train_cleanup(self.context, successful=False)
             config["worker_state_token"] = uuid.uuid4().hex
             state_path = self._training_state_path(config["run_id"])
@@ -984,14 +969,25 @@ class ComposableTrainer(base.Trainer):
                     self.context, successful=False
                 )
                 raise
-            toc = time.perf_counter()
         else:
-            tic = time.perf_counter()
             self.train_process(config, trainset, sampler, **kwargs)
-            toc = time.perf_counter()
 
-        training_time = toc - tic
-        return training_time
+        return time.perf_counter() - self.training_start_time
+
+    def _save_epoch(self) -> None:
+        """Keep the model of this epoch if the server may ask for an early answer."""
+        if not getattr(Config().server, "request_update", False):
+            return
+        finished = base.simulated_training_time(self.client_id, self.current_epoch)
+        if finished is None:
+            finished = time.perf_counter() - self.training_start_time
+        filename = checkpoint_name(
+            self.client_id, self.current_epoch, str(finished), suffix=".safetensors"
+        )
+        model = self._require_model()
+        model.cpu()
+        self.save_model(filename)
+        model.to(self.device)
 
     def _load_worker_result(self, config, path: Path):
         """Validate the handoff before accepting either part of the result."""

@@ -8,7 +8,6 @@ trainer pattern with custom strategies and callbacks instead of inheritance.
 import json
 import logging
 import os
-import time
 from collections.abc import Callable, Iterable
 from functools import lru_cache
 
@@ -34,7 +33,6 @@ from plato.trainers.strategies.base import (
     TrainingStepStrategy,
 )
 from plato.trainers.strategies.lr_scheduler import create_scheduler
-from plato.utils.checkpoint_paths import checkpoint_name
 
 # The noise search depends only on public training parameters, not client state.
 _noise_multiplier = lru_cache()(get_noise_multiplier)
@@ -535,7 +533,6 @@ class Trainer(ComposableTrainer):
 
         # Training epochs
         total_epochs = config["epochs"]
-        tic = time.perf_counter()
 
         for self.current_epoch in range(1, total_epochs + 1):
             self.context.current_epoch = self.current_epoch
@@ -614,19 +611,7 @@ class Trainer(ComposableTrainer):
             ):
                 self.simulate_sleep_time()
 
-            # Save model for asynchronous mode
-            if (
-                hasattr(Config().server, "request_update")
-                and Config().server.request_update
-            ):
-                model.cpu()
-                training_time = time.perf_counter() - tic
-                filename = checkpoint_name(
-                    self.client_id, self.current_epoch, str(training_time),
-                    suffix=".safetensors",
-                )
-                self.save_model(filename)
-                model.to(self.device)
+            self._save_epoch()
 
             # Update metrics
             self.run_history.update_metric("train_loss", self._loss_tracker.average)

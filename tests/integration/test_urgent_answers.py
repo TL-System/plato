@@ -2,8 +2,10 @@
 
 import asyncio
 import importlib
+import math
 import os
 import pickle
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -12,10 +14,12 @@ import pytest
 import torch
 
 from plato.callbacks.client import ClientCallback
+from plato.callbacks.trainer import TrainerCallback
 from plato.clients import fedavg_personalized, simple
 from plato.config import Config
 from plato.processors import base as processor_base
 from plato.serialization.safetensor import deserialize_tree, serialize_tree
+from plato.utils.checkpoint_paths import snapshot_details
 from tests.integration.utils import build_minimal_config, configure_environment
 from tests.test_utils.fakes import FakeDatasource
 
@@ -98,6 +102,106 @@ def test_two_workers_can_clear_the_same_snapshots(worker, monkeypatch):
     monkeypatch.setattr("plato.clients.base.os.remove", remove_after_the_other_worker)
     worker._clear_checkpoint_files()
     assert not list(root.glob("1_1_*"))
+
+
+EPOCHS = 5
+
+
+@pytest.fixture
+def slow_worker(tmp_path):
+    """Each epoch takes a simulated time that differs between the clients."""
+    config = build_minimal_config()
+    config["clients"].update(
+        comm_simulation=False,
+        do_test=True,
+        speed_simulation=True,
+        sleep_simulation=True,
+        avg_training_time=1.0,
+        outbound_processors=["unstructured_pruning", "safetensor_encode"],
+    )
+    config["server"]["request_update"] = True
+    config["trainer"]["epochs"] = EPOCHS
+    with configure_environment(config, runtime_root=tmp_path):
+        yield simple.Client(
+            model=lambda: torch.nn.Linear(4, 2),
+            datasource=FakeDatasource,
+            callbacks=[Witness],
+        )
+
+
+class Witness(ClientCallback):
+    """Remember whom the callback and the processors belong to."""
+
+    def __init__(self):
+        self.seen = []
+
+    def on_outbound_ready(self, client, report, outbound_processor):
+        owners = {
+            processor.client_id
+            for processor in outbound_processor.processors
+            if vars(processor).get("client_id")
+        }
+        self.seen.append((client.client_id, client.current_round, owners))
+
+
+@pytest.mark.parametrize(("moment", "epoch"), [(0.5, 1), (1.5, 1), (2.5, 2), (4.5, 4)])
+def test_early_answer_belongs_to_the_client_and_the_moment(slow_worker, moment, epoch):
+    original, _ = train(slow_worker, 1, 1.0)
+    train(slow_worker, 2, 50.0, current_round=2)
+    kept = pickle.dumps(slow_worker._context.state["reports"][1])
+    active = {k: v.clone() for k, v in slow_worker.trainer.model.state_dict().items()}
+
+    time_per_epoch = original.training_time / EPOCHS
+    report, answer = ask(slow_worker, 1, moment * time_per_epoch)
+
+    # Every value is one that this client had at the end of that epoch.
+    (saved,) = Path(Config.params["model_path"]).glob(f"1_{epoch}_*.safetensors")
+    finished = deserialize_tree(saved.read_bytes())
+    remaining = answer["weight"] != 0
+    assert remaining.sum() == 6  # Pruning removes 20% of the 8 weights.
+    assert answer["weight"][remaining].equal(finished["weight"][remaining])
+    assert answer["bias"].equal(finished["bias"])
+    assert float(saved.name.split("_")[2].removesuffix(".safetensors")) == (
+        pytest.approx(epoch * time_per_epoch)
+    )
+
+    assert report.update_response and report.client_id == 1
+    assert report.training_time == pytest.approx(moment * time_per_epoch)
+    assert math.isnan(report.accuracy) and not math.isnan(original.accuracy)
+    assert original.train_loss is not None
+    assert getattr(report, "train_loss", None) is None
+
+    # The callbacks and the processors saw the first client in its round.
+    witness = slow_worker.callback_handler.callbacks[-1]
+    assert witness.seen == [(1, 1, {1}), (2, 2, {2}), (1, 1, {1})]
+
+    # The worker is still the second client, with its own model and reports.
+    assert (slow_worker.client_id, slow_worker.current_round) == (2, 2)
+    assert pickle.dumps(slow_worker._context.state["reports"][1]) == kept
+    for name, value in slow_worker.trainer.model.state_dict().items():
+        assert value.equal(active[name])
+
+
+def test_saved_epochs_and_the_report_share_the_measured_clock(tmp_path):
+    class SlowStart(TrainerCallback):
+        def on_train_run_start(self, trainer, config, **kwargs):
+            time.sleep(0.2)
+
+    config = build_minimal_config()
+    config["clients"].update(comm_simulation=False)
+    config["server"]["request_update"] = True
+    config["trainer"]["epochs"] = 2
+    with configure_environment(config, runtime_root=tmp_path):
+        worker = simple.Client(
+            model=lambda: torch.nn.Linear(4, 2),
+            datasource=FakeDatasource,
+            trainer_callbacks=[SlowStart],
+        )
+        report, _ = train(worker, 1, 1.0)
+        details = map(snapshot_details, os.listdir(Config.params["model_path"]))
+        first, last = sorted({epoch[2] for epoch in details if epoch})
+    # The report counts the slow start, so the epochs must count it, too.
+    assert 0.2 < first < last < report.training_time
 
 
 def test_early_answer_does_not_change_the_next_normal_one(tmp_path):

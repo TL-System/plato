@@ -369,7 +369,8 @@ Returns the complete report. Call `super().build_report(context, report)`: it al
 <Method name="early_report(context, requested_time)">
 
 Returns a new report for an [answer before the end of the training](#answer-before-the-training-ends). The
-default copies the last report of `context.client_id`.
+default copies the last report of `context.client_id`. The training time is at most `requested_time`, the
+accuracy is `nan`, and the final loss is left out.
 
 </Method>
 
