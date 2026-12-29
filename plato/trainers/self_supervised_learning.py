@@ -17,17 +17,15 @@ not be used to compare with the accuracy in supervised learning methods.
 import copy
 import importlib
 import logging
-import os
 from collections import UserList
 from collections.abc import Callable
+from typing import Any
 
 import torch
 
-from plato.algorithms.private_state import private_state_path
 from plato.callbacks.trainer import TrainerCallback
 from plato.config import Config
 from plato.models import registry as models_registry
-from plato.serialization.safetensor import deserialize_tree, serialize_tree
 from plato.trainers import loss_criterion, lr_schedulers, optimizers
 from plato.trainers.basic import Trainer as BasicTrainer
 from plato.trainers.strategies.base import (
@@ -281,50 +279,26 @@ class SSLLRSchedulerStrategy(LRSchedulerStrategy):
 
 
 class SSLLocalStateStrategy(ModelUpdateStrategy):
-    """Own each logical client's private head and return successful worker state.
+    """Keep the private classifier separate from the exchanged encoder."""
 
-    The encoder remains the exchanged model. Private heads use separate tree
-    checkpoints under the model root.
-    New clients start from the construction template; same-client rounds retain
-    their trained head. Optimizers are recreated each run as before.
-    """
+    private_state_name = "ssl"
 
     def __init__(self, local_layers: torch.nn.Module):
         self.local_layers = local_layers
         self._initial_state = copy.deepcopy(local_layers.state_dict())
 
-    def setup(self, context: TrainingContext) -> None:
-        """Resolve the path here: training processes have no session ID."""
-        self._state_path = private_state_path(
-            "ssl", context.client_id, "local_layers", suffix=".safetensors"
-        )
-
     def on_client_id_changed(self, context: TrainingContext) -> None:
-        self.setup(context)
-        self.local_layers.load_state_dict(self._initial_state, strict=True)
-        if os.path.isfile(self._state_path):
-            with open(self._state_path, "rb") as checkpoint:
-                self.load_worker_state(deserialize_tree(checkpoint.read()), context)
+        self.local_layers.load_state_dict(self._initial_state)
         self.local_layers.zero_grad(set_to_none=True)
 
-    def on_train_end(self, context: TrainingContext) -> None:
-        with open(self._state_path, "wb") as checkpoint:
-            checkpoint.write(serialize_tree(self.get_worker_state(context)))
+    def get_private_state(self, context: TrainingContext) -> dict[str, torch.Tensor]:
+        return self.local_layers.state_dict()
 
-    @property
-    def requires_worker_state(self) -> bool:
-        return True
-
-    def get_worker_state(self, context: TrainingContext) -> dict[str, torch.Tensor]:
-        return {
-            name: value.detach().cpu().clone()
-            for name, value in self.local_layers.state_dict().items()
-        }
-
-    def load_worker_state(self, state, context: TrainingContext) -> None:
-        if not isinstance(state, dict):
-            raise ValueError("SSL worker private head state is missing.")
-        self.local_layers.load_state_dict(state, strict=True)
+    def load_private_state(self, state: Any, context: TrainingContext) -> None:
+        self.local_layers.load_state_dict(
+            self._initial_state if state is None else state
+        )
+        self.local_layers.zero_grad(set_to_none=True)
 
 
 class SSLTrainingStepStrategy(TrainingStepStrategy):

@@ -33,7 +33,8 @@ The accuracy in the results means different things in the two parts:
 | Final | The average accuracy of the clients' classifiers |
 
 The final round does not change the global model. The saved model has the encoder of the last
-regular round and no classifier.
+regular round and no classifier. Each client saves its own classifier [locally](/methods/personalized#what-the-client-keeps)
+after a successful round. Repeating the final round starts the classifier from the same earlier state.
 
 All four examples train ResNet-18 on CIFAR-10 with two of ten clients in each regular
 round. Calibre runs for ten regular rounds, the others for two. Raise `trainer.rounds`

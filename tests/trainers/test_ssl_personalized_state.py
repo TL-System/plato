@@ -7,10 +7,10 @@ import pytest
 import torch
 from torch.utils.data import TensorDataset
 
+from plato.algorithms.private_state import PrivateState
 from plato.callbacks.trainer import TrainerCallback
 from plato.config import Config
 from plato.trainers.self_supervised_learning import Trainer
-from plato.utils.checkpoint_paths import checkpoint_name
 from tests.integration.utils import build_minimal_config, configure_environment
 from tests.trainers.test_ssl_training_contract import EncoderModel
 
@@ -77,37 +77,27 @@ def test_ssl_public_spawn_returns_private_head_and_isolates_identity(tmp_path):
         data = TensorDataset(torch.ones(4, 2), torch.zeros(4, dtype=torch.int64))
         with torch.no_grad():
             features = trainer.model.encoder(torch.ones(2, 2))
+        optimizer = torch.optim.SGD(reference.parameters(), lr=0.1)
         for _ in range(2):
-            optimizer = torch.optim.SGD(reference.parameters(), lr=0.1)
-            for _ in range(2):
-                optimizer.zero_grad()
-                loss = torch.nn.functional.cross_entropy(
-                    reference(features), torch.zeros(2, dtype=torch.int64)
-                )
-                loss.backward()
-                optimizer.step()
+            optimizer.zero_grad()
+            loss = torch.nn.functional.cross_entropy(
+                reference(features), torch.zeros(2, dtype=torch.int64)
+            )
+            loss.backward()
+            optimizer.step()
+        # Repeating the final assignment trains the same head from scratch.
+        for _ in range(2):
             trainer.train(data, [0, 1, 2, 3])
             for name, value in trainer.local_layers.state_dict().items():
                 torch.testing.assert_close(value, reference.state_dict()[name])
             for name, value in trainer.model.encoder.state_dict().items():
                 torch.testing.assert_close(value, encoder[name])
-        trained = copy.deepcopy(trainer.local_layers.state_dict())
-        root = Path(Config.params["model_path"])
-        assert (
-            root
-            / "private/ssl"
-            / checkpoint_name("org/model", 7, "local_layers", suffix=".safetensors")
-        ).is_file()
+        root = Path(Config.params["model_path"]) / "private/ssl"
+        assert len(list(root.rglob("personalization.safetensors"))) == 1
         trainer.set_client_id(8)
-        for name, value in trainer.local_layers.state_dict().items():
-            torch.testing.assert_close(value, template[name])
+        torch.testing.assert_close(trainer.local_layers.state_dict(), template)
         trainer.set_client_id(7)
-        for name, value in trainer.local_layers.state_dict().items():
-            torch.testing.assert_close(value, trained[name])
-        reconstructed = Trainer(model=EncoderModel())
-        reconstructed.set_client_id(7)
-        for name, value in reconstructed.local_layers.state_dict().items():
-            torch.testing.assert_close(value, trained[name])
+        torch.testing.assert_close(trainer.local_layers.state_dict(), template)
 
 
 def test_a_new_run_starts_from_an_untrained_head(tmp_path):
@@ -123,18 +113,20 @@ def test_a_new_run_starts_from_an_untrained_head(tmp_path):
 
     with configure_environment(config, runtime_root=tmp_path) as run:
         trainer, untrained = client(run, "first")
-        # A training process does not know the session ID.
-        run.params.pop("session_id")
-        trainer.current_round = 2
-        data = TensorDataset(torch.ones(4, 2), torch.zeros(4, dtype=torch.int64))
-        trainer.train_model({**config["trainer"], "run_id": "a"}, data, [0, 1, 2, 3])
-        trained = trainer.local_layers.state_dict()
-        assert any(not torch.equal(trained[name], untrained[name]) for name in trained)
+        # Give the regular visit a distinctive head from another worker.
+        previous = {name: value + 1 for name, value in untrained.items()}
+        trainer.context.current_round = 1
+        PrivateState("ssl", trainer.context).save({"strategy": previous})
 
-        same_run, _ = client(run, "first")
-        torch.testing.assert_close(same_run.local_layers.state_dict(), trained)
-        new_run, _ = client(run, "second")
-        torch.testing.assert_close(new_run.local_layers.state_dict(), untrained)
+        def start_final(session):
+            restored, _ = client(run, session)
+            restored.current_round = 2
+            data = TensorDataset(torch.ones(4, 2), torch.zeros(4, dtype=torch.int64))
+            restored.train_model(config["trainer"], data, [])
+            return restored.local_layers.state_dict()
+
+        torch.testing.assert_close(start_final("first"), previous)
+        torch.testing.assert_close(start_final("second"), untrained)
 
 
 def test_personalized_accuracy_uses_the_head_trained_in_a_worker(tmp_path):
@@ -213,3 +205,25 @@ def test_ssl_personalization_freezes_encoder_buffers_gradients_and_preserves_mod
             parameter.requires_grad for parameter in model.encoder.parameters()
         ] == requires_grad
         assert all(module.training for module in model.encoder.modules())
+
+
+def test_rejected_ssl_head_does_not_replace_the_previous_attempt(tmp_path):
+    from tests.trainers.test_private_rounds import Reject, private_files
+
+    config = personal_config()
+    with configure_environment(config, runtime_root=tmp_path) as run:
+        run.params["session_id"] = "heads"
+        data = TensorDataset(torch.ones(4, 2), torch.zeros(4, dtype=torch.int64))
+        for callbacks in ([], [Reject]):
+            torch.manual_seed(15)
+            trainer = Trainer(model=EncoderModel(), callbacks=callbacks)
+            trainer.set_client_id(7)
+            trainer.current_round = 2
+            if callbacks:
+                before = private_files(tmp_path)
+                assert before
+                with pytest.raises(OSError, match="rejected result"):
+                    trainer.train(data, [0, 1, 2, 3])
+                assert private_files(tmp_path) == before
+            else:
+                trainer.train(data, [0, 1, 2, 3])
