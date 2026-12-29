@@ -21,13 +21,13 @@ Then open a new terminal, or run `source "$HOME/.local/bin/env"`, so that the sh
 Get the repository and create the environment:
 
 ```bash
-git clone --branch v2.0.1 https://github.com/TL-System/plato.git
+git clone --branch v2.1.0 https://github.com/TL-System/plato.git
 cd plato
 uv sync --locked --python 3.14
 ```
 
 `uv sync` installs Python, if needed, and the exact package versions of `uv.lock` into the folder
-`.venv`. To work on Plato itself, leave out `--branch v2.0.1`; you then get the current state of
+`.venv`. To work on Plato itself, leave out `--branch v2.1.0`; you then get the current state of
 `main`.
 
 Check the installation with a first run. It downloads MNIST and trains for a few minutes:

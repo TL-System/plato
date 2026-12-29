@@ -5,58 +5,22 @@ description: "What each version of Plato offers, and which problems are known."
 
 You find all versions under [Releases](https://github.com/TL-System/plato/releases) on GitHub.
 
-## After 2.0.1
+## 2.1.0
 
-These changes are in the branch `main` and not in a release yet.
-
+- If a [selection strategy](/extend/servers#client-selection) chooses too few clients to finish a round, the run stops with an error that names the strategy.
+- [SCAFFOLD](/methods/client-training#scaffold) also restores the server's correction when you use `--resume`.
+- With [`diff_privacy`](/configuration/trainer#differential-privacy), the training loss stays on the client.
 - In the [gradient leakage](/methods/gradient-leakage#defenses) example, an unknown defense stops the run at startup. So does a defense that would leave the statistics of batch normalization unprotected.
-- The LeNet model of this example works with the data sets of Torchvision that the page lists, and `fishing.toml` attacks without a defense.
-- All four [model search methods](/methods/model-search) keep the previous value of a weight when no client trained it in the round.
-- [HeteroFL](/methods/model-search#heterofl) tests and saves the global model with the batch normalization statistics computed in each round.
-- The [FedRolex](/methods/model-search#fedrolex) and [AnyCostFL](/methods/model-search#anycostfl) examples choose different model widths that fit each client's size and computation budgets.
-- The smallest FedRolex model fits the 0.21 MiB minimum budget even when clients track batch normalization statistics.
-- [SysHeteroFL](/methods/model-search#sysheterofl) distillation updates the global weights before testing and keeps the batch normalization statistics from training.
-- SysHeteroFL uses the largest model it found that fits the budget and reports the cost of the smallest model if none fits.
-- The model search trainers build the server model with `parameters.model` and accept user callbacks directly.
-- [Cross-silo training](/methods/cross-silo) stops at startup if there are fewer clients per round than edge servers.
-- An unknown [distribution of client delays](/configuration/clients#simulation_distribution) stops the run and the error lists the valid names.
-- The [FedAsync strategy](/extend/servers) warns at startup if the algorithm will average updates like FedAvg.
-- [FedNova](/methods/server-aggregation#fednova) requires `algorithm.max_local_epochs` of at least 2 with `uniform_random`.
-- When a worker trains the model, the [trainer](/extend/trainers) keeps the round number in `context.current_round` in the client process too.
+- [LIE, Min-Max and Min-Sum](/methods/poisoning-detection#attacks) set their strength as in their papers. [FLDetector](/methods/poisoning-detection#fldetector) drops updates only if it finds more than one group.
+- [AFL, Oort, Pisces and Polaris](/methods/client-selection) draw clients with `server.random_seed`. Oort fills every open place in a round, and the Polaris example needs only cvxopt in addition to Plato.
+- [MOON](/methods/client-training#moon) predicts from the projection network, as in its paper. The example trains for 60 rounds.
+- [HeteroFL](/methods/model-search#heterofl) tests and saves the model that the clients train.
+- [FedRolex](/methods/model-search#fedrolex) and [AnyCostFL](/methods/model-search#anycostfl) give each client the widest model that fits its budget. In all [model search methods](/methods/model-search), a weight that no client trained keeps its value.
+- [SysHeteroFL](/methods/model-search#sysheterofl) updates the global weights by distillation before each test.
+- [Tempo](/methods/cross-silo#tempo) sets the range of local epochs from `trainer.epochs`.
+- [Cross-silo training](/methods/cross-silo), [client delays](/configuration/clients#simulation_distribution) and [FedNova](/methods/server-aggregation#fednova) check their settings at startup.
+- [FedProx](/methods/client-training#fedprox) reads its penalty only from `clients.proximal_term_penalty_constant`, and [Pisces](/methods/client-selection#pisces) reads its window only from `server.history_window`.
 - To clean up a server strategy, use the server's [`server_will_close`](/extend/servers#server_will_close) hook.
-- The [FedSCR example](/methods/pruning#fedscr) measures accuracy only on the server, after it applies the pruned updates.
-- The [custom client](/guides/separate-machines#your-own-server-and-client-program) keeps the device ID you give it with `-i`.
-- The basic and custom clients share Plato's download lock when they fetch MNIST.
-- The model factory rejects the two SimSiam heads, `simsiam_projection_mlp` and `simsiam_prediction_mlp`.
-- [FedProx](/methods/client-training#fedprox) reads its penalty only from `clients.proximal_term_penalty_constant`.
-- The basic and private trainers use [`on_optimizer_step`](/extend/trainers#optimizer) as their only optimizer hook after a step.
-- The [server hook descriptions](/extend/servers) place `on_reports_received` before aggregation and `clients_selected` after the server sends the model to each batch.
-- If the environment variable `config_file` points to a missing file, the error tells you to correct or unset it.
-- For an unknown ResNet name, Plato and the gradient leakage example each list the models they support.
-- Git ignores the `cross_silo/` folder where the MNIST cross-silo example writes its files.
-- The PyPI workflow runs when you publish a GitHub release, including one you saved as a draft.
-- The Python module and package metadata report the development version `2.1.0.dev0`.
-- FedRolex and AnyCostFL measure the cost of their ResNets with 32×32 RGB images.
-- The SysHeteroFL server trainer builds its model without keeping a separate copy of the model factory.
-- If a [selection strategy](/extend/servers#client-selection) chooses too few clients to finish a round, the server stops and reports the strategy name and the client counts.
-- [SCAFFOLD](/methods/client-training#scaffold) restores the server's correction from the checkpoint when you use `--resume`.
-- With [`diff_privacy`](/configuration/trainer#differential-privacy), the training loss stays on the client and the `train_loss` column stays empty.
-- [LIE and Oblivion-lie](/methods/poisoning-detection#attacks) use the normal quantile from Algorithm 3 of the LIE preprint to set their strength.
-- [Min-Sum](/methods/poisoning-detection#attacks) computes one shared update within the distance limit in Equation 7 of the paper.
-- [Min-Max](/methods/poisoning-detection#attacks) keeps every simulated attacker's update within the maximum distance between the original updates.
-- [FLDetector](/methods/poisoning-detection#fldetector) predicts each client's update from its own history, saves a ten-round window and drops updates only when the gap statistic finds more than one group.
-- [AFL, Oort, Pisces and Polaris](/methods/client-selection) draw clients with `server.random_seed` and continue the random sequence on `--resume`.
-- [Oort](/methods/client-selection#oort) fills any open places in a round with clients over `server.blacklist_num`, starting with those selected least often.
-- [Pisces](/methods/client-selection#pisces) compares training losses to find outliers, regardless of how many samples each client has.
-- Pisces uses `server.history_window` for both client selection and aggregation.
-- [Polaris](/methods/client-selection#polaris) computes selection probabilities with the objective and constraints in the paper.
-- The Polaris example needs only cvxopt in addition to Plato and writes results under `runtime/results/polaris/`.
-- [MOON](/methods/client-training#moon) predicts the class from the output of the projection network.
-- MOON fits the projection network to the selected model, including `resnet_50`.
-- MOON keeps every name of a shared tensor when it saves a client's earlier models.
-- [Tempo](/methods/cross-silo#tempo) sets its range of local epochs from `trainer.epochs` and rounds up only fractional counts.
-- If a silo sends no update, Tempo gives it the initial epoch count and assigns the other silos their own counts.
-- The Tempo example uses `runtime/data/` by default.
 
 ## 2.0.1
 
