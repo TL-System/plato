@@ -7,6 +7,10 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
 
 ## After 2.0.1
 
+These changes are in the branch `main` and not in a release yet.
+
+- In the [gradient leakage](/methods/gradient-leakage#defenses) example, an unknown defense stops the run at startup. So does a defense that would leave the statistics of batch normalization unprotected.
+- The LeNet model of this example works with the data sets of Torchvision that the page lists, and `fishing.toml` attacks without a defense.
 - [AFL, Oort, Pisces and Polaris](/methods/client-selection) draw clients with `server.random_seed` and continue the random sequence on `--resume`.
 - [Oort](/methods/client-selection#oort) fills any open places in a round with clients over `server.blacklist_num`, starting with those selected least often.
 - [Pisces](/methods/client-selection#pisces) compares training losses to find outliers, regardless of how many samples each client has.
