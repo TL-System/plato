@@ -241,6 +241,7 @@ class Server(fedavg.Server):
             deltas_attacked,
             received_ids,
             received_staleness,
+            current_round=self.current_round,
         )
 
         ids = [received_ids[i] for i in malicious_ids]
