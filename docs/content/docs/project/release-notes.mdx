@@ -5,6 +5,17 @@ description: "What each version of Plato offers, and which problems are known."
 
 You find all versions under [Releases](https://github.com/TL-System/plato/releases) on GitHub.
 
+## After 2.1.0
+
+- `ImageFolder` uses the training class numbers for test and unlabeled images.
+- Torchvision accepts a positional `root` in `dataset_args` even with downloads on.
+- `corpus_lm` ignores extra columns and reports when no training blocks remain.
+- Pruning uses the weights in the payload and leaves the live model unchanged.
+- [MaskCrypt](/methods/homomorphic-encryption#maskcrypt) stops only after an upload.
+  The CIFAR-10 example runs for up to 12 pairs of rounds.
+- LeNet in the gradient leakage example reads the class count at construction.
+- `count_parameters` prints trainable parameter counts without `prettytable`.
+
 ## 2.1.0
 
 - If a [selection strategy](/extend/servers#client-selection) chooses too few clients to finish a round, the run stops with an error that names the strategy.
