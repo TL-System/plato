@@ -7,6 +7,7 @@ import pytest
 from plato.clients import registry as clients_registry
 from plato.clients import simple
 from plato.config import Config
+from tests.test_utils.fakes import BoundaryClient
 
 
 class ClientAcceptingKwargs(simple.Client):
@@ -52,3 +53,20 @@ def test_unknown_client_is_named(temp_config):
     Config.clients.type = "missing"
     with pytest.raises(ValueError, match="No such client: missing"):
         clients_registry.get()
+
+
+def test_unconfigured_base_client_gets_public_setup_instructions(temp_config):
+    client_type = f"{__name__}.BoundaryClient"
+    Config.clients.type = client_type
+    try:
+        with pytest.raises(RuntimeError, match="BoundaryClient.*configure_strategies"):
+            clients_registry.get()
+    finally:
+        clients_registry.registered_clients.pop(client_type, None)
+
+
+def test_base_client_builds_its_runtime_once(temp_config):
+    client = BoundaryClient()
+    client.configure_strategies()
+    with pytest.raises(RuntimeError, match="already configured"):
+        client.configure_strategies()

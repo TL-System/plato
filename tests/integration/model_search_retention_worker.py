@@ -377,6 +377,7 @@ def socket_round(module: Any) -> None:
 
     import psutil
 
+    from plato.clients import simple
     from plato.servers import base
 
     family = os.environ["PLATO_RETENTION_FAMILY"]
@@ -387,11 +388,12 @@ def socket_round(module: Any) -> None:
         trainer=module.ServerTrainer,
         datasource=TinyDatasource,
     )
-    client = module.create_client(
+    client = simple.Client(
         model=model,
         datasource=TinyDatasource,
         callbacks=[ClientObserver],
         trainer_callbacks=[LossObserver],
+        lifecycle_strategy=module.ClientLifecycle(),
     )
     if os.environ["PLATO_RETENTION_CASE"] == "checkpoint":
         server.run(client=client)

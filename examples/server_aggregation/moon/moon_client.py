@@ -75,21 +75,12 @@ def create_client(
     trainer = trainer or MoonTrainer
     history_size = _resolve_history_size(history_size)
 
-    client = simple.Client(
+    return simple.Client(
         model=model,
         datasource=datasource,
         algorithm=algorithm,
         trainer=trainer,
         callbacks=callbacks,
         trainer_callbacks=trainer_callbacks,
-    )
-
-    client._configure_composable(
-        lifecycle_strategy=client.lifecycle_strategy,
-        payload_strategy=client.payload_strategy,
         training_strategy=MoonTrainingStrategy(buffer_size=history_size),
-        reporting_strategy=client.reporting_strategy,
-        communication_strategy=client.communication_strategy,
     )
-
-    return client

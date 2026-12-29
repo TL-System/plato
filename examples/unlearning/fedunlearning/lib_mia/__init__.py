@@ -13,12 +13,12 @@ https://arxiv.org/pdf/1610.05820.pdf
 """
 
 from .mia import launch_attack, train_attack_model
-from .mia_client import create_client
+from .mia_client import FedUnlearningReportingStrategy
 from .mia_server import Server
 
 __all__ = [
     "launch_attack",
     "train_attack_model",
-    "create_client",
+    "FedUnlearningReportingStrategy",
     "Server",
 ]

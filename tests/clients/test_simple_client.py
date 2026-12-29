@@ -9,12 +9,16 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 import socketio
 import torch
+from aiohttp import test_utils, web
 from torch.utils.data import Dataset
 
+from plato import client as client_launcher
 from plato.algorithms import fedavg
-from plato.clients import simple
+from plato.clients import simple, strategies
 from plato.clients.composable import ComposableClientEvents
 from plato.config import Config
+from plato.servers import fedavg as fedavg_server
+from plato.servers.base import ServerEvents
 from plato.trainers.composable import ComposableTrainer
 
 
@@ -54,14 +58,103 @@ class ToyDatasource:
         return self._test
 
 
-def _build_client():
+def _build_client(**kwargs):
     """Instantiate a client wired with custom model, datasource, and trainer."""
     return simple.Client(
         model=torch.nn.Linear(4, 2),
         datasource=ToyDatasource,
         trainer=ComposableTrainer,
         algorithm=lambda trainer: fedavg.Algorithm(trainer),
+        **kwargs,
     )
+
+
+STRATEGIES = {
+    "lifecycle_strategy": (
+        strategies.DefaultLifecycleStrategy,
+        "process_server_response",
+    ),
+    "payload_strategy": (strategies.DefaultPayloadStrategy, "handle_server_payload"),
+    "training_strategy": (strategies.DefaultTrainingStrategy, "train"),
+    "reporting_strategy": (strategies.DefaultReportingStrategy, "build_report"),
+    "communication_strategy": (
+        strategies.DefaultCommunicationStrategy,
+        "send_report_and_payload",
+    ),
+}
+
+
+async def _socket_round(client):
+    """Run both ends in one loop, letting the test server own shutdown."""
+    server = fedavg_server.Server(model=lambda: torch.nn.Linear(4, 2))
+    server.configure()
+    initial = server.require_algorithm().extract_weights()
+    stopped = asyncio.get_running_loop().create_future()
+
+    def stop(error=None):
+        server._closing = True
+        stopped.set_result(error)
+
+    server._stop = stop
+    app = web.Application()
+    server.sio = socketio.AsyncServer()
+    server.sio.register_namespace(ServerEvents("/", server))
+    server.sio.attach(app)
+    client_launcher._prepare_client(client)
+    async with asyncio.timeout(20), test_utils.TestServer(app) as site:
+        Config().server.port = site.port
+        async with asyncio.TaskGroup() as tasks:
+            tasks.create_task(client.start_client())
+            try:
+                if error := await stopped:
+                    raise error
+            finally:
+                await server._shutdown(app)
+
+    assert server.current_round == 1
+    assert server.total_samples == 4
+    assert server.updates[0].report.train_loss == client.latest_report.train_loss
+    trained = server.require_algorithm().extract_weights()
+    assert not torch.equal(trained["weight"], initial["weight"])
+    torch.testing.assert_close(trained, client.algorithm.extract_weights())
+
+
+@pytest.mark.parametrize("override", [None, *STRATEGIES])
+def test_client_strategy_in_socket_round(temp_config, override):
+    Config().server.update(disable_clients=True, do_test=False)
+    Config().clients.update(total_clients=1, per_round=1, shutdown_delay=0)
+    torch.manual_seed(17)
+    supplied = {}
+    if override:
+        default, method = STRATEGIES[override]
+        supplied[override] = Mock(wraps=default())
+    client = _build_client(**supplied)
+
+    for name, (default, _) in STRATEGIES.items():
+        strategy = getattr(client, name)
+        if name == override:
+            assert strategy is supplied[name]
+        else:
+            assert type(strategy) is default
+
+    asyncio.run(_socket_round(client))
+    if override:
+        getattr(supplied[override], method).assert_called_once()
+
+
+def test_none_builds_fresh_defaults_in_setup_order(temp_config, monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        strategies.ClientStrategy, "setup", lambda self, context: calls.append(self)
+    )
+    first = _build_client(**dict.fromkeys(STRATEGIES))
+    second = _build_client()
+    assert calls == [
+        getattr(client, name) for client in (first, second) for name in STRATEGIES
+    ]
+    for name, (default, _) in STRATEGIES.items():
+        assert type(getattr(first, name)) is default
+        assert getattr(first, name) is not getattr(second, name)
 
 
 def test_simple_client_trains_with_default_strategies(temp_config):

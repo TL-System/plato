@@ -8,11 +8,12 @@ in InfoCom 2023.
 """
 
 from anycostfl_algorithm import Algorithm
-from anycostfl_client import create_client
+from anycostfl_client import AnyCostFLLifecycleStrategy as ClientLifecycle
 from anycostfl_server import Server
 from anycostfl_trainer import ServerTrainer
 from resnet import resnet18
 
+from plato.clients import simple
 from plato.config import Config
 
 
@@ -26,7 +27,7 @@ def main() -> None:
             f"No such AnyCostFL model: {model_name}. Supported: resnet18."
         )
     server = Server(model=model, algorithm=Algorithm, trainer=ServerTrainer)
-    client = create_client(model=model)
+    client = simple.Client(model=model, lifecycle_strategy=ClientLifecycle())
     server.run(client)
 
 

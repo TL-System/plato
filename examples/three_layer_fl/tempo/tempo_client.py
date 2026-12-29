@@ -2,7 +2,6 @@
 A federated learning client of Tempo.
 """
 
-from plato.clients import simple
 from plato.clients.strategies import DefaultLifecycleStrategy
 from plato.config import Config
 
@@ -17,33 +16,3 @@ class TempoLifecycleStrategy(DefaultLifecycleStrategy):
             return
 
         Config().trainer = Config().trainer._replace(epochs=local_epoch_num)
-
-
-def create_client(
-    *,
-    model=None,
-    datasource=None,
-    algorithm=None,
-    trainer=None,
-    callbacks=None,
-    trainer_callbacks=None,
-):
-    """Build a Tempo client using the adaptive lifecycle strategy."""
-    client = simple.Client(
-        model=model,
-        datasource=datasource,
-        algorithm=algorithm,
-        trainer=trainer,
-        callbacks=callbacks,
-        trainer_callbacks=trainer_callbacks,
-    )
-
-    client._configure_composable(
-        lifecycle_strategy=TempoLifecycleStrategy(),
-        payload_strategy=client.payload_strategy,
-        training_strategy=client.training_strategy,
-        reporting_strategy=client.reporting_strategy,
-        communication_strategy=client.communication_strategy,
-    )
-
-    return client

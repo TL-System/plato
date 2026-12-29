@@ -8,15 +8,17 @@ Guided Participant Selection," in USENIX Symposium on Operating Systems Design a
 (OSDI 2021), July 2021.
 """
 
-import oort_client
 import oort_server
 import oort_trainer
+from oort_client import OortReportingStrategy
+
+from plato.clients import simple
 
 
 def main():
     """A Plato federated learning training session using Oort strategy."""
     trainer = oort_trainer.Trainer
-    client = oort_client.create_client(trainer=trainer)
+    client = simple.Client(trainer=trainer, reporting_strategy=OortReportingStrategy())
     server = oort_server.Server(trainer=trainer)
     server.run(client)
 
