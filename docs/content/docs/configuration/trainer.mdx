@@ -181,7 +181,7 @@ Two notes on the losses of Lightly:
 
 The number of mini-batches for one update of the weights. It saves memory with large models. Only the trainer `HuggingFace` and the example for FedDyn use it.
 
-`HuggingFace` averages over all target tokens of these mini-batches. The update is therefore the same as with one large batch of the same rows, apart from rounding and random layers such as dropout. If none of them has a target token, the weights do not change and the logged loss is `nan`.
+`HuggingFace` averages over all target tokens of these mini-batches. The update is therefore the same as with one large batch of the same rows, apart from rounding and random layers such as dropout. If none of them has a target token, there is no update.
 
 </Setting>
 

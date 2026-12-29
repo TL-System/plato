@@ -84,7 +84,6 @@ def test_accumulation_matches_mean_loss_windows(batches, tail_at_last_batch):
         assert finalized is None
     torch.testing.assert_close(model.weight, oracle.weight)
     assert events == [event for _ in range(actual_updates) for event in ("pre", "post")]
-    assert context.state["hf_optimizer_step_index"] == actual_updates
     assert scheduler.last_epoch == oracle_scheduler.last_epoch == actual_updates
     assert context.state["grad_accum_counter"] == 0
     assert strategy.finalize(model, optimizer, context) is None
@@ -136,9 +135,11 @@ def _updates(model, collate, batches, steps, finalize=False):
         examples, labels = collate(rows)
         strategy.training_step(model, optimizer, examples, labels, None, context)
         if context.state["optimizer_step_completed"]:
-            losses.append(context.state["hf_loss_for_step"])
-    if finalize and strategy.finalize(model, optimizer, context) is not None:
-        losses.append(context.state["hf_loss_for_step"])
+            losses.append(context.state["step_loss"].item())
+    if finalize:
+        loss = strategy.finalize(model, optimizer, context)
+        if loss is not None:
+            losses.append(loss.item())
     return list(zip(updates, losses, strict=True))
 
 
@@ -168,15 +169,13 @@ def test_accumulated_step_matches_one_large_batch(tmp_path, rows, finalize):
 
 
 @pytest.mark.parametrize("finalize", [False, True])
-def test_window_without_target_tokens_has_no_loss(tmp_path, finalize):
+def test_window_without_target_tokens_takes_no_step(tmp_path, finalize):
     model, collate = _tiny_causal_lm(tmp_path)
     batches = [[_row(9)], [_row(5)], [_row(9, 9)]]
 
-    learned, empty = _updates(model, collate, batches, 2, finalize)
+    ((gradients, loss),) = _updates(model, collate, batches, 2, finalize)
 
-    assert learned[0] and learned[1] > 0
-    # Zero would look like a perfect loss.
-    assert empty[0] == [] and math.isnan(empty[1])
+    assert gradients and loss > 0
 
 
 def test_single_step_keeps_the_models_own_gradient_and_loss(tmp_path):
@@ -292,4 +291,161 @@ def test_real_hf_trainer_tail_callbacks_scheduler_and_control_flags(
         assert trainer.lr_scheduler.last_epoch == 1
         assert trainer.optimizer.param_groups[0]["lr"] == pytest.approx(0.027)
         assert trainer.current_epoch == 1
-        assert not any(trainer._consume_control_flags().values())
+        assert not any(trainer._hf_pending_actions.values())
+
+
+def _hf_run(tmp_path, dataset, *callbacks, **trainer_config):
+    """Train a tiny model with a Hugging Face trainer and return the trainer."""
+    from plato.trainers.huggingface import Trainer
+    from tests.integration.utils import configure_environment
+    from tests.test_utils.qwen3 import create_tiny_qwen3, reference_config
+
+    config = reference_config(create_tiny_qwen3(tmp_path / "model"))
+    config["trainer"].pop("max_concurrency", None)
+    config["trainer"].update(optimizer="SGD", **trainer_config)
+    config["parameters"]["optimizer"] = {"lr": 0.03}
+    with configure_environment(config):
+        trainer = Trainer(model=RegressionModel(), callbacks=list(callbacks))
+        trainer.train(dataset, None)
+    return trainer
+
+
+FIVE_ROWS = [
+    {"input_ids": [1, i + 2], "attention_mask": [1, 1], "labels": [0, i + 1]}
+    for i in range(5)
+]
+
+
+@pytest.mark.parametrize("window, steps", [(1, 5), (2, 3)])
+def test_requests_at_the_end_of_an_epoch_are_answered_there(tmp_path, window, steps):
+    from transformers import TrainerCallback
+
+    logged = []
+
+    class AskAtEpochEnd(TrainerCallback):
+        def on_epoch_end(self, args, state, control, **kwargs):
+            control.should_log = control.should_training_stop = True
+            return control
+
+        def on_log(self, args, state, control, **kwargs):
+            logged.append(state.global_step)
+
+    trainer = _hf_run(
+        tmp_path,
+        FIVE_ROWS,
+        AskAtEpochEnd(),
+        gradient_accumulation_steps=window,
+        epochs=2,
+    )
+    assert trainer.context.state["local_optimizer_steps"] == steps
+    assert trainer.current_epoch == 1 and logged == [steps]
+
+
+def test_the_last_epoch_answers_its_requests(tmp_path):
+    from transformers import TrainerCallback
+
+    logged = []
+
+    class LogEveryEpoch(TrainerCallback):
+        def on_epoch_end(self, args, state, control, **kwargs):
+            control.should_log = True
+            return control
+
+        def on_log(self, args, state, control, **kwargs):
+            logged.append(state.global_step)
+
+    _hf_run(
+        tmp_path,
+        FIVE_ROWS,
+        LogEveryEpoch(),
+        gradient_accumulation_steps=2,
+        epochs=2,
+    )
+    assert logged == [3, 6]
+
+
+@pytest.mark.parametrize("ask_at", ["on_epoch_begin", "on_step_begin"])
+def test_a_stop_never_leaves_a_window_open(tmp_path, ask_at):
+    from transformers import TrainerCallback
+
+    def stop(self, args, state, control, **kwargs):
+        control.should_training_stop = True
+        return control
+
+    trainer = _hf_run(
+        tmp_path,
+        FIVE_ROWS,
+        type("Stop", (TrainerCallback,), {ask_at: stop})(),
+        gradient_accumulation_steps=2,
+        epochs=2,
+    )
+    assert trainer.context.state["local_optimizer_steps"] == 1
+    assert trainer.context.state["grad_accum_counter"] == 0
+
+
+@pytest.mark.parametrize("window", [1, 2])
+def test_window_without_targets_changes_nothing(tmp_path, window):
+    model, collate = _tiny_causal_lm(tmp_path)
+    context = TrainingContext()
+    context.device = torch.device("cpu")
+    strategy = HuggingFaceTrainingStepStrategy(window)
+    strategy.setup(context)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=0.001, weight_decay=0.0)
+
+    def train(rows):
+        for index in range(window):
+            context.state["is_last_batch"] = index == window - 1
+            examples, labels = collate(rows)
+            strategy.training_step(model, optimizer, examples, labels, None, context)
+
+    train([_row(9)])
+    assert context.state["optimizer_step_completed"] is True
+    before = [parameter.detach().clone() for parameter in model.parameters()]
+    train([_row(9, 9)])
+    assert context.state["optimizer_step_completed"] is False
+    assert {int(state["step"]) for state in optimizer.state.values()} == {1}
+    for parameter, old in zip(model.parameters(), before, strict=True):
+        assert torch.equal(parameter, old)
+
+
+@pytest.mark.parametrize("window", [1, 2])
+def test_rows_without_targets_do_not_hide_the_epoch_loss(tmp_path, window):
+    empty = {**FIVE_ROWS[0], "labels": [-100, -100]}
+    trainer = _hf_run(
+        tmp_path,
+        FIVE_ROWS[:2] + [empty] * window,
+        gradient_accumulation_steps=window,
+        epochs=1,
+    )
+    assert trainer.context.state["local_optimizer_steps"] == 2 // window
+    assert math.isfinite(trainer.run_history.get_latest_metric("train_loss"))
+
+
+@pytest.mark.parametrize("through_train", [True, False])
+def test_local_steps_need_no_epochs(tmp_path, through_train):
+    from transformers import TrainerCallback
+
+    from plato.trainers.huggingface import Trainer
+    from tests.integration.utils import configure_environment
+    from tests.test_utils.qwen3 import create_tiny_qwen3, reference_config
+
+    seen = []
+
+    class Watch(TrainerCallback):
+        def on_step_end(self, args, state, control, **kwargs):
+            seen.append((state.max_steps, state.num_train_epochs))
+
+    config = reference_config(create_tiny_qwen3(tmp_path / "model"))
+    config["trainer"].update(
+        optimizer="SGD", local_steps_per_round=4, gradient_accumulation_steps=2
+    )
+    config["trainer"].pop("max_concurrency", None)
+    del config["trainer"]["epochs"]
+    with configure_environment(config):
+        trainer = Trainer(model=RegressionModel(), callbacks=[Watch()])
+        if through_train:
+            trainer.train(FIVE_ROWS, None)
+        else:
+            trainer.train_model(config["trainer"], FIVE_ROWS, None)
+    # Three updates fit into an epoch, so four of them end inside the second.
+    assert seen == [(4, 2)] * 4

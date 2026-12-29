@@ -146,10 +146,11 @@ The trainer calls the strategies in this order:
 
 1. `on_train_start` of the training step, the model update and the loss.
 2. `create_train_loader`, `create_optimizer` and `create_scheduler`.
-3. For each batch: `before_step`, then `training_step`, which calls `compute_loss`, then `on_optimizer_step` and
-   `after_step`.
-4. After each epoch: `step` of the learning rate.
-5. After the last epoch: `on_train_end` of the model update, then of the training step.
+3. For each batch: `before_step`, then `training_step`, which calls `compute_loss`.
+4. After each optimizer step: `on_optimizer_step` and `after_step`, then the callbacks for the end of a step.
+5. After each epoch: `step` of the learning rate, then the callbacks for the end of an epoch. With
+   [`trainer.local_steps_per_round`](/configuration/trainer#local_steps_per_round), `step` comes at the end of 4 instead.
+6. After the last epoch: `on_train_end` of the model update, then of the training step.
 
 The model moves to the training device after `create_scheduler`. A copy that you make in `on_train_start` is therefore on
 the device that the model had before. Use `.to(...)` when you compare the two, as `ProximalLoss` does.
@@ -183,11 +184,13 @@ All strategies of a trainer share one `context`:
 | `current_global_round` | the global round on a cross-silo client, otherwise 0 |
 | `current_epoch` | the epoch, from 1 during training. It stays 0 in the client's process when training has its own process |
 | `config` | the section `[trainer]` as a dictionary |
+| `run_history` | the [run history](#the-run-history), for measures of your own |
 | `state` | a dictionary for your own values |
 
 Plato puts these values into `context.state` during a training: `train_loader`, `optimizer`,
-`num_samples`, `current_batch` (from 0), `is_last_batch`, `last_loss`, and `local_optimizer_steps`, the number of
-optimizer steps so far.
+`num_samples`, `current_batch` (from 0), `is_last_batch`, `last_loss`, the loss of the last optimizer step,
+`local_optimizer_steps`, the number of optimizer steps so far, and at the end of an epoch `epoch_loss`, its mean loss.
+[Private training](/configuration/trainer#differential-privacy) has no `epoch_loss`.
 
 ## Reference: strategies
 
@@ -273,7 +276,8 @@ Returns a PyTorch scheduler, or `None` for a constant rate. Called at the start 
 <Method name="step(scheduler, context)">
 
 Called after each epoch, or with [`trainer.local_steps_per_round`](/configuration/trainer#local_steps_per_round) after
-each optimizer step. The default calls `scheduler.step()`.
+each optimizer step. The default calls `scheduler.step()`. A schedule that follows the loss gets
+`context.state["epoch_loss"]` after an epoch and `context.state["last_loss"]` after an optimizer step.
 
 </Method>
 
@@ -310,11 +314,14 @@ class NoisyStep(TrainingStepStrategy):
 
 Trains on one batch and returns its loss as a tensor. Required.
 
-- `examples`, `labels`: the batch, on the training device.
+- `examples`, `labels`: the batch, on the training device. `labels` is `None` if the
+  [loader](#data-loader) gives no labels.
 - `loss_criterion(outputs, labels)`: calls the loss strategy.
 
 If a call does not step the optimizer, for example while it collects gradients, set
 `context.state["optimizer_step_completed"] = False`. Plato then does not count a step.
+If a step covers several batches, put its loss in `context.state["step_loss"]`. Callbacks and
+schedules see it instead of the loss of the last batch. Return `None` for a batch without a loss.
 
 </Method>
 
@@ -456,7 +463,8 @@ class SmallBatches(DefaultDataLoaderStrategy):
 
 <Method name="create_train_loader(trainset, sampler, batch_size, context)">
 
-Returns a loader that gives pairs of examples and labels. Called at the start of each training. `sampler` is a
+Returns a loader that gives pairs of examples and labels, or only examples. Examples can be a tensor or a dictionary
+with tensors, and their first dimension is the number of rows. Called at the start of each training. `sampler` is a
 [Plato sampler](/extend/data-and-models#samplers): `sampler.get()` returns the sampler for PyTorch. Always use it, because it
 selects the client's own samples. Required.
 
@@ -574,8 +582,9 @@ The trainer has the attributes `model`, `client_id`, `current_round`, `current_e
 ### The run history
 
 `trainer.run_history` collects numbers during one training and is empty at the start of the
-next. Plato adds `train_loss` after each epoch. It also comes back from a training with its own process, so your
-client can read it afterwards and add a value to its report.
+next. Plato adds `train_loss` after each epoch. A strategy can add its own measures, for example with
+`context.run_history.update_metric("margin", margin)`. The history also comes back from a training with its own
+process. It stays on the client: the server gets a value only if your client adds it to its report.
 
 | Method | What it does |
 | --- | --- |
