@@ -463,30 +463,27 @@ class Config:
             )
 
         distribution = getattr(Config.clients, "simulation_distribution", None)
-        sleep_times: np.ndarray
-
-        if distribution is None:
-            # By default, use Pareto distribution with a parameter of 1.0
-            sleep_times = rng.pareto(1.0, size=total_clients)
+        name = getattr(distribution, "distribution", "pareto")
+        dist_name = str(name).lower()
+        if dist_name == "normal":
+            mean = getattr(distribution, "mean", 0.0)
+            sd = getattr(distribution, "sd", 1.0)
+            sleep_times = rng.normal(mean, sd, size=total_clients)
+        elif dist_name == "pareto":
+            alpha = getattr(distribution, "alpha", 1.0)
+            sleep_times = rng.pareto(alpha, size=total_clients)
+        elif dist_name == "zipf":
+            exponent = getattr(distribution, "s", 2.0)
+            sleep_times = rng.zipf(exponent, size=total_clients)
+        elif dist_name == "uniform":
+            low = getattr(distribution, "low", 0.0)
+            high = getattr(distribution, "high", max_sleep_time)
+            sleep_times = rng.uniform(low, high, size=total_clients)
         else:
-            dist_name = getattr(distribution, "distribution", "")
-            dist_name = dist_name.lower() if isinstance(dist_name, str) else ""
-            if dist_name == "normal":
-                mean = getattr(distribution, "mean", 0.0)
-                sd = getattr(distribution, "sd", 1.0)
-                sleep_times = rng.normal(mean, sd, size=total_clients)
-            elif dist_name == "pareto":
-                alpha = getattr(distribution, "alpha", 1.0)
-                sleep_times = rng.pareto(alpha, size=total_clients)
-            elif dist_name == "zipf":
-                exponent = getattr(distribution, "s", 2.0)
-                sleep_times = rng.zipf(exponent, size=total_clients)
-            elif dist_name == "uniform":
-                low = getattr(distribution, "low", 0.0)
-                high = getattr(distribution, "high", max_sleep_time)
-                sleep_times = rng.uniform(low, high, size=total_clients)
-            else:
-                sleep_times = rng.pareto(1.0, size=total_clients)
+            raise ValueError(
+                f"Unknown clients.simulation_distribution.distribution {name!r}. "
+                "Choose pareto, normal, zipf or uniform."
+            )
 
         Config.client_sleep_times = np.minimum(
             sleep_times, np.repeat(max_sleep_time, total_clients)

@@ -107,6 +107,16 @@ class Server(fedavg.Server):
         Booting the federated learning server by setting up the data, model, and
         creating the clients.
         """
+        config = Config()
+        if (
+            getattr(config.algorithm, "cross_silo", False)
+            and config.clients.per_round < config.algorithm.total_silos
+        ):
+            raise ValueError(
+                f"clients.per_round ({config.clients.per_round}) must be at least "
+                f"algorithm.total_silos ({config.algorithm.total_silos})."
+            )
+
         super().configure()
 
         if Config().is_edge_server():

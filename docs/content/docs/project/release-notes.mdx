@@ -16,6 +16,12 @@ These changes are in the branch `main` and not in a release yet.
 - [SysHeteroFL](/methods/model-search#sysheterofl) distillation updates the global weights before testing and keeps the batch normalization statistics from training.
 - SysHeteroFL uses the largest model it found that fits the budget and reports the cost of the smallest model if none fits.
 - The model search trainers build the server model with `parameters.model` and accept user callbacks directly.
+- [Cross-silo training](/methods/cross-silo) stops at startup if there are fewer clients per round than edge servers.
+- An unknown [distribution of client delays](/configuration/clients#simulation_distribution) stops the run and the error lists the valid names.
+- The [FedAsync strategy](/extend/servers) warns at startup if the algorithm will average updates like FedAvg.
+- [FedNova](/methods/server-aggregation#fednova) requires `algorithm.max_local_epochs` of at least 2 with `uniform_random`.
+- When a worker trains the model, the [trainer](/extend/trainers) keeps the round number in `context.current_round` in the client process too.
+- To clean up a server strategy, use the server's [`server_will_close`](/extend/servers#server_will_close) hook.
 - If a [selection strategy](/extend/servers#client-selection) chooses too few clients to finish a round, the server stops and reports the strategy name and the client counts.
 - [SCAFFOLD](/methods/client-training#scaffold) restores the server's correction from the checkpoint when you use `--resume`.
 - With [`diff_privacy`](/configuration/trainer#differential-privacy), the training loss stays on the client and the `train_loss` column stays empty.

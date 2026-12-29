@@ -342,6 +342,18 @@ def test_config_reload_discards_optional_sections_in_both_orders(tmp_path, monke
         assert Config.args.port is None
 
 
+def test_speed_simulation_rejects_unknown_distribution(temp_config):
+    Config.clients.simulation_distribution = ConfigNode(distribution="paroto")
+    with pytest.raises(ValueError, match="paroto.*pareto.*normal.*zipf.*uniform"):
+        Config.simulate_client_speed()
+
+
+def test_speed_simulation_defaults_to_pareto(temp_config):
+    delays = Config.simulate_client_speed()
+    Config.clients.simulation_distribution = ConfigNode(distribution="Pareto")
+    assert (Config.simulate_client_speed() == delays).all()
+
+
 def test_speed_simulation_preserves_rng_and_seeded_values(temp_config):
     import numpy as np
 

@@ -129,10 +129,9 @@ is the same in every round and every run. With `constant`, every client trains f
 
 </Setting>
 
-<Setting name="algorithm.max_local_epochs" type="integer" default="1">
+<Setting name="algorithm.max_local_epochs" type="integer" default="none, required with `uniform_random`">
 
-The largest number of epochs with `uniform_random`; the smallest is 2. You must set it to 2 or more with this
-pattern, because the default stops the client with an error.
+The largest number of epochs a client can draw with `uniform_random`. Set it to at least 2, the smallest possible draw.
 
 </Setting>
 

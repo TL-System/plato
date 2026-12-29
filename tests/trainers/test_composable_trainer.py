@@ -394,6 +394,7 @@ class TestComposableTrainerModelOperations:
         with configure_environment(config, runtime_root=tmp_path):
             trainer = ComposableTrainer(model=nn.Linear(4, 2))
             trainer.set_client_id(3)
+            trainer.current_round = 4
             trainer.device = "cpu"
             trainer.context.device = torch.device("cpu")
             before = {
@@ -401,6 +402,7 @@ class TestComposableTrainerModelOperations:
             }
             data = TensorDataset(torch.randn(10, 4), torch.randint(0, 2, (10,)))
             trainer.train(data, list(range(10)))
+            assert trainer.context.current_round == 4
             after = trainer.require_model().state_dict()
             assert all(not torch.equal(before[key], after[key]) for key in before)
             root = Path(Config.params["model_path"])

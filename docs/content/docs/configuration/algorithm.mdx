@@ -69,6 +69,8 @@ Whether the server starts edge servers. The central server also needs [`server.t
 
 The number of edge servers. It is required with `cross_silo = true` and by the sampler [`orthogonal`](/configuration/data#sampler). `clients.total_clients` and `clients.per_round` are divided among the edge servers as equally as possible, in the order of the client numbers.
 
+In cross-silo training, set [`clients.per_round`](/configuration/clients#per_round) to at least `total_silos` so every edge server has a client in each round.
+
 </Setting>
 
 <Setting name="local_rounds" type="integer" default="none">

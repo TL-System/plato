@@ -942,6 +942,7 @@ class ComposableTrainer(base.Trainer):
 
         if "max_concurrency" in config:
             tic = time.perf_counter()
+            self.context.current_round = self.current_round
             self.model_update_strategy.on_train_cleanup(self.context, successful=False)
             config["worker_state_token"] = uuid.uuid4().hex
             state_path = self._training_state_path(config["run_id"])
