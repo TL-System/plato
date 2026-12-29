@@ -134,6 +134,101 @@ def test_seven_attackers_of_a_hundred_need_no_other_setting(attack, tmp_path, na
 
 
 @pytest.fixture
+def lie(attack, tmp_path):
+    """Give both variants the same scale and no momentum."""
+    importance = tmp_path / "map.pt"
+    torch.save(torch.arange(4), importance)
+
+    def run(name, clients, count):
+        return attack(
+            name,
+            list(range(1, count + 1)),
+            clients=clients,
+            map_path=str(importance),
+            sparsity=0.5,
+            shrink_level=1.0,
+            inflation_level=1.0,
+            low_momentum=0.0,
+        )
+
+    return run
+
+
+@pytest.mark.parametrize("name", ["LIE", "Oblivion-lie"])
+@pytest.mark.parametrize(
+    ("clients", "count", "strength"),
+    [(50, 24, 1.750686), (100, 20, 0.495850), (5, 2, 0.841621)],
+)
+def test_lie_strength_in_standard_deviations(lie, name, clients, count, strength):
+    original, sent = lie(name, clients, count)
+    sample = torch.stack(original[:count])
+    shift = strength * sample.std(0)
+    if name == "LIE":
+        expected = sample - shift
+    else:
+        expected = (sample.mean(0) + shift).expand_as(sample)
+    torch.testing.assert_close(torch.stack(sent[:count]), expected)
+
+
+@pytest.mark.parametrize("name", ["LIE", "Oblivion-lie"])
+def test_lie_skips_a_majority_with_no_finite_quantile(lie, name, caplog):
+    original, sent = lie(name, 4, 3)
+    assert "LIE" in caplog.text
+    torch.testing.assert_close(sent, original)
+
+
+@pytest.mark.parametrize("name", ["Min-Max", "Min-Sum"])
+def test_each_sent_update_is_the_farthest_feasible_one(attack, name):
+    # The mean is (3, 0). Both original updates are one unit from it, so
+    # the two pairwise distance sums agree regardless of the bound used.
+    baseline = torch.tensor([50.0, -80.0])
+    deltas = torch.tensor([[3.0, 1.0], [3.0, -1.0], [0.0, 0.0], [1.0, 2.0]])
+    _, sent = attack(name, [1, 2], updates=baseline + deltas, baseline=baseline)
+    for weights in sent[:2]:
+        update = weights - baseline
+        distances = (update - deltas[:2]).square().sum(1)
+        if name == "Min-Max":
+            assert distances.max() <= 4.0001
+            step = 3**0.5
+        else:
+            assert distances.sum() <= 4.0001
+            step = 1.0
+        torch.testing.assert_close(
+            update, torch.tensor([3 - step, 0.0]), atol=2e-5, rtol=0
+        )
+
+
+@pytest.mark.parametrize("name", ["Min-Max", "Min-Sum"])
+def test_zero_mean_has_no_direction_to_move_in(attack, name):
+    updates = [torch.tensor([x]) for x in (-1.0, 1.0, 2.0, 3.0)]
+    _, sent = attack(name, [1, 2], updates=updates)
+    assert all(weight.item() == 0.0 for weight in sent[:2])
+
+
+@pytest.mark.parametrize("name", ["Min-Max", "Min-Sum"])
+@pytest.mark.parametrize("batches", [104, 105])
+def test_distance_limit_survives_integer_batch_counters(server_attack, name, batches):
+    baseline = {"weight": torch.zeros(2), "batches": torch.tensor(100)}
+    received = [
+        {"weight": torch.tensor([0.1, y]), "batches": torch.tensor(104)}
+        for y in (0.05, -0.05, 0.0, 0.01)
+    ]
+    received[1]["batches"] = torch.tensor(batches)
+    sent = server_attack(name, [1, 2], baseline, received)
+    bound = 0.1**2 + (batches - 104) ** 2
+    torch.testing.assert_close(sent[0], sent[1])
+    for model in sent[:2]:
+        assert model["weight"][0] < 0.1
+        squared = [
+            torch.dist(model["weight"], w["weight"]) ** 2
+            + (model["batches"] - w["batches"]) ** 2
+            for w in received[:2]
+        ]
+        score = max(squared) if name == "Min-Max" else sum(squared)
+        assert score <= bound + 1e-6
+
+
+@pytest.fixture
 def oblivion(attack, tmp_path):
     """Return the mean update of three attackers, and what they send instead."""
     importance = tmp_path / "map.pt"
@@ -143,7 +238,7 @@ def oblivion(attack, tmp_path):
         received, attacked = attack(
             name,
             [1, 2, 3],
-            updates=[5 + torch.rand(4) for _ in range(4)],
+            updates=[5 + torch.rand(4) for _ in range(6)],
             baseline=torch.full((4,), 5.0),
             map_path=str(importance),
             sparsity=0.5,
