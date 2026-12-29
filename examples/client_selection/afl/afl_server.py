@@ -13,6 +13,8 @@ https://arxiv.org/pdf/1909.12641.pdf
 
 from __future__ import annotations
 
+import json
+
 from afl_selection_strategy import AFLSelectionStrategy
 
 from plato.config import Config
@@ -41,3 +43,15 @@ class Server(fedavg.Server):
             callbacks=callbacks,
             client_selection_strategy=selection_strategy,
         )
+
+    def save_extra(self, round_number: int) -> None:
+        """Save the valuations of the clients."""
+        path = self.extra_path(round_number, "afl.json")
+        path.write_text(json.dumps(self.client_selection_strategy.local_values))
+
+    def load_extra(self, round_number: int) -> None:
+        """Go on with these valuations. JSON keeps client IDs as text."""
+        values = json.loads(self.extra_path(round_number, "afl.json").read_text())
+        self.client_selection_strategy.local_values = {
+            int(client_id): value for client_id, value in values.items()
+        }

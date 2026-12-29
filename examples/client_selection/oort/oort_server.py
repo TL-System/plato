@@ -8,10 +8,29 @@ Guided Participant Selection," in USENIX Symposium on Operating Systems Design a
 (OSDI 2021), July 2021.
 """
 
+import json
+
 from oort_selection_strategy import OortSelectionStrategy
 
 from plato.config import Config
 from plato.servers import fedavg
+
+# The attributes of the selection strategy that change during a run.
+SELECTION_STATE = (
+    "client_utilities",
+    "client_durations",
+    "client_last_rounds",
+    "client_selected_times",
+    "explored_clients",
+    "unexplored_clients",
+    "util_history",
+    "desired_duration",
+)
+
+
+def _restore_client_ids(values: dict) -> dict:
+    """Turn the keys that are client IDs or rounds back into numbers."""
+    return {int(key) if key.isdigit() else key: values[key] for key in values}
 
 
 class Server(fedavg.Server):
@@ -39,3 +58,18 @@ class Server(fedavg.Server):
             callbacks=callbacks,
             client_selection_strategy=strategy,
         )
+
+    def save_extra(self, round_number: int) -> None:
+        """Save what the selection has learned about the clients."""
+        strategy = self.client_selection_strategy
+        state = {name: getattr(strategy, name) for name in SELECTION_STATE}
+        path = self.extra_path(round_number, "oort.json")
+        path.write_text(json.dumps(state))
+
+    def load_extra(self, round_number: int) -> None:
+        """Go on with that knowledge."""
+        strategy = self.client_selection_strategy
+        path = self.extra_path(round_number, "oort.json")
+        state = json.loads(path.read_text(), object_hook=_restore_client_ids)
+        for name in SELECTION_STATE:
+            setattr(strategy, name, state[name])
