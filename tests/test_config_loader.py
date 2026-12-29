@@ -354,6 +354,22 @@ def test_speed_simulation_defaults_to_pareto(temp_config):
     assert (Config.simulate_client_speed() == delays).all()
 
 
+def test_normal_delays_stay_between_zero_and_the_sleep_limit(temp_config):
+    Config.clients.update(total_clients=4, random_seed=1, max_sleep_time=1)
+    Config.clients.simulation_distribution = ConfigNode(distribution="normal")
+    assert Config.simulate_client_speed().tolist() == [1.0, 0.0, 0.0, 0.0]
+
+
+def test_negative_base_training_time_fails_at_startup():
+    from tests.integration.utils import build_minimal_config, configure_environment
+
+    config = build_minimal_config()
+    config["clients"].update(sleep_simulation=True, avg_training_time=-1)
+    with pytest.raises(ValueError, match=r"clients\.avg_training_time"):
+        with configure_environment(config):
+            pytest.fail("A negative base time must be rejected while loading.")
+
+
 def test_speed_simulation_preserves_rng_and_seeded_values(temp_config):
     import numpy as np
 

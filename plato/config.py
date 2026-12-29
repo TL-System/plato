@@ -313,6 +313,9 @@ class Config:
                     "and server.do_test = true."
                 )
 
+            if config.clients.get("avg_training_time", 0) < 0:
+                raise ValueError("clients.avg_training_time must be nonnegative.")
+
             cls._instance = super().__new__(cls)
             Config.config_path = config_path
             Config.config = config
@@ -483,9 +486,7 @@ class Config:
                 "Choose pareto, normal, zipf or uniform."
             )
 
-        Config.client_sleep_times = np.minimum(
-            sleep_times, np.repeat(max_sleep_time, total_clients)
-        )
+        Config.client_sleep_times = np.clip(sleep_times, 0, max(0, max_sleep_time))
         return Config.client_sleep_times
 
     @staticmethod

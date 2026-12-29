@@ -156,13 +156,13 @@ It needs `avg_training_time` and cannot be combined with [`trainer.local_steps_p
 
 <Setting name="avg_training_time" type="number of seconds" default="none">
 
-The training time of one epoch without the delay. It is required with `sleep_simulation = true`, because the measured time is then not used.
+The training time of one epoch without the delay. It must be zero or greater. It is required with `sleep_simulation = true`, because the measured time is then not used.
 
 </Setting>
 
 <Setting name="max_sleep_time" type="number of seconds" default="60">
 
-The longest delay. Larger values from the distribution are cut to this number.
+The longest delay. Plato sets negative draws to zero and caps larger draws at this limit, both for sleeping and for reporting training time.
 
 </Setting>
 

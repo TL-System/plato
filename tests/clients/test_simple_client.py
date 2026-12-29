@@ -104,6 +104,22 @@ def test_skipped_test_does_not_report_zero(temp_config):
     assert math.isnan(report.accuracy)
 
 
+def test_negative_delay_never_shortens_reported_training_time(temp_config):
+    temp_config.clients.update(
+        sleep_simulation=True,
+        avg_training_time=1,
+        simulation_distribution=Config.node_from_dict(
+            {"distribution": "uniform", "low": -3, "high": -2}
+        ),
+    )
+    temp_config.trainer.epochs = 2
+    client = _build_client()
+    client.configure()
+    client.trainer.train = Mock(return_value=7.0)
+    report, _ = asyncio.run(client._train())
+    assert report.training_time == 2
+
+
 @pytest.mark.parametrize("cross_silo", [False, True])
 def test_interval_does_not_skip_the_personalization_round(temp_config, cross_silo):
     """An edge server counts its own rounds, which can exceed trainer.rounds."""

@@ -1036,7 +1036,7 @@ class ComposableMLXTrainer(base.Trainer):
         if index >= len(sleep_times):
             return
 
-        sleep_seconds = max(0.0, float(sleep_times[index]))
+        sleep_seconds = float(sleep_times[index])
         if sleep_seconds <= 0:
             return
 
