@@ -116,6 +116,29 @@ def test_resume_never_continues_the_run_before_a_fresh_start(runs):
 
 
 
+def test_more_rounds_extend_a_personalized_run(runs):
+    server = runs.start(rounds=1, server=fedavg_personalized.Server)
+    runs.finish_round(server, 5)
+    regular = server.prng_state
+    runs.finish_round(server, 5)
+    runs.close()
+
+    started = runs.started
+    runs.start(rounds=1, server=fedavg_personalized.Server, resume=True)
+    runs.close()
+    assert runs.started == started
+
+    server = runs.start(rounds=2, server=fedavg_personalized.Server, resume=True)
+    assert runs.started == started + 1
+    assert server.current_round == 1
+    assert server.prng_state == regular
+    assert weight(server) == 5
+    runs.finish_round(server)
+    assert not server._personalizing
+    runs.finish_round(server)
+    assert server._personalizing
+
+
 @pytest.mark.parametrize("personalized", [False, True])
 def test_interrupted_export_is_repeated_without_training_or_callbacks(
     runs, personalized

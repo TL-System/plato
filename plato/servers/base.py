@@ -156,9 +156,10 @@ class Server:
         self.resumed_session = False
         if not Config().is_edge_server():
             Config.params["session_id"] = uuid4().hex
-        # What `--resume` reads. Round 0 means that no round has been completed.
+        # What `--resume` reads. "round" is the last completed regular round, or 0.
         self._record: dict[str, Any] = {
             "round": 0,
+            "personalized": False,
             "accuracy": None,
             "export_pending": False,
         }
@@ -386,7 +387,8 @@ class Server:
                 self._resume_from_checkpoint()
                 if self._record["export_pending"]:
                     self._export_model()
-                if self.current_round >= self._last_round():
+                finished = self.current_round + self._record["personalized"]
+                if finished >= self._last_round():
                     logging.warning(
                         "[%s] This run has already finished after round %d. "
                         "Raise trainer.rounds to continue it.",
@@ -1586,17 +1588,22 @@ class Server:
         filename = self._model_checkpoint(self.current_round)
         logging.info("[%s] Saving the checkpoint to %s/%s.", self, folder, filename)
         self.require_trainer().save_model(filename, folder)
-        self._save_random_states(self.current_round)
-        self.save_extra(self.current_round)
+        completed = self._record["round"]
+        # More regular rounds continue from the state before the personalization.
+        if not self._personalizing:
+            completed = self.current_round
+            self._save_random_states(completed)
+            self.save_extra(completed)
 
         accuracy = self._measured_accuracy()
         self._write_record(
-            round=self.current_round,
+            round=completed,
+            personalized=self._personalizing,
             accuracy=float(accuracy) if math.isfinite(accuracy) else None,
             export_pending=self._end_of_run(accuracy) is not None,
         )
         # Some methods keep a model for each client, so only one round stays.
-        current = self.extra_path(self.current_round, "")
+        current = self.extra_path(completed, "")
         for path in current.parent.glob("extra_*"):
             if not path.name.startswith(current.name):
                 path.unlink()
@@ -1681,6 +1688,11 @@ class Server:
         self.prng_state = (version, tuple(internal), gauss)
         random.setstate(self.prng_state)
         np.random.set_state(tuple(states["numpy"]))
+
+    @property
+    def _personalizing(self) -> bool:
+        """Whether this is the final round of a personalized run."""
+        return False
 
     def _last_round(self) -> int:
         """Return the round that ends the run."""
