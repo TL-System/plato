@@ -95,6 +95,3 @@ def create_client(
         communication_strategy=client.communication_strategy,
     )
     return client
-
-
-Client = create_client

@@ -52,7 +52,3 @@ def create_client(
     )
 
     return client
-
-
-# Backwards compatibility for previous imports expecting a Client class-like callable.
-Client = create_client

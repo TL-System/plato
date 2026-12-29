@@ -28,14 +28,12 @@ class ExtractControlVariatesProcessor(base.Processor):
         trainer = self.trainer
         if trainer is None:
             raise ValueError("SCAFFOLD inbound processor requires the active trainer.")
-        trainer.additional_data = None
         trainer.context.state.pop("server_control_variate", None)
         trainer.context.state.pop("client_control_variate_delta", None)
         if not isinstance(data, (list, tuple)) or len(data) != 2:
             raise ValueError("SCAFFOLD requires a current [weights, server_controls] payload.")
         controls = validate_control_variates(trainer.model, data[1])
         trainer.context.state["server_control_variate"] = controls
-        trainer.additional_data = controls
         return data[0]
 
 
