@@ -45,12 +45,11 @@ class PersonalizedRatioSelectionStrategy(ClientSelectionStrategy):
         candidates = clients_pool
 
         if context.current_round <= self.personalization_rounds:
-            max_candidates = max(
-                clients_count,
-                int(round(context.total_clients * self.ratio)),
+            last_participant = max(
+                context.clients_per_round, round(context.total_clients * self.ratio)
             )
-            max_candidates = min(max_candidates, len(clients_pool))
-            candidates = clients_pool[:max_candidates]
+            candidates = [cid for cid in clients_pool if cid <= last_participant]
+            clients_count = min(clients_count, len(candidates))
 
         return self.base_strategy.select_clients(candidates, clients_count, context)
 

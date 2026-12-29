@@ -38,8 +38,8 @@ sampler = "iid"
 
 [trainer]
 
-# The maximum number of training rounds
-rounds = 25
+# Each update takes a proposal round and an upload round.
+rounds = 24
 
 # The maximum number of clients running concurrently
 max_concurrency = 5

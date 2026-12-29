@@ -40,7 +40,7 @@ def test_disconnect_removes_only_owned_temporary_checkpoints(temp_config, tmp_pa
     ]
     for name in owned + preserved:
         (model_path / name).write_text(name)
-    client._configure_composable(
+    client.configure_strategies(
         lifecycle_strategy=IdentityLifecycleStrategy(),
         payload_strategy=RecordingPayloadStrategy(),
         training_strategy=StaticTrainingStrategy(),

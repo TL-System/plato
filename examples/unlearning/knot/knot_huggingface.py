@@ -3,9 +3,11 @@ Knot: a clustered aggregation mechanism designed for federated unlearning.
 """
 
 import knot_algorithm
-import knot_client
 import knot_huggingface_trainer
 import knot_server
+
+from plato.clients import simple
+from plato.clients.strategies.unlearning import UnlearningLifecycleStrategy
 
 
 def main():
@@ -14,7 +16,11 @@ def main():
     """
     algorithm = knot_algorithm.Algorithm
     trainer = knot_huggingface_trainer.Trainer
-    client = knot_client.create_client(algorithm=algorithm, trainer=trainer)
+    client = simple.Client(
+        algorithm=algorithm,
+        trainer=trainer,
+        lifecycle_strategy=UnlearningLifecycleStrategy(),
+    )
     server = knot_server.Server(algorithm=algorithm, trainer=trainer)
 
     server.run(client)

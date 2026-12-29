@@ -5,6 +5,7 @@ import pickle
 import sys
 from pathlib import Path
 
+from plato.clients import simple
 from plato.trainers.strategies.algorithms.scaffold_strategy import (
     SCAFFOLDUpdateStrategy,
 )
@@ -13,7 +14,6 @@ from tests.integration.test_scaffold_round_flow import (
     ScaffoldCallback,
     create_client,
     local_round,
-    scaffold_client,
     shipped_config,
 )
 from tests.integration.utils import configure_environment
@@ -38,11 +38,12 @@ class CleanupTrainer(QuadraticTrainer):
 
 def scenario(root, existing):
     with configure_environment(shipped_config(spawn=True), runtime_root=root):
-        c = scaffold_client.create_client(
+        c = simple.Client(
             model=ScalarModel, trainer=CleanupTrainer, callbacks=[ScaffoldCallback]
         )
         c.client_id = c._context.client_id = 1
         c.configure()
+        assert c.trainer is not None
         strategy = c.trainer.model_update_strategy
         strategy.client_control_variate = scalar_controls(1)
         canonical = Path(strategy.client_control_variate_path)

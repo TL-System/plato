@@ -10,7 +10,6 @@ from feddf_utils import (
 )
 from torch.utils.data import TensorDataset
 
-from plato.clients import simple
 from plato.clients.strategies.defaults import DefaultTrainingStrategy
 
 
@@ -69,36 +68,3 @@ class FedDFTrainingStrategy(DefaultTrainingStrategy):
         report.proxy_size = len(proxy_inputs)
 
         return report, {"logits": logits}
-
-
-def create_client(
-    *,
-    model=None,
-    datasource=None,
-    algorithm=None,
-    trainer=None,
-    callbacks=None,
-    trainer_callbacks=None,
-    proxy_batch_size: int | None = None,
-):
-    """Build a client configured to emit FedDF proxy-set logits."""
-    client = simple.Client(
-        model=model,
-        datasource=datasource,
-        algorithm=algorithm,
-        trainer=trainer,
-        callbacks=callbacks,
-        trainer_callbacks=trainer_callbacks,
-    )
-
-    client._configure_composable(
-        lifecycle_strategy=client.lifecycle_strategy,
-        payload_strategy=client.payload_strategy,
-        training_strategy=FedDFTrainingStrategy(
-            proxy_batch_size=proxy_batch_size,
-        ),
-        reporting_strategy=client.reporting_strategy,
-        communication_strategy=client.communication_strategy,
-    )
-
-    return client

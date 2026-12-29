@@ -9,13 +9,13 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as SearchDotjsonRouteImport } from './routes/search[.]json'
-import { Route as R404RouteImport } from './routes/404'
 import { Route as SplatRouteImport } from './routes/$'
+import { Route as R404RouteImport } from './routes/404'
+import { Route as SearchDotjsonRouteImport } from './routes/search[.]json'
 
-const SearchDotjsonRoute = SearchDotjsonRouteImport.update({
-  id: '/search.json',
-  path: '/search.json',
+const SplatRoute = SplatRouteImport.update({
+  id: '/$',
+  path: '/$',
   getParentRoute: () => rootRouteImport,
 } as any)
 const R404Route = R404RouteImport.update({
@@ -23,9 +23,9 @@ const R404Route = R404RouteImport.update({
   path: '/404',
   getParentRoute: () => rootRouteImport,
 } as any)
-const SplatRoute = SplatRouteImport.update({
-  id: '/$',
-  path: '/$',
+const SearchDotjsonRoute = SearchDotjsonRouteImport.update({
+  id: '/search.json',
+  path: '/search.json',
   getParentRoute: () => rootRouteImport,
 } as any)
 
@@ -61,11 +61,11 @@ export interface RootRouteChildren {
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/search.json': {
-      id: '/search.json'
-      path: '/search.json'
-      fullPath: '/search.json'
-      preLoaderRoute: typeof SearchDotjsonRouteImport
+    '/$': {
+      id: '/$'
+      path: '/$'
+      fullPath: '/$'
+      preLoaderRoute: typeof SplatRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/404': {
@@ -75,11 +75,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof R404RouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/$': {
-      id: '/$'
-      path: '/$'
-      fullPath: '/$'
-      preLoaderRoute: typeof SplatRouteImport
+    '/search.json': {
+      id: '/search.json'
+      path: '/search.json'
+      fullPath: '/search.json'
+      preLoaderRoute: typeof SearchDotjsonRouteImport
       parentRoute: typeof rootRouteImport
     }
   }

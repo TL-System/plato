@@ -1,8 +1,37 @@
-"""
-Utility functions that samples local datasets
-"""
+"""Utilities for sampling local datasets."""
+
+from typing import Any
 
 import numpy as np
+
+
+def count_samples(
+    sampler: Any, dataset: Any, *, loader: Any = None, fallback: int | None = None
+) -> int:
+    """Prefer the partition size, including zero, to the whole dataset size."""
+    count = getattr(sampler, "num_samples", None)
+    if callable(count):
+        try:
+            return int(count())
+        except TypeError:
+            pass
+    for source in (
+        sampler,
+        getattr(loader, "sampler", None),
+        getattr(loader, "indices", None),
+    ):
+        if source is None:
+            continue
+        try:
+            return len(source)
+        except TypeError:
+            pass
+    if fallback is not None:
+        return int(fallback)
+    try:
+        return len(dataset)
+    except TypeError:
+        return 0
 
 
 def shuffle_for_round(sampler, *rounds: int) -> None:

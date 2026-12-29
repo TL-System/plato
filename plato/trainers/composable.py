@@ -45,7 +45,7 @@ from plato.evaluators.runner import (
     run_configured_evaluation,
 )
 from plato.models import registry as models_registry
-from plato.samplers.sampler_utils import shuffle_for_round
+from plato.samplers.sampler_utils import count_samples, shuffle_for_round
 from plato.serialization.safetensor import deserialize_tree, serialize_tree
 from plato.trainers import base, tracking
 from plato.trainers.strategies.base import (
@@ -377,9 +377,7 @@ class ComposableTrainer(base.Trainer):
 
         logging.info("[Client #%d] Model loaded from %s.", self.client_id, model_path)
 
-        if os.path.exists(history_path):
-            with open(history_path, "rb") as history_file:
-                self.run_history = pickle.load(history_file)
+        self.run_history.load(history_path)
 
     def simulate_sleep_time(self):
         """Simulate or enforce wall-clock sleep for straggler emulation."""
@@ -397,7 +395,7 @@ class ComposableTrainer(base.Trainer):
         if index >= len(sleep_times):
             return
 
-        sleep_seconds = max(0.0, float(sleep_times[index]))
+        sleep_seconds = float(sleep_times[index])
         if sleep_seconds <= 0:
             return
 
@@ -628,25 +626,9 @@ class ComposableTrainer(base.Trainer):
         if local_steps and updates:
             # Progress messages show the epochs that these steps take.
             config["epochs"] = math.ceil(local_steps / updates)
-        sampled_size = 0
-        if sampler is not None and hasattr(sampler, "num_samples"):
-            try:
-                sampled_size = sampler.num_samples()
-            except TypeError:
-                sampled_size = 0
-        if sampled_size == 0 and self.train_loader is not None:
-            loader_sampler = getattr(self.train_loader, "sampler", None)
-            if loader_sampler is not None and hasattr(loader_sampler, "__len__"):
-                try:
-                    sampled_size = len(loader_sampler)
-                except TypeError:
-                    sampled_size = 0
-        if sampled_size == 0 and trainset is not None and hasattr(trainset, "__len__"):
-            try:
-                sampled_size = len(trainset)
-            except TypeError:
-                sampled_size = 0
-        self.context.state["num_samples"] = sampled_size
+        self.context.state["num_samples"] = count_samples(
+            sampler, trainset, loader=self.train_loader
+        )
         self.context.state["grad_accum_counter"] = 0
         self.context.state["grad_accum_loss_total"] = 0.0
         self.context.state["grad_accum_loss_count"] = 0
@@ -859,7 +841,10 @@ class ComposableTrainer(base.Trainer):
             # LR scheduler step
             steps = self.context.state["local_optimizer_steps"]
             if not local_steps:
-                self.lr_scheduler_strategy.step(self.lr_scheduler, self.context)
+                if batches_seen:
+                    self.lr_scheduler_strategy.step(self.lr_scheduler, self.context)
+            elif not batches_seen and self.context.state["num_samples"] == 0:
+                training_stop_requested = True
             elif steps > local_steps or steps == steps_before_epoch:
                 raise ValueError(
                     f"[Client #{self.client_id}] Training cannot take exactly "

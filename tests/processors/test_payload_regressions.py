@@ -1,12 +1,14 @@
 """Payload fidelity and explicit failures at processor boundaries."""
 
 import random
+from copy import deepcopy
 from struct import pack
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 import torch
+from torch.nn.utils import prune
 
 from plato.clients import simple
 from plato.processors import (
@@ -308,6 +310,53 @@ def test_pruning_respects_the_payload_boundary(processor):
     torch.testing.assert_close(result["adapter"], payload["adapter"])
     torch.testing.assert_close(head.weight, private)
     assert prune.process({"adapter": payload["adapter"]}).keys() == {"adapter"}
+
+
+@pytest.mark.parametrize(
+    "method", ["ln", "random", prune.L1Unstructured, prune.RandomUnstructured]
+)
+@pytest.mark.parametrize("delta", [False, True])
+def test_pruning_matches_torch_on_the_supplied_weights(method, delta):
+    torch.manual_seed(17)
+    model = torch.nn.Sequential(torch.nn.Conv2d(1, 4, 3), torch.nn.Linear(4, 2))
+    original = deepcopy(model.state_dict())
+    payload = {k: v.flip(0) * 0.01 for k, v in original.items()} if delta else original
+    reference = deepcopy(model)
+    reference.load_state_dict(payload)
+    trainer = SimpleNamespace(model=model)
+    torch.manual_seed(42)
+    if isinstance(method, str):
+        processor = structured_pruning.Processor(
+            trainer=trainer,
+            client_id=1,
+            amount=0.5,
+            dim=0,
+            norm=2,
+            pruning_method=method,
+        )
+        for layer in reference:
+            if method == "ln":
+                prune.ln_structured(layer, "weight", amount=0.5, n=2, dim=0)
+            else:
+                prune.random_structured(layer, "weight", amount=0.5, dim=0)
+    else:
+        processor = unstructured_pruning.Processor(
+            trainer=trainer, client_id=1, amount=0.5, pruning_method=method
+        )
+        prune.global_unstructured(
+            [(layer, "weight") for layer in reference],
+            pruning_method=method,
+            amount=0.5,
+        )
+    for layer in reference:
+        prune.remove(layer, "weight")
+
+    torch.manual_seed(42)
+    sent = deepcopy(payload)
+    result = processor.process(sent)
+    torch.testing.assert_close(result, reference.state_dict(), rtol=0, atol=0)
+    torch.testing.assert_close(sent, payload, rtol=0, atol=0)
+    torch.testing.assert_close(model.state_dict(), original, rtol=0, atol=0)
 
 
 @pytest.mark.parametrize("processor", [structured_pruning, unstructured_pruning])

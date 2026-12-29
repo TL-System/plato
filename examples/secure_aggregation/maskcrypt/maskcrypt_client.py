@@ -135,10 +135,38 @@ class MaskCryptTrainingStrategy(DefaultTrainingStrategy):
 class MaskCryptClientProxy(simple.Client):
     """Client variant exposing MaskCrypt state via a convenient property."""
 
-    encrypt_ratio: float
-    random_mask: bool
-    attack_prep_dir: str
-    checkpoint_path: str
+    def __init__(
+        self,
+        *,
+        model=None,
+        datasource=None,
+        algorithm=None,
+        trainer=None,
+        callbacks=None,
+    ) -> None:
+        config = Config()
+        self.encrypt_ratio = config.clients.encrypt_ratio
+        self.random_mask = config.clients.random_mask
+        self.attack_prep_dir = (
+            f"{config.data.datasource}_{config.trainer.model_name}_{self.encrypt_ratio}"
+        )
+        if self.random_mask:
+            self.attack_prep_dir += "_random"
+        self.checkpoint_path = config.params["checkpoint_path"]
+
+        super().__init__(
+            model=model,
+            datasource=datasource,
+            algorithm=algorithm or MaskCryptAlgorithm,
+            trainer=trainer,
+            callbacks=callbacks,
+            training_strategy=MaskCryptTrainingStrategy(
+                encrypt_ratio=self.encrypt_ratio,
+                random_mask=self.random_mask,
+                checkpoint_path=self.checkpoint_path,
+                attack_prep_dir=self.attack_prep_dir,
+            ),
+        )
 
     @property
     def final_mask(self) -> Any | None:
@@ -147,53 +175,3 @@ class MaskCryptClientProxy(simple.Client):
     @final_mask.setter
     def final_mask(self, value: Any | None) -> None:
         self._context.state.setdefault("maskcrypt", {})["final_mask"] = value
-
-
-def create_client(
-    *,
-    model=None,
-    datasource=None,
-    algorithm=None,
-    trainer=None,
-    callbacks=None,
-):
-    """Build a MaskCrypt client configured with selective encryption."""
-    client = MaskCryptClientProxy(
-        model=model,
-        datasource=datasource,
-        algorithm=algorithm or MaskCryptAlgorithm,
-        trainer=trainer,
-        callbacks=callbacks,
-    )
-
-    client.encrypt_ratio = Config().clients.encrypt_ratio
-    client.random_mask = Config().clients.random_mask
-    client.attack_prep_dir = (
-        f"{Config().data.datasource}_{Config().trainer.model_name}"
-        f"_{client.encrypt_ratio}"
-    )
-    if client.random_mask:
-        client.attack_prep_dir += "_random"
-
-    client.checkpoint_path = Config().params["checkpoint_path"]
-
-    state = client._context.state.setdefault("maskcrypt", {})
-    state.setdefault("model_buffer", {})
-    state.setdefault("final_mask", None)
-
-    client.final_mask = None
-
-    client._configure_composable(
-        lifecycle_strategy=client.lifecycle_strategy,
-        payload_strategy=client.payload_strategy,
-        training_strategy=MaskCryptTrainingStrategy(
-            encrypt_ratio=client.encrypt_ratio,
-            random_mask=client.random_mask,
-            checkpoint_path=client.checkpoint_path,
-            attack_prep_dir=client.attack_prep_dir,
-        ),
-        reporting_strategy=client.reporting_strategy,
-        communication_strategy=client.communication_strategy,
-    )
-
-    return client

@@ -418,8 +418,23 @@ def test_server_refuses_more_clients_per_round_than_there_are(temp_config, per_r
         registry.get()
 
 
+@pytest.mark.parametrize(
+    "server_type, cross_silo",
+    [("fedavg_cross_silo", False), ("fedavg", True), (None, True)],
+)
+def test_builtin_server_must_match_cross_silo(temp_config, server_type, cross_silo):
+    from plato.servers import registry
+
+    if server_type:
+        temp_config.server.type = server_type
+    temp_config.algorithm.update(cross_silo=cross_silo, total_silos=1)
+    message = r'server\.type = "fedavg_cross_silo".*algorithm\.cross_silo = true'
+    with pytest.raises(ValueError, match=message):
+        registry.get()
+
+
 def test_cross_silo_requires_a_client_for_each_edge_server(temp_config):
-    from plato.servers import fedavg_cs
+    from plato.servers import fedavg_cs, registry
 
     Config().clients.update(total_clients=6, per_round=2)
     Config().algorithm.update(cross_silo=True, total_silos=3)
@@ -430,7 +445,10 @@ def test_cross_silo_requires_a_client_for_each_edge_server(temp_config):
 
     Config().clients.per_round = 3
     Config().server.do_test = False
-    fedavg_cs.Server(model=lambda: torch.nn.Linear(1, 1)).configure()
+    Config().server.type = "fedavg_cross_silo"
+    server = registry.get(model=lambda: torch.nn.Linear(1, 1))
+    assert isinstance(server, fedavg_cs.Server)
+    server.configure()
 
 
 def test_unknown_server_is_named(temp_config):
@@ -441,11 +459,30 @@ def test_unknown_server_is_named(temp_config):
         registry.get()
 
 
+def test_server_lookup_follows_config_reset(tmp_path, monkeypatch):
+    from plato.servers import fedavg, fedavg_he
+    from plato.utils import homo_enc
+
+    configs = Path(__file__).resolve().parents[2] / "configs/MNIST"
+    monkeypatch.setattr(sys, "argv", ["plato", "--base", str(tmp_path)])
+    monkeypatch.setattr(homo_enc, "get_ckks_context", object)
+    for suffix, expected in [
+        ("", fedavg.Server),
+        ("_he", fedavg_he.Server),
+        ("", fedavg.Server),
+    ]:
+        Config.reset()
+        monkeypatch.setenv("config_file", str(configs / f"fedavg_lenet5{suffix}.toml"))
+        from plato.servers import registry
+
+        assert type(registry.get()) is expected
+
+
 def test_import_server_needs_no_config(tmp_path):
     env = os.environ.copy()
     env.pop("config_file", None)
     result = subprocess.run(
-        [sys.executable, "-c", "import plato.servers.base"],
+        [sys.executable, "-c", "import plato.servers.base, plato.servers.registry"],
         cwd=tmp_path,
         env=env,
         capture_output=True,
@@ -533,11 +570,15 @@ def test_central_server_does_not_launch_edges_in_device_mode(temp_config, monkey
     server.start.assert_called_once_with()
 
 
-def test_worker_exit_before_registration_fails_the_run(temp_config):
+@pytest.mark.parametrize("resumed", [False, True])
+def test_worker_exit_before_registration_fails_the_run(temp_config, resumed):
     from plato.servers import fedavg
 
     async def scenario():
+        Config.general = SimpleNamespace(debug=False)
         server = fedavg.Server()
+        server.current_round = 2 if resumed else 0
+        server.resumed_session = resumed
         server._workers = [Mock(pid=17, exitcode=19)]
         with pytest.raises(RuntimeError, match="19"):
             await server._periodic_task()

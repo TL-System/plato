@@ -406,7 +406,7 @@ def test_slow_s3_transfer_does_not_block_another_upload(temp_config, monkeypatch
             events.trigger_event(
                 "client_payload_done",
                 "b",
-                {"id": 5, "s3_key": "client_payload_5_ABC123"},
+                {"id": 5, "s3_key": "client_payload_5_0_1_" + "a" * 32},
             )
         )
         try:

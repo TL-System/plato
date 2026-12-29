@@ -50,6 +50,42 @@ async def _complete(server, sid, client_id, report=None):
     await server._client_payload_done(sid, client_id)
 
 
+def test_replies_taken_with_a_stale_client_free_slots_for_next_round(temp_config):
+    async def scenario():
+        server = _server()
+        server.asynchronous_mode = server.simulate_wall_time = True
+        server.total_clients = server.clients_per_round = 4
+        server.minimum_clients = 1
+        server.staleness_bound = 0
+        server.current_round = 2
+        server.clients = {str(i): i for i in range(1, 5)}
+        server.selected_clients = [1, 2, 4]
+        server.current_reported_clients = dict.fromkeys(server.selected_clients, True)
+        # Client 3 is overdue. Of the replies tied with it, only 2 precedes it.
+        server.reported_clients = [
+            (
+                finish,
+                i,
+                {
+                    "client_id": i,
+                    "starting_round": start,
+                    "report": _report(i),
+                    "payload": {"w": i},
+                },
+            )
+            for finish, i, start in [(1, 1, 2), (5, 2, 2), (5, 3, 1), (5, 4, 2)]
+        ]
+        server._process_reports = AsyncMock()
+        server.wrap_up = AsyncMock()
+        server._send_assignment = AsyncMock()
+        await server._process_clients(server.reported_clients[0])
+        assert [item[1] for item in server.reported_clients] == [4]
+        assert server.current_round == 3
+        assert sorted(server.training_clients) == [1, 2, 3]
+
+    asyncio.run(scenario())
+
+
 @pytest.mark.parametrize("minimum", [3, 4])
 def test_partial_urgency_preserves_heap_order(temp_config, minimum):
     async def scenario():

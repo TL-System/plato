@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
+from plato import client as launcher
+from plato.clients import base, simple
 from plato.clients import registry as clients_registry
-from plato.clients import simple
 from plato.config import Config
+from tests.test_utils.fakes import BoundaryClient
 
 
 class ClientAcceptingKwargs(simple.Client):
@@ -33,6 +37,46 @@ class ClientAcceptingKwargs(simple.Client):
         )
 
 
+@pytest.mark.parametrize(
+    "client_type",
+    [
+        "simple",
+        "fedavg_personalized",
+        "pfedgraph",
+        "self_supervised_learning",
+        "split_learning",
+        "edge",
+    ],
+)
+def test_launcher_starts_builtin_without_clients_type(
+    temp_config, monkeypatch, client_type
+):
+    del temp_config.clients["type"]
+    started = []
+
+    async def start(client):
+        started.append((type(client).__module__, client.client_id))
+
+    monkeypatch.setattr(base.Client, "start_client", start)
+    if client_type == "edge":
+        from plato.servers import fedavg_cs
+
+        def run_edge_loop(self, port):
+            loop = asyncio.get_event_loop()
+            loop.call_soon(loop.stop)
+            loop.run_forever()
+
+        temp_config.algorithm.update(cross_silo=True, total_silos=1, local_rounds=1)
+        monkeypatch.setattr(fedavg_cs.Server, "configure", lambda self: None)
+        monkeypatch.setattr(fedavg_cs.Server, "start", run_edge_loop)
+        launcher.run(3, 8223)
+        assert started == [("plato.clients.edge", 3)]
+    else:
+        temp_config.algorithm.type = client_type
+        launcher.run(2, None)
+        assert started == [(f"plato.clients.{client_type}", 2)]
+
+
 def test_registry_preserves_kwargs_for_external_clients(temp_config):
     """External clients with ``**kwargs`` should receive custom registry kwargs."""
     client_type = f"{__name__}.ClientAcceptingKwargs"
@@ -52,3 +96,20 @@ def test_unknown_client_is_named(temp_config):
     Config.clients.type = "missing"
     with pytest.raises(ValueError, match="No such client: missing"):
         clients_registry.get()
+
+
+def test_unconfigured_base_client_gets_public_setup_instructions(temp_config):
+    client_type = f"{__name__}.BoundaryClient"
+    Config.clients.type = client_type
+    try:
+        with pytest.raises(RuntimeError, match="BoundaryClient.*configure_strategies"):
+            clients_registry.get()
+    finally:
+        clients_registry.registered_clients.pop(client_type, None)
+
+
+def test_base_client_builds_its_runtime_once(temp_config):
+    client = BoundaryClient()
+    client.configure_strategies()
+    with pytest.raises(RuntimeError, match="already configured"):
+        client.configure_strategies()

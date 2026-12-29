@@ -10,10 +10,11 @@ Reference "https://github.com/dem123456789/HeteroFL-Computation-and-Communicatio
 
 import resnet
 from heterofl_algorithm import Algorithm
-from heterofl_client import create_client
+from heterofl_client import HeteroFLLifecycleStrategy as ClientLifecycle
 from heterofl_server import Server
 from heterofl_trainer import ServerTrainer
 
+from plato.clients import simple
 from plato.config import Config
 
 
@@ -27,7 +28,7 @@ def main() -> None:
             f"No such HeteroFL model: {model_name}. Supported: resnet18."
         )
     server = Server(trainer=ServerTrainer, model=model, algorithm=Algorithm)
-    client = create_client(model=model)
+    client = simple.Client(model=model, lifecycle_strategy=ClientLifecycle())
     server.run(client)
 
 

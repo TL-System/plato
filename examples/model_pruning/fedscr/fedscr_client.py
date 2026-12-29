@@ -4,7 +4,6 @@ A federated learning client of FedSCR.
 
 import logging
 
-from plato.clients import simple
 from plato.clients.strategies import DefaultLifecycleStrategy
 from plato.clients.strategies.base import ClientContext
 from plato.clients.strategies.defaults import DefaultReportingStrategy
@@ -54,33 +53,3 @@ class FedSCRReportingStrategy(DefaultReportingStrategy):
         report.avg_update = run_history.get_latest_metric("avg_update")
         report.loss = run_history.get_latest_metric("train_loss")
         return report
-
-
-def create_client(
-    *,
-    model=None,
-    datasource=None,
-    algorithm=None,
-    trainer=None,
-    callbacks=None,
-    trainer_callbacks=None,
-):
-    """Build a FedSCR client that attaches adaptive thresholds to reports."""
-    client = simple.Client(
-        model=model,
-        datasource=datasource,
-        algorithm=algorithm,
-        trainer=trainer,
-        callbacks=callbacks,
-        trainer_callbacks=trainer_callbacks,
-    )
-
-    client._configure_composable(
-        lifecycle_strategy=FedSCRLifecycleStrategy(),
-        payload_strategy=client.payload_strategy,
-        training_strategy=client.training_strategy,
-        reporting_strategy=FedSCRReportingStrategy(),
-        communication_strategy=client.communication_strategy,
-    )
-
-    return client

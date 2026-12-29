@@ -302,6 +302,25 @@ def test_toml_loader_detects_circular_includes(tmp_path: Path):
         _ = loader.load()
 
 
+def test_failed_load_can_be_retried_without_a_reset(tmp_path, monkeypatch):
+    from tests.integration.utils import build_minimal_config
+
+    path = tmp_path / "run.toml"
+    monkeypatch.setenv("config_file", str(path))
+    monkeypatch.setattr(sys, "argv", ["plato", "--base", str(tmp_path)])
+    incomplete = build_minimal_config(total_clients=7)
+    del incomplete["trainer"]
+    toml_writer.dump(incomplete, path)
+    with pytest.raises(AttributeError, match="trainer"):
+        Config()
+
+    toml_writer.dump(build_minimal_config(total_clients=3, rounds=2), path)
+    config = Config()
+    assert config.clients.total_clients == 3
+    assert config.trainer.rounds == 2
+    assert config is Config()
+
+
 def test_config_reload_discards_optional_sections_in_both_orders(tmp_path, monkeypatch):
     """Exercise successive production loads within one fixture lifetime (F13)."""
     required = {
@@ -352,6 +371,22 @@ def test_speed_simulation_defaults_to_pareto(temp_config):
     delays = Config.simulate_client_speed()
     Config.clients.simulation_distribution = ConfigNode(distribution="Pareto")
     assert (Config.simulate_client_speed() == delays).all()
+
+
+def test_normal_delays_stay_between_zero_and_the_sleep_limit(temp_config):
+    Config.clients.update(total_clients=4, random_seed=1, max_sleep_time=1)
+    Config.clients.simulation_distribution = ConfigNode(distribution="normal")
+    assert Config.simulate_client_speed().tolist() == [1.0, 0.0, 0.0, 0.0]
+
+
+def test_negative_base_training_time_fails_at_startup():
+    from tests.integration.utils import build_minimal_config, configure_environment
+
+    config = build_minimal_config()
+    config["clients"].update(sleep_simulation=True, avg_training_time=-1)
+    with pytest.raises(ValueError, match=r"clients\.avg_training_time"):
+        with configure_environment(config):
+            pytest.fail("A negative base time must be rejected while loading.")
 
 
 def test_speed_simulation_preserves_rng_and_seeded_values(temp_config):
@@ -449,6 +484,8 @@ def test_missing_configuration_file_is_named(tmp_path, monkeypatch, from_environ
         monkeypatch.setattr(sys, "argv", ["plato", "--config", str(target)])
     with pytest.raises(SystemExit) as error:
         Config()
+    assert not hasattr(Config, "args")
+    assert Config._cli_overrides == {}
     message = str(error.value)
     prefix = f"No such configuration file: {target}."
     assert message.startswith(prefix)

@@ -86,7 +86,10 @@ def test_final_server_save_loads_directly_with_peft(tmp_path):
     with configure_environment(config, runtime_root=tmp_path):
         model = Model.get()
         trainer = Trainer(model=model)
+        history = trainer.run_history
+        history.update_metric("round", 1)
         trainer.save_model("round.safetensors")
+        history.update_metric("round", 2)
         trainer.set_client_id(1)
         trainer.save_model()
         assert not export.exists()
@@ -110,8 +113,10 @@ def test_final_server_save_loads_directly_with_peft(tmp_path):
         assert adapter.base_model_name_or_path == str(directory)
         assert adapter.revision == config["trainer"]["model_revision"]
         trainer.load_model("round.safetensors")
+        assert history.get_metric_values("round") == [1]
         torch.testing.assert_close(model(input_ids=inputs).logits, baseline)
         trainer.load_model()
+        assert history.get_metric_values("round") == [1, 2]
         torch.testing.assert_close(model(input_ids=inputs).logits, expected)
 
 

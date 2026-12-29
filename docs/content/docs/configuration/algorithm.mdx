@@ -61,7 +61,7 @@ Here each edge server has 20 clients and selects 4 of them in each of its rounds
 
 <Setting name="cross_silo" type="true or false" default="false">
 
-Whether the server starts edge servers. The central server also needs [`server.type`](/configuration/server#type)`= "fedavg_cross_silo"`.
+Whether the server starts edge servers. For the built-in servers, set this to `true` together with [`server.type`](/configuration/server#type)`= "fedavg_cross_silo"`. The run stops at startup if you set just one of the two.
 
 </Setting>
 
@@ -119,7 +119,7 @@ The clients that take part, and the final round after the regular rounds.
 
 <Setting name="participating_client_ratio" type="number from 0 to 1" default="1.0">
 
-The share of all clients that the server `fedavg_personalized` can select in the regular rounds. The others see the global model for the first time in the final round. In a simulation, those with the lowest numbers take part. There are never fewer than `clients.per_round`.
+The share of all clients that the server `fedavg_personalized` can select in the regular rounds. The others see the global model for the first time in the final round. The group consists of the clients with the lowest numbers and includes at least `clients.per_round` clients. The server selects only free clients from this group, even in asynchronous runs.
 
 </Setting>
 

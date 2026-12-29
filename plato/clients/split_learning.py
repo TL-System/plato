@@ -37,27 +37,9 @@ class Client(simple.Client):
             algorithm=algorithm,
             trainer=trainer,
             callbacks=callbacks,
-        )
-        assert not Config().clients.do_test
-
-        split_state = self._context.state.setdefault(
-            "split_learning",
-            {},
-        )
-        iterations = getattr(Config().clients, "iteration", 1)
-        split_state.setdefault("iterations", iterations)
-        split_state.setdefault("iter_left", iterations)
-        split_state.setdefault("contexts", {})
-        split_state.setdefault("original_weights", None)
-        split_state.setdefault("static_sampler", None)
-
-        self._configure_composable(
-            lifecycle_strategy=self.lifecycle_strategy,
-            payload_strategy=self.payload_strategy,
             training_strategy=SplitLearningTrainingStrategy(),
-            reporting_strategy=self.reporting_strategy,
-            communication_strategy=self.communication_strategy,
         )
+        assert not getattr(Config().clients, "do_test", False)
 
     @property
     def iterations(self):
