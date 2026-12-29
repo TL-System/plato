@@ -14,7 +14,6 @@ from plato.trainers import (
     pfedgraph,
     split_learning,
 )
-from plato.utils.retired_backends import raise_if_retired
 
 registered_trainers = {
     "composable": composable.ComposableTrainer,
@@ -49,7 +48,6 @@ def get(model=None, callbacks=None):
     """Get the trainer with the provided name."""
     config = Config().trainer
     trainer_name = _resolve_trainer_name(config)
-    raise_if_retired(trainer_name, category="trainer")
     logging.info("Trainer: %s", trainer_name)
 
     if trainer_name == "diff_privacy":

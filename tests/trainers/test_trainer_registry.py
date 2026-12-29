@@ -1,4 +1,4 @@
-"""Trainer and optimizer selection for current and retired configurations."""
+"""Trainer and optimizer selection."""
 
 import tomllib
 from pathlib import Path
@@ -13,16 +13,13 @@ from plato.models import lenet5
 from plato.trainers import optimizers, registry
 
 
-@pytest.mark.parametrize("trainer_type", ["nanochat", "lerobot"])
-def test_retired_trainer_selection_fails_with_archive_guidance(
-    temp_config, trainer_type
-):
-    Config().trainer = Config().trainer._replace(type=trainer_type)
-    with pytest.raises(ValueError, match="retired.*examples/archived/#"):
+def test_unknown_trainer_fails(temp_config):
+    Config().trainer = Config().trainer._replace(type="missing")
+    with pytest.raises(ValueError, match="No such trainer: missing"):
         registry.get(model=nn.Linear(2, 1))
 
 
-def test_adam_unlearning_recipe_trains_and_retired_optimizer_fails():
+def test_adam_unlearning_recipe_trains_and_unknown_optimizer_fails():
     path = (
         Path(__file__).resolve().parents[2]
         / "examples/unlearning/fedunlearning/fedunlearning_MNIST_lenet5.toml"
@@ -44,5 +41,5 @@ def test_adam_unlearning_recipe_trains_and_retired_optimizer_fails():
     loss.backward()
     optimizer.step()
     assert not torch.equal(before, next(model.parameters()))
-    with pytest.raises(ValueError, match="retired.*examples/archived/#adahessian"):
-        optimizers.get(model, optimizer_name="AdaHessian", optimizer_params={})
+    with pytest.raises(ValueError, match="No such optimizer: missing"):
+        optimizers.get(model, optimizer_name="missing", optimizer_params={})

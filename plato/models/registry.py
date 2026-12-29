@@ -19,7 +19,6 @@ from plato.models import (
     torchvision,
     vgg,
 )
-from plato.utils.retired_backends import raise_if_retired
 
 _MLX_UNLOADED = object()
 mlx_lenet5 = cast(Any, _MLX_UNLOADED)
@@ -117,8 +116,6 @@ def get(**kwargs: Any) -> Any:
     if not model_type and model_name:
         model_type = model_name.split("_")[0]
 
-    raise_if_retired(model_type, category="model")
-
     # Get model parameters
     model_params: dict[str, Any] = {}
     if "model_params" in kwargs:
@@ -171,4 +168,4 @@ def get(**kwargs: Any) -> Any:
             model_name=model_name, **model_params
         )
 
-    raise ValueError(f"No such model: {model_name}")
+    raise ValueError(f"No such model: {model_name} (model_type: {model_type})")

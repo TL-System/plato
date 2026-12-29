@@ -577,28 +577,17 @@ def selector(module: Any) -> None:
     from plato.config import Config
 
     family = os.environ["PLATO_RETENTION_FAMILY"]
-    retired = "mobilenet_v3_large" if family == "heterofl" else "vit"
-    archive = {"heterofl": "heterofl-mobilenetv3", "dlg": "legacy-vit"}.get(
-        family, family + "-vit"
-    )
-    for selected in (retired, "unknown_model"):
-        Config().trainer = Config().trainer._replace(model_name=selected)
-        if family == "dlg":
-            Config().trainer = Config().trainer._replace(
-                model_type="vit" if selected == retired else "unknown"
-            )
-        try:
-            module.get() if family == "dlg" else module.main()
-        except ValueError as error:
-            message = str(error)
-            if selected == retired:
-                assert "retired" in message
-                assert f"examples/archived/#{archive}" in message
-            else:
-                assert "No such" in message and "unknown_model" in message
-            emit("selector_diagnostic", selection=selected, message=message)
-        else:
-            raise AssertionError(f"Unsupported selector accepted: {selected}")
+    supported = "lenet, resnet_18" if family == "dlg" else "resnet18"
+    Config().trainer = Config().trainer._replace(model_name="unknown_model")
+    try:
+        module.get() if family == "dlg" else module.main()
+    except ValueError as error:
+        message = str(error)
+        assert "No such" in message and "unknown_model" in message
+        assert f"Supported: {supported}" in message
+        emit("selector_diagnostic", message=message)
+    else:
+        raise AssertionError("Unsupported selector accepted: unknown_model")
     emit("success")
 
 

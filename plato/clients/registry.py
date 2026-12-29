@@ -25,7 +25,6 @@ from plato.clients import (
 )
 from plato.clients.base import Client
 from plato.config import Config
-from plato.utils.retired_backends import raise_if_retired
 
 ClientFactory = Callable[..., Client]
 
@@ -125,7 +124,8 @@ def _resolve_external_class(path: str) -> type[Client]:
     module_path, _, class_name = path.rpartition(".")
     if not module_path:
         raise ValueError(
-            "Custom client types must be provided as a fully qualified class path."
+            f"No such client: {path}. Custom client types must be provided as a "
+            "fully qualified class path."
         )
 
     module = importlib.import_module(module_path)
@@ -153,7 +153,6 @@ def get(
     factory = registered_clients.get(client_type)
 
     if factory is None:
-        raise_if_retired(client_type, category="client")
         client_cls = _resolve_external_class(client_type)
         supports_trainer_callbacks = (
             "trainer_callbacks" in inspect.signature(client_cls.__init__).parameters

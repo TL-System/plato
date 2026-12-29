@@ -13,7 +13,6 @@ import torch.nn as nn
 from nn import lenet, resnet
 
 from plato.config import Config
-from plato.utils.retired_backends import raise_if_retired
 
 
 def get(model_name: str | None = None) -> Optional[Callable[[], nn.Module]]:
@@ -26,8 +25,7 @@ def get(model_name: str | None = None) -> Optional[Callable[[], nn.Module]]:
     if resolved_name.startswith("resnet_"):
         return resnet.get(model_name=resolved_name)
 
-    # Set up model through plato's model library
-    if Config().trainer.model_type == "vit":
-        raise_if_retired("vit", category="model")
-
-    raise ValueError(f"No such model: {resolved_name}")
+    raise ValueError(
+        f"No such model: {resolved_name}. Supported: lenet, resnet_18, resnet_32, "
+        "resnet_34, resnet_50, resnet_101, resnet_152."
+    )

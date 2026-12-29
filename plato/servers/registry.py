@@ -18,7 +18,6 @@ from plato.servers import (
     pfedgraph,
     split_learning,
 )
-from plato.utils.retired_backends import raise_if_retired
 
 if hasattr(Config().server, "type") and Config().server.type == "fedavg_he":
     # FedAvg server with homomorphic encryption supports PyTorch only
@@ -53,5 +52,4 @@ def get(model=None, algorithm=None, trainer=None):
             model=model, algorithm=algorithm, trainer=trainer
         )
     else:
-        raise_if_retired(server_type, category="server")
         raise ValueError(f"No such server: {server_type}")

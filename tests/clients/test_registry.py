@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from plato.clients import registry as clients_registry
 from plato.clients import simple
 from plato.config import Config
@@ -44,3 +46,9 @@ def test_registry_preserves_kwargs_for_external_clients(temp_config):
 
     assert isinstance(client, ClientAcceptingKwargs)
     assert client.extra_kwargs["custom_value"] == 42
+
+
+def test_unknown_client_is_named(temp_config):
+    Config.clients.type = "missing"
+    with pytest.raises(ValueError, match="No such client: missing"):
+        clients_registry.get()

@@ -11,7 +11,6 @@ from plato.config import Config
 from plato.evaluators import registry
 from plato.evaluators.base import EvaluationInput, EvaluationResult
 from plato.trainers.strategies.base import TrainingContext
-from plato.utils.retired_backends import raise_if_retired
 
 EVALUATION_RESULTS_KEY = "evaluation_results"
 EVALUATION_PRIMARY_KEY = "evaluation_primary"
@@ -61,8 +60,6 @@ def run_configured_evaluation(
         context.state.pop(EVALUATION_RESULTS_KEY, None)
         context.state.pop(EVALUATION_PRIMARY_KEY, None)
         return None
-
-    raise_if_retired(evaluator_type, category="evaluator")
 
     evaluator = None
     if evaluator_override is not None:
