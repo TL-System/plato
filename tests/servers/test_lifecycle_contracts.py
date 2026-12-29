@@ -59,6 +59,59 @@ def test_selection_must_allow_round_to_finish(
     server._send_assignment.assert_not_awaited()
 
 
+class SelectingServer:
+    """Override the selection of a server, and record what its strategy learns."""
+
+    def choose_clients(self, clients_pool, clients_count):
+        self.offered = super().choose_clients(clients_pool, clients_count)
+        self.context_round = self.context.current_round
+        return self.change(self.offered)
+
+
+def _selecting_server(change):
+    from plato.servers import fedavg
+
+    class Server(SelectingServer, fedavg.Server):
+        pass
+
+    strategy = LimitedSelection(None)
+    strategy.on_clients_selected = Mock()
+    server = Server(client_selection_strategy=strategy)
+    server.change = change
+    server.total_clients = 3
+    server.clients = {"a": 1, "b": 2}
+    server._send_assignment = AsyncMock()
+    return server
+
+
+def test_an_override_can_change_what_the_strategy_selects(temp_config):
+    server = _selecting_server(lambda offered: [3, offered[0]])
+    asyncio.run(server._select_clients())
+    assert server.offered == [1, 2, 3] and server.context_round == 1
+    assert [call.args[1] for call in server._send_assignment.await_args_list] == [3, 1]
+    server.client_selection_strategy.on_clients_selected.assert_called_once_with(
+        [3, 1], server.context
+    )
+
+
+@pytest.mark.parametrize(
+    "selected, message",
+    [
+        ([1], "1 of 2 requested"),
+        ([1, 1], "different clients"),
+        ([1, 4], "available"),
+        ([1, 2, 3], "at most 2"),
+    ],
+    ids=["too-few", "repeated", "unknown", "too-many"],
+)
+def test_the_choice_of_an_override_is_checked(temp_config, selected, message):
+    server = _selecting_server(lambda offered: selected)
+    with pytest.raises(RuntimeError, match=rf"Server\.choose_clients.*{message}"):
+        asyncio.run(server._select_clients())
+    server._send_assignment.assert_not_awaited()
+    server.client_selection_strategy.on_clients_selected.assert_not_called()
+
+
 @pytest.mark.parametrize("simulated, minimum", [(False, 1), (True, 2)])
 def test_async_selection_can_use_a_smaller_pool(temp_config, simulated, minimum):
     server = _limited_server(1)

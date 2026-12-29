@@ -83,7 +83,7 @@ def save_committed_round(unrelated_draws=0, server_type=None):
     np.random.seed(19)
     np.random.random(5)
     server.prng_state = random.getstate()
-    prior = [server._select_clients_with_strategy(POPULATION, 2) for _ in range(2)]
+    prior = [server.choose_clients(POPULATION, 2) for _ in range(2)]
     assert prior == [[9, 7], [5, 6]]
     server.current_round = 2
     with torch.no_grad():
@@ -120,10 +120,9 @@ def save_committed_round(unrelated_draws=0, server_type=None):
 
 
 def select_and_check_state(server):
-    selected = server._select_clients_with_strategy(POPULATION, 2)
+    selected = server.choose_clients(POPULATION, 2)
     assert server.prng_state == server.context.state["prng_state"]
     assert server.prng_state == random.getstate()
-    assert server.context.current_round == server.current_round
     return selected
 
 

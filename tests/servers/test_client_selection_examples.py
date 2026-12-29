@@ -99,6 +99,7 @@ def test_selection_uses_server_random_state(temp_config, monkeypatch, name):
             initial = server.prng_state
             for _ in range(3):
                 server.current_round += 1
+                server.context.current_round = server.current_round
                 draws.append(server.choose_clients(pool, 4))
             assert server.prng_state != initial
             if not resume:

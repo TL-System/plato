@@ -665,9 +665,15 @@ class Server:
             if not self._batched:
                 count = min(count, len(idle))
             count = min(count, len(pool))
-            self.selected_clients = (
-                self.choose_clients(pool, count) if count > 0 else []
-            )
+            self.context.current_round = self.current_round
+            selected = []
+            if count > 0:
+                selected = self.choose_clients(pool, count)
+                self._check_selection(selected, pool, count)
+                self.client_selection_strategy.on_clients_selected(
+                    selected, self.context
+                )
+            self.selected_clients = selected
             self.current_reported_clients = {}
 
         if not self.selected_clients:
@@ -810,54 +816,40 @@ class Server:
             await self._send(sid, payload, selected_client_id)
 
     def choose_clients(self, clients_pool, clients_count):
-        """Chooses a subset of clients to participate in each round."""
-        assert clients_count <= len(clients_pool)
-
-        if type(self).choose_clients is not Server.choose_clients:
-            raise RuntimeError(
-                "Custom choose_clients overrides should use the strategy API."
-                " Please update the subclass to call `_select_clients_with_strategy`."
-            )
-
-        return self._select_clients_with_strategy(clients_pool, clients_count)
-
-    def _select_clients_with_strategy(self, clients_pool, clients_count):
-        """Delegate client selection to the configured strategy."""
-        self.context.current_round = self.current_round
+        """Choose up to `clients_count` clients of the pool for the free places."""
         self.context.state["prng_state"] = self.prng_state
-
         selected_clients = self.client_selection_strategy.select_clients(
             clients_pool, clients_count, self.context
         )
+        self.prng_state = self.context.state["prng_state"]
+        return selected_clients
+
+    def _check_selection(self, selected, pool, count) -> None:
+        """Check the clients, whichever method or strategy chose them."""
+        chooser = type(self.client_selection_strategy).__name__
+        if type(self).choose_clients is not Server.choose_clients:
+            chooser = f"{type(self).__name__}.choose_clients"
 
         # Asynchronous runs on the simulated clock process even one reply.
         # On the real clock, clients still training count toward the minimum.
-        required = clients_count
+        required = count
         if self.disable_clients:
             # The round can finish with a client that still trains or has replied.
             required = 0 if self.training_clients or self.reported_clients else 1
         elif self.asynchronous_mode and self.simulate_wall_time:
             required = 1
         elif self.asynchronous_mode:
-            required = min(
-                clients_count, self.minimum_clients - len(self.training_clients)
-            )
-        if len(selected_clients) < required:
+            required = min(count, self.minimum_clients - len(self.training_clients))
+        if len(selected) < required:
             raise RuntimeError(
-                f"{type(self.client_selection_strategy).__name__} selected "
-                f"{len(selected_clients)} of {clients_count} requested clients. "
+                f"{chooser} selected {len(selected)} of {count} requested clients. "
                 f"Round {self.current_round} needs at least {required}."
             )
-
-        # Update PRNG state from context
-        self.prng_state = self.context.state["prng_state"]
-
-        # Call strategy hook
-        self.client_selection_strategy.on_clients_selected(
-            selected_clients, self.context
-        )
-
-        return selected_clients
+        if len(selected) > count or len(set(selected) & set(pool)) < len(selected):
+            raise RuntimeError(
+                f"{chooser} selected {selected}. Round {self.current_round} needs at "
+                f"most {count} different clients, and only those that are available."
+            )
 
     @property
     def _debug(self) -> bool:

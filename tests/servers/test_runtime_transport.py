@@ -284,6 +284,7 @@ def test_reused_worker_accepts_only_new_server_issued_assignment(temp_config):
     async def scenario():
         server = assigned_server()
         server.clients_per_round = 1
+        server.total_clients = 8
         server.clients = {"worker": 1}
         server._session_assignments.clear()
         server.training_clients = {}
