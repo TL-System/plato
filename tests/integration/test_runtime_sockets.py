@@ -186,7 +186,7 @@ def test_devices_keep_partitions_through_loss_and_return(peers, tmp_path):
         "round 4 received [(2, 2), (4, 4)]",
     ]
     assert "training 4 4 4" in back[1].read_text()
-    assert not list(tmp_path.glob("*/checkpoints/lenet5*.pkl"))
+    assert not list(tmp_path.glob("*/checkpoints/lenet5/lenet5*.pkl"))
 
 
 @pytest.mark.parametrize("restart", [False, True], ids=["reconnect", "restart"])

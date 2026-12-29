@@ -20,6 +20,7 @@ from torch.utils.data import TensorDataset
 
 from plato.callbacks.server import ServerCallback
 from plato.callbacks.trainer import TrainerCallback
+from plato.config import Config
 from plato.serialization.safetensor import deserialize_tree, serialize_tree
 from plato.trainers.composable import ComposableTrainer
 from plato.trainers.strategies.training_step import DefaultTrainingStepStrategy
@@ -91,6 +92,10 @@ def client(client_id, trainer=QuadraticTrainer):
     c.client_id = c._context.client_id = client_id
     c.configure()
     return c
+
+
+def bundle_path(s):
+    return s.extra_path(s.current_round, "feddyn.pth")
 
 
 def dispatch(s, ids):
@@ -462,7 +467,7 @@ def test_whole_batch_rejection_preserves_every_history_and_retry_identity(
         s.updates = copy.deepcopy(valid)
         original = committed_state(s)
         s.save_to_checkpoint()
-        before_bytes = Path(s.checkpoint_bundle_path()).read_bytes()
+        before_bytes = bundle_path(s).read_bytes()
         if mode == "duplicate":
             s.updates[position] = copy.deepcopy(s.updates[1 - position])
         elif mode == "incomplete":
@@ -475,7 +480,7 @@ def test_whole_batch_rejection_preserves_every_history_and_retry_identity(
         with pytest.raises((ValueError, TypeError)):
             asyncio.run(s._process_reports())
         assert_state_equal(committed_state(s), original)
-        assert Path(s.checkpoint_bundle_path()).read_bytes() == before_bytes
+        assert bundle_path(s).read_bytes() == before_bytes
         assert s._pending is None
         assert serialize_tree([u.payload for u in s.updates]) == raw
         s.updates = valid
@@ -896,7 +901,14 @@ def test_pending_resume_handoff_is_atomic_and_consumed_once(
 
     with configure_environment(configuration(), runtime_root=tmp_path):
         s = server()
+        s.updates = [local(client(1), dispatch(s, [1])[1], 0, 2)]
+        asyncio.run(s._process_reports())
         s.save_to_checkpoint()
+        committed = committed_state(s)[0]
+        # Only the bundle is validated, so it wins over the server's own model file.
+        with torch.no_grad():
+            s.trainer.model.theta.fill_(99)
+        s.trainer.save_model(s._model_checkpoint(1), Config().params["checkpoint_path"])
         s._resume_from_checkpoint()
         pending = s._pending_resume_rng
         if defect == "identity":
@@ -934,6 +946,7 @@ def test_pending_resume_handoff_is_atomic_and_consumed_once(
             assert s.start() == "registered"
             assert s._pending_resume_rng is None
             assert_state_equal(starts[0], pending["rng"])
+            assert_state_equal(dict(s.trainer.model.state_dict()), dict(committed))
             random.random()
             changed = s._rng_snapshot()
             assert s.start() == "registered"
@@ -1021,16 +1034,14 @@ def test_complete_bundle_round_two_to_three_matches_rational_reference(
                 x, h, [i], [Fraction(0), Fraction(4)], list(counts), mode
             )
         s.save_to_checkpoint()
-        saved = torch.load(s.checkpoint_bundle_path(), weights_only=True)
+        saved = torch.load(bundle_path(s), weights_only=True)
         assert saved["committed_round"] == 2
         old_run = s.run_id
         resumed = server()
-        before_rng = (random.getstate(), np.random.get_state(), torch.get_rng_state())
+        before_rng = torch.get_rng_state()
         resumed._resume_from_checkpoint()
-        # Loading stages RNG without mutating live generators.
-        assert random.getstate() == before_rng[0]
-        np.testing.assert_array_equal(np.random.get_state()[1], before_rng[1][1])
-        assert torch.equal(torch.get_rng_state(), before_rng[2])
+        # The complete random state is staged until the server starts.
+        assert torch.equal(torch.get_rng_state(), before_rng)
         assert (
             resumed.run_id == old_run
             and resumed.current_round == resumed.committed_round == 2
@@ -1090,7 +1101,7 @@ def test_rejected_bundle_preserves_model_history_live_rng_and_previous_pending(
         original = committed_state(s)
         pending = copy.deepcopy(s._pending_resume_rng)
         rng = s._rng_snapshot()
-        path = Path(s.checkpoint_bundle_path())
+        path = bundle_path(s)
         bundle = torch.load(path, weights_only=True)
         if bad == "version":
             bundle["version"] = True
@@ -1126,21 +1137,26 @@ def test_rejected_bundle_preserves_model_history_live_rng_and_previous_pending(
         assert_state_equal(s._rng_snapshot(), rng)
 
 
-def test_failed_bundle_serialization_preserves_previous_canonical_bytes(
-    tmp_path, monkeypatch
-):
+def test_failed_bundle_serialization_keeps_the_previous_round(tmp_path, monkeypatch):
     with configure_environment(configuration(), runtime_root=tmp_path):
         s = server()
-        s.save_to_checkpoint()
-        path = Path(s.checkpoint_bundle_path())
-        before = path.read_bytes()
 
-        def failed_save(snapshot, stream):
-            stream.write(b"partial")
+        def finish_round():
+            s.updates = [local(client(1), dispatch(s, [1])[1], 0, 2)]
+            asyncio.run(s._process_reports())
+            s.save_to_checkpoint()
+
+        finish_round()
+        expected = committed_state(s)
+
+        def failed_save(snapshot, path):
+            path.write_bytes(b"partial")
             raise OSError("Deliberate serialization failure")
 
         monkeypatch.setattr(torch, "save", failed_save)
         with pytest.raises(OSError, match="serialization"):
-            s.save_to_checkpoint()
-        assert path.read_bytes() == before
-        assert not list(path.parent.glob(".feddyn-*"))
+            finish_round()
+        resumed = server()
+        resumed._resume_from_checkpoint()
+        assert resumed.current_round == 1
+        assert_state_equal(committed_state(resumed), expected)

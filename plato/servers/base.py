@@ -4,6 +4,7 @@ The base class for federated learning servers.
 
 import asyncio
 import heapq
+import json
 import logging
 import math
 import multiprocessing as mp
@@ -155,6 +156,12 @@ class Server:
         self.resumed_session = False
         if not Config().is_edge_server():
             Config.params["session_id"] = uuid4().hex
+        # What `--resume` reads. Round 0 means that no round has been completed.
+        self._record: dict[str, Any] = {
+            "round": 0,
+            "accuracy": None,
+            "export_pending": False,
+        }
         self.algorithm = None
         self.trainer = None
         self.accuracy = math.nan
@@ -377,6 +384,8 @@ class Server:
 
             if Config().args.resume:
                 self._resume_from_checkpoint()
+                if self._record["export_pending"]:
+                    self._export_model()
                 if self.current_round >= self._last_round():
                     logging.warning(
                         "[%s] This run has already finished after round %d. "
@@ -385,7 +394,7 @@ class Server:
                         self.current_round,
                     )
                     return
-                target = self._reached_target(self._saved_accuracy())
+                target = self._reached_target(self.accuracy)
                 if target is not None:
                     logging.warning(
                         "[%s] This run already reached trainer.%s in round %d. "
@@ -395,6 +404,8 @@ class Server:
                         self.current_round,
                     )
                     return
+            else:
+                self._write_record()
 
             try:
                 if self.disable_clients:
@@ -1570,127 +1581,110 @@ class Server:
             await self._process_clients(self.reported_clients[0])
 
     def save_to_checkpoint(self) -> None:
-        """Saves a checkpoint for resuming the training session."""
-        checkpoint_root = Config.params["checkpoint_path"]
+        """Save the completed round, then let the record of the run point to it."""
+        folder = Config.params["checkpoint_path"]
+        filename = self._model_checkpoint(self.current_round)
+        logging.info("[%s] Saving the checkpoint to %s/%s.", self, folder, filename)
+        self.require_trainer().save_model(filename, folder)
+        self._save_random_states(self.current_round)
+        self.save_extra(self.current_round)
 
-        model_name = (
-            Config().trainer.model_name
-            if hasattr(Config().trainer, "model_name")
-            else "custom"
+        accuracy = self._measured_accuracy()
+        self._write_record(
+            round=self.current_round,
+            accuracy=float(accuracy) if math.isfinite(accuracy) else None,
+            export_pending=self._end_of_run(accuracy) is not None,
         )
-        filename = checkpoint_name(
-            "checkpoint", model_name, self.current_round, suffix=".safetensors"
+        # Some methods keep a model for each client, so only one round stays.
+        current = self.extra_path(self.current_round, "")
+        for path in current.parent.glob("extra_*"):
+            if not path.name.startswith(current.name):
+                path.unlink()
+
+    def save_extra(self, round_number: int) -> None:
+        """Save what a method keeps besides the global model, in `extra_path()`."""
+
+    def load_extra(self, round_number: int) -> None:
+        """Restore what `save_extra()` saved.
+
+        The server calls this first. An error leaves its model, round and random
+        states as they were.
+        """
+
+    def extra_path(self, round_number: int, name: str) -> Path:
+        """Return the path of a file that belongs to the state after one round."""
+        return Path(Config.params["checkpoint_path"], f"extra_{round_number}_{name}")
+
+    def _record_path(self) -> Path:
+        return Path(Config.params["checkpoint_path"], "run.json")
+
+    def _write_record(self, **changes: Any) -> None:
+        """Replace the record in one step, after all files that it refers to."""
+        self._record |= {"session_id": Config.params["session_id"], **changes}
+        path = self._record_path()
+        temporary = path.with_suffix(".tmp")
+        temporary.write_text(json.dumps(self._record, indent=2) + "\n")
+        os.replace(temporary, path)
+
+    def _resume_from_checkpoint(self) -> None:
+        """Continue after the last completed round of the run in this folder."""
+        path = self._record_path()
+        try:
+            record = json.loads(path.read_text())
+        except (FileNotFoundError, ValueError):
+            record = None
+        if not record or not record["round"]:
+            raise SystemExit(
+                f"Cannot resume: {path} has no completed round. "
+                "Start the run again without --resume."
+            )
+        logging.info("[%s] Resuming after round %d.", self, record["round"])
+        self.load_extra(record["round"])
+        self._record = record
+        self.current_round = record["round"]
+        self.accuracy = math.nan if record["accuracy"] is None else record["accuracy"]
+        Config.params["session_id"] = record["session_id"]
+
+        self._restore_random_states(self.current_round)
+        self.require_trainer().load_model(
+            self._model_checkpoint(self.current_round), Config.params["checkpoint_path"]
         )
-        logging.info(
-            "[%s] Saving the checkpoint to %s/%s.",
-            self,
-            checkpoint_root,
-            filename,
-        )
-        trainer = self.require_trainer()
-        trainer.save_model(filename, checkpoint_root)
-        self._save_random_states(self.current_round, checkpoint_root)
-        Path(checkpoint_path(checkpoint_root, "session_id.txt")).write_text(
-            Config.params["session_id"], encoding="utf-8"
-        )
-
-        # Saving the current round in the server for resuming its session later on
-        with open(
-            checkpoint_path(checkpoint_root, "current_round.pkl"), "wb"
-        ) as checkpoint_file:
-            pickle.dump(self.current_round, checkpoint_file)
-
-    def _resume_from_checkpoint(self):
-        """Resumes a training session from a previously saved checkpoint."""
-        logging.info(
-            "[%s] Resume a training session from a previously saved checkpoint.",
-            self,
-        )
-
-        # Loading important data in the server for resuming its session
-        checkpoint_root = Config.params["checkpoint_path"]
-
-        with open(
-            checkpoint_path(checkpoint_root, "current_round.pkl"), "rb"
-        ) as checkpoint_file:
-            self.current_round = pickle.load(checkpoint_file)
-
-        self._restore_random_states(self.current_round, checkpoint_root)
         self.resumed_session = True
 
-        model_name = (
-            Config().trainer.model_name
-            if hasattr(Config().trainer, "model_name")
-            else "custom"
+    @staticmethod
+    def _model_checkpoint(round_number: int) -> str:
+        """Return the name of the file with the global model after one round."""
+        model_name = getattr(Config().trainer, "model_name", "custom")
+        return checkpoint_name(
+            "checkpoint", model_name, round_number, suffix=".safetensors"
         )
-        filename = checkpoint_name(
-            "checkpoint", model_name, self.current_round, suffix=".safetensors"
+
+    @staticmethod
+    def _random_state_path(round_number: int) -> Path:
+        return Path(
+            Config.params["checkpoint_path"], f"random_state_{round_number}.json"
         )
-        trainer = self.require_trainer()
-        trainer.load_model(filename, checkpoint_root)
 
-        marker = Path(checkpoint_path(checkpoint_root, "session_id.txt"))
-        Config.params["session_id"] = marker.read_text(encoding="utf-8")
+    def _save_random_states(self, round_number: int) -> None:
+        """Save NumPy's state and that of the client selection, not global draws."""
+        name, keys, *rest = np.random.get_state()
+        states = {
+            "selection": self.prng_state,
+            "numpy": [name, np.asarray(keys).tolist(), *rest],
+        }
+        self._random_state_path(round_number).write_text(json.dumps(states))
 
-    def _save_random_states(self, round_to_save, checkpoint_root):
-        """Save NumPy state and the server's client-selection continuation state.
-
-        The existing Python tuple represents the owned selection stream, not
-        unrelated global draws. Restore still installs it globally.
-        """
-        states_to_save = [
-            f"numpy_prng_state_{round_to_save}",
-            f"prng_state_{round_to_save}",
-        ]
-
-        variables_to_save = [
-            np.random.get_state(),
-            self.prng_state,
-        ]
-
-        for i, state in enumerate(states_to_save):
-            with open(
-                checkpoint_path(checkpoint_root, state + ".pkl"), "wb"
-            ) as checkpoint_file:
-                pickle.dump(variables_to_save[i], checkpoint_file)
-
-    def _restore_random_states(self, round_to_restore, checkpoint_root):
-        """Restors the numpy.random and random states from previously saved checkpoints
-        for a particular round.
-        """
-        states_to_load = ["numpy_prng_state", "prng_state"]
-        variables_to_load = {}
-
-        for i, state in enumerate(states_to_load):
-            with open(
-                checkpoint_path(
-                    checkpoint_root,
-                    checkpoint_name(state, round_to_restore, suffix=".pkl"),
-                ),
-                "rb",
-            ) as checkpoint_file:
-                variables_to_load[i] = pickle.load(checkpoint_file)
-
-        numpy_prng_state = variables_to_load[0]
-        self.prng_state = variables_to_load[1]
-
-        np.random.set_state(numpy_prng_state)
+    def _restore_random_states(self, round_number: int) -> None:
+        """Restore the random states after one round."""
+        states = json.loads(self._random_state_path(round_number).read_text())
+        version, internal, gauss = states["selection"]
+        self.prng_state = (version, tuple(internal), gauss)
         random.setstate(self.prng_state)
+        np.random.set_state(tuple(states["numpy"]))
 
     def _last_round(self) -> int:
         """Return the round that ends the run."""
         return Config().trainer.rounds
-
-    def _accuracy_file(self) -> Path:
-        filename = checkpoint_name("accuracy", self.current_round, suffix=".txt")
-        return Path(checkpoint_path(Config.params["checkpoint_path"], filename))
-
-    def _saved_accuracy(self) -> float:
-        """Return the accuracy or perplexity measured in the restored round, or NaN."""
-        try:
-            return float(self._accuracy_file().read_text(encoding="utf-8"))
-        except FileNotFoundError:
-            return math.nan
 
     def _measured_accuracy(self) -> float:
         """Return this round's accuracy or perplexity, or NaN if nothing was tested."""
@@ -1717,27 +1711,33 @@ class Server:
                 return "target_perplexity"
         return None
 
-    async def wrap_up(self) -> None:
-        """Wraps up when each round of training is done."""
-        accuracy = self._measured_accuracy()
-        self._accuracy_file().write_text(str(float(accuracy)), encoding="utf-8")
-        self.save_to_checkpoint()
-
+    def _end_of_run(self, accuracy: float) -> str | None:
+        """Return why the run ends after this round, or None if it goes on."""
         target = self._reached_target(accuracy)
         if target is not None:
-            logging.info(
-                "[%s] %s reached.", self, target.replace("_", " ").capitalize()
-            )
+            return f"{target.replace('_', ' ').capitalize()} reached."
+        if self.current_round >= self._last_round():
+            return "Target number of training rounds reached."
+        return None
+
+    async def wrap_up(self) -> None:
+        """Wraps up when each round of training is done."""
+        self.save_to_checkpoint()
+
+        reason = self._end_of_run(self._measured_accuracy())
+        if reason is not None:
+            logging.info("[%s] %s", self, reason)
             await self._close()
-        elif self.current_round >= self._last_round():
-            logging.info("Target number of training rounds reached.")
-            await self._close()
+
+    def _export_model(self) -> None:
+        """Save the final model. The record tells whether this is still to be done."""
+        self.require_trainer().save_model()
+        self._write_record(export_pending=False)
 
     async def _close(self):
         """Closes the server."""
         logging.info("[%s] Training concluded.", self)
-        trainer = self.require_trainer()
-        trainer.save_model()
+        self._export_model()
 
         self.server_will_close()
         self.callback_handler.call_event("on_server_will_close", self)

@@ -13,6 +13,7 @@ import tomllib
 from pathlib import Path
 from typing import Any, Optional
 
+from plato.utils.checkpoint_paths import checkpoint_name
 from plato.utils.known_settings import warn_about_misspelled_settings
 
 _CLI_ARG_NOT_SUPPLIED = object()
@@ -394,15 +395,12 @@ class Config:
                 )
             os.makedirs(Config.params["model_path"], exist_ok=True)
 
-            # Resume checkpoint
-            if hasattr(config.server, "checkpoint_path"):
-                Config.params["checkpoint_path"] = os.path.join(
-                    Config.params["base_path"], config.server.checkpoint_path
-                )
-            else:
-                Config.params["checkpoint_path"] = os.path.join(
-                    Config.params["base_path"], "checkpoints"
-                )
+            # Runs with different models in one folder must not share any file
+            Config.params["checkpoint_path"] = os.path.join(
+                Config.params["base_path"],
+                config.server.get("checkpoint_path", "checkpoints"),
+                checkpoint_name(config.trainer.get("model_name", "custom")),
+            )
             os.makedirs(Config.params["checkpoint_path"], exist_ok=True)
 
             if hasattr(config, "results"):

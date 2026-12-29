@@ -283,7 +283,7 @@ def test_split_server_saves_a_checkpoint_after_each_turn(
     algorithm = server.require_algorithm()
     features = [(torch.ones(2, 4), torch.zeros(2, dtype=torch.long))]
     trained = {}
-    with pytest.raises(FileNotFoundError, match="current_round"):
+    with pytest.raises(SystemExit, match="no completed round"):
         resume()
     for server.current_round in range(1, 8):
         ends_turn = server.current_round % 3 == 0
@@ -312,6 +312,38 @@ def test_split_server_saves_a_checkpoint_after_each_turn(
 
     root = Path(Config.params["checkpoint_path"])
     assert len(list(root.glob("checkpoint_*.safetensors"))) == 3
+
+
+def test_resumed_split_server_keeps_the_order_of_the_clients(
+    temp_config, fake_datasource_cls
+):
+    from plato.servers.split_learning import Server
+
+    temp_config.clients.update(per_round=1, total_clients=6)
+    temp_config.trainer.rounds = 9
+    temp_config.trainer.type = temp_config.algorithm.type = "split_learning"
+
+    def start():
+        server = Server(model=TwoLayers, datasource=fake_datasource_cls)
+        server.configure()
+        return server
+
+    def turns(server, count):
+        order = []
+        for _ in range(count):
+            order += server.choose_clients(list(range(1, 7)), 1)
+            server.next_client = True
+        return order
+
+    server = start()
+    served = turns(server, 2)
+    server.current_round = 2
+    server.save_to_checkpoint()
+    expected = turns(server, 7)
+    resumed = start()
+    resumed._resume_from_checkpoint()
+    assert turns(resumed, 7) == expected
+    assert sorted(served + expected[:4]) == list(range(1, 7))
 
 
 class Partition:

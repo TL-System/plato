@@ -1,7 +1,7 @@
 """Checkpoint continuation through the synchronous server entrypoint."""
 
 import asyncio
-import pickle
+import json
 import random
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock
@@ -112,10 +112,8 @@ def save_committed_round(unrelated_draws=0):
     assert {path.name for path in Path(Config.params["checkpoint_path"]).iterdir()} == {
         "checkpoint_lenet5_2.safetensors",
         "checkpoint_lenet5_2.safetensors.pkl",
-        "current_round.pkl",
-        "session_id.txt",
-        "numpy_prng_state_2.pkl",
-        "prng_state_2.pkl",
+        "random_state_2.json",
+        "run.json",
     }
     uninterrupted = [select_and_check_state(server) for _ in range(3)]
     return weights, python_reference, numpy_reference, uninterrupted
@@ -134,16 +132,15 @@ def test_fresh_and_resumed_sessions_in_one_checkpoint_folder(tmp_path):
         first = make_server()
         first.configure()
         original = Config.params["session_id"]
+        first.current_round = 1
         first.save_to_checkpoint()
-        marker = Path(Config.params["checkpoint_path"]) / "session_id.txt"
-        assert marker.read_text() == original
 
         fresh = make_server()
         fresh.configure()
         assert Config.params["session_id"] != original
 
         fresh._resume_from_checkpoint()
-        assert Config.params["session_id"] == marker.read_text() == original
+        assert Config.params["session_id"] == original
 
 
 @pytest.mark.parametrize("central", [False, True], ids=["ordinary", "central"])
@@ -224,50 +221,13 @@ def test_fresh_run_keeps_configured_seed_or_initial_selection_state(
 
 
 @pytest.mark.parametrize("central", [False, True], ids=["ordinary", "central"])
-def test_custom_resume_override_owns_selection_state_without_session_flag(
-    monkeypatch, tmp_path, central
-):
-    reference = random.Random(23)
-    reference.sample(POPULATION, 2)
-    restored_state = reference.getstate()
-    expected = [reference.sample(POPULATION, 2) for _ in range(3)]
-
-    with configure_environment(runtime_config(central, 17), runtime_root=tmp_path):
-        from plato.servers import fedavg
-
-        class CustomResumeServer(fedavg.Server):
-            def _resume_from_checkpoint(self):
-                self.current_round = 4
-                self.prng_state = restored_state
-                random.setstate(restored_state)
-                # Existing custom overrides need not set base.resumed_session.
-
-        server = make_server(CustomResumeServer)
-        launches = intercept_process_launches(monkeypatch)
-        Config.args.resume = True
-        observed = []
-
-        def capture_start():
-            assert server.current_round == 4
-            assert not server.resumed_session
-            assert random.getstate() == restored_state
-            observed.extend(select_and_check_state(server) for _ in range(3))
-
-        monkeypatch.setattr(server, "start", capture_start)
-        server.run()
-        assert_launch_branch(launches, central)
-        assert observed == expected
-
-
-@pytest.mark.parametrize("central", [False, True], ids=["ordinary", "central"])
 @pytest.mark.parametrize(
     "filename,error",
     [
-        ("current_round.pkl", pickle.UnpicklingError),
-        ("numpy_prng_state_2.pkl", pickle.UnpicklingError),
-        ("prng_state_2.pkl", pickle.UnpicklingError),
+        ("run.json", SystemExit),
+        ("random_state_2.json", json.JSONDecodeError),
         ("checkpoint_lenet5_2.safetensors", SafetensorError),
-        ("session_id.txt", FileNotFoundError),
+        ("checkpoint_lenet5_2.safetensors", OSError),
     ],
 )
 def test_malformed_resume_propagates_before_process_or_socket_start(
@@ -277,7 +237,7 @@ def test_malformed_resume_propagates_before_process_or_socket_start(
         save_committed_round()
         root = Path(Config.params["checkpoint_path"])
         (root / filename).write_bytes(b"broken")
-        if error is FileNotFoundError:
+        if error is OSError:
             (root / filename).unlink()
         server = make_server()
         launches = intercept_process_launches(monkeypatch)
@@ -353,7 +313,6 @@ def test_personalization_takes_one_round_after_the_last_regular_one(tmp_path, re
         ("target_perplexity", 4.0, 5.0, False),
         ("target_perplexity", 4.0, 3.0, True),
         ("target_perplexity", 6.0, 5.0, True),
-        ("target_accuracy", None, 0.5, True),  # a checkpoint from before this check
     ],
 )
 def test_resume_stops_after_a_reached_target(
@@ -368,10 +327,7 @@ def test_resume_stops_after_a_reached_target(
         first._close = AsyncMock()
         first.current_round = 2
         first.accuracy = measured
-        if measured is None:
-            first.save_to_checkpoint()
-        else:
-            asyncio.run(first.wrap_up())
+        asyncio.run(first.wrap_up())
 
         Config().trainer[target] = resumed_target
         resumed = make_server()
