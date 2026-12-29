@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 import torch
 
+from plato.clients import simple
 from plato.config import Config
 from plato.servers.strategies.base import ServerContext
 from tests.integration.utils import build_minimal_config, configure_environment
@@ -48,8 +49,15 @@ def test_reused_worker_reports_utility_for_each_visit(tmp_path, monkeypatch, nam
     with configure_environment(config, runtime_root=tmp_path) as env:
         env.args.id = 1
         trainer = importlib.import_module(f"{name}_trainer").Trainer
-        client = importlib.import_module(f"{name}_client").create_client(
-            model=torch.nn.Linear(2, 2, bias=False), trainer=trainer
+        reporting = importlib.import_module(f"{name}_client")
+        client = simple.Client(
+            model=torch.nn.Linear(2, 2, bias=False),
+            trainer=trainer,
+            reporting_strategy=(
+                reporting.OortReportingStrategy()
+                if name == "oort"
+                else reporting.PiscesReportingStrategy(loss_decay=1e-2)
+            ),
         )
         client.configure()
         # Zero logits give a loss of log(2) for every row.
