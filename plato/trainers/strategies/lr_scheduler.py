@@ -80,25 +80,12 @@ def create_scheduler(
 
 
 class DefaultLRSchedulerStrategy(LRSchedulerStrategy):
-    """
-    Default LR scheduler strategy using the framework's registry.
-
-    This strategy uses the LR scheduler from plato.trainers.lr_schedulers
-    registry, which is configured via the config file.
-
-    Args:
-        scheduler_fn: Optional custom scheduler factory. If None, uses registry.
-
-    Example:
-        >>> strategy = DefaultLRSchedulerStrategy()
-        >>> trainer = ComposableTrainer(lr_scheduler_strategy=strategy)
-    """
+    """Call scheduler_fn(optimizer) or use the configured schedule, if any."""
 
     def __init__(
         self,
         scheduler_fn: Callable[[torch.optim.Optimizer], LRScheduler] | None = None,
-    ):
-        """Initialize with optional custom scheduler factory."""
+    ) -> None:
         self.scheduler_fn = scheduler_fn
 
     def create_scheduler(
@@ -150,100 +137,6 @@ class NoSchedulerStrategy(LRSchedulerStrategy):
         return None
 
 
-class StepLRSchedulerStrategy(LRSchedulerStrategy):
-    """
-    Step learning rate scheduler - decays LR by gamma every step_size epochs.
-
-    Args:
-        step_size: Period of learning rate decay
-        gamma: Multiplicative factor of learning rate decay
-        last_epoch: The index of last epoch
-
-    Example:
-        >>> strategy = StepLRSchedulerStrategy(step_size=10, gamma=0.1)
-        >>> trainer = ComposableTrainer(lr_scheduler_strategy=strategy)
-    """
-
-    def __init__(self, step_size: int = 10, gamma: float = 0.1, last_epoch: int = -1):
-        """Initialize step LR scheduler parameters."""
-        self.step_size = step_size
-        self.gamma = gamma
-        self.last_epoch = last_epoch
-
-    def create_scheduler(
-        self, optimizer: torch.optim.Optimizer, context: TrainingContext
-    ) -> LRScheduler:
-        """Create step LR scheduler."""
-        return torch.optim.lr_scheduler.StepLR(
-            optimizer,
-            step_size=self.step_size,
-            gamma=self.gamma,
-            last_epoch=self.last_epoch,
-        )
-
-
-class MultiStepLRSchedulerStrategy(LRSchedulerStrategy):
-    """
-    Multi-step learning rate scheduler - decays LR at specific milestones.
-
-    Args:
-        milestones: List of epoch indices at which to decay LR
-        gamma: Multiplicative factor of learning rate decay
-        last_epoch: The index of last epoch
-
-    Example:
-        >>> strategy = MultiStepLRSchedulerStrategy(
-        ...     milestones=[30, 60, 90],
-        ...     gamma=0.1
-        ... )
-        >>> trainer = ComposableTrainer(lr_scheduler_strategy=strategy)
-    """
-
-    def __init__(self, milestones: list, gamma: float = 0.1, last_epoch: int = -1):
-        """Initialize multi-step LR scheduler parameters."""
-        self.milestones = milestones
-        self.gamma = gamma
-        self.last_epoch = last_epoch
-
-    def create_scheduler(
-        self, optimizer: torch.optim.Optimizer, context: TrainingContext
-    ) -> LRScheduler:
-        """Create multi-step LR scheduler."""
-        return torch.optim.lr_scheduler.MultiStepLR(
-            optimizer,
-            milestones=self.milestones,
-            gamma=self.gamma,
-            last_epoch=self.last_epoch,
-        )
-
-
-class ExponentialLRSchedulerStrategy(LRSchedulerStrategy):
-    """
-    Exponential learning rate scheduler - decays LR exponentially.
-
-    Args:
-        gamma: Multiplicative factor of learning rate decay
-        last_epoch: The index of last epoch
-
-    Example:
-        >>> strategy = ExponentialLRSchedulerStrategy(gamma=0.95)
-        >>> trainer = ComposableTrainer(lr_scheduler_strategy=strategy)
-    """
-
-    def __init__(self, gamma: float = 0.95, last_epoch: int = -1):
-        """Initialize exponential LR scheduler parameters."""
-        self.gamma = gamma
-        self.last_epoch = last_epoch
-
-    def create_scheduler(
-        self, optimizer: torch.optim.Optimizer, context: TrainingContext
-    ) -> LRScheduler:
-        """Create exponential LR scheduler."""
-        return torch.optim.lr_scheduler.ExponentialLR(
-            optimizer, gamma=self.gamma, last_epoch=self.last_epoch
-        )
-
-
 class CosineAnnealingLRSchedulerStrategy(LRSchedulerStrategy):
     """
     Cosine annealing learning rate scheduler.
@@ -271,50 +164,6 @@ class CosineAnnealingLRSchedulerStrategy(LRSchedulerStrategy):
         return torch.optim.lr_scheduler.CosineAnnealingLR(
             optimizer,
             T_max=self.T_max,
-            eta_min=self.eta_min,
-            last_epoch=self.last_epoch,
-        )
-
-
-class CosineAnnealingWarmRestartsSchedulerStrategy(LRSchedulerStrategy):
-    """
-    Cosine annealing with warm restarts (SGDR) learning rate scheduler.
-
-    Args:
-        T_0: Number of epochs for the first restart
-        T_mult: Factor to increase T_i after each restart
-        eta_min: Minimum learning rate
-        last_epoch: The index of last epoch
-
-    Example:
-        >>> strategy = CosineAnnealingWarmRestartsSchedulerStrategy(
-        ...     T_0=10,
-        ...     T_mult=2
-        ... )
-        >>> trainer = ComposableTrainer(lr_scheduler_strategy=strategy)
-    """
-
-    def __init__(
-        self,
-        T_0: int,
-        T_mult: int = 1,
-        eta_min: float = 0.0,
-        last_epoch: int = -1,
-    ):
-        """Initialize cosine annealing warm restarts scheduler parameters."""
-        self.T_0 = T_0
-        self.T_mult = T_mult
-        self.eta_min = eta_min
-        self.last_epoch = last_epoch
-
-    def create_scheduler(
-        self, optimizer: torch.optim.Optimizer, context: TrainingContext
-    ) -> LRScheduler:
-        """Create cosine annealing warm restarts scheduler."""
-        return torch.optim.lr_scheduler.CosineAnnealingWarmRestarts(
-            optimizer,
-            T_0=self.T_0,
-            T_mult=self.T_mult,
             eta_min=self.eta_min,
             last_epoch=self.last_epoch,
         )
@@ -398,86 +247,6 @@ class ReduceLROnPlateauSchedulerStrategy(LRSchedulerStrategy):
             # Get metric from context (default to last train loss)
             metric = context.state.get("last_loss", 0.0)
             scheduler.step(metric)
-
-
-class LinearLRSchedulerStrategy(LRSchedulerStrategy):
-    """
-    Linear learning rate scheduler - linearly changes LR.
-
-    Args:
-        start_factor: Multiplicative factor at the start
-        end_factor: Multiplicative factor at the end
-        total_iters: Number of epochs to reach end_factor
-        last_epoch: The index of last epoch
-
-    Example:
-        >>> strategy = LinearLRSchedulerStrategy(
-        ...     start_factor=0.1,
-        ...     end_factor=1.0,
-        ...     total_iters=10
-        ... )
-        >>> trainer = ComposableTrainer(lr_scheduler_strategy=strategy)
-    """
-
-    def __init__(
-        self,
-        start_factor: float = 1.0 / 3,
-        end_factor: float = 1.0,
-        total_iters: int = 5,
-        last_epoch: int = -1,
-    ):
-        """Initialize linear LR scheduler parameters."""
-        self.start_factor = start_factor
-        self.end_factor = end_factor
-        self.total_iters = total_iters
-        self.last_epoch = last_epoch
-
-    def create_scheduler(
-        self, optimizer: torch.optim.Optimizer, context: TrainingContext
-    ) -> LRScheduler:
-        """Create linear LR scheduler."""
-        return torch.optim.lr_scheduler.LinearLR(
-            optimizer,
-            start_factor=self.start_factor,
-            end_factor=self.end_factor,
-            total_iters=self.total_iters,
-            last_epoch=self.last_epoch,
-        )
-
-
-class PolynomialLRSchedulerStrategy(LRSchedulerStrategy):
-    """
-    Polynomial learning rate scheduler.
-
-    Args:
-        total_iters: Number of epochs to reach minimum learning rate
-        power: Power of the polynomial
-        last_epoch: The index of last epoch
-
-    Example:
-        >>> strategy = PolynomialLRSchedulerStrategy(
-        ...     total_iters=50,
-        ...     power=2.0
-        ... )
-        >>> trainer = ComposableTrainer(lr_scheduler_strategy=strategy)
-    """
-
-    def __init__(self, total_iters: int = 5, power: float = 1.0, last_epoch: int = -1):
-        """Initialize polynomial LR scheduler parameters."""
-        self.total_iters = total_iters
-        self.power = power
-        self.last_epoch = last_epoch
-
-    def create_scheduler(
-        self, optimizer: torch.optim.Optimizer, context: TrainingContext
-    ) -> LRScheduler:
-        """Create polynomial LR scheduler."""
-        return torch.optim.lr_scheduler.PolynomialLR(
-            optimizer,
-            total_iters=self.total_iters,
-            power=self.power,
-            last_epoch=self.last_epoch,
-        )
 
 
 class WarmupSchedulerStrategy(LRSchedulerStrategy):

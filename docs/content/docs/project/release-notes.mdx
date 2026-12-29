@@ -7,6 +7,28 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
 
 ## After 2.1.0
 
+- Removed 15
+  [trainer strategies](/extend/trainers#use-a-pytorch-loss-optimizer-or-schedule).
+  These replacements give the same results. TOML names stay the same.
+  - `MSELossStrategy`, `BCEWithLogitsLossStrategy`, `NLLLossStrategy` →
+    `DefaultLossCriterionStrategy(loss)`.
+  - `SGDOptimizerStrategy`, `AdamWOptimizerStrategy`, `RMSpropOptimizerStrategy` →
+    `DefaultOptimizerStrategy(make_optimizer)`.
+  - `StepLRSchedulerStrategy`, `MultiStepLRSchedulerStrategy`,
+    `ExponentialLRSchedulerStrategy`, `CosineAnnealingWarmRestartsSchedulerStrategy`,
+    `LinearLRSchedulerStrategy`, `PolynomialLRSchedulerStrategy` →
+    `DefaultLRSchedulerStrategy(make_schedule)`.
+  - `PrefetchDataLoaderStrategy`, `ShuffleDataLoaderStrategy` → `prefetch_factor` or
+    `shuffle` on `DefaultDataLoaderStrategy`. A sampler takes precedence over shuffling.
+  - `DynamicBatchSizeDataLoaderStrategy` →
+    [your own loader](/extend/trainers#data-loader).
+- Adam and parameter groups can now use `parameters.optimizer.lr` when `trainer.lr`
+  is absent. The configured optimizer also accepts `trainer.lr` if its own rate
+  is missing. Set `parameters.optimizer.lr` to keep a specific rate.
+- The built-in training steps reject `LBFGS`, `MarginRankingLoss` and
+  `TripletMarginLoss` at startup. Supply a [custom step](/extend/trainers#training-step).
+- `DefaultLossCriterionStrategy` starts each training with a fresh `NTXentLoss`
+  memory bank. Losses can change when you enable the bank and reuse a trainer.
 - The [self-supervised examples](/methods/self-supervised) use the CIFAR-10 version
   of ResNet-18 and adapt the image augmentations to small images. Results change
   for SimCLR, BYOL, FedEMA and Calibre, and for your own runs that use

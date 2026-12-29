@@ -99,3 +99,19 @@ def get(**kwargs: Any):
 
     loss_criterion = _resolve_loss_criterion(loss_criterion_name)
     return loss_criterion(**loss_criterion_params)
+
+
+def reset_memory_bank(criterion: Any) -> None:
+    """Start NTXentLoss with fresh negatives for this training."""
+    bank = getattr(criterion, "memory_bank", None)
+    if bank is None:
+        return
+    try:
+        ntxent = _resolve_loss_criterion("NTXentLoss")
+    except ImportError:
+        # A user-defined loss can have a memory bank without using Lightly.
+        return
+    if isinstance(criterion, ntxent) and bank.size[0]:
+        criterion.memory_bank = type(bank)(
+            size=bank.size, gather_distributed=criterion.gather_distributed
+        )

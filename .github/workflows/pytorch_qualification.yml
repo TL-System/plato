@@ -108,6 +108,21 @@ jobs:
             tests -m retained_model_search -ra --junitxml=ci-artifacts/model-search.xml \
             2>&1 | tee ci-artifacts/model-search.log
 
+      - name: Pisces and Polaris client selection
+        timeout-minutes: 10
+        env:
+          UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/plato-client-selection
+        run: |
+          set -euo pipefail
+          uv sync --locked --no-default-groups --group test \
+            --package plato-learn --package pisces --package polaris
+          # The core suite skips these cases when the example packages are absent.
+          uv run --no-sync python -c 'import cvxopt, sklearn'
+          uv run --no-sync python -m pytest tests/servers/test_client_selection_examples.py \
+            -k "pisces or polaris" -m "not slow" -ra \
+            --junitxml=ci-artifacts/client-selection.xml \
+            2>&1 | tee ci-artifacts/client-selection.log
+
       - name: Lighteval CPU tests and typing
         timeout-minutes: 15
         env:
