@@ -18,7 +18,7 @@ class BYOLMomentumCallback(TrainerCallback):
         step = (trainer.current_round - 1) * steps_per_round
         step += (trainer.current_epoch - 1) * batches + batch
         total_steps = config["rounds"] * steps_per_round
-        # BYOL §3.3 uses k/K starting at k=0. Lightly counts both endpoints.
+        # BYOL §3.3 divides by the total steps. Lightly divides by max_steps - 1.
         momentum = cosine_schedule(step, total_steps + 1, 0.996, 1.0)
         model = trainer.model
         update_momentum(model.encoder, model.momentum_encoder, m=momentum)

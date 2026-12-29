@@ -5,6 +5,14 @@ description: "What each version of Plato offers, and which problems are known."
 
 You find all versions under [Releases](https://github.com/TL-System/plato/releases) on GitHub.
 
+## After 2.1.0
+
+- The [self-supervised examples](/methods/self-supervised) use the CIFAR-10 version
+  of ResNet-18 and adapt the image augmentations to small images. Results change
+  for SimCLR, BYOL, FedEMA and Calibre.
+- `[parameters.encoder]` now overrides the first layers of the encoder.
+- BYOL and FedEMA update the target network after each optimizer step.
+
 ## 2.1.0
 
 - If a [selection strategy](/extend/servers#client-selection) chooses too few clients to finish a round, the run stops with an error that names the strategy.

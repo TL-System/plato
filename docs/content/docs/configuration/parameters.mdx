@@ -38,6 +38,16 @@ The arguments of [`trainer.model_name`](/configuration/trainer#model_name).
 
 </Setting>
 
+<Setting name="encoder" type="table of arguments" default="none">
+
+For [self-supervised learning](/methods/self-supervised#the-encoder-for-small-images),
+`datasource` overrides the first layers of a ResNet encoder. Use `"CIFAR10"` or
+`"CIFAR100"` for a 3×3 convolution without max pooling, or `"ImageNet"` for the
+standard 7×7 convolution and max pooling. Omit this table to follow the data set
+in `[data]`.
+
+</Setting>
+
 <Setting name="optimizer" type="table of arguments" default="none">
 
 The arguments of [`trainer.optimizer`](/configuration/trainer#optimizer), such as `lr`, `momentum` and `weight_decay`.

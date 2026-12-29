@@ -116,7 +116,7 @@ def test_targets_follow_each_optimizer_step(monkeypatch, method):
 
     assert len(steps) == 8
     for step, (online, target) in enumerate(steps):
-        # BYOL §3.3 uses the step across the full run, starting at zero.
+        # The BYOL reference implementation counts steps from zero across the run.
         momentum = 1 - 0.004 * (1 + np.cos(np.pi * step / len(steps))) / 2
         expected = momentum * expected + (1 - momentum) * online
         torch.testing.assert_close(target, expected, rtol=1e-6, atol=1e-7)

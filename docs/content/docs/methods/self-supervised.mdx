@@ -35,27 +35,73 @@ The accuracy in the results means different things in the two parts:
 The final round does not change the global model. The saved model has the encoder of the last
 regular round and no classifier.
 
-All examples train a ResNet-18 encoder on CIFAR-10 with two of ten clients in each round. Calibre
-runs for ten rounds, the others for two. These methods need far more rounds for good features, so
-raise `trainer.rounds` for an experiment.
+All four examples train ResNet-18 on CIFAR-10 with two of ten clients in each regular
+round. Calibre runs for ten regular rounds, the others for two. Raise `trainer.rounds`
+for an experiment.
+
+## The encoder for small images
+
+On CIFAR-10 and CIFAR-100, the first convolution uses a 3×3 kernel with stride 1.
+There is no initial max pooling. The first residual block sees a 32×32 feature map.
+The standard ImageNet version would shrink it to 8×8 before that block. Both versions
+of ResNet-18 give the classifier 512 features per image.
+
+Plato selects the same encoder for `data.datasource = "CIFAR10"` and for
+`data.datasource = "Torchvision"` with `data.dataset_name = "CIFAR10"`. Other data
+sets such as ImageNet keep the 7×7 convolution with stride 2 and max pooling.
+
+The CIFAR-10 examples in Plato 2.1.0 used the ImageNet version. Start a new run to
+use the smaller kernel. To load a checkpoint with the old 7×7 weights, keep the
+old first layers by adding this table to the config. It leaves the data unchanged.
+
+```toml
+[parameters.encoder]
+datasource = "ImageNet"
+```
+
+### Time per regular round
+
+Keeping the larger feature maps takes more computation. We timed three versions of
+each method on CIFAR-10. Starting with Plato 2.1.0, we first changed only the encoder.
+We then included the new image augmentations and, for BYOL and FedEMA, the new
+target updates.
+
+| Method | Plato 2.1.0 | Only the encoder changed | Updated example |
+| --- | ---: | ---: | ---: |
+| SimCLR | 3.44 s | 21.62 s | 21.90 s |
+| BYOL | 4.96 s | 29.73 s | 29.26 s |
+| FedEMA | 5.24 s | 30.50 s | 29.10 s |
+| Calibre | 4.11 s | 25.88 s | 25.13 s |
+
+Two clients ran in parallel on an AMD Threadripper PRO 5965WX, with one CPU thread
+each. Each trained for one epoch on 256 images in batches of 128. The table gives
+the median wall time of rounds 2–6, using differences in `elapsed_time` with
+`server.simulate_wall_time = false`. We omitted `trainer.max_concurrency`, turned
+off testing and excluded the final round. The CPU was shared, so small timing
+differences can vary between runs. The shipped examples do more work.
 
 ## Settings for all four methods [#shared-settings]
 
-Four things are set in every config file of `examples/ssl/configs`. Copy one of these files when
-you start your own.
+Start with the file for your method in `examples/ssl/configs`. All four methods
+share these settings.
 
-- **The views**: [`algorithm.data_transforms.train_transform`](/configuration/algorithm#data_transforms.train_transform).
-- **The classifier of the final round**:
+- **The views** come from
+  [`algorithm.data_transforms.train_transform`](/configuration/algorithm#data_transforms.train_transform).
+  All four examples include `cifar10_ssl_views.toml`. They crop and resize to 32×32,
+  use color jitter at half strength and omit Gaussian blur, as in
+  [SimCLR, Appendix B.9](https://arxiv.org/pdf/2002.05709#page=18).
+- **The classifier of the final round** uses
   [`algorithm.personalization`](/configuration/algorithm#personalization) and
   [`parameters.personalization`](/configuration/parameters#personalization). The examples share
   these in `ssl_personalization.toml` and `resnet18_pers_params.toml`.
-- **The trainer**: `trainer.type = "self_supervised_learning"`.
-- **The encoder and its heads**, with the settings below.
+- **The trainer** is `trainer.type = "self_supervised_learning"`.
+- **The encoder and its heads** use the settings below.
 
 <Setting name="trainer.encoder_name" type="text" required>
 
-The encoder, such as `resnet_18` or `resnet_50`. The table `[parameters.encoder]` can give it
-arguments.
+The encoder, such as `resnet_18` or `resnet_50`. Use
+[`parameters.encoder`](/configuration/parameters#encoder) to override the choice of
+first layers.
 
 </Setting>
 
@@ -74,7 +120,8 @@ The width of the output of the projection head. The examples use 256.
 
 <Setting name="trainer.prediction_hidden_dim" type="integer" default="none">
 
-The width of the hidden layer in the prediction head. Required for BYOL and FedEMA.
+The width of the hidden layer in the prediction head. BYOL and FedEMA require this
+setting and use 1024 in the examples.
 
 </Setting>
 
@@ -106,11 +153,12 @@ uv run --extra ssl examples/ssl/simclr/simclr.py -c examples/ssl/configs/simclr_
 
 </MethodInfo>
 
-SimCLR has no settings of its own. The temperature of the loss is
+The example sets the temperature of the loss to 0.2 with
 `parameters.loss_criterion.temperature`.
 
-**Differences from the paper.** The paper trains on one machine. Here, each client compares only
-its own images, and the server averages the models.
+**Differences from the paper.** Each client compares only its own images, and the
+server averages the models. The paper uses ResNet-50 and projects to 128 dimensions.
+The example uses ResNet-18 and projects to 256.
 
 ## BYOL
 
@@ -131,11 +179,14 @@ uv run --extra ssl examples/ssl/byol/byol.py -c examples/ssl/configs/byol_CIFAR1
 
 </MethodInfo>
 
-BYOL has no settings of its own. The momentum of the target grows from 0.996 to 1 along a cosine
-curve.
+After each optimizer step, the client updates the target encoder and projector.
+The momentum starts at 0.996 and approaches 1 along a cosine curve, as in
+[BYOL, Section 3.3](https://arxiv.org/pdf/2006.07733#page=5). The schedule spans
+all regular rounds. FedEMA uses the same schedule.
 
-**Differences from the paper.** The paper trains on one machine. Here, the clients send both
-networks, and the server averages both.
+**Differences from the paper.** The paper pretrains on ImageNet with ResNet-50 and
+different augmentations for the two views. Here, both views use the CIFAR-10
+settings above. The clients send both networks, and the server averages both.
 
 ## FedEMA
 
@@ -188,8 +239,11 @@ start from the global model.
 
 </Setting>
 
-**Differences from the paper.** In the paper, a client that did not take part in the previous round
-starts from the global model. In Plato, it mixes with its own last model, however old that is.
+**Differences from the paper.** In the paper, a client that missed the previous
+round starts from the global model. In Plato, it mixes with its own last model,
+however old that is. Plato also averages the target network on the server. The
+heads have 4096 hidden units and 2048 outputs in the paper, and 1024 hidden units
+and 256 outputs in the example.
 
 **Limits.** Each run keeps one copy of the model for every client that has taken part, in a temporary
 folder below the model folder.
@@ -219,6 +273,10 @@ read the column `accuracy_std` in the results file: it is the standard deviation
 
 The weight of a client in the average is its number of samples divided by its divergence, the mean
 distance of its features to their prototypes. The client sends this number with its update.
+
+The example sets `parameters.loss_criterion.temperature` to 0.2 for the SimCLR
+loss. The term that compares prototypes uses Lightly's default temperature (0.5
+in Lightly 1.6.1).
 
 <Setting name="algorithm.auxiliary_loss_criterions" type="list of names" default="none">
 
@@ -268,8 +326,8 @@ How the distance to a prototype is measured.
 
 ## Check the Lightly installation
 
-This command runs one training step of SimCLR, the clusters of Calibre, and the losses from Lightly.
-Use it when a new version of Lightly gives errors.
+This command checks the four encoders and their views, a SimCLR training step, the
+BYOL and FedEMA target updates, the Calibre clusters and the losses from Lightly.
 
 ```bash
 uv run --package calibre --group test python -m pytest tests/trainers/ssl_runtime.py -ra
