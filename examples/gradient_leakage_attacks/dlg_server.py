@@ -156,18 +156,7 @@ class Server(fedavg.Server):
             and not Config().algorithm.use_updates
         ):
             self.use_updates = False
-        self.defense_method = "no"
-        if hasattr(Config().algorithm, "defense"):
-            if Config().algorithm.defense in [
-                "GradDefense",
-                "Soteria",
-                "GC",
-                "DP",
-                "Outpost",
-            ]:
-                self.defense_method = Config().algorithm.defense
-            else:
-                logging.info("No Defense Applied")
+        self.defense_method = getattr(Config().algorithm, "defense", "no")
         self.best_mse = math.inf
         # Save trail 1 as the best as default when results are all bad
         self.best_trial = 1

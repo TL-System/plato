@@ -17,12 +17,15 @@ class Model(nn.Module):
     def __init__(self, num_classes=Config().parameters.model.num_classes):
         super().__init__()
         act = nn.Sigmoid
-        if Config().data.datasource in ["MNIST", "EMNIST"]:
+        dataset = getattr(Config().data, "dataset_name", Config().data.datasource)
+        if dataset in ["MNIST", "EMNIST", "FashionMNIST"]:
             in_channel = 1
             in_size = 588
-        if Config().data.datasource.startswith("CIFAR"):
+        elif dataset in ["CIFAR10", "CIFAR100"]:
             in_channel = 3
             in_size = 768
+        else:
+            raise ValueError(f"LeNet does not know the image size of {dataset}.")
 
         self.body = nn.Sequential(
             nn.Conv2d(in_channel, 12, kernel_size=5, padding=5 // 2, stride=2),

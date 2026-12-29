@@ -251,14 +251,16 @@ The number of rows in the figures.
 ## Defenses
 
 A defense changes the gradients before the client uses them. The client trains with the changed
-gradients, and the server sees only those. One exception: with `target_eval = false`, the running
-statistics of batch normalization come from the unprotected data and are sent as they are. A defense
-can also lower the accuracy of the model, so test both.
+gradients, and the server sees only those. A defense can also lower the accuracy of the model, so test
+both.
+
+No defense protects the running statistics of batch normalization, which a client computes from its
+images. A ResNet with a defense therefore needs `target_eval = true`, so that these statistics do not
+change. Otherwise, the run stops at startup with an error.
 
 <Setting name="algorithm.defense" type="text" default="no">
 
-The defense, written exactly as in this table. With an unknown name, the run has no defense and shows
-no error.
+The defense, written exactly as in this table. An unknown name stops the run at startup.
 
 | Value | Idea | Source |
 | --- | --- | --- |
@@ -312,8 +314,8 @@ same noise twice can remove it.
 
 ### Soteria
 
-Soteria works only with `trainer.model_name = "lenet"`. This model needs the name of the data set in
-`data.datasource`, such as `"CIFAR100"` instead of `"Torchvision"`.
+Soteria works only with `trainer.model_name = "lenet"`. This model needs MNIST, EMNIST, Fashion-MNIST,
+CIFAR-10 or CIFAR-100.
 
 <Setting name="algorithm.threshold" type="number, percent" default="none">
 
@@ -388,8 +390,8 @@ uv run --package gradient-leakage-attacks examples/gradient_leakage_attacks/dlg.
 
 </MethodInfo>
 
-This config file turns the defense `DP` on. To see the attack without a defense, set
-`algorithm.defense = "no"`.
+This config file has no defense. To see how well one protects the image, set
+[`algorithm.defense`](#defenses).
 
 <Setting name="algorithm.fishing" type="true or false" default="false">
 
