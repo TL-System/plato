@@ -179,6 +179,8 @@ name = "SimCLR"
 
 [algorithm.data_transforms.train_transform.parameters]
 input_size = 32
+cj_strength = 0.5
+gaussian_blur = 0.0
 ```
 
 <Setting name="data_transforms.train_transform" type="table">
@@ -194,6 +196,9 @@ The name of the transform. `SimCLR`, `MoCoV1` and `VICReg` make two views, which
 <Setting name="parameters" type="table of arguments" default="none">
 
 The arguments of the transform. For `SimCLR`, `MoCoV1` and `VICReg`, set `input_size` to the size of the images, such as 32 for CIFAR-10. Lightly's default is 224. Plato sets the normalization for the data set.
+
+For `SimCLR`, the CIFAR-10 examples also halve the strength of color jitter
+(`cj_strength`) and turn off Gaussian blur (`gaussian_blur`).
 
 </Setting>
 

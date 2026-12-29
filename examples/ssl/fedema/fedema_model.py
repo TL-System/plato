@@ -3,7 +3,7 @@ The model for the FedEMA algorithm.
 """
 
 import copy
-from typing import Any, cast
+from typing import cast
 
 from lightly.models.modules import BYOLPredictionHead, BYOLProjectionHead
 from lightly.models.utils import deactivate_requires_grad
@@ -19,24 +19,12 @@ class BYOLModel(nn.Module):
     def __init__(self, encoder: nn.Module | None = None) -> None:
         super().__init__()
 
-        # Define the encoder.
-        # An encoder encode a sample to a higher dimension
-        encoder_name = Config().trainer.encoder_name
-        params: dict[str, Any] = Config().params
-        encoder_params_obj = params.get("encoder")
-        if isinstance(encoder_params_obj, dict):
-            encoder_params: dict[str, Any] = dict(encoder_params_obj)
-        else:
-            encoder_params = {}
-        if encoder is not None:
-            self.encoder = encoder
-        else:
-            self.encoder = encoder_registry.get(
-                model_name=encoder_name, **encoder_params
-            )
+        self.encoder = (
+            encoder
+            if encoder is not None
+            else encoder_registry.get(Config().trainer.encoder_name)
+        )
 
-        # A projector projects higher dimension features to
-        # output dimensions
         encoding_dim = cast(int, getattr(self.encoder, "encoding_dim"))
 
         self.projector = BYOLProjectionHead(

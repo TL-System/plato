@@ -3,7 +3,7 @@ Implementation of Net used in calibre.
 """
 
 from collections.abc import Sequence
-from typing import Any, cast
+from typing import cast
 
 import torch
 from lightly.models.modules.heads import SimCLRProjectionHead
@@ -18,20 +18,10 @@ class CalibreNet(torch.nn.Module):
     def __init__(self, encoder: torch.nn.Module | None = None) -> None:
         super().__init__()
 
-        # extract hyper-parameters
-        encoder_name = Config().trainer.encoder_name
-        params: dict[str, Any] = Config().params
-        encoder_params_obj = params.get("encoder")
-        if isinstance(encoder_params_obj, dict):
-            encoder_params: dict[str, Any] = dict(encoder_params_obj)
-        else:
-            encoder_params = {}
-
-        # define the encoder based on the model_name in config
         self.encoder = (
             encoder
             if encoder is not None
-            else encoder_registry.get(model_name=encoder_name, **encoder_params)
+            else encoder_registry.get(Config().trainer.encoder_name)
         )
 
         encoding_dim = cast(int, getattr(self.encoder, "encoding_dim"))

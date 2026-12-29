@@ -7,6 +7,12 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
 
 ## After 2.1.0
 
+- The [self-supervised examples](/methods/self-supervised) use the CIFAR-10 version
+  of ResNet-18 and adapt the image augmentations to small images. Results change
+  for SimCLR, BYOL, FedEMA and Calibre, and for your own runs that use
+  `cnn_encoder` with CIFAR-10 or CIFAR-100.
+- `[parameters.encoder]` now overrides the first layers of the encoder.
+- BYOL and FedEMA update the target network after each optimizer step.
 - Results change for [Oort and Pisces](/methods/client-selection). A reused worker now reports each client's utility.
 - Results also change for [asynchronous runs](/methods/asynchronous/) with late replies. With a simulated clock, the server fills every place those replies free.
 - Clients held out for [personalization](/methods/personalized/) wait until the final round even when a participant is busy.

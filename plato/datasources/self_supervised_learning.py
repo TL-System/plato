@@ -23,7 +23,7 @@ STL10_NORMALIZE = {"mean": [0.4914, 0.4823, 0.4466], "std": [0.247, 0.243, 0.261
 
 dataset_normalizations = {
     "MNIST": MNIST_NORMALIZE,
-    "FashionMNIST": FashionMNIST_NORMALIZE,
+    "FASHIONMNIST": FashionMNIST_NORMALIZE,
     "EMNIST": EMNIST_NORMALIZE,
     "CIFAR10": CIFAR10_NORMALIZE,
     "CIFAR100": CIFAR100_NORMALIZE,
@@ -108,15 +108,7 @@ def get_transforms():
             )
 
         # Get the data normalization for the datasource
-        datasource_name = Config().data.datasource
-        normalization_key = datasource_name
-        if datasource_name == "Torchvision":
-            if not hasattr(Config().data, "dataset_name"):
-                raise ValueError(
-                    "Torchvision datasource requires `dataset_name` to determine normalization."
-                )
-            normalization_key = Config().data.dataset_name
-
+        normalization_key = datasources_registry.get_dataset_name().upper()
         if normalization_key not in dataset_normalizations:
             raise ValueError(
                 f"No normalization defined for dataset: {normalization_key}"

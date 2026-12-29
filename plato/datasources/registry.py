@@ -42,6 +42,17 @@ _datasource_aliases = {
 }
 
 
+def get_dataset_name() -> str:
+    """Return the dataset selected by an alias or by the configured provider."""
+    data = Config().data
+    alias = _datasource_aliases.get(data.datasource)
+    if alias is not None:
+        return alias[1]["dataset_name"]
+    if data.datasource == "Torchvision" and not hasattr(data, "dataset_name"):
+        raise ValueError("The Torchvision datasource requires `dataset_name`.")
+    return getattr(data, "dataset_name", data.datasource)
+
+
 def get(client_id: int = 0, **kwargs):
     """Get the data source with the provided name."""
     if "datasource_name" in kwargs:

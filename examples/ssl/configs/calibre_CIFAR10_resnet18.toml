@@ -26,7 +26,6 @@ include = "cifar10_ssl_noniid.toml"
 [trainer]
 type = "self_supervised_learning"
 
-# LeNet5 model with the basic trainer
 # The maximum number of training rounds
 rounds = 10
 
@@ -55,16 +54,8 @@ projection_out_dim = 256
 type = "fedavg_personalized"
 auxiliary_loss_criterions = ["prototype_regularizers"]
 
-# - STL10 (Image size=96)
-# - CIFAR10 (Image size=32)
-# - MNIST (Image size=28)
-[algorithm.data_transforms]
-
 [algorithm.data_transforms.train_transform]
-name = "SimCLR"
-
-[algorithm.data_transforms.train_transform.parameters]
-input_size = 32
+include = "cifar10_ssl_views.toml"
 
 [algorithm.auxiliary_loss_criterions_param]
 

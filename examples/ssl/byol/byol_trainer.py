@@ -9,10 +9,8 @@ and momentum updates).
 from collections.abc import Callable
 
 import torch
-from lightly.models.utils import update_momentum
-from lightly.utils.scheduler import cosine_schedule
 
-from plato.callbacks.trainer import TrainerCallback
+from plato.callbacks.byol import BYOLMomentumCallback
 from plato.config import Config
 from plato.trainers import loss_criterion
 from plato.trainers import self_supervised_learning as ssl_trainer
@@ -75,48 +73,6 @@ class BYOLLossCriterionStrategy(LossCriterionStrategy):
                 return criterion(outputs)
 
 
-class BYOLCallback(TrainerCallback):
-    """
-    Callback implementing BYOL algorithm functionality.
-
-    Handles:
-    - Momentum value computation using cosine scheduling
-    - Model updates with Exponential Moving Average
-    """
-
-    def __init__(self):
-        """Initialize BYOL-specific state."""
-        # The momentum value used to update the model with Exponential Moving Average
-        self.momentum_val = 0
-
-    def on_train_epoch_start(self, trainer, config, **kwargs):
-        """Compute the momentum value at the start of each epoch."""
-        epoch = trainer.current_epoch
-        total_epochs = config["epochs"] * config["rounds"]
-        global_epoch = (trainer.current_round - 1) * config["epochs"] + epoch
-
-        # Update the momentum value for the current epoch in regular federated training
-        if not trainer.current_round > Config().trainer.rounds:
-            self.momentum_val = cosine_schedule(global_epoch, total_epochs, 0.996, 1)
-
-    def on_train_step_start(self, trainer, config, batch, **kwargs):
-        """Update the model based on the momentum value at each training step."""
-        if not trainer.current_round > Config().trainer.rounds:
-            # Update the model based on the momentum value
-            # Specifically, it updates parameters of `encoder` with
-            # Exponential Moving Average of `momentum_encoder`
-            update_momentum(
-                trainer.model.encoder,
-                trainer.model.momentum_encoder,
-                m=self.momentum_val,
-            )
-            update_momentum(
-                trainer.model.projector,
-                trainer.model.momentum_projector,
-                m=self.momentum_val,
-            )
-
-
 class Trainer(ssl_trainer.Trainer):
     """
     A federated learning trainer using BYOL algorithm.
@@ -135,16 +91,9 @@ class Trainer(ssl_trainer.Trainer):
             model: The model to train (SSL model with momentum encoders)
             callbacks: List of callback classes or instances
         """
-        # Create BYOL callback
-        byol_callback = BYOLCallback()
-
-        # Combine with provided callbacks
-        all_callbacks = [byol_callback]
-        if callbacks is not None:
-            all_callbacks.extend(callbacks)
-
-        # Initialize parent SSL trainer - we'll override the loss strategy
-        super().__init__(model=model, callbacks=all_callbacks)
+        super().__init__(
+            model=model, callbacks=[BYOLMomentumCallback(), *(callbacks or [])]
+        )
 
         # Replace the SSL loss strategy with BYOL loss strategy
         self.loss_strategy = BYOLLossCriterionStrategy()

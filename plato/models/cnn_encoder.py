@@ -13,8 +13,6 @@ features with fixed dimensions.
 
 """
 
-from typing import Dict, Optional
-
 import torchvision
 from torch import nn
 
@@ -46,7 +44,9 @@ class Model:
 
     # pylint:disable=too-few-public-methods
     @staticmethod
-    def get(model_name: str | None = None, **kwargs: dict[str, str]):  # pylint: disable=unused-argument
+    def get(
+        model_name: str | None = None, *, datasource: str | None = None, **_: object
+    ) -> nn.Module:
         """Returns an encoder that is a fully CNN block."""
 
         # as the final fully-connected layer will be removed
@@ -95,19 +95,16 @@ class Model:
 
             encoder = resnets[resnet_key](weights=None, num_classes=num_classes)
 
-            datasource = (
-                kwargs["datasource"]
-                if "datasource" in kwargs
-                else Config().data.datasource
-            )
-            if "CIFAR" in datasource:
-                # The structure specifically for CIFAR-based dataset.
-                # Replace conv 7x7 with conv 3x3,
-                # and remove first max pooling.
-                # For example,
-                #   see Section B.9 of SimCLR paper.
+            if datasource is None:
+                # Loading unrelated models should not import every data provider.
+                from plato.datasources.registry import get_dataset_name
+
+                params = getattr(Config(), "parameters", {}).get("encoder") or {}
+                datasource = params.get("datasource") or get_dataset_name()
+            if datasource.upper() in {"CIFAR10", "CIFAR100"}:
+                # Keep the 32x32 resolution through the stem (SimCLR, Appendix B.9).
                 encoder.conv1 = nn.Conv2d(
-                    3, 64, kernel_size=3, stride=1, padding=2, bias=False
+                    3, 64, kernel_size=3, stride=1, padding=1, bias=False
                 )
                 encoder.maxpool = nn.Identity()
 

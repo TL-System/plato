@@ -2,7 +2,7 @@
 Model for the SimCLR algorithm.
 """
 
-from typing import Any, cast
+from typing import cast
 
 from lightly.models.modules.heads import SimCLRProjectionHead
 from torch import nn
@@ -17,22 +17,11 @@ class SimCLRModel(nn.Module):
     def __init__(self, encoder: nn.Module | None = None) -> None:
         super().__init__()
 
-        # Extract hyper-parameters.
-        encoder_name = Config().trainer.encoder_name
-        params: dict[str, Any] = Config().params
-        encoder_params_obj = params.get("encoder")
-        if isinstance(encoder_params_obj, dict):
-            encoder_params: dict[str, Any] = dict(encoder_params_obj)
-        else:
-            encoder_params = {}
-
-        # Define the encoder based on the model_name in config.
-        if encoder is not None:
-            self.encoder = encoder
-        else:
-            self.encoder = encoder_registry.get(
-                model_name=encoder_name, **encoder_params
-            )
+        self.encoder = (
+            encoder
+            if encoder is not None
+            else encoder_registry.get(Config().trainer.encoder_name)
+        )
 
         encoding_dim = cast(int, getattr(self.encoder, "encoding_dim"))
 
