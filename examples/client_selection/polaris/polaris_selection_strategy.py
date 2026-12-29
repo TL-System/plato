@@ -7,23 +7,16 @@ from __future__ import annotations
 import logging
 import random
 from types import SimpleNamespace
-from typing import Any, Callable, cast
 
 import numpy as np
-
-try:
-    import mosek
-    from cvxopt import log, matrix, solvers, sparse
-except ImportError:  # pragma: no cover - optional dependency
-    mosek = None
-    log = matrix = solvers = sparse = None
+from cvxopt import matrix, solvers, spdiag
 
 from plato.config import Config
 from plato.servers.strategies.base import ClientSelectionStrategy, ServerContext
 
 
 class PolarisSelectionStrategy(ClientSelectionStrategy):
-    """Optimise sampling probabilities using geometric programming."""
+    """Optimise sampling probabilities using the Polaris objective."""
 
     def __init__(self, beta: float = 1.0, staleness_weight: float = 1.0):
         super().__init__()
@@ -36,8 +29,6 @@ class PolarisSelectionStrategy(ClientSelectionStrategy):
 
     def setup(self, context: ServerContext) -> None:
         """Initialise Polaris selection state."""
-        self._ensure_solver_available()
-
         try:
             server_cfg = Config().server
             if hasattr(server_cfg, "polaris_beta"):
@@ -56,7 +47,7 @@ class PolarisSelectionStrategy(ClientSelectionStrategy):
         )
         polaris_state.setdefault(
             "local_stalenesses",
-            np.full(self.total_clients, 0.01, dtype=float),
+            np.ones(self.total_clients, dtype=float),
         )
         polaris_state.setdefault(
             "aggregation_weights",
@@ -74,8 +65,6 @@ class PolarisSelectionStrategy(ClientSelectionStrategy):
         context: ServerContext,
     ) -> list[int]:
         """Sample clients according to the optimised probability distribution."""
-        self._ensure_solver_available()
-
         assert clients_count <= len(clients_pool)
 
         polaris_state = context.state["polaris"]
@@ -96,7 +85,8 @@ class PolarisSelectionStrategy(ClientSelectionStrategy):
         if prng_state:
             random.setstate(prng_state)
 
-        selected_clients = np.random.choice(
+        rng = np.random.default_rng(random.getrandbits(64))
+        selected_clients = rng.choice(
             clients_pool, clients_count, replace=False, p=probabilities
         ).tolist()
 
@@ -120,26 +110,16 @@ class PolarisSelectionStrategy(ClientSelectionStrategy):
         for update in updates:
             client_index = update.client_id - 1
             staleness = getattr(update, "staleness", 0.0)
-            self.local_stalenesses[client_index] = staleness + 0.1
+            # In Eq. 5 a fresh update has tau = 1. Plato counts rounds late.
+            self.local_stalenesses[client_index] = staleness + 1
 
             if total_samples > 0:
                 self.aggregation_weights[client_index] = (
                     update.report.num_samples / total_samples
                 )
 
-    def _ensure_solver_available(self) -> None:
-        """Ensure optional optimisation dependencies are available."""
-        if (
-            mosek is None
-            or solvers is None
-            or matrix is None
-            or sparse is None
-            or log is None
-        ):
-            raise ImportError("PolarisSelectionStrategy requires 'mosek' and 'cvxopt'.")
-
     def _calculate_selection_probability(self, clients_pool: list[int]) -> np.ndarray:
-        """Solve the geometric program defining Polaris sampling probabilities."""
+        """Minimise P4 (Eq. 23) directly over positive probabilities summing to one."""
         if (
             self.aggregation_weights is None
             or self.local_gradient_bounds is None
@@ -147,55 +127,29 @@ class PolarisSelectionStrategy(ClientSelectionStrategy):
         ):
             raise RuntimeError("PolarisSelection: state arrays must be initialised.")
 
-        if matrix is None or sparse is None or log is None or solvers is None:
-            raise RuntimeError("PolarisSelectionStrategy requires 'cvxopt'.")
+        indices = np.asarray(clients_pool) - 1
+        n = len(indices)
+        p = self.aggregation_weights[indices]
+        g = self.local_gradient_bounds[indices]
+        tau = self.local_stalenesses[indices]
+        f1 = self.beta * p**2 * g**2
+        f2 = self.staleness_weight * p**2 * tau * g
 
-        matrix_fn = cast(Callable[..., Any], matrix)
-        sparse_fn = cast(Callable[..., Any], sparse)
-        log_fn = cast(Callable[..., Any], log)
-        solvers_module = cast(Any, solvers)
+        def objective(x=None, z=None):
+            if x is None:
+                return 0, matrix(1.0 / n, (n, 1))
+            q = np.asarray(x).ravel()
+            if np.any(q <= 0):
+                return None
+            value = matrix(float(np.sum(f1 / q + f2 * q)))
+            gradient = matrix(f2 - f1 / q**2, (1, n))
+            if z is None:
+                return value, gradient
+            hessian = spdiag(matrix(2 * z[0] * f1 / q**3))
+            return value, gradient, hessian
 
-        zero_indexed = [client_id - 1 for client_id in clients_pool]
-        num_clients = len(zero_indexed)
-
-        agg_weights = self.aggregation_weights[zero_indexed]
-        gradient_bounds = self.local_gradient_bounds[zero_indexed]
-        staleness = np.square(self.local_stalenesses[zero_indexed])
-
-        agg_weight_square = np.square(agg_weights)
-        gradient_bound_square = np.square(gradient_bounds)
-
-        f1_params = matrix_fn(
-            self.beta * np.multiply(agg_weight_square, gradient_bound_square)
-        )
-
-        f2_temp = np.multiply(staleness, gradient_bounds)
-        f2_params = matrix_fn(
-            self.staleness_weight * np.multiply(agg_weight_square, f2_temp)
-        )
-
-        f1 = matrix_fn(-1.0 * np.eye(num_clients))
-        f2 = matrix_fn(np.eye(num_clients))
-        F = sparse_fn([[f1, f2]])
-
-        g = log_fn(matrix_fn(sparse_fn([[f1_params, f2_params]])))
-
-        K = [2 * num_clients]
-        G = matrix_fn(-1.0 * np.eye(num_clients))
-        h = matrix_fn(np.zeros((num_clients, 1)))
-
-        A = matrix_fn([[1.0]])
-        if num_clients > 1:
-            A1 = matrix_fn([[1.0]])
-            for _ in range(num_clients - 1):
-                A = sparse_fn([[A], [A1]])
-        b = matrix_fn([1.0])
-
-        solvers_module.options["maxiters"] = 500
-        solution = solvers_module.gp(
-            K, F, g, G, h, A, b, solver="mosek" if mosek is not None else None
-        )["x"]
-
-        probabilities = np.array(solution, dtype=float).reshape(-1)
-        probabilities = probabilities / probabilities.sum()
-        return probabilities
+        solution = solvers.cp(objective, A=matrix(1.0, (1, n)), b=matrix(1.0))
+        if solution["status"] != "optimal":
+            raise RuntimeError("Polaris could not determine sampling probabilities.")
+        probabilities = np.asarray(solution["x"]).ravel()
+        return probabilities / probabilities.sum()

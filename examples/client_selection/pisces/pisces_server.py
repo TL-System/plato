@@ -25,7 +25,7 @@ class Server(fedavg.Server):
         server_cfg = Config().server
 
         staleness_factor = getattr(server_cfg, "staleness_factor", 1.0)
-        history_window = getattr(server_cfg, "staleness_history_window", 5)
+        history_window = getattr(server_cfg, "history_window", 5)
 
         aggregation_strategy = PiscesAggregationStrategy(
             staleness_factor=staleness_factor,

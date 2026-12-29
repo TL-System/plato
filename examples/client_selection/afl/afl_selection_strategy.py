@@ -8,7 +8,6 @@ import logging
 import math
 import random
 from types import SimpleNamespace
-from typing import List
 
 import numpy as np
 
@@ -86,7 +85,8 @@ class AFLSelectionStrategy(ClientSelectionStrategy):
             else:
                 probs = probs / total_prob
 
-            subset_weighted = np.random.choice(
+            rng = np.random.default_rng(random.getrandbits(64))
+            subset_weighted = rng.choice(
                 weighted_candidates, num_weighted, p=probs, replace=False
             ).tolist()
 
