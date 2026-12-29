@@ -243,8 +243,9 @@ however old that is. Plato also averages the target network on the server. The
 heads have 4096 hidden units and 2048 outputs in the paper, and 1024 hidden units
 and 256 outputs in the example.
 
-**Limits.** Each run keeps one copy of the model for every client that has taken part, in a temporary
-folder below the model folder.
+Each client keeps its last two versions under `private/<session ID>/fedema/`. A repeated
+round mixes the broadcast with the model from the previous visit. The final classifier
+always uses the global encoder.
 
 ## Calibre
 
