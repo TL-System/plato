@@ -302,6 +302,41 @@ def test_ntxent_loss_stores_the_second_view_in_its_memory_bank():
     )
 
 
+@pytest.mark.parametrize("injected", [False, True])
+def test_default_ntxent_loss_shares_negatives_only_within_one_training(injected):
+    from plato.trainers.composable import ComposableTrainer
+    from plato.trainers.strategies import DefaultLossCriterionStrategy
+
+    config = TomlConfigLoader(SSL / "configs/simclr_CIFAR10_resnet18.toml").load()
+    config["parameters"]["loss_criterion"]["memory_bank_size"] = [8, 4]
+    config["parameters"]["optimizer"]["lr"] = 0.0  # Keep both views fixed.
+    with configure_environment(config):
+        torch.manual_seed(17)
+        model = torch.nn.Linear(4, 4)
+        data = TensorDataset(torch.randn(2, 4), torch.randn(2, 4))
+        first, second = model(data.tensors[0]), data.tensors[1]
+        supplied = loss_criterion.get() if injected else None
+        if supplied is not None:
+            supplied(first, second)  # It may have been used before the trainer.
+        trainer = ComposableTrainer(
+            model=model, loss_strategy=DefaultLossCriterionStrategy(supplied)
+        )
+
+        torch.manual_seed(23)
+        fresh = loss_criterion.get()
+        expected = [fresh(first, second).item() for _ in range(2)]
+        assert expected[0] != expected[1]
+
+        # One batch per epoch. Keep the bank across epochs and reset it on reuse.
+        for client_id in (1, 1, 2):
+            trainer.set_client_id(client_id)
+            torch.manual_seed(23)
+            trainer.train_model(
+                {"epochs": 2, "batch_size": 2, "run_id": "test"}, data, None
+            )
+            assert trainer.run_history.get_metric_values("train_loss") == expected
+
+
 def test_unknown_ssl_transform_is_named_in_the_error():
     config = TomlConfigLoader(SSL / "configs/simclr_CIFAR10_resnet18.toml").load()
     config["algorithm"]["data_transforms"]["train_transform"]["name"] = "SwaV"

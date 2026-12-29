@@ -28,6 +28,10 @@ class DefaultLossCriterionStrategy(LossCriterionStrategy):
         if isinstance(self._criterion, (nn.MarginRankingLoss, nn.TripletMarginLoss)):
             require_custom_step(context, type(self._criterion).__name__)
 
+    def on_train_start(self, context: TrainingContext) -> None:
+        """Keep negatives for one training, including when a worker is reused."""
+        loss_criterion_registry.reset_memory_bank(self._criterion)
+
     def compute_loss(
         self, outputs: torch.Tensor, labels: torch.Tensor, context: TrainingContext
     ) -> torch.Tensor:
@@ -61,6 +65,7 @@ class CrossEntropyLossStrategy(DefaultLossCriterionStrategy):
             reduction=self.reduction,
             label_smoothing=self.label_smoothing,
         )
+
 
 class CompositeLossStrategy(LossCriterionStrategy):
     """
