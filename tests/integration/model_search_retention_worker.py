@@ -343,6 +343,26 @@ def observe_client_run(*args: Any) -> None:
     emit("child_returned", client_id=Config().args.id)
 
 
+def configured_trainer(module: Any) -> None:
+    from torch import nn
+
+    from plato.callbacks.trainer import LogProgressCallback
+    from plato.config import Config
+
+    def build(model_rate=0.5, track=False):
+        return nn.BatchNorm2d(int(8 * model_rate), track_running_stats=track)
+
+    trainer = module.ServerTrainer(model=build, callbacks=[LossObserver])
+    params = Config().parameters.model
+    assert trainer.model.num_features == int(8 * getattr(params, "model_rate", 0.5))
+    assert trainer.model.track_running_stats == params.track
+    assert [type(c) for c in trainer.callback_handler] == [
+        LogProgressCallback,
+        LossObserver,
+    ]
+    emit("success")
+
+
 def socket_round(module: Any) -> None:
     import multiprocessing as mp
 
@@ -352,16 +372,6 @@ def socket_round(module: Any) -> None:
 
     family = os.environ["PLATO_RETENTION_FAMILY"]
     model = module.resnet.resnet18 if family == "heterofl" else module.resnet18
-    if family == "heterofl":
-        callback_module = importlib.import_module("heterofl_trainer")
-        callback_trainer = module.ServerTrainer(model=model)
-        callback_trainer.model = model(model_rate=0.5, track=True)
-        assert callback_trainer.model.conv1.out_channels == 32
-        callback_module.ModelReinitializationCallback(model).on_trainer_initialized(
-            callback_trainer
-        )
-        assert callback_trainer.model.conv1.out_channels == 64
-        emit("explicit_server_trainer_callback", before_channels=32, after_channels=64)
     server = module.Server(
         model=model,
         algorithm=module.Algorithm,
@@ -646,6 +656,8 @@ def main() -> None:
     case = os.environ["PLATO_RETENTION_CASE"]
     if case == "socket":
         socket_round(module)
+    elif case == "trainer":
+        configured_trainer(module)
     elif case == "budget":
         activated_budget(module)
     elif case == "update":
