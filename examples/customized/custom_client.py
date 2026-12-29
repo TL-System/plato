@@ -12,21 +12,19 @@ import logging
 from collections.abc import Callable
 from contextlib import contextmanager
 from functools import partial
-from pathlib import Path
 from unittest.mock import patch
 
 import socketio
 import torch
 from socketio.exceptions import ConnectionError as SocketIOConnectionError
 from torch import nn
-from torchvision.datasets import MNIST
 from torchvision.transforms import ToTensor
 
 from plato.clients import simple
 from plato.clients.composable import ComposableClientEvents
 from plato.clients.strategies import DefaultLifecycleStrategy
 from plato.config import Config
-from plato.datasources import base
+from plato.datasources import torchvision
 from plato.trainers.composable import ComposableTrainer
 from plato.trainers.strategies.base import (
     TestingStrategy,
@@ -37,20 +35,12 @@ from plato.trainers.strategies.loss_criterion import CrossEntropyLossStrategy
 from plato.trainers.strategies.optimizer import AdamOptimizerStrategy
 
 
-class DataSource(base.DataSource):
-    """A custom datasource with custom training and validation datasets."""
+class DataSource(torchvision.DataSource):
+    """Load MNIST without the default normalization."""
 
     def __init__(self):
-        super().__init__()
-
-        Config()
-        base_path = Path(Config.params.get("base_path", "./runtime"))
-        data_dir = Path(Config.params.get("data_path", base_path / "data"))
-        self.trainset = MNIST(
-            str(data_dir), train=True, download=True, transform=ToTensor()
-        )
-        self.testset = MNIST(
-            str(data_dir), train=False, download=True, transform=ToTensor()
+        super().__init__(
+            dataset_name="MNIST", train_transform=ToTensor(), test_transform=ToTensor()
         )
 
 

@@ -150,7 +150,8 @@ The certificate must be one that the clients trust, for example from
 ## Your own server and client program
 
 `examples/customized` has a server and a client with a model, a data source and a trainer of their
-own. Its config has one client. Start the two programs in two terminals:
+own. Both config files set `server.disable_clients = true` so you can start the one client
+yourself with `-i 1`. Run these programs in two terminals:
 
 ```bash
 uv run examples/customized/custom_server.py -c examples/customized/server.toml

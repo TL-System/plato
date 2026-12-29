@@ -22,6 +22,10 @@ These changes are in the branch `main` and not in a release yet.
 - [FedNova](/methods/server-aggregation#fednova) requires `algorithm.max_local_epochs` of at least 2 with `uniform_random`.
 - When a worker trains the model, the [trainer](/extend/trainers) keeps the round number in `context.current_round` in the client process too.
 - To clean up a server strategy, use the server's [`server_will_close`](/extend/servers#server_will_close) hook.
+- The [FedSCR example](/methods/pruning#fedscr) measures accuracy only on the server, after it applies the pruned updates.
+- The [custom client](/guides/separate-machines#your-own-server-and-client-program) keeps the device ID you give it with `-i`.
+- The basic and custom clients share Plato's download lock when they fetch MNIST.
+- The model factory rejects the two SimSiam heads, `simsiam_projection_mlp` and `simsiam_prediction_mlp`.
 - If a [selection strategy](/extend/servers#client-selection) chooses too few clients to finish a round, the server stops and reports the strategy name and the client counts.
 - [SCAFFOLD](/methods/client-training#scaffold) restores the server's correction from the checkpoint when you use `--resume`.
 - With [`diff_privacy`](/configuration/trainer#differential-privacy), the training loss stays on the client and the `train_loss` column stays empty.

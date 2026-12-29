@@ -9,8 +9,8 @@ total_clients = 10
 # The number of clients selected in each round
 per_round = 2
 
-# Should the clients compute test accuracy locally?
-do_test = true
+# The client holds a pruned update. Only the server tests the model.
+do_test = false
 
 # Threshold at which updates will be pruned
 update_threshold = 1.2

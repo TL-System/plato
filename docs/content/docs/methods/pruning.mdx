@@ -86,9 +86,9 @@ The weight $\delta_3$ of the variance of the losses. Used with `clients.adaptive
 every update, with `model_compress` on the clients and `model_decompress` on the server. Keep
 both when you write your own config file.
 
-Read the accuracy of the global model, which the server measures with
-`server.do_test = true`. The `Test accuracy` that a client prints is not useful here: at that
-moment, the client's model holds the pruned update instead of the trained weights.
+Keep `clients.do_test = false` and `server.do_test = true`, as in the example. When training
+ends, the client's model holds the pruned update. The server applies the updates to the
+global model and measures its accuracy.
 
 The config file of the example keeps MNIST in a folder `data` next to the repository. To keep
 it in `runtime/data` like the other examples, delete the line `data_path` in the file.
