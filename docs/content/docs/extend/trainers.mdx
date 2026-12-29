@@ -462,6 +462,10 @@ The parts of published methods are in `plato.trainers.strategies.algorithms`, fo
 in `FromConfig` read their values from the config file. Many of them need a client or server of the same method, so start
 from the example of that [method](/methods).
 
+`FedProxLossStrategy`, `FedDynLossStrategy` and `PFedGraphLossStrategy` add their term to the loss of the config file. To use
+your own loss, pass a function of outputs and labels as `base_loss_fn`. It goes before
+[`trainer.loss_criterion`](/configuration/trainer#loss_criterion).
+
 To use two strategies for the loss or the model update, combine them:
 `CompositeLossStrategy([(CrossEntropyLossStrategy(), 1.0), (L2RegularizationStrategy(), 0.1)])` adds the two with
 these weights, and `CompositeUpdateStrategy([first, second])` calls both.

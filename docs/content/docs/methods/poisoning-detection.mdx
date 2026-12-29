@@ -185,7 +185,8 @@ change comes from the inverse of the normal distribution. Plato uses the distrib
 size is always between 0.69 and 0.84 standard deviations for up to half of the clients as attackers.
 With 24 attackers among 50 clients, the arXiv version of the paper uses 1.75 (the NeurIPS version
 1.43) and Plato 0.83. In the papers of LIE, Min-Max and Min-Sum, all attackers send the same update.
-In Plato, each attacker moves its own.
+In Plato, each attacker moves its own. The limit of `Min-Sum` is the smallest sum of distances from
+one attacker's update to those of the others; the paper uses the largest.
 
 **Limits.** The search of `Min-Sum` starts from whole weights instead of updates. If it finds no
 strength, the attackers send their normal updates. If it finds one, they send values about as large as

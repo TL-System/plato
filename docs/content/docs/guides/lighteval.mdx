@@ -75,7 +75,8 @@ The column `accuracy` holds the perplexity on the test conversations.
 
 The example sets `max_samples = 32`, so each benchmark uses 32 questions. The same questions are used
 in every round, so you can compare rounds. For scores that you can compare with other work, remove
-the setting.
+the setting. You cannot compare `evaluation_piqa` even then: Plato asks these questions in its own
+way, from a copy of PIQA that has only the validation part.
 
 </Callout>
 
@@ -121,3 +122,6 @@ The example trains all weights, so it needs more than [LoRA](/guides/lora):
   every model whose weights exceed the limit.
 - **Disk.** For each evaluation, the server saves the model to a temporary folder and deletes it
   afterwards. The downloads stay in the cache of Hugging Face.
+
+The model and the trainer's `tokenizer` need `save_pretrained()`; without it the run stops with an error. The
+trainer `HuggingFace` has both.

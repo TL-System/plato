@@ -184,6 +184,7 @@ the round and one of the models of all clients. Plato reports only the global mo
 - The optimizer is `"SGD"` with a constant learning rate: no momentum, no weight decay, no schedule.
 - There is no mixed precision, no gradient clipping and no differential privacy. Gradient accumulation
   works.
+- The model is in `float32` or `float64`, not in `float16` or `bfloat16`.
 - The model has no state that changes in training, such as the averages of batch normalization, and no
   shared parameters.
 

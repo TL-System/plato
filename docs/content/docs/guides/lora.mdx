@@ -96,6 +96,8 @@ model_dtype = "float32"
   a later change on Hugging Face does not change your experiment. When you change the model, change
   or remove the revision too. A tokenizer from another repository has its own
   [`tokenizer_revision`](/configuration/trainer#tokenizer_revision).
+- The tokenizer must fit the model. Plato does not enlarge the embedding table for LoRA, so the run stops with
+  `LoRA token ID outside the model's ... embeddings` if a text contains a token that the model does not have.
 - [`model_dtype`](/configuration/trainer#model_dtype) sets the precision of the base model. `float16`
   and `bfloat16` need half the memory. Without this setting, the precision is that of the saved model.
   To train on the CPU, set `"float32"`: many models are saved in `float16`, which is very slow there.
@@ -147,7 +149,8 @@ task_type = "CAUSAL_LM"
 ```
 
 `target_modules` names the layers that get an adapter. The names depend on the architecture. If they
-include an embedding layer, it is trained and sent too.
+include an embedding layer, it is trained and sent too. If your program enlarges the embedding table before it adds
+the adapter, every update also contains the whole table.
 
 If the clients are on [other machines](/guides/separate-machines), use the same `[parameters.lora]`
 everywhere. Plato rejects an update whose parameter names do not match.
@@ -171,6 +174,13 @@ uv run plato.py -c configs/HuggingFace/fedavg_opt_lora.toml
 
 This model is saved in `float16`. To train it on the CPU, add `model_dtype = "float32"` to the
 `[trainer]` section of a copy.
+
+If you change Plato's LoRA code, check it with the real Qwen3 model. This trains two clients, averages and saves the adapter in
+one process on the CPU, and writes `qualification.json` with `"status": "PASS"` into the folder:
+
+```bash
+uv run examples/huggingface/qualify_qwen3.py --output runtime/qwen3-check
+```
 
 To train all weights instead of an adapter, and to test the model with language model benchmarks,
 see [Evaluate language models with Lighteval](/guides/lighteval).

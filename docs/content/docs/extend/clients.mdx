@@ -353,7 +353,8 @@ Called before the outbound processors. What it returns is ignored. You can chang
 <Method name="async handle_server_payload(context, server_payload, *, training, reporting, communication)">
 
 Leads through all steps from the inbound processors to sending. Override it only if your method
-needs another order.
+needs another order. Then call `super()`, or start the [callbacks](#callbacks) of the client yourself with
+`context.callback_handler.call_event(...)`; otherwise they never run.
 
 </Method>
 

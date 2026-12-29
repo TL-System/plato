@@ -176,7 +176,8 @@ order in each round. Without a generator, the order is the one that you return.
 
 <Method name="num_samples()">
 
-Returns the number of samples of this client. It is the client's weight in federated averaging.
+Returns the number of samples of this client. It is the client's weight in federated averaging, so it must be
+finite and not negative. A client can report 0 samples, but if all clients of a round do, the run stops with an error.
 
 </Method>
 

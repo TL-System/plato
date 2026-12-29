@@ -104,6 +104,9 @@ model instead, neither applies. The trainer takes the same kinds of parts as the
 [PyTorch trainer](/extend/trainers): strategies for the loss, the optimizer, the training step, the
 data and the test. Their base classes are in the same file and start with `MLX`.
 
+With a training step of your own, `trainer.clip_grad_norm` has no effect, and no message says so. Limit the gradients
+in your step instead.
+
 A server hook or strategy that changes updates must keep their order: the update at position *i*
 belongs to the report at position *i*. Plato stops if it finds that the order has changed, but it
 cannot recognize copies that were swapped.

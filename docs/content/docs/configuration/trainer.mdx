@@ -270,7 +270,7 @@ These settings are for the trainer `HuggingFace`. [Fine-tune language models wit
 
 <Setting name="tokenizer_name" type="text" default="same as `model_name`">
 
-The tokenizer, if it is in another repository than the model. This is useful for a base model without a chat template.
+The tokenizer, if it is in another repository than the model. This is useful for a base model without a chat template. With LoRA, it must not produce tokens that the model does not have; otherwise the run stops with an error.
 
 </Setting>
 
