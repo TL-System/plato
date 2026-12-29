@@ -12,6 +12,8 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
 - In your own [model update strategy](/extend/trainers#model-update), set `private_state_name` and
   implement `get_private_state` and `load_private_state`. Remove writes from training hooks.
   Worker results must fit Plato's Safetensors format. A save error stops the upload.
+- [APFL](/methods/personalized#apfl) keeps both optimizers with the client. Results change
+  when a returning client uses momentum or another stateful optimizer.
 - The [self-supervised examples](/methods/self-supervised) use the CIFAR-10 version
   of ResNet-18 and adapt the image augmentations to small images. Results change
   for SimCLR, BYOL, FedEMA and Calibre, and for your own runs that use

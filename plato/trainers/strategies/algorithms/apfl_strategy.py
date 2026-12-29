@@ -27,18 +27,15 @@ The update rules:
 3. Update α using gradient descent on the mixing objective
 """
 
-import copy
-import logging
 import math
-import os
 from collections.abc import Callable
-from typing import Any, Dict, Optional
+from typing import Any
 
 import numpy as np
 import torch
 import torch.nn as nn
 
-from plato.algorithms.private_state import private_state_path
+from plato.algorithms.private_state import restore_optimizer
 from plato.config import Config
 from plato.models import registry as models_registry
 from plato.trainers import optimizers as optimizer_registry
@@ -71,7 +68,6 @@ class APFLUpdateStrategy(ModelUpdateStrategy):
         alpha: Current mixing parameter
         adaptive_alpha: Whether to adapt α
         personalized_model: The local personalized model
-        personalized_optimizer: Optimizer for personalized model
         save_path: Path for saving state
 
     Example:
@@ -93,6 +89,9 @@ class APFLUpdateStrategy(ModelUpdateStrategy):
         The learning rate for alpha updates is taken from the model's optimizer,
         matching the behavior of the original implementation.
     """
+
+    private_state_name = "apfl"
+    preserve_optimizer_state = True
 
     def __init__(
         self,
@@ -119,227 +118,66 @@ class APFLUpdateStrategy(ModelUpdateStrategy):
         self.model_fn = model_fn
         self.save_path = save_path
         self.personalized_model: nn.Module | None = None
-        self.personalized_optimizer: torch.optim.Optimizer | None = None
-        self._optimizer_client_id = 0
-        self._client_optimizer_states: dict[int, Any] = {}
 
     def setup(self, context: TrainingContext) -> None:
-        """
-        Setup the strategy and create personalized model.
-
-        Args:
-            context: Training context with model and device
-        """
-        self._optimizer_client_id = context.client_id
-        # Create personalized model
-        if self.model_fn is None:
-            self.personalized_model = models_registry.get()
-        else:
-            self.personalized_model = self.model_fn()
-
-        self.personalized_model_path = private_state_path(
-            "apfl", context.client_id, "personalized_model", root=self.save_path
-        )
-        self.alpha_path = private_state_path(
-            "apfl", context.client_id, "alpha", root=self.save_path
-        )
+        self.personalized_model = (self.model_fn or models_registry.get)()
 
     def on_client_id_changed(self, context: TrainingContext) -> None:
-        old_optimizer = context.state.get("apfl_personalized_optimizer")
-        if isinstance(old_optimizer, torch.optim.Optimizer):
-            self._client_optimizer_states[self._optimizer_client_id] = (
-                copy.deepcopy(old_optimizer.state_dict())
-            )
         self.alpha = self._initial_alpha
-        self.personalized_optimizer = None
-        for key in ("apfl_personalized_optimizer", "apfl_personalized_model",
-                    "apfl_alpha", "apfl_adaptive_alpha"):
+        for key in (
+            "apfl_personalized_optimizer",
+            "apfl_personalized_model",
+            "apfl_alpha",
+            "apfl_adaptive_alpha",
+        ):
             context.state.pop(key, None)
         self.setup(context)
 
-    def on_train_start(self, context: TrainingContext) -> None:
-        """
-        Load personalized model and alpha at start of training.
+    def load_private_state(self, state: Any, context: TrainingContext) -> None:
+        """New clients start from the broadcast, including the model's buffers."""
+        model = self.personalized_model
+        if model is None or context.model is None:
+            raise ValueError("APFL needs both the shared and the private model.")
 
-        Args:
-            context: Training context
-        """
-        # Load alpha if it exists
-        if os.path.exists(self.alpha_path):
-            try:
-                self.alpha = float(
-                    torch.load(self.alpha_path, map_location="cpu", weights_only=True)
-                )
-                if not math.isfinite(self.alpha) or not 0 <= self.alpha <= 1:
-                    raise ValueError("APFL saved alpha must be finite and in [0, 1].")
-                logging.info(
-                    "[Client #%d] Loaded APFL alpha: %.4f",
-                    context.client_id,
-                    self.alpha,
-                )
-            except Exception as e:
-                logging.warning(
-                    "[Client #%d] Failed to load alpha: %s", context.client_id, str(e)
-                )
-
-        # Load personalized model if it exists
-        personalized_model = self.personalized_model
-        if personalized_model is None:
-            raise RuntimeError("APFL personalized model has not been initialised.")
-        if context.model is None:
-            raise ValueError("Training context must provide a model for APFL.")
-        # A new client starts from the global model it has just received.
-        # A returning client then loads its own model over it.
-        personalized_model.load_state_dict(context.model.state_dict())
-        if os.path.exists(self.personalized_model_path):
-            try:
-                personalized_model.load_state_dict(
-                    torch.load(
-                        self.personalized_model_path,
-                        map_location=torch.device("cpu"),
-                        weights_only=True,
-                    ),
-                    strict=True,
-                )
-                logging.info(
-                    "[Client #%d] Loaded APFL personalized model",
-                    context.client_id,
-                )
-            except Exception as e:
-                logging.warning(
-                    "[Client #%d] Failed to load personalized model: %s",
-                    context.client_id,
-                    str(e),
-                )
-
-        # Move personalized model to device and set to training mode
-        personalized_model.to(context.device)
-        personalized_model.train()
-        # A spawned result is loaded on the parent CPU model. Recast retained
-        # optimizer tensors after moving its parameters to this run's device.
-        personal_optimizer = context.state.get("apfl_personalized_optimizer")
-        if (
-            personal_optimizer is None
-            and context.client_id in self._client_optimizer_states
-        ):
-            # Returning clients retain the same private momentum as a dedicated
-            # trainer. Rebind copied state to this client's new model object.
-            personal_optimizer = optimizer_registry.get(personalized_model)
-            personal_optimizer.load_state_dict(
-                self._client_optimizer_states[context.client_id]
-            )
-            self.personalized_optimizer = personal_optimizer
-            context.state["apfl_personalized_optimizer"] = personal_optimizer
-        if isinstance(personal_optimizer, torch.optim.Optimizer):
-            personal_optimizer.load_state_dict(personal_optimizer.state_dict())
-
-        # Store in context for APFLStepStrategy
-        context.state["apfl_personalized_model"] = self.personalized_model
-        context.state["apfl_alpha"] = self.alpha
-        context.state["apfl_adaptive_alpha"] = self.adaptive_alpha
-
-    def on_train_end(self, context: TrainingContext) -> None:
-        """
-        Save personalized model and alpha at end of training.
-
-        Args:
-            context: Training context
-        """
-        # Retrieve potentially updated alpha from context
-        if "apfl_alpha" in context.state:
-            self.alpha = float(context.state["apfl_alpha"])
+        self.alpha = self._initial_alpha if state is None else float(state["alpha"])
         if not math.isfinite(self.alpha) or not 0 <= self.alpha <= 1:
             raise ValueError("APFL alpha must be finite and in [0, 1].")
+        model.load_state_dict(
+            context.model.state_dict() if state is None else state["model"]
+        )
 
-        # Save alpha
-        try:
-            torch.save(self.alpha, self.alpha_path)
-            logging.info(
-                "[Client #%d] Saved APFL alpha: %.4f", context.client_id, self.alpha
-            )
-        except Exception as e:
-            logging.error(
-                "[Client #%d] Failed to save alpha: %s", context.client_id, str(e)
-            )
-
-        # Save personalized model
-        personalized_model = self.personalized_model
-        if personalized_model is None:
-            logging.warning(
-                "[Client #%d] No personalized model available to save.",
-                context.client_id,
-            )
-            return
-
-        try:
-            torch.save(personalized_model.state_dict(), self.personalized_model_path)
-            logging.info(
-                "[Client #%d] Saved APFL personalized model", context.client_id
-            )
-        except Exception as e:
-            logging.error(
-                "[Client #%d] Failed to save personalized model: %s",
-                context.client_id,
-                str(e),
-            )
-
-        # Move to CPU to free GPU memory
-        personalized_model.to(torch.device("cpu"))
-
-    @property
-    def requires_worker_state(self) -> bool:
-        return True
-
-    def get_worker_state(self, context: TrainingContext) -> dict[str, Any]:
-        if self.personalized_model is None:
-            raise RuntimeError("APFL worker has no personalized model.")
-        optimizer = context.state.get("apfl_personalized_optimizer")
-        return copy.deepcopy({
-            "model": self.personalized_model.state_dict(), "alpha": self.alpha,
-            "optimizer": optimizer.state_dict() if optimizer is not None else None,
-        })
-
-    def load_worker_state(self, state: Any, context: TrainingContext) -> None:
-        if not isinstance(state, dict) or self.personalized_model is None:
-            raise ValueError("APFL worker personalized state is missing.")
-        alpha = float(state["alpha"])
-        if not math.isfinite(alpha) or not 0 <= alpha <= 1:
-            raise ValueError("APFL worker alpha must be finite and in [0, 1].")
-        self.personalized_model.load_state_dict(state["model"], strict=True)
-        self.alpha = alpha
-        context.state["apfl_alpha"] = alpha
-        context.state["apfl_personalized_model"] = self.personalized_model
+        context.state["apfl_personalized_model"] = model
+        context.state["apfl_alpha"] = self.alpha
         context.state["apfl_adaptive_alpha"] = self.adaptive_alpha
-        if state["optimizer"] is not None:
-            optimizer = optimizer_registry.get(self.personalized_model)
-            optimizer.load_state_dict(state["optimizer"])
-            self.personalized_optimizer = optimizer
+        context.state.pop("apfl_personalized_optimizer", None)
+        if state is not None and state["optimizer"] is not None:
+            optimizer = optimizer_registry.get(model)
+            restore_optimizer(optimizer, state["optimizer"])
             context.state["apfl_personalized_optimizer"] = optimizer
-        else:
-            self.personalized_optimizer = None
-            context.state.pop("apfl_personalized_optimizer", None)
 
-    def get_update_payload(self, context: TrainingContext) -> dict[str, Any]:
-        """
-        Return empty payload (APFL only sends global model weights).
+    def on_train_start(self, context: TrainingContext) -> None:
+        model = context.state["apfl_personalized_model"]
+        model.to(context.device)
+        model.train()
+        # Recast momentum after moving the private parameters to this device.
+        optimizer = context.state.get("apfl_personalized_optimizer")
+        if optimizer is not None:
+            optimizer.load_state_dict(optimizer.state_dict())
 
-        Args:
-            context: Training context
+    def on_train_end(self, context: TrainingContext) -> None:
+        self.alpha = float(context.state["apfl_alpha"])
+        if not math.isfinite(self.alpha) or not 0 <= self.alpha <= 1:
+            raise ValueError("APFL alpha must be finite and in [0, 1].")
+        context.state["apfl_personalized_model"].cpu()
 
-        Returns:
-            Empty dictionary
-        """
-        return {}
-
-    def teardown(self, context: TrainingContext) -> None:
-        """
-        Cleanup resources.
-
-        Args:
-            context: Training context
-        """
-        self.personalized_model = None
-        self.personalized_optimizer = None
+    def get_private_state(self, context: TrainingContext) -> dict[str, Any]:
+        """The trainer stores the shared optimizer alongside these values."""
+        optimizer = context.state.get("apfl_personalized_optimizer")
+        return {
+            "model": context.state["apfl_personalized_model"].state_dict(),
+            "alpha": self.alpha,
+            "optimizer": optimizer.state_dict() if optimizer is not None else None,
+        }
 
 
 class APFLStepStrategy(TrainingStepStrategy):

@@ -1,7 +1,5 @@
 """Logical-client isolation through actual trainer identity and training APIs."""
 
-from pathlib import Path
-
 import pytest
 import torch
 from torch.utils.data import TensorDataset
@@ -28,15 +26,23 @@ def model():
     return result
 
 
+def start_next_round(trainer, round_id=3):
+    """Inspect restored state before the next optimizer step."""
+    trainer.current_round = round_id
+    trainer._set_run_context()
+    trainer._load_private_state()
+    trainer.model_update_strategy.on_train_start(trainer.context)
+
+
 @pytest.mark.parametrize("family", ["apfl", "ditto", "fedala", "scaffold"])
 def test_private_state_belongs_to_one_session(tmp_path, family):
-    config = build_minimal_config(model_name="org/model")
+    config = build_minimal_config(model_name="org/model", rounds=3)
 
-    def client():
+    def client(alpha=0.5):
         if family == "ditto":
             update = DittoUpdateStrategy(model_fn=model, personalization_epochs=1)
         elif family == "apfl":
-            update = APFLUpdateStrategy(model_fn=model)
+            update = APFLUpdateStrategy(model_fn=model, alpha=alpha)
         elif family == "fedala":
             update = FedALAUpdateStrategy()
         else:
@@ -59,12 +65,12 @@ def test_private_state_belongs_to_one_session(tmp_path, family):
 
     with configure_environment(config, runtime_root=tmp_path) as run:
         run.params["session_id"] = "first"
-        trainer = client()
-        if family == "apfl":
-            trainer.model_update_strategy.alpha = 0.23
+        trainer = client(alpha=0.23)
+        trainer.current_round = 1
         dataset = TensorDataset(torch.eye(2), torch.tensor([0, 1]))
         trainer.train_model(config["trainer"], dataset, [0, 1])
         if family == "fedala":
+            trainer.current_round = 2
             with torch.no_grad():
                 trainer.require_model().weight.add_(0.2)
             trainer.train_model(config["trainer"], dataset, [0, 1])
@@ -76,7 +82,7 @@ def test_private_state_belongs_to_one_session(tmp_path, family):
     with configure_environment(config, runtime_root=tmp_path) as run:
         run.params["session_id"] = "first"
         trainer = client()
-        trainer.model_update_strategy.on_train_start(trainer.context)
+        start_next_round(trainer)
         torch.testing.assert_close(private_state(trainer), trained)
         if family == "apfl":
             assert trainer.model_update_strategy.alpha == original.alpha
@@ -88,7 +94,7 @@ def test_private_state_belongs_to_one_session(tmp_path, family):
     with configure_environment(config, runtime_root=tmp_path) as run:
         run.params["session_id"] = "second"
         trainer = client()
-        trainer.model_update_strategy.on_train_start(trainer.context)
+        start_next_round(trainer)
         if family == "apfl":
             assert trainer.model_update_strategy.alpha == 0.5
         if family == "fedala":
@@ -111,7 +117,7 @@ def test_identity_reassignment_isolates_and_reloads_actual_personal_state(
 
         run_partial(tmp_path, reuse=True, model_name=name)
         return
-    config = build_minimal_config(model_name=name)
+    config = build_minimal_config(model_name=name, rounds=3)
     config["trainer"].update(batch_size=2, epochs=1)
     with configure_environment(config, runtime_root=tmp_path):
         custom = tmp_path / "personal"
@@ -121,22 +127,18 @@ def test_identity_reassignment_isolates_and_reloads_actual_personal_state(
             )
             training_step_strategy = None
             loss_strategy = None
-            path_attr = "personalized_model_path"
         elif family == "apfl":
             strategy = APFLUpdateStrategy(model_fn=model, save_path=str(custom))
             training_step_strategy = APFLStepStrategy()
             loss_strategy = None
-            path_attr = "personalized_model_path"
         elif family == "scaffold":
             strategy = SCAFFOLDUpdateStrategy(save_path=str(custom))
             training_step_strategy = None
             loss_strategy = None
-            path_attr = "client_control_variate_path"
         else:
             strategy = FedALAUpdateStrategy(max_ala_epochs=2, rand_percent=100)
             training_step_strategy = None
             loss_strategy = None
-            path_attr = "_local_model_path"
         trainer = ComposableTrainer(
             model=model,
             model_update_strategy=(
@@ -152,6 +154,7 @@ def test_identity_reassignment_isolates_and_reloads_actual_personal_state(
         data = TensorDataset(torch.eye(2), torch.tensor([0, 1]))
         run = {**config["trainer"], "run_id": "personal"}
         trainer.set_client_id(1)
+        trainer.current_round = 1
         trainer.train_model(run, data, [0, 1])
         if isinstance(strategy, FedALAUpdateStrategy):
             # A new global model in a second real run learns ALA weights.
@@ -162,11 +165,18 @@ def test_identity_reassignment_isolates_and_reloads_actual_personal_state(
             trainer.train_model(run, data, [0, 1])
             assert strategy.weights is not None
             assert strategy.start_phase is False
-        first_path = Path(getattr(strategy, path_attr))
-        assert first_path.is_file()
         root = tmp_path / "models" if family == "fedala" else custom
-        assert first_path.is_relative_to(root / "private")
-        first_bytes = first_path.read_bytes()
+
+        def files():
+            return {
+                p: p.read_bytes()
+                for p in (root / "private").rglob("*")
+                if p.is_file()
+            }
+
+        first_files = files()
+        assert first_files
+        first_alpha = None
         if isinstance(strategy, (DittoUpdateStrategy, APFLUpdateStrategy)):
             assert isinstance(strategy.personalized_model, torch.nn.Linear)
             first_state = {
@@ -174,7 +184,8 @@ def test_identity_reassignment_isolates_and_reloads_actual_personal_state(
                 for k, v in strategy.personalized_model.state_dict().items()
             }
             if isinstance(strategy, APFLUpdateStrategy):
-                torch.save(0.23, strategy.alpha_path)
+                first_alpha = strategy.alpha
+                assert first_alpha != 0.5
         elif isinstance(strategy, SCAFFOLDUpdateStrategy):
             assert strategy.client_control_variate is not None
             first_state = {
@@ -185,9 +196,7 @@ def test_identity_reassignment_isolates_and_reloads_actual_personal_state(
             assert strategy.local_model_state is not None
             first_state = {k: v.clone() for k, v in strategy.local_model_state.items()}
         trainer.set_client_id(2)
-        second_path = Path(getattr(strategy, path_attr))
-        assert second_path != first_path
-        assert not second_path.exists()
+        assert files() == first_files
         if isinstance(strategy, (DittoUpdateStrategy, APFLUpdateStrategy)):
             assert isinstance(strategy.personalized_model, torch.nn.Linear)
             torch.testing.assert_close(
@@ -207,15 +216,15 @@ def test_identity_reassignment_isolates_and_reloads_actual_personal_state(
             assert strategy.weights is None
             assert strategy.start_phase is True
         trainer.train_model(run, data, [0, 1])
-        assert second_path.is_file()
-        assert first_path.read_bytes() == first_bytes
+        assert files().keys() > first_files.keys()
+        assert files().items() >= first_files.items()
         trainer.set_client_id(1)
-        strategy.on_train_start(trainer.context)
+        start_next_round(trainer)
         if isinstance(strategy, (DittoUpdateStrategy, APFLUpdateStrategy)):
             assert isinstance(strategy.personalized_model, torch.nn.Linear)
             actual_state = strategy.personalized_model.state_dict()
             if isinstance(strategy, APFLUpdateStrategy):
-                assert strategy.alpha == pytest.approx(0.23)
+                assert strategy.alpha == first_alpha
                 # Repeating assignment for the same client preserves optimizer/state.
                 trainer.context.state["apfl_personalized_optimizer"] = "same client"
                 trainer.set_client_id(1)

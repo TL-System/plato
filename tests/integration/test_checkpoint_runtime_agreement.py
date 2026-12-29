@@ -168,16 +168,16 @@ def test_edge_builds_a_private_trainer_before_it_has_a_session(tmp_path):
 
 
 @pytest.mark.parametrize(
-    ("example", "path_name"),
+    "example",
     [
-        ("personalized_fl/ditto", "personalized_model_path"),
-        ("personalized_fl/apfl", "personalized_model_path"),
-        ("personalized_fl/fedala", "_local_model_path"),
-        ("customized_client_training/scaffold", "client_control_variate_path"),
+        "personalized_fl/ditto",
+        "personalized_fl/apfl",
+        "personalized_fl/fedala",
+        "customized_client_training/scaffold",
     ],
 )
 def test_running_device_forgets_its_state_only_for_a_new_run(
-    tmp_path, monkeypatch, example, path_name
+    tmp_path, monkeypatch, example
 ):
     folder = Path(__file__).parents[2] / "examples" / example
     monkeypatch.syspath_prepend(str(folder))
@@ -224,8 +224,8 @@ def test_running_device_forgets_its_state_only_for_a_new_run(
         second = assign("second")
         assert second is not first
         assert second.model_update_strategy is not first.model_update_strategy
-        assert "/first/" in getattr(first.model_update_strategy, path_name)
-        assert "/second/" in getattr(second.model_update_strategy, path_name)
+        assert first.context.session_id == "first"
+        assert second.context.session_id == "second"
         assert built == [first, second]
         assert client.datasource is datasource
 

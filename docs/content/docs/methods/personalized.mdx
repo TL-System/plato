@@ -81,7 +81,7 @@ Each client saves its private state in `<model_path>/private/<session ID>/<metho
 | --- | --- |
 | FedPer, FedRep, FedBABU, LG-FedAvg | The private layers |
 | Ditto | The private model |
-| APFL | The private model and the mixing weight |
+| APFL | The private model, the mixing weight and both optimizers |
 | FedALA | The last local model and the mixing weights |
 | Hermes | The pruning masks |
 | [SCAFFOLD](/methods/client-training#scaffold) | The client's correction |
@@ -306,7 +306,7 @@ first value.
 </Setting>
 
 The private model starts as a copy of the model that the client receives when it first takes
-part.
+part. Each client keeps the momentum of both optimizers, even when it changes workers.
 
 **Differences from the paper.** The start of the private model follows the paper's rule for new
 clients (Section 7, equation 17). The authors' code copies the initial model of the run instead.

@@ -8,7 +8,9 @@ import torch
 from torch.utils.data import DataLoader, TensorDataset
 
 from plato.algorithms.fedavg_personalized import Algorithm
+from plato.callbacks.trainer import TrainerCallback
 from plato.models import registry
+from plato.trainers.composable import ComposableTrainer
 from plato.trainers.strategies.algorithms import (
     APFLUpdateStrategy,
     DittoUpdateStrategy,
@@ -40,6 +42,7 @@ def test_apfl_tests_mixed_predictions_with_current_alpha(tmp_path, monkeypatch):
         dataset = TensorDataset(torch.ones(2, 1), torch.ones(2, dtype=torch.long))
         assert trainer.test(dataset) == 0.0
         strategy = trainer.model_update_strategy
+        strategy.load_private_state(None, trainer.context)
         strategy.on_train_start(trainer.context)
         strategy.personalized_model.load_state_dict(classifier().state_dict())
         for alpha, accuracy in [(0.6, 0.0), (0.8, 1.0)]:
@@ -57,38 +60,39 @@ def test_personal_model_starts_from_received_weights_once(tmp_path, family):
             tensor.fill_(value)
         return model
 
-    def start(client_id, received):
-        # A new strategy each time, like a client that moves to another worker.
-        strategy = family(model_fn=lambda: network(1))
-        context = TrainingContext()
-        context.model, context.client_id = network(received), client_id
-        context.state["train_loader"] = []
-        strategy.setup(context)
-        strategy.on_train_start(context)
-        assert strategy.personalized_model is not None
-        return strategy, context, strategy.personalized_model.state_dict()
+    class TrainPrivate(TrainerCallback):
+        def on_train_epoch_start(self, trainer, config, **kwargs):
+            strategy = trainer.model_update_strategy
+            personal = strategy.personalized_model.state_dict()
+            if trainer.current_round == 1:
+                received = network(5).state_dict()
+                torch.testing.assert_close(personal, received)
+                if isinstance(strategy, APFLUpdateStrategy):
+                    assert strategy.alpha == 0.5
+                    assert "apfl_personalized_optimizer" not in trainer.context.state
+                if isinstance(strategy, DittoUpdateStrategy):
+                    torch.testing.assert_close(strategy.initial_global_weights, received)
+                for tensor in personal.values():
+                    tensor.fill_(7)
+                torch.testing.assert_close(trainer.model.state_dict(), received)
 
-    with configure_environment(build_minimal_config(), runtime_root=tmp_path):
-        strategy, context, personal = start(1, received=5)
-        received = dict(network(5).state_dict())
-        torch.testing.assert_close(personal, received)
-        if isinstance(strategy, APFLUpdateStrategy):
-            assert strategy.alpha == 0.5
-            assert "apfl_personalized_optimizer" not in context.state
+    config = build_minimal_config(rounds=2)
+    with configure_environment(config, runtime_root=tmp_path):
+        def visit(client_id, round_id, received):
+            strategy = family(model_fn=lambda: network(1))
+            trainer = ComposableTrainer(
+                model=network(received),
+                model_update_strategy=strategy,
+                callbacks=[TrainPrivate],
+            )
+            trainer.set_client_id(client_id)
+            trainer.current_round = round_id
+            trainer.train_model(config["trainer"], TensorDataset(torch.ones(1)), [])
+            return strategy.personalized_model.state_dict()
 
-        # Training the personal model must not move what the client received.
-        for tensor in personal.values():
-            tensor.fill_(7)
-        torch.testing.assert_close(dict(context.model.state_dict()), received)
-        if isinstance(strategy, DittoUpdateStrategy):
-            torch.testing.assert_close(dict(strategy.initial_global_weights), received)
-        strategy.on_train_end(context)
-
-        # The returning client keeps its own model, a new client does not get it.
-        torch.testing.assert_close(start(1, received=9)[2], personal)
-        torch.testing.assert_close(
-            start(2, received=9)[2], dict(network(9).state_dict())
-        )
+        torch.testing.assert_close(visit(1, 1, 5), network(7).state_dict())
+        torch.testing.assert_close(visit(1, 2, 9), network(7).state_dict())
+        torch.testing.assert_close(visit(2, 2, 9), network(9).state_dict())
 
 
 def test_ditto_final_test_uses_private_model_but_uploads_global(tmp_path, monkeypatch):
