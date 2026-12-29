@@ -418,8 +418,23 @@ def test_server_refuses_more_clients_per_round_than_there_are(temp_config, per_r
         registry.get()
 
 
+@pytest.mark.parametrize(
+    "server_type, cross_silo",
+    [("fedavg_cross_silo", False), ("fedavg", True), (None, True)],
+)
+def test_builtin_server_must_match_cross_silo(temp_config, server_type, cross_silo):
+    from plato.servers import registry
+
+    if server_type:
+        temp_config.server.type = server_type
+    temp_config.algorithm.update(cross_silo=cross_silo, total_silos=1)
+    message = r'server\.type = "fedavg_cross_silo".*algorithm\.cross_silo = true'
+    with pytest.raises(ValueError, match=message):
+        registry.get()
+
+
 def test_cross_silo_requires_a_client_for_each_edge_server(temp_config):
-    from plato.servers import fedavg_cs
+    from plato.servers import fedavg_cs, registry
 
     Config().clients.update(total_clients=6, per_round=2)
     Config().algorithm.update(cross_silo=True, total_silos=3)
@@ -430,7 +445,10 @@ def test_cross_silo_requires_a_client_for_each_edge_server(temp_config):
 
     Config().clients.per_round = 3
     Config().server.do_test = False
-    fedavg_cs.Server(model=lambda: torch.nn.Linear(1, 1)).configure()
+    Config().server.type = "fedavg_cross_silo"
+    server = registry.get(model=lambda: torch.nn.Linear(1, 1))
+    assert isinstance(server, fedavg_cs.Server)
+    server.configure()
 
 
 def test_unknown_server_is_named(temp_config):

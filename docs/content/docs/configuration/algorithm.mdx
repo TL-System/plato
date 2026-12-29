@@ -61,7 +61,7 @@ Here each edge server has 20 clients and selects 4 of them in each of its rounds
 
 <Setting name="cross_silo" type="true or false" default="false">
 
-Whether the server starts edge servers. The central server also needs [`server.type`](/configuration/server#type)`= "fedavg_cross_silo"`.
+Whether the server starts edge servers. For the built-in servers, set this to `true` together with [`server.type`](/configuration/server#type)`= "fedavg_cross_silo"`. The run stops at startup if you set just one of the two.
 
 </Setting>
 
