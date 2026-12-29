@@ -129,7 +129,7 @@ The number of epochs in the final round, for FedRep. FedPer and the other person
 
 </Setting>
 
-The trainer `self_supervised_learning` requires all of the following settings. In its final round, every client trains a small classifier on the features of the shared encoder. The arguments are in [`[parameters.personalization]`](/configuration/parameters#personalization), and an example is `examples/ssl/configs/ssl_personalization.toml`.
+The trainer `self_supervised_learning` requires the following settings, except `lr_scheduler`. In its final round, every client trains a small classifier on the features of the shared encoder. The arguments are in [`[parameters.personalization]`](/configuration/parameters#personalization), and an example is `examples/ssl/configs/ssl_personalization.toml`.
 
 <Setting name="model_name" type="text" default="none">
 
@@ -157,7 +157,7 @@ The optimizer, with the names of [`trainer.optimizer`](/configuration/trainer#op
 
 <Setting name="lr_scheduler" type="text" default="none">
 
-The schedule, with the names of [`trainer.lr_scheduler`](/configuration/trainer#lr_scheduler).
+The schedule, with the names of [`trainer.lr_scheduler`](/configuration/trainer#lr_scheduler). It covers the epochs of this section, whatever the schedule of the regular rounds is. Without it, the rate is constant.
 
 </Setting>
 

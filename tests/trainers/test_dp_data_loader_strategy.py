@@ -369,6 +369,29 @@ def test_actual_dp_physical_batches_only_report_real_updates_and_cleanup(tmp_pat
         assert sum(entry[2] for entry in history) == 9
 
 
+def test_private_schedules_see_no_epoch_loss(temp_config, monkeypatch):
+    """The epoch loss is private data. Only the last batch reaches the schedule."""
+    from plato.trainers.diff_privacy import Trainer
+
+    seen = []
+    step = torch.optim.lr_scheduler.ReduceLROnPlateau.step
+
+    def observed(self, metrics, epoch=None):
+        seen.append(metrics)
+        return step(self, metrics, epoch)
+
+    monkeypatch.setattr(torch.optim.lr_scheduler.ReduceLROnPlateau, "step", observed)
+    temp_config.trainer.update(
+        type="diff_privacy", epochs=2, lr_scheduler="ReduceLROnPlateau"
+    )
+    trainer = Trainer(model=torch.nn.Linear(2, 2))
+    data = TensorDataset(torch.randn(8, 2), torch.arange(8) % 2)
+    trainer.train(data, list(range(8)))
+    assert len(seen) == 2 and seen[-1] == trainer.context.state["last_loss"]
+    assert seen[-1] != trainer.run_history.get_latest_metric("train_loss")
+    assert "epoch_loss" not in trainer.context.state
+
+
 def test_dp_memory_splitting_matches_logical_batch_parameter_reference():
     """All fixed samples contribute once, with real clipping and accountant steps."""
     import copy

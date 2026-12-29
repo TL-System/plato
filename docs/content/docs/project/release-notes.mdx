@@ -109,6 +109,23 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
   and no training loss.
 - [FedUnlearning](/methods/unlearning#fedunlearning) clients report the numbers of their samples only
   with `server.mia_eval = true`.
+- A [loader](/extend/trainers#data-loader) may give examples without labels. The training step then
+  gets `labels = None`, and examples can be a dictionary with tensors.
+- A training step can record [its own measures](/extend/trainers#the-run-history) with
+  `context.run_history`. They stay on the client.
+- [Schedules that follow the loss](/configuration/trainer#global_lr_scheduler), such as
+  `ReduceLROnPlateau`, use the mean loss of each epoch. Before, they used the loss of the last batch.
+  Results change. [Private training](/configuration/trainer#differential-privacy) works as before.
+- The [classifier of a self-supervised run](/configuration/algorithm#personalization) has its own schedule
+  for its own epochs, and can have none. Results change for a cosine schedule without `T_max` if its
+  epochs differ from `trainer.epochs`.
+- With the trainer `HuggingFace`, mini-batches without a target token no longer change the weights when
+  [`gradient_accumulation_steps`](/configuration/trainer#gradient_accumulation_steps) is 1, and they
+  do not count in the training loss.
+- Callbacks of Hugging Face that ask for a stop, a log, a test or a save at the end of an epoch get it
+  there, not after the next optimizer step.
+- In your own [training step](/extend/trainers#training-step) that covers several batches, put its loss in
+  `context.state["step_loss"]`. In a callback for the end of a step, `local_optimizer_steps` includes that step.
 
 ## 2.1.0
 

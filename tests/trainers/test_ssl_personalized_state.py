@@ -1,6 +1,7 @@
 """Public SSL worker state and frozen-feature regressions, core dependencies."""
 
 import copy
+import math
 from pathlib import Path
 
 import pytest
@@ -58,6 +59,63 @@ def test_personalization_head_starts_its_own_schedule():
         data = TensorDataset(torch.eye(2), torch.tensor([0, 1]))
         trainer.train_model({**config["trainer"], "run_id": "head"}, data, [0, 1])
     assert rates == pytest.approx([0.01] * 5)
+
+
+def _head_rates(schedule, params, *, base=None):
+    """Return the rate of each of five epochs of the personalization head."""
+    config = personal_config()
+    config["trainer"].update(rounds=10, epochs=1, **(base or {}))
+    head = config["algorithm"]["personalization"]
+    head.update(epochs=5, lr_scheduler=schedule)
+    if schedule is None:
+        del head["lr_scheduler"]
+        del config["parameters"]["personalization"]["learning_rate"]
+    else:
+        config["parameters"]["personalization"]["learning_rate"] = params
+    rates = []
+
+    class Recorder(TrainerCallback):
+        def on_train_step_start(self, trainer, config, batch, **kwargs):
+            rates.append(trainer.optimizer.param_groups[0]["lr"])
+
+    with configure_environment(config):
+        trainer = Trainer(model=EncoderModel(), callbacks=[Recorder()])
+        trainer.current_round = 11
+        data = TensorDataset(torch.eye(2), torch.tensor([0, 1]))
+        trainer.train(data, [0, 1])
+    return rates
+
+
+@pytest.mark.parametrize(
+    "base", [{}, {"global_lr_scheduler": True, "lr_scheduler": "ConstantLR"}]
+)
+def test_cosine_schedule_of_the_head_covers_its_own_epochs(base):
+    rates = _head_rates("CosineAnnealingLR", {}, base=base)
+    expected = [0.05 * (1 + math.cos(math.pi * epoch / 5)) for epoch in range(5)]
+    assert rates == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("base", [{}, {"global_lr_scheduler": True}])
+def test_plateau_schedule_of_the_head(base):
+    # No loss falls by 100, so every epoch after the first one is a bad one.
+    params = {"patience": 0, "threshold": 100.0, "threshold_mode": "abs", "factor": 0.5}
+    rates = _head_rates("ReduceLROnPlateau", params, base=base)
+    assert rates == pytest.approx([0.1, 0.1, 0.05, 0.025, 0.0125])
+
+
+def test_head_without_a_schedule_keeps_its_rate():
+    assert _head_rates(None, None) == pytest.approx([0.1] * 5)
+
+
+def test_encoder_trains_without_a_schedule():
+    config = personal_config()
+    with configure_environment(config):
+        trainer = Trainer(model=EncoderModel())
+        trainer.current_round = 1
+        trainer.context.config = config["trainer"]
+        optimizer = torch.optim.SGD(EncoderModel().parameters(), lr=0.1)
+        schedule = trainer.lr_scheduler_strategy
+        assert schedule.create_scheduler(optimizer, trainer.context) is None
 
 
 @pytest.mark.slow
