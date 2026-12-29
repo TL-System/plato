@@ -14,7 +14,7 @@ from plato.utils import homo_enc
 
 @pytest.fixture(autouse=True)
 def runtime_config(temp_config):
-    """Initialize Config before importing the server's legacy defaults."""
+    """Initialize Config before the server module reads its defaults."""
 
 
 @pytest.fixture(scope="module")

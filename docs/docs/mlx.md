@@ -22,8 +22,8 @@ on Apple Silicon; it does not infer a CPU override from PyTorch's device
 selection. `--mps` explicitly requests Metal and fails if it is unavailable.
 
 The supplied config selects `trainer.type = "mlx"`, `algorithm.type =
-"mlx_fedavg"`, and `framework = "mlx"` in the trainer, algorithm, and
-`parameters.model` sections. Start by copying that config and changing only the
+"mlx_fedavg"`, `trainer.model_framework = "mlx"`, and `framework = "mlx"` in the
+algorithm and `parameters.model` sections. Start by copying that config and changing only the
 settings you need. Changing a PyTorch model's framework field does not convert
 its architecture or weights into MLX.
 

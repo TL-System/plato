@@ -288,19 +288,6 @@ def test_aggregation_rejects_cardinality_mismatch(temp_config, direct, payload_c
         asyncio.run(operation)
 
 
-@pytest.mark.parametrize("method", ["aggregate_weights", "aggregate_deltas"])
-def test_removed_server_hooks_fail_at_startup(temp_config, method):
-    from plato.servers import fedavg
-
-    async def obsolete(self, *args):
-        raise AssertionError("Must be rejected before aggregation.")
-
-    legacy = type("LegacyServer", (fedavg.Server,), {method: obsolete})
-    message = rf"{method}.*FedAvgAggregationStrategy.*aggregation_strategy"
-    with pytest.raises(TypeError, match=message):
-        legacy()
-
-
 def test_client_supplied_deltas_are_added_to_the_baseline(temp_config, monkeypatch):
     from plato.config import Config
 

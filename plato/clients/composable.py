@@ -2,14 +2,12 @@
 Composable client runtime that orchestrates strategy-based execution.
 
 The `ComposableClient` coordinates lifecycle, payload, training, reporting,
-and communication strategies to reproduce the behaviour of legacy client
-implementations while enabling gradual migration to the new composition API.
+and communication strategies of one client.
 """
 
 from __future__ import annotations
 
 import asyncio
-import inspect
 import logging
 import os
 import pickle
@@ -48,10 +46,6 @@ class ComposableClientEvents(socketio.AsyncClientNamespace):
         if handler is None:
             return
         try:
-            # Older clients omit the disconnect reason. Check arity before
-            # calling so a TypeError from cleanup is never retried.
-            if event == "disconnect" and not inspect.signature(handler).parameters:
-                return await handler()
             if event in ("connect", "disconnect", "connect_error", "client_error"):
                 return await handler(*args)
             # A new assignment can arrive while a previous connection's
@@ -154,22 +148,17 @@ class ComposableClient:
     """
     Core engine for the composable client runtime.
 
-    The engine maintains a shared `ClientContext`, keeps it in sync with the
-    legacy client instance, and delegates lifecycle events to strategies.
+    The engine maintains a shared `ClientContext`, keeps it in sync with its
+    client, and delegates lifecycle events to strategies.
     """
 
     _SYNC_ATTRS: Sequence[str] = (
         "client_id",
         "current_round",
         "datasource",
-        "custom_datasource",
         "trainer",
-        "custom_trainer",
-        "trainer_callbacks",
         "algorithm",
-        "custom_algorithm",
         "model",
-        "custom_model",
         "trainset",
         "testset",
         "sampler",

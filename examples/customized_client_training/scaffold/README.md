@@ -42,9 +42,8 @@ These signs follow the main algorithm and equations (3)–(5) in the
 [versioned paper][paper], rather than the reversed control terms in appendix
 equation (19). For constant-rate vanilla SGD, summing the local updates makes
 $c_i^{\mathrm{new}}$ the mean of the gradients used in those updates.
-`SCAFFOLDUpdateStrategyV2` is a compatibility name for this same corrected
-Option II implementation. True Option I, which evaluates gradients at $x$ in
-an additional pass, is not implemented.
+True Option I, which evaluates gradients at $x$ in an additional pass, is not
+implemented.
 
 The learning rate comes from the actual optimizer at each update. Every group
 containing trainable model parameters must use the same finite, positive scalar
@@ -105,10 +104,9 @@ never a substitute for another client.
 
 The server gives every new run its own session ID, so a new run starts with
 zero client controls, even in the same folder. Starting the server with
-`--resume` continues with the saved ones. Files that earlier versions saved
-elsewhere are ignored. Saved controls must contain finite floating-point
-tensors of the right shapes for every trainable parameter; buffer and
-frozen-parameter entries are ignored, and unknown keys are rejected.
+`--resume` continues with the saved ones. Saved controls must contain finite
+floating-point tensors of the right shapes for every trainable parameter, and
+no other keys.
 
 Client control persistence and worker handoff do not provide a complete
 experiment restart: they do not restore the server control, optimizer history,

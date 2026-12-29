@@ -23,9 +23,6 @@ below describe the PyTorch path unless stated otherwise. See
     - `fedprox` a trainer that adds the FedProx proximal term to the loss.
     - `pfedgraph` a trainer used by the pFedGraph personalized federated learning algorithm.
 
-    !!! note "Framework shortcut"
-        Plato also supports `framework = "mlx"`, which resolves to the MLX trainer backend.
-
     !!! example "max_physical_batch_size"
         The limit on the physical batch size when using the `diff_privacy` trainer.
         Splitting a logical batch to fit in memory still counts as one private

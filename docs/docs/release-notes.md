@@ -29,6 +29,7 @@ These changes are in the `main` branch, but not in the 2.0.0 release.
 - A run with Lighteval stops at startup if the server's model or tokenizer has no
   `save_pretrained()`, instead of scoring the untrained `trainer.model_name`.
 - Lighteval can score LoRA models.
+- Code that only served checkpoints, names and interfaces of older versions is gone.
 
 ## Results that change
 
@@ -161,7 +162,7 @@ With private training, the real privacy loss in 1.4.3 could be higher than
   2.0.0 client, and the client waits without an error message. ([#427])
 - **Your own server class.** A FedAvg server that defines `aggregate_weights` or
   `aggregate_deltas` now stops at startup. Before, Plato could ignore that code. Move
-  it to an [aggregation strategy](references/servers.md#migrating-from-hook-overrides).
+  it to an [aggregation strategy](references/servers.md#custom-aggregation).
   Read a round's updates from `self.updates` in `weights_received()`, because the server
   frees them after the round. In `select_clients()`, `context.updates` is empty. Use
   `on_reports_received()` instead. ([#426], [#464])

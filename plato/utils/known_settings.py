@@ -42,7 +42,7 @@ SETTINGS = {
         client_quantity_concentration concentration consistent_clients
         consistent_clients_size data_files data_path dataset_args dataset_config
         dataset_kwargs dataset_name dataset_revision datasource download
-        download_url format institution_class_ids keep_anchor_classes_size
+        download_url institution_class_ids keep_anchor_classes_size
         label_concentration label_distribution label_strategy load_test
         load_train max_length max_seq_length messages_field min_partition_size
         non_iid_clients num_classes pack_sequences partition_distribution
@@ -55,46 +55,41 @@ SETTINGS = {
     """.split(),
     "trainer": """
         amp batch_size clip_grad_norm create_graph differential_privacy dp_delta
-        dp_epsilon dp_max_grad_norm encoder_name epochs framework
-        global_lr_scheduler gradient_accumulation_steps gradient_checkpointing
-        gradient_clip gradient_clip_val gradient_clipping input_dim
-        local_steps_per_round loss_criterion lr lr_scheduler
-        lr_sequential_milestones max_concurrency max_grad_norm
-        max_physical_batch_size mixed_precision model_dtype model_framework
-        model_name model_revision model_seed model_type num_classes optimizer
-        prediction_hidden_dim prediction_out_dim preserve_optimizer_state
-        projection_hidden_dim projection_out_dim random_seed retain_graph rounds
-        target_accuracy target_accuracy_std target_perplexity
-        target_perplexity_std tokenizer_name tokenizer_revision training_seed
-        type use_amp
+        dp_epsilon dp_max_grad_norm encoder_name epochs global_lr_scheduler
+        gradient_accumulation_steps gradient_checkpointing gradient_clip
+        gradient_clip_val gradient_clipping input_dim local_steps_per_round
+        loss_criterion lr lr_scheduler lr_sequential_milestones max_concurrency
+        max_grad_norm max_physical_batch_size mixed_precision model_dtype
+        model_framework model_name model_revision model_seed model_type
+        num_classes optimizer prediction_hidden_dim prediction_out_dim
+        preserve_optimizer_state projection_hidden_dim projection_out_dim
+        random_seed retain_graph rounds target_accuracy target_accuracy_std
+        target_perplexity target_perplexity_std tokenizer_name
+        tokenizer_revision training_seed type use_amp
     """.split(),
     "algorithm": """
-        a adaptive_alpha adaptive_divergence_scale ala_batch_size ala_eta
-        ala_layer_idx ala_max_epochs ala_num_pre_loss ala_rand_percent
-        ala_threshold alpha alpha1 alpha2 alpha3 alpha_coef attack_method
-        auxiliary_loss_criterions auxiliary_loss_criterions_param beta
-        bias_multiplier boxed class_multiplier clip cost_fn cost_weights
-        cross_silo data_transforms default_divergence_scale defense
-        distillation_batch_size distillation_epochs distillation_optimizer_name
-        ditto_lambda divergence_scale_tau dummy_eval encoder_layer_names epsilon
-        eta feat_multiplier feat_threshold fedala_batch_size fedala_eta
-        fedala_layer_idx fedala_max_ala_epochs fedala_max_epochs
-        fedala_num_pre_loss fedala_rand_percent fedala_threshold feddyn_alpha
-        feddyn_sample_counts feddyn_weighting fedprox_mu fishing framework
-        global_layer_names grad_idx history_size inflation_level init_data
-        init_params layer_idx learning_rate local_epochs local_layer_names
-        local_rounds log_interval losses_weight low_momentum lr_decay magnitude
-        map_path match_weights max_ala_epochs max_local_epochs mu noise_base
-        noise_random_seed num_iters num_pre_loss pattern personalization
-        personalization_epochs perturb_slices_num pfedgraph_alpha
-        pfedgraph_lambda pfedgraph_reg_lambda pfedgraph_similarity
-        pfedgraph_similarity_layers pfedgraph_similarity_metric phi
-        proxy_batch_size proxy_seed proxy_set_size prune_base prune_pct Q
-        rand_percent random_seed rec_lr rec_optim reset_param_weights scale
-        share_gradients shrink_level shuffle_batches signed slices_num sparsity
-        target_cls target_cls_idx target_eval teacher_weighting temperature
-        threshold total_silos total_variation train_local_first trials type
-        use_cosine_annealing use_updates victim_client
+        a adaptive_alpha adaptive_divergence_scale ala_batch_size alpha alpha1
+        alpha2 alpha3 alpha_coef attack_method auxiliary_loss_criterions
+        auxiliary_loss_criterions_param beta bias_multiplier boxed
+        class_multiplier clip cost_fn cost_weights cross_silo data_transforms
+        default_divergence_scale defense distillation_batch_size
+        distillation_epochs distillation_optimizer_name ditto_lambda
+        divergence_scale_tau dummy_eval encoder_layer_names epsilon eta
+        feat_multiplier feat_threshold feddyn_sample_counts feddyn_weighting
+        fedprox_mu fishing framework global_layer_names grad_idx history_size
+        inflation_level init_data init_params layer_idx learning_rate
+        local_epochs local_layer_names local_rounds log_interval losses_weight
+        low_momentum lr_decay magnitude map_path match_weights max_ala_epochs
+        max_local_epochs mu noise_base noise_random_seed num_iters num_pre_loss
+        pattern personalization personalization_epochs perturb_slices_num
+        pfedgraph_alpha pfedgraph_lambda pfedgraph_similarity_layers
+        pfedgraph_similarity_metric phi proxy_batch_size proxy_seed
+        proxy_set_size prune_base prune_pct Q rand_percent random_seed rec_lr
+        rec_optim reset_param_weights scale share_gradients shrink_level
+        shuffle_batches signed slices_num sparsity target_cls target_cls_idx
+        target_eval teacher_weighting temperature threshold total_silos
+        total_variation train_local_first trials type use_cosine_annealing
+        use_updates victim_client
     """.split(),
     "results": """
         cols record_clients_accuracy result_path rows types

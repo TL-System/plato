@@ -296,7 +296,6 @@ class Trainer(ComposableTrainer):
                 "[Client #%d] No personalized trainset for KNN evaluation.",
                 self.client_id,
             )
-            self.accuracy = 0.0
             return 0.0
 
         self.testing_strategy = SSLTestingStrategy(

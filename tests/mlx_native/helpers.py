@@ -25,7 +25,7 @@ def configuration(**trainer_options):
         },
         "trainer": {
             "type": "mlx",
-            "framework": "mlx",
+            "model_framework": "mlx",
             "rounds": 1,
             "epochs": 1,
             "batch_size": 8,

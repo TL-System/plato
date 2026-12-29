@@ -45,9 +45,6 @@ class BoundaryClient(Client):
     def _load_payload(self, server_payload) -> None:
         raise AssertionError("Unexpected payload load at checkpoint boundary.")
 
-    async def _obtain_model_at_time(self, client_id, requested_time):
-        raise AssertionError("Unexpected model lookup at checkpoint boundary.")
-
 
 class FakeModel(torch.nn.Module):
     """Small linear model that keeps forward passes deterministic for tests."""

@@ -4,7 +4,7 @@ Client registry for instantiating configured clients.
 The registry coordinates known client implementations and validates that each
 instance configures its composable strategy stack during initialisation. Custom
 subclasses must call `_configure_composable(...)`; otherwise, instantiation
-fails with a helpful error so callers can migrate to the strategy API.
+fails with an error that says so.
 """
 
 from __future__ import annotations

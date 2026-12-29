@@ -42,15 +42,15 @@ def _reset_data_sections(temp_config):
     original_data = temp_config.data._asdict()
     original_algorithm = temp_config.algorithm._asdict()
     yield temp_config
-    Config.data = Config.namedtuple_from_dict(original_data)
-    Config.algorithm = Config.namedtuple_from_dict(original_algorithm)
+    Config.data = Config.node_from_dict(original_data)
+    Config.algorithm = Config.node_from_dict(original_algorithm)
 
 
 def test_dirichlet_sampler_is_deterministic_per_client(_reset_data_sections):
     """Dirichlet sampler should emit reproducible partitions per client."""
     data_dict = Config.data._asdict()
     data_dict.update({"partition_size": 6, "random_seed": 123, "concentration": 0.5})
-    Config.data = Config.namedtuple_from_dict(data_dict)
+    Config.data = Config.node_from_dict(data_dict)
 
     datasource = _ToyDatasource(targets=[0, 0, 1, 1, 2, 2, 0, 1, 2])
 
@@ -70,7 +70,7 @@ def test_dirichlet_sampler_uses_test_targets_when_testing(_reset_data_sections):
     """Testing flag should swap to the test set target distribution."""
     data_dict = Config.data._asdict()
     data_dict.update({"partition_size": 4, "random_seed": 321, "concentration": 1.0})
-    Config.data = Config.namedtuple_from_dict(data_dict)
+    Config.data = Config.node_from_dict(data_dict)
 
     datasource = _ToyDatasource(targets=[0, 0, 1, 1, 2, 2, 0, 1, 2, 2])
 
@@ -94,11 +94,11 @@ def test_orthogonal_sampler_restricts_class_assignments(_reset_data_sections):
             "institution_class_ids": "0,1;2,3",
         }
     )
-    Config.data = Config.namedtuple_from_dict(data_dict)
+    Config.data = Config.node_from_dict(data_dict)
 
     algorithm_dict = Config.algorithm._asdict()
     algorithm_dict.update({"total_silos": 2})
-    Config.algorithm = Config.namedtuple_from_dict(algorithm_dict)
+    Config.algorithm = Config.node_from_dict(algorithm_dict)
 
     targets = [0, 0, 1, 1, 2, 2, 3, 3]
     datasource = _ToyDatasource(targets=targets)

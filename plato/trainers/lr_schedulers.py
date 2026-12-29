@@ -50,10 +50,8 @@ def _lr_lambda(params: dict) -> Callable[[int], float]:
     return factor
 
 
-def get(
-    optimizer: optim.Optimizer, iterations_per_epoch: int | None = None, **kwargs: Any
-) -> Any:
-    """Create a scheduler. Loader lengths supplied by older callers are ignored."""
+def get(optimizer: optim.Optimizer, **kwargs: Any) -> Any:
+    """Create the configured learning rate scheduler."""
     registered_schedulers = {
         "CosineAnnealingLR": optim.lr_scheduler.CosineAnnealingLR,
         "LambdaLR": optim.lr_scheduler.LambdaLR,

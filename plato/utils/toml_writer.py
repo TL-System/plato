@@ -1,4 +1,4 @@
-"""Minimal TOML writer to support configuration migrations and tests."""
+"""Minimal TOML writer for generated configurations and tests."""
 
 from __future__ import annotations
 

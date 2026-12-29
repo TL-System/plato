@@ -62,6 +62,6 @@ def Model(num_classes: int = 10, **_) -> LeNet5:
 
     Args:
         num_classes: Number of output classes (defaults to 10).
-        **_: Ignored additional parameters for compatibility.
+        **_: Ignored additional parameters.
     """
     return LeNet5(num_classes=num_classes)

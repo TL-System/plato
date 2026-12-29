@@ -254,8 +254,8 @@ For custom aggregation, subclass `FedAvgAggregationStrategy` and pass it to
 `fedavg.Server(aggregation_strategy=...)`. Implement `aggregate_deltas()` to
 combine changes from the current model or `aggregate_weights()` to return the
 next model directly. Both methods receive a `ServerContext` as their last
-argument. Defining either method on the server itself raises a startup error.
-See [Migrating from Hook Overrides](references/servers.md#migrating-from-hook-overrides).
+argument. The server does not call such a method of its own class.
+See [Custom Aggregation](references/servers.md#custom-aggregation).
 
 ---
 

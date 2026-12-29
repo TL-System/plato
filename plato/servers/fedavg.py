@@ -33,14 +33,6 @@ class Server(base.Server):
         aggregation_strategy=None,
         client_selection_strategy=None,
     ):
-        for hook in ("aggregate_weights", "aggregate_deltas"):
-            if callable(getattr(type(self), hook, None)):
-                raise TypeError(
-                    f"{type(self).__name__}.{hook} is no longer a server hook. "
-                    f"Implement {hook} on a FedAvgAggregationStrategy subclass "
-                    "and pass it as aggregation_strategy=... instead."
-                )
-
         super().__init__(
             callbacks=callbacks, client_selection_strategy=client_selection_strategy
         )

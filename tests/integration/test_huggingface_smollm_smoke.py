@@ -129,7 +129,7 @@ def test_smollm_smoltalk_config_smoke(monkeypatch, tmp_path):
 
     previous_env = os.environ.get("config_file")
     previous_argv = sys.argv[:]
-    Config._instance = None
+    Config.reset()
     os.environ["config_file"] = str(config_path)
     sys.argv = [sys.argv[0], "--config", str(config_path), "--base", str(tmp_path)]
 
@@ -262,4 +262,4 @@ def test_smollm_smoltalk_config_smoke(monkeypatch, tmp_path):
         else:
             os.environ["config_file"] = previous_env
         sys.argv = previous_argv
-        Config._instance = None
+        Config.reset()

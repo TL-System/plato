@@ -1,10 +1,5 @@
 """
-Default client strategy implementations matching the legacy behaviour.
-
-These strategies provide a drop-in equivalent of the current
-`plato.clients.simple.Client` pipeline. A future composable client will wire
-them together to offer parity before incremental refactoring of specialised
-clients.
+Default client strategies, used by `plato.clients.simple.Client`.
 """
 
 from __future__ import annotations
@@ -46,17 +41,12 @@ LOGGER = logging.getLogger(__name__)
 
 
 class DefaultLifecycleStrategy(LifecycleStrategy):
-    """Legacy lifecycle implementation copied from `simple.Client`."""
+    """Build the data source, trainer, algorithm and processors of a client."""
 
     def process_server_response(
         self, context: ClientContext, server_response: dict[str, Any]
     ) -> None:
-        """
-        Default implementation mirrors legacy behaviour (no-op).
-
-        Custom clients that previously overrode `process_server_response`
-        will be migrated to bespoke strategies in later steps.
-        """
+        """Do nothing by default."""
 
     def load_data(self, context: ClientContext) -> None:
         """Generate and cache the datasource for the client."""
@@ -149,7 +139,7 @@ class DefaultLifecycleStrategy(LifecycleStrategy):
 
 
 class DefaultPayloadStrategy(PayloadStrategy):
-    """Default payload processing, mirroring `Client._handle_payload`."""
+    """Default payload processing."""
 
     def reset_payload(self, context: ClientContext) -> None:
         self._clear_transfer(context)
@@ -198,7 +188,7 @@ class DefaultPayloadStrategy(PayloadStrategy):
             raise
 
     def inbound_received(self, context: ClientContext) -> None:
-        """Invoke legacy hook on the owning client."""
+        """Call the hook of the owning client."""
         owner = context.owner
         inbound_processor = context.inbound_processor
         if owner is not None:
@@ -210,7 +200,7 @@ class DefaultPayloadStrategy(PayloadStrategy):
         report: Any,
         outbound_payload: Any,
     ) -> None:
-        """Invoke legacy outbound hook on the owning client."""
+        """Call the outbound hook of the owning client."""
         owner = context.owner
         outbound_processor = context.outbound_processor
         if owner is not None:
@@ -342,7 +332,7 @@ class DefaultPayloadStrategy(PayloadStrategy):
 
 
 class DefaultTrainingStrategy(TrainingStrategy):
-    """Training behaviour identical to `simple.Client`."""
+    """Train the received model on the data of the client."""
 
     def load_payload(self, context: ClientContext, server_payload: Any) -> None:
         if context.algorithm is None:
@@ -456,7 +446,7 @@ class DefaultTrainingStrategy(TrainingStrategy):
 
 
 class DefaultReportingStrategy(ReportingStrategy):
-    """Reporting hooks compatible with the legacy client."""
+    """Build reports and answer requests for a model at a given time."""
 
     def build_report(self, context: ClientContext, report: Any) -> Any:
         customizer = context.report_customizer
@@ -490,7 +480,7 @@ class DefaultReportingStrategy(ReportingStrategy):
 
 
 class DefaultCommunicationStrategy(CommunicationStrategy):
-    """Communication behaviour lifted from the legacy client implementation."""
+    """Send reports and payloads to the server."""
 
     def __init__(self, chunk_size: int = 1024**2) -> None:
         self.chunk_size = chunk_size

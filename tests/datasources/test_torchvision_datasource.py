@@ -285,7 +285,7 @@ def test_torchvision_datasource_supports_deterministic_non_overlapping_subsets(
 
 
 def test_torchvision_datasource_celeba_defaults(monkeypatch, tmp_path):
-    """CelebA should inherit legacy defaults including target handling."""
+    """CelebA has its own defaults, including the targets."""
 
     class CelebA(_DummyCelebA):
         """Named to match torchvision's CelebA dataset."""

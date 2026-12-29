@@ -103,8 +103,6 @@ def get(**kwargs: Any) -> Any:
         trainer = getattr(config, "trainer")
         if hasattr(trainer, "model_framework"):
             model_framework = getattr(trainer, "model_framework")
-        elif hasattr(trainer, "framework"):
-            model_framework = getattr(trainer, "framework")
 
     if not model_framework and hasattr(config, "parameters"):
         parameters = getattr(config, "parameters")

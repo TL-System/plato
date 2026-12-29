@@ -182,8 +182,6 @@ class Config:
 
     def __new__(cls):
         if cls._instance is None:
-            # Also isolate historical callers which invalidate _instance directly.
-            cls.reset()
             parser = argparse.ArgumentParser()
             if not parser.prog.startswith("uv run "):
                 parser.prog = f"uv run {parser.prog}"
@@ -442,8 +440,6 @@ class Config:
     def node_from_dict(obj: Any) -> Any:
         """Construct a ``ConfigNode`` (recursively) from a plain mapping."""
         return ConfigNode.from_object(obj)
-
-    namedtuple_from_dict = node_from_dict
 
     @staticmethod
     def simulate_client_speed() -> np.ndarray:
