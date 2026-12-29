@@ -5,6 +5,18 @@ description: "What each version of Plato offers, and which problems are known."
 
 You find all versions under [Releases](https://github.com/TL-System/plato/releases) on GitHub.
 
+## After 2.1.0
+
+- Results change for [Oort and Pisces](/methods/client-selection). A reused worker now reports each client's utility.
+- Results also change for [asynchronous runs](/methods/asynchronous/) with late replies. With a simulated clock, the server fills every place those replies free.
+- Clients held out for [personalization](/methods/personalized/) wait until the final round even when a participant is busy.
+- [Simulated delays](/configuration/clients#max_sleep_time) never fall below zero. A negative `avg_training_time` stops the run at startup.
+- Each [S3 transfer](/configuration/server#s3_endpoint_url) has its own key. Upgrade the server and clients together.
+- Built-in servers reject mismatched [cross-silo settings](/configuration/algorithm#cross_silo) at startup.
+- Clients can use the [default type](/configuration/clients#type). A resumed run stops if a worker dies before registering.
+- FedAvg gives clients with no training samples zero weight in the model, loss and accuracy.
+- After `Config.reset()`, the server follows the new config. You can retry a failed load after correcting the file.
+
 ## 2.1.0
 
 - If a [selection strategy](/extend/servers#client-selection) chooses too few clients to finish a round, the run stops with an error that names the strategy.

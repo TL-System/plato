@@ -170,7 +170,7 @@ In asynchronous mode, the number of updates that the server needs before it aggr
 
 <Setting name="staleness_bound" type="number of rounds" default="0">
 
-In asynchronous mode, how many rounds a client may be behind. If one is further behind, the server waits for it, even if it has enough updates.
+In asynchronous mode, how many rounds a client may be behind. If one is further behind, the server waits for it, even if it has enough updates. With a simulated clock, each update that the server uses frees a place for the next selection, including a late update.
 
 </Setting>
 
