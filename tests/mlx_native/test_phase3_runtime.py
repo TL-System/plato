@@ -2,6 +2,7 @@
 
 import asyncio
 import copy
+import math
 from pathlib import Path
 from typing import cast
 
@@ -48,15 +49,14 @@ def server_for(trainer, kind):
         def clients_processed(self) -> None:
             return None
 
-    class MigratedWeights(ObservedWeights):
+    class WeightsOnly(ObservedWeights):
         async def aggregate_deltas(self, updates, deltas_received, context):
-            raise AssertionError("The migrated strategy must aggregate weights.")
+            raise AssertionError("The strategy must aggregate weights.")
 
-    # The legacy cases exercise a former server override moved to a strategy.
     strategies = {
         "direct": ObservedWeights,
         "delta": DeltaOnly,
-        "legacy": MigratedWeights,
+        "weights": WeightsOnly,
     }
     server = FixtureServer(aggregation_strategy=strategies[kind]())
     server.trainer = trainer
@@ -67,7 +67,7 @@ def server_for(trainer, kind):
     return server
 
 
-@pytest.mark.parametrize("kind", ["direct", "delta", "legacy"])
+@pytest.mark.parametrize("kind", ["direct", "delta", "weights"])
 @pytest.mark.parametrize(
     "reverse", [False, True], ids=["valid-first", "malformed-first"]
 )
@@ -126,7 +126,7 @@ def test_server_rejects_every_eligible_tree_before_arithmetic(
         assert_tree_equal([u.payload for u in server.updates], original)
 
 
-@pytest.mark.parametrize("kind", ["direct", "delta", "legacy"])
+@pytest.mark.parametrize("kind", ["direct", "delta", "weights"])
 @pytest.mark.parametrize(
     "reverse", [False, True], ids=["valid-first", "malformed-first"]
 )
@@ -159,7 +159,7 @@ def test_server_exact_native_sequence_tree(tmp_path, kind, reverse, damage):
         assert_tree_equal(server.algorithm.extract_weights(), baseline)
 
 
-@pytest.mark.parametrize("kind", ["direct", "delta", "legacy"])
+@pytest.mark.parametrize("kind", ["direct", "delta", "weights"])
 def test_server_rejects_observable_hook_reordering(tmp_path, kind):
     with native_config(tmp_path):
         trainer = ComposableMLXTrainer(model=LeNet5)
@@ -176,7 +176,7 @@ def test_server_rejects_observable_hook_reordering(tmp_path, kind):
         assert_tree_equal(server.algorithm.extract_weights(), baseline)
 
 
-@pytest.mark.parametrize("kind", ["direct", "delta", "legacy"])
+@pytest.mark.parametrize("kind", ["direct", "delta", "weights"])
 @pytest.mark.parametrize("optimizer", ["sgd", "adam"])
 def test_actual_unequal_client_training_matches_float64_weighted_reference(
     tmp_path, kind, optimizer
@@ -247,7 +247,7 @@ def test_native_training_and_testing_leave_no_file(tmp_path, options):
         trainer = ComposableMLXTrainer(model=LeNet5)
         trainer.set_client_id(1)
         trainer.train(dataset(), list(range(8)))
-        assert trainer.test(dataset(), list(range(8))) == trainer.accuracy
+        assert math.isfinite(trainer.test(dataset(), list(range(8))))
         root = Path(Config.params["model_path"])
         assert [path.name for path in root.glob("*")] == []
 

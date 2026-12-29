@@ -186,13 +186,3 @@ class Trainer(ComposableTrainer):
         if self._gradient_callback is not None:
             return self._gradient_callback.gradient
         return OrderedDict()
-
-    @staticmethod
-    def save_gradient(gradient, filename=None, location=None):
-        """Save gradients to a file (static method for backward compatibility)."""
-        return save_gradient(gradient, filename, location)
-
-    @staticmethod
-    def load_gradient(filename=None, location=None):
-        """Load gradients from a file (static method for backward compatibility)."""
-        return load_gradient(filename, location)

@@ -224,7 +224,12 @@ def test_unlearning_filters_the_assigned_partition(
 
     def assign(client, client_id):
         response = server.customize_server_response(
-            {"id": client_id, "current_round": server.current_round}, client_id
+            {
+                "id": client_id,
+                "current_round": server.current_round,
+                "session_id": "test",
+            },
+            client_id,
         )
         asyncio.run(client._payload_to_arrive(response))
         return sorted(client.sampler.get())

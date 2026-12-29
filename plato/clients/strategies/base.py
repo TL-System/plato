@@ -2,10 +2,7 @@
 Base strategy interfaces for the composable client architecture.
 
 This module defines the shared `ClientContext` container and the abstract
-strategy interfaces that will back the redesigned client API. Strategies mirror
-the existing lifecycle of `plato.clients.base.Client` but decouple behaviour
-into composable units. A future `ComposableClient` will orchestrate these
-strategies to reproduce the current inheritance-based implementation.
+strategy interfaces of a client. `ComposableClient` calls the strategies.
 """
 
 from __future__ import annotations

@@ -26,13 +26,6 @@ class Client(base.Client):
     ):
         super().__init__(callbacks=callbacks)
 
-        # Preserve legacy attributes for backward compatibility
-        self.custom_model = model
-        self.custom_datasource = datasource
-        self.custom_algorithm = algorithm
-        self.custom_trainer = trainer
-        self.trainer_callbacks = trainer_callbacks
-
         self.model = None
         self.datasource = None
         self.algorithm = None
@@ -41,9 +34,8 @@ class Client(base.Client):
         self.testset = None
         self.sampler = None
         self.testset_sampler = None
-        self._report = None
 
-        # Mirror configuration metadata into the shared context
+        # The strategies build the client from these
         self._context.custom_model = model
         self._context.custom_datasource = datasource
         self._context.custom_algorithm = algorithm
@@ -51,7 +43,6 @@ class Client(base.Client):
         self._context.trainer_callbacks = trainer_callbacks
         self._context.report_customizer = self.customize_report
 
-        # Default strategy stack reproducing the legacy client behaviour
         self._configure_composable(
             lifecycle_strategy=DefaultLifecycleStrategy(),
             payload_strategy=DefaultPayloadStrategy(),
@@ -62,12 +53,6 @@ class Client(base.Client):
 
     def configure(self) -> None:
         """Prepare this client for training using lifecycle strategies."""
-        self._context.custom_model = self.custom_model
-        self._context.custom_trainer = self.custom_trainer
-        self._context.custom_algorithm = self.custom_algorithm
-        self._context.trainer_callbacks = self.trainer_callbacks
-        self._context.report_customizer = self.customize_report
-
         self.lifecycle_strategy.configure(self._context)
         self._sync_from_context(
             (
@@ -83,7 +68,6 @@ class Client(base.Client):
 
     def _load_data(self) -> None:
         """Generate data sources using the configured lifecycle strategy."""
-        self._context.custom_datasource = self.custom_datasource
         self.lifecycle_strategy.load_data(self._context)
         self._sync_from_context(("datasource",))
 
@@ -101,14 +85,7 @@ class Client(base.Client):
         report, payload = await self.training_strategy.train(self._context)
         report = self.reporting_strategy.build_report(self._context, report)
         self._context.latest_report = report
-        self._report = report
         return report, payload
-
-    async def _obtain_model_at_time(self, client_id, requested_time):
-        """Delegate asynchronous model retrieval to the reporting strategy."""
-        return await self.reporting_strategy.obtain_model_at_time(
-            self._context, client_id, requested_time
-        )
 
     def customize_report(self, report):
         """Customizes the report with any additional information."""

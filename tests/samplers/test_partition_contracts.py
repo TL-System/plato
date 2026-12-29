@@ -130,7 +130,7 @@ def test_iid_padding_and_membership_reference(temp_config):
     Config.data.partition_size = 4
     Config.data.random_seed = 1
     source = Datasource([0, 1, 2, 3, 0])
-    # Legacy seed-1 shuffle is [2, 1, 4, 0, 3]; pad by repeating from the start,
+    # The seed-1 shuffle is [2, 1, 4, 0, 3]; pad by repeating from the start,
     # then stride by two clients. This fixed reference protects valid behavior.
     first = iid.Sampler(source, 1, False)
     second = iid.Sampler(source, 2, False)

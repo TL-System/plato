@@ -296,29 +296,3 @@ def test_dataset_cache_identity_includes_revision_local_path_and_content(tmp_pat
     assert changed_content != _dataset_cache_path(
         str(tmp_path), dataset_revision="pin-a", **kwargs
     )
-
-
-def test_pinned_dataset_does_not_accept_legacy_unpinned_cache(temp_config, monkeypatch):
-    from plato.datasources import huggingface
-
-    config = Config()
-    config.data.dataset_name = "dataset"
-    config.data.dataset_revision = "missing-pin"
-    calls = []
-    monkeypatch.setattr(
-        huggingface.os.path, "exists", lambda path: path.endswith("dataset_None")
-    )
-    monkeypatch.setattr(
-        huggingface,
-        "load_from_disk",
-        lambda path: pytest.fail("Unpinned legacy cache was accepted"),
-    )
-
-    def unavailable(name, **kwargs):
-        calls.append(kwargs["revision"])
-        raise OSError("Pinned dataset is unavailable")
-
-    monkeypatch.setattr(huggingface, "load_dataset", unavailable)
-    with pytest.raises(OSError, match="Pinned dataset"):
-        huggingface.DataSource()
-    assert calls == ["missing-pin"]

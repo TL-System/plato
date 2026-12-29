@@ -16,6 +16,8 @@ These changes are in the branch `main` and not in the release 2.0.0.
 - [`outbound_processors`](/configuration/clients#outbound_processors) and `inbound_processors` must be lists. Otherwise, the run stops at startup with an error.
 - If a client, a processor, a model type or the config file does not exist, the error names it.
 - [Lighteval](/guides/lighteval) scores only the trained model. If the model or the trainer's `tokenizer` has no `save_pretrained()`, the run stops with an error.
+- Lighteval also scores models with [LoRA](/guides/lora).
+- Each setting has one name, the one in [Configuration](/configuration).
 
 ## 2.0.0
 

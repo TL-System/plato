@@ -97,7 +97,7 @@ def test_cli_arguments_override_config_values(tmp_path: Path, monkeypatch):
         ],
     )
 
-    Config._instance = None
+    Config.reset()
     if hasattr(Config, "args"):
         delattr(Config, "args")
     Config._cli_overrides = {}
@@ -111,7 +111,7 @@ def test_cli_arguments_override_config_values(tmp_path: Path, monkeypatch):
     assert Config.params["base_path"] == str(cli_base)
     assert cli_base.is_dir()
 
-    Config._instance = None
+    Config.reset()
     if hasattr(Config, "args"):
         delattr(Config, "args")
     Config._cli_overrides = {}
@@ -143,7 +143,7 @@ def test_config_base_path_used_without_cli_override(tmp_path: Path, monkeypatch)
         ],
     )
 
-    Config._instance = None
+    Config.reset()
     if hasattr(Config, "args"):
         delattr(Config, "args")
     Config._cli_overrides = {}
@@ -155,7 +155,7 @@ def test_config_base_path_used_without_cli_override(tmp_path: Path, monkeypatch)
     assert Config.params["base_path"] == str(config_base)
     assert config_base.is_dir()
 
-    Config._instance = None
+    Config.reset()
     if hasattr(Config, "args"):
         delattr(Config, "args")
     Config._cli_overrides = {}
@@ -194,7 +194,7 @@ def test_config_loads_evaluation_section(tmp_path: Path, monkeypatch):
         ],
     )
 
-    Config._instance = None
+    Config.reset()
     if hasattr(Config, "args"):
         delattr(Config, "args")
     Config._cli_overrides = {}
@@ -206,7 +206,7 @@ def test_config_loads_evaluation_section(tmp_path: Path, monkeypatch):
     assert config.evaluation.max_samples == 128
     assert config.evaluation.tasks == "leaderboard|arc:easy|0|0"
 
-    Config._instance = None
+    Config.reset()
     if hasattr(Config, "args"):
         delattr(Config, "args")
     Config._cli_overrides = {}
@@ -235,7 +235,7 @@ def test_is_central_server_requires_cross_silo_true(tmp_path: Path, monkeypatch)
         ],
     )
 
-    Config._instance = None
+    Config.reset()
     if hasattr(Config, "args"):
         delattr(Config, "args")
     Config._cli_overrides = {}
@@ -245,7 +245,7 @@ def test_is_central_server_requires_cross_silo_true(tmp_path: Path, monkeypatch)
     assert Config.is_central_server() is False
     assert getattr(config.algorithm, "cross_silo", False) is False
 
-    Config._instance = None
+    Config.reset()
     if hasattr(Config, "args"):
         delattr(Config, "args")
     Config._cli_overrides = {}
@@ -322,29 +322,24 @@ def test_config_reload_discards_optional_sections_in_both_orders(tmp_path, monke
     toml_writer.dump({**required, **optional}, paths[1])
     monkeypatch.delenv("config_file", raising=False)
 
-    for reset_mode in ("legacy", "public"):
-        for has_optional in (False, True, False, True, True, False):
-            monkeypatch.setattr(
-                sys, "argv", ["plato", "-c", str(paths[int(has_optional)]),
-                              "--base", str(tmp_path / "cli")]
-            )
-            # No fixture runs between these transitions. Cover both the public
-            # reset and historical callers which invalidate _instance directly.
-            if reset_mode == "legacy":
-                Config._instance = None
-            else:
-                Config.reset()
-                assert all(not hasattr(Config, key) for key in optional)
-                assert Config._cli_overrides == {}
-                assert Config.client_sleep_times is None
-            config = Config()
-            assert all(hasattr(config, key) == has_optional for key in optional)
-            assert Config.params["base_path"] == str(tmp_path / "cli")
-            expected = (
-                "round, loss" if has_optional else "round, accuracy, elapsed_time"
-            )
-            assert Config.params["result_types"] == expected
-            assert Config.args.port is None
+    for has_optional in (False, True, False, True, True, False):
+        monkeypatch.setattr(
+            sys, "argv", ["plato", "-c", str(paths[int(has_optional)]),
+                          "--base", str(tmp_path / "cli")]
+        )
+        # No fixture runs between these transitions.
+        Config.reset()
+        assert all(not hasattr(Config, key) for key in optional)
+        assert Config._cli_overrides == {}
+        assert Config.client_sleep_times is None
+        config = Config()
+        assert all(hasattr(config, key) == has_optional for key in optional)
+        assert Config.params["base_path"] == str(tmp_path / "cli")
+        expected = (
+            "round, loss" if has_optional else "round, accuracy, elapsed_time"
+        )
+        assert Config.params["result_types"] == expected
+        assert Config.args.port is None
 
 
 def test_speed_simulation_preserves_rng_and_seeded_values(temp_config):
@@ -360,7 +355,7 @@ def test_speed_simulation_preserves_rng_and_seeded_values(temp_config):
     after = np.random.get_state()
     np.testing.assert_array_equal(before[1], after[1])
     assert before[2:] == after[2:]
-    # Independent fixed reference for NumPy's historical seed-7 draws.
+    # Independent fixed reference for NumPy's seed-7 draws.
     np.testing.assert_allclose(actual, [2.076308289373957, 2.7799187922401147])
     np.testing.assert_array_equal(Config.simulate_client_speed(), actual)
 

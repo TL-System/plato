@@ -19,7 +19,7 @@ device = "cuda:0"
 
 The benchmarks run on the server after its test, so [`server.do_test`](/configuration/server#do_test) must be `true`. They also run on each client that tests its model, but Plato does not save those scores. Set `clients.do_test = false` to run them only on the server. A complete example is `configs/HuggingFace/fedavg_smol_smoltalk_smollm2_135m.toml`.
 
-For Lighteval, the model and the trainer's `tokenizer` need `save_pretrained()`; without it the run stops with an error. The trainer `HuggingFace` has both.
+For Lighteval, the model and the trainer's `tokenizer` need `save_pretrained()`; without it the run stops with an error. The trainer `HuggingFace` has both. A model with [LoRA](/guides/lora) works too.
 
 ## Choose an evaluator
 

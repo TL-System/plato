@@ -34,7 +34,7 @@ class Sampler:
         # Workers must agree on the common partition even after reassignment.
         self.random_seed = getattr(Config().data, "random_seed", 1)
 
-        # RandomState preserves the historical seeded sequence without changing
+        # RandomState gives a seeded sequence without changing
         # NumPy's process-global RNG used by model initialization and training.
         self.rng = np.random.RandomState(self.random_seed)
 

@@ -101,7 +101,6 @@ class EdgeTrainingStrategy(TrainingStrategy):
         )
 
         customized_report = owner.customize_report(report)
-        owner._report = customized_report  # pylint: disable=protected-access
         server.comm_overhead = 0
         context.latest_report = customized_report
 

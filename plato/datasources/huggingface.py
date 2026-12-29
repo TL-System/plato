@@ -44,13 +44,6 @@ def _sanitize_cache_component(value: Any) -> str:
     return normalized or "default"
 
 
-def _legacy_dataset_cache_path(
-    data_path: str, *, dataset_name: str, dataset_config: Any
-) -> str:
-    """Return the historical raw-dataset cache path for backward compatibility."""
-    return f"{data_path}/{dataset_name}_{dataset_config}"
-
-
 def _local_file_identity(path: str) -> dict[str, str]:
     """Hash a local input in bounded memory, including its resolved path."""
     resolved = Path(path).resolve()
@@ -185,11 +178,7 @@ class DataSource(base.DataSource):
         dataset_config = getattr(data_cfg, "dataset_config", None)
         train_split_name = getattr(data_cfg, "train_split", "train")
         requested_validation_split = getattr(data_cfg, "validation_split", "validation")
-        preprocessing_mode = getattr(
-            data_cfg,
-            "preprocessing_mode",
-            getattr(data_cfg, "format", "corpus_lm"),
-        )
+        preprocessing_mode = getattr(data_cfg, "preprocessing_mode", "corpus_lm")
 
         logging.info("Dataset: %s", dataset_name)
         load_kwargs = dataset_kwargs(data_cfg)
@@ -204,20 +193,9 @@ class DataSource(base.DataSource):
             dataset_revision=load_kwargs.get("revision"),
             data_files=load_kwargs.get("data_files"),
         )
-        legacy_saved_data_path = _legacy_dataset_cache_path(
-            Config().params["data_path"],
-            dataset_name=dataset_name,
-            dataset_config=dataset_config,
-        )
 
         if os.path.exists(saved_data_path):
             self.dataset = load_from_disk(saved_data_path)
-        elif (
-            "revision" not in load_kwargs
-            and "data_files" not in load_kwargs
-            and os.path.exists(legacy_saved_data_path)
-        ):
-            self.dataset = load_from_disk(legacy_saved_data_path)
         else:
             self.dataset = load_dataset(dataset_name, **load_kwargs)
             save_to_disk = getattr(self.dataset, "save_to_disk", None)
@@ -469,7 +447,3 @@ class DataSource(base.DataSource):
             result["attention_mask"].append(attention_mask[-max_length:])
             result["labels"].append(labels[-max_length:])
         return result
-
-    def preprocess_data(self, datasets):
-        """Backward-compatible alias for the legacy corpus LM preprocessing path."""
-        return self.preprocess_corpus_lm(datasets)

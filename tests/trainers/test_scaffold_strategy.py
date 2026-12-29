@@ -15,7 +15,6 @@ from plato.config import Config
 from plato.trainers.composable import ComposableTrainer
 from plato.trainers.strategies.algorithms.scaffold_strategy import (
     SCAFFOLDUpdateStrategy,
-    SCAFFOLDUpdateStrategyV2,
 )
 from plato.trainers.strategies.base import TrainingContext
 from plato.trainers.strategies.loss_criterion import MSELossStrategy
@@ -51,19 +50,14 @@ def prepare(context, strategy, optimizer, ci=1.0, c=2.0):
 
 
 @pytest.mark.parametrize(
-    "strategy_type", [SCAFFOLDUpdateStrategy, SCAFFOLDUpdateStrategyV2]
-)
-@pytest.mark.parametrize(
     "gradients,expected_y,expected_ci", [([0.0], 0.9, 0.0), ([3.0, 1.0], 0.4, 2.0)]
 )
-def test_independent_main_equations(
-    tmp_path, strategy_type, gradients, expected_y, expected_ci
-):
+def test_independent_main_equations(tmp_path, gradients, expected_y, expected_ci):
     with configure_environment(build_minimal_config(), runtime_root=tmp_path):
         model = ScalarModel()
         context = TrainingContext()
         context.model, context.client_id = model, 1
-        strategy = strategy_type()
+        strategy = SCAFFOLDUpdateStrategy()
         optimizer = torch.optim.SGD(model.parameters(), lr=0.1)
         prepare(context, strategy, optimizer)
         inbound = copy.deepcopy(context.state["server_control_variate"])
@@ -75,6 +69,7 @@ def test_independent_main_equations(
         strategy.on_train_end(context)
         strategy.on_train_result_accepted(context)
         assert model.theta.item() == pytest.approx(expected_y, abs=1e-12)
+        assert strategy.client_control_variate is not None
         assert strategy.client_control_variate["theta"].item() == pytest.approx(
             expected_ci, abs=1e-12
         )
@@ -90,17 +85,12 @@ def test_independent_main_equations(
 
 
 @pytest.mark.parametrize("microbatches", [1, 3, 4])
-@pytest.mark.parametrize(
-    "strategy_type", [SCAFFOLDUpdateStrategy, SCAFFOLDUpdateStrategyV2]
-)
-def test_real_accumulation_updates_tail_and_empty_round(
-    tmp_path, strategy_type, microbatches
-):
+def test_real_accumulation_updates_tail_and_empty_round(tmp_path, microbatches):
     config = build_minimal_config()
     config["trainer"].update(batch_size=2, epochs=1)
     config["parameters"]["optimizer"]["lr"] = 0.1
     with configure_environment(config, runtime_root=tmp_path):
-        strategy = strategy_type()
+        strategy = SCAFFOLDUpdateStrategy()
         trainer = ComposableTrainer(
             model=ScalarModel(),
             model_update_strategy=strategy,
@@ -281,14 +271,14 @@ def test_parameter_identity_reordered_equal_groups_buffers_and_exclusions(tmp_pa
         context.model, context.client_id = model, 1
         strategy = SCAFFOLDUpdateStrategy()
         strategy.setup(context)
-        # Historical full-state controls include frozen parameters and buffers.
-        historical = OrderedDict(
+        controls = OrderedDict(
             (name, torch.ones_like(value).double())
-            for name, value in model.state_dict().items()
+            for name, value in model.named_parameters()
+            if value.requires_grad
         )
-        strategy.client_control_variate = historical
+        strategy.client_control_variate = controls
         context.state["server_control_variate"] = OrderedDict(
-            (name, value * 2) for name, value in historical.items()
+            (name, value * 2) for name, value in controls.items()
         )
         inbound = copy.deepcopy(context.state["server_control_variate"])
         strategy.on_train_start(context)
@@ -351,11 +341,8 @@ def test_invalid_controls_fail_before_mutation(tmp_path, bad):
 
 
 @pytest.mark.parametrize("optimizer_name", ["momentum", "adam"])
-@pytest.mark.parametrize(
-    "strategy_type", [SCAFFOLDUpdateStrategy, SCAFFOLDUpdateStrategyV2]
-)
 def test_generic_optimizer_composition_matches_independent_raw_updates(
-    tmp_path, caplog, optimizer_name, strategy_type
+    tmp_path, caplog, optimizer_name
 ):
     with configure_environment(build_minimal_config(), runtime_root=tmp_path):
         context = TrainingContext()
@@ -370,7 +357,7 @@ def test_generic_optimizer_composition_matches_independent_raw_updates(
             factory(context.model.parameters()),
             factory(reference.parameters()),
         )
-        strategy = strategy_type()
+        strategy = SCAFFOLDUpdateStrategy()
         with caplog.at_level(logging.WARNING):
             prepare(context, strategy, optimizer)
             for gradient in (3.0, 1.0):
@@ -389,16 +376,14 @@ def test_generic_optimizer_composition_matches_independent_raw_updates(
             context.model.theta, reference.theta, atol=1e-12, rtol=1e-12
         )
         expected_ci = 1 - 2 + (1 - reference.theta.item()) / (0.01 * 2)
+        assert strategy.client_control_variate is not None
         assert strategy.client_control_variate["theta"].item() == pytest.approx(
             expected_ci, abs=1e-12
         )
         assert caplog.text.count("additive-control optimizer extension") == 1
 
 
-@pytest.mark.parametrize("legacy", ["example", "prefix", "canonical"])
-def test_scaffold_ignores_unscoped_controls_and_keeps_client_zero_isolated(
-    tmp_path, legacy
-):
+def test_scaffold_reads_controls_only_from_the_run_folder(tmp_path):
     config = build_minimal_config(model_name="org/model")
     with configure_environment(config, runtime_root=tmp_path):
         root = tmp_path / "personal"
@@ -409,20 +394,12 @@ def test_scaffold_ignores_unscoped_controls_and_keeps_client_zero_isolated(
             with path.open("wb") as state_file:
                 pickle.dump(scalar_controls(value), state_file)
 
-        dump(root / "scaffold_cv_0.pkl", 99.0)
-        dump(Path(str(root) + "scaffold_cv_0.pkl"), 98.0)
-        paths = {
-            "example": root / "org/model_1_control_variate.pth",
-            "prefix": Path(str(root) + "scaffold_cv_1.pkl"),
-            "canonical": root / "scaffold_cv_1.pkl",
-        }
-        dump(paths[legacy], 3.0)
+        dump(root / "scaffold_cv_1.pkl", 3.0)
         strategy = SCAFFOLDUpdateStrategy(save_path=str(root))
         trainer = ComposableTrainer(model=ScalarModel(), model_update_strategy=strategy)
         assert strategy.client_control_variate is None
         trainer.set_client_id(1)
         assert strategy.client_control_variate is None
-        original = paths[legacy].read_bytes()
         assert strategy.client_control_variate_path is not None
         scoped_path = Path(strategy.client_control_variate_path)
         assert scoped_path.is_relative_to(root / "private")
@@ -432,7 +409,6 @@ def test_scaffold_ignores_unscoped_controls_and_keeps_client_zero_isolated(
         trainer.set_client_id(1)
         assert strategy.client_control_variate is not None
         assert strategy.client_control_variate["theta"].item() == 4.0
-        assert paths[legacy].read_bytes() == original
 
 
 def test_persistence_and_worker_state_failures_cannot_emit_old_delta(tmp_path):

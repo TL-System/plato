@@ -1,15 +1,20 @@
 from __future__ import annotations
 
+import copy
 import sys
 import types
+import weakref
 from enum import Enum, auto
 from pathlib import Path
 from typing import Any, cast
 
 import pytest
+import torch
 
 from plato.config import Config, ConfigNode
 from plato.evaluators.base import EvaluationInput
+from plato.trainers.strategies.base import TrainingContext
+from tests.test_utils.qwen3 import create_tiny_qwen3
 
 
 def _clear_evaluation_config() -> None:
@@ -546,6 +551,110 @@ def test_lighteval_evaluator_cleans_up_temp_exports(monkeypatch, temp_config):
     assert result.metrics["ifeval_avg"] == pytest.approx(0.40)
     assert captured["model_name"]
     assert not Path(captured["model_name"]).exists()
+
+
+class _Saveable:
+    def save_pretrained(self, path: str) -> None:
+        del path
+
+
+@pytest.mark.parametrize(
+    ("model", "tokenizer", "missing"),
+    [
+        (_Saveable(), None, "tokenizer"),
+        (_Saveable(), object(), "tokenizer"),
+        (object(), _Saveable(), "model"),
+        (object(), None, "model and tokenizer"),
+    ],
+)
+def test_lighteval_stops_instead_of_scoring_the_untrained_model(
+    monkeypatch, temp_config, model, tokenizer, missing
+):
+    """`trainer.model_name` is untrained; `fail_on_error` is false by default."""
+    from plato.evaluators.runner import run_configured_evaluation
+
+    Config().trainer.model_name = "example/untrained"
+    Config().evaluation = ConfigNode.from_object({"type": "lighteval"})
+    monkeypatch.setattr(
+        "plato.evaluators.lighteval._run_lighteval_pipeline",
+        lambda **kwargs: {"ifeval": 0.5},
+    )
+    with pytest.raises(ValueError, match=rf"save_pretrained\(\).*missing: {missing}\."):
+        run_configured_evaluation(
+            model=model, tokenizer=tokenizer, context=TrainingContext()
+        )
+
+
+@pytest.mark.parametrize("tied_layer", [[], ["embed_tokens"], ["lm_head"]])
+@pytest.mark.parametrize("training", [False, True])
+def test_lighteval_gets_a_lora_model_with_its_adapter(
+    monkeypatch, tmp_path, training, tied_layer
+):
+    """The export is a normal model; the one in training stays as it is."""
+    from peft import LoraConfig, get_peft_model
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+
+    from plato.evaluators import lighteval
+
+    base = create_tiny_qwen3(tmp_path / "base")
+    inputs = torch.tensor([[1, 3, 4]])
+    untrained = AutoModelForCausalLM.from_pretrained(base)
+    untrained_logits = untrained(input_ids=inputs).logits
+    model = get_peft_model(
+        untrained,
+        LoraConfig(target_modules=["q_proj", "v_proj", *tied_layer], lora_dropout=0.5),
+    )
+    with torch.no_grad():
+        for parameter in model.parameters():
+            if parameter.requires_grad:
+                parameter.add_(0.1)
+        trained_logits = model.eval()(input_ids=inputs).logits
+    model.train(training)
+
+    def snapshot():
+        return (
+            {name: type(module) for name, module in model.named_modules()},
+            {name: module.training for name, module in model.named_modules()},
+            {name: value.requires_grad for name, value in model.named_parameters()},
+            model.get_input_embeddings().weight is model.get_output_embeddings().weight,
+        )
+
+    before = snapshot()
+    assert before[-1], "The two layers must share their weight."
+    weights = {name: value.clone() for name, value in model.state_dict().items()}
+    copies = []
+
+    def record_copy(value):
+        copied = copy.deepcopy(value)
+        copies.append(weakref.ref(copied.get_input_embeddings().weight))
+        return copied
+
+    monkeypatch.setattr(
+        lighteval, "copy", types.SimpleNamespace(deepcopy=record_copy), raising=False
+    )
+    request = EvaluationInput(
+        model=model, tokenizer=AutoTokenizer.from_pretrained(base)
+    )
+    with lighteval._materialize_model_reference(request) as reference:
+        assert Path(reference.model_name, "config.json").is_file()
+        assert [copied() for copied in copies] == [None], "The copy is still there."
+        exported = AutoModelForCausalLM.from_pretrained(reference.model_name)
+        torch.testing.assert_close(exported(input_ids=inputs).logits, trained_logits)
+        assert not torch.allclose(untrained_logits, trained_logits)
+
+    assert snapshot() == before
+    torch.testing.assert_close(model.state_dict(), weights, rtol=0, atol=0)
+
+
+def test_server_refuses_lighteval_without_a_tokenizer_before_training(temp_config):
+    from plato.servers import fedavg
+
+    Config().evaluation = ConfigNode.from_object({"type": "lighteval"})
+    with pytest.raises(ValueError, match="missing: model and tokenizer"):
+        fedavg.Server(
+            model=lambda: torch.nn.Linear(1, 1),
+            datasource=lambda: pytest.fail("The server went on to load its data."),
+        ).configure()
 
 
 def test_lighteval_evaluator_raises_helpful_import_error(monkeypatch, temp_config):

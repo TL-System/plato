@@ -2,7 +2,7 @@
 
 J=F+alpha_i<h,w>+alpha_i/2||w-x||²; h is cumulative displacement, not a
 measured gradient. Reference: arXiv:2111.04263v1, Algorithm 1, and author
-commit 48a19fac440ef079ce563da8e0c2896f8256fef9. Old files are inspection only.
+commit 48a19fac440ef079ce563da8e0c2896f8256fef9.
 """
 
 from __future__ import annotations
@@ -13,7 +13,6 @@ import uuid
 from collections import OrderedDict
 from collections.abc import Callable, Mapping
 from numbers import Integral, Real
-from pathlib import Path
 from typing import Any
 
 import torch
@@ -25,7 +24,6 @@ from plato.trainers.strategies.base import (
     ModelUpdateStrategy,
     TrainingContext,
 )
-from plato.utils.checkpoint_paths import checkpoint_name, checkpoint_path
 
 
 def finite_real(value: Any, name: str, *, positive: bool = False) -> float:
@@ -85,9 +83,7 @@ def settings_from_config() -> dict[str, Any]:
     if per_round > n:
         raise ValueError("FedDyn per_round exceeds the population.")
     alpha = finite_real(
-        getattr(c.algorithm, "alpha_coef", getattr(c.algorithm, "feddyn_alpha", 0.01)),
-        "alpha",
-        positive=True,
+        getattr(c.algorithm, "alpha_coef", 0.01), "alpha", positive=True
     )
     mode = getattr(c.algorithm, "feddyn_weighting", "uniform")
     if mode not in ("uniform", "sample"):
@@ -416,28 +412,19 @@ class FedDynLossStrategy(LossCriterionStrategy):
 class FedDynUpdateStrategy(ModelUpdateStrategy):
     """One staged result per dispatch; no child/client canonical history writes.
 
-    save_path is solely a read-only migration location. Corrected training needs
-    the dedicated example's validated server dispatch and parent transaction.
+    Training needs the dedicated example's validated server dispatch and parent
+    transaction.
     """
 
-    def __init__(self, save_path: str | None = None):
-        self.save_path = save_path
+    def __init__(self) -> None:
         self.global_model_weights = self.cumulative_grad_vector = None
-        self.grad_vector_path = self.dispatch = self.result = self.schema = None
+        self.dispatch = self.result = self.schema = None
         self.accepted = False
         self.completed_steps = 0
         self._lr = None
 
     def setup(self, context: TrainingContext) -> None:
         self.schema = model_schema(context_model(context))
-        root = (
-            self.save_path
-            if self.save_path is not None
-            else Config().params["model_path"]
-        )
-        self.grad_vector_path = checkpoint_path(
-            root, checkpoint_name("feddyn_grad", context.client_id, suffix=".pth")
-        )
 
     def install_dispatch(self, state, context: TrainingContext) -> None:
         self.dispatch = copy.deepcopy(state)
@@ -457,10 +444,6 @@ class FedDynUpdateStrategy(ModelUpdateStrategy):
         self.setup(context)
 
     def on_train_start(self, context: TrainingContext) -> None:
-        if self.save_path is not None:
-            raise ValueError(
-                "FedDyn save_path is read-only inspection; live history uses server checkpoint_path."
-            )
         if self.dispatch is None:
             raise ValueError(
                 "FedDyn training needs a versioned server dispatch; use the dedicated example or explicitly warm-start a new run."
@@ -669,42 +652,6 @@ class FedDynUpdateStrategy(ModelUpdateStrategy):
             "completed_steps": self.result["completed_steps"],
         }
 
-    def read_legacy_history(self, context: TrainingContext):
-        """Inspect exact same-client bytes without adoption, creation or writes."""
-        if context.client_id == 0:
-            return None
-        positive_integer(context.client_id, "legacy client ID")
-        root = (
-            self.save_path
-            if self.save_path is not None
-            else Config().params["model_path"]
-        )
-        canonical = Path(
-            checkpoint_path(
-                root, checkpoint_name("feddyn_grad", context.client_id, suffix=".pth")
-            )
-        )
-        legacy = Path(f"{root}_feddyn_grad_{context.client_id}.pth")
-        path = canonical if canonical.is_file() else legacy
-        if not path.is_file():
-            return None
-        values = torch.load(path, weights_only=True, map_location="cpu")
-        q = trainable_reference(context_model(context))
-        frozen = {
-            n: p
-            for n, p in context_model(context).named_parameters()
-            if not p.requires_grad
-        }
-        if not isinstance(values, Mapping) or set(values) - set(q) - set(frozen):
-            raise ValueError("FedDyn legacy history has unrecognized keys.")
-        for name in set(values) & set(frozen):
-            validate_tensors(
-                {name: values[name]}, {name: frozen[name]}, "legacy frozen extra"
-            )
-        return validate_tensors(
-            {k: v for k, v in values.items() if k in q}, q, "legacy history"
-        )
-
     def teardown(self, context: TrainingContext) -> None:
         self.dispatch = self.result = None
         self.global_model_weights = self.cumulative_grad_vector = None
@@ -731,9 +678,7 @@ class FedDynLossStrategyFromConfig(FedDynLossStrategy):
             raise ValueError(
                 "FedDyn adaptive_alpha conflicts with configured weighting."
             )
-        alpha = getattr(
-            c.algorithm, "alpha_coef", getattr(c.algorithm, "feddyn_alpha", 0.01)
-        )
+        alpha = getattr(c.algorithm, "alpha_coef", 0.01)
         super().__init__(
             alpha=alpha, base_loss_fn=base_loss_fn, adaptive_alpha=resolved
         )

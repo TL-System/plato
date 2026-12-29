@@ -85,17 +85,30 @@ def test_gan_slash_names_and_explicit_paired_checkpoints(tmp_path):
         assert (custom / "Generator_pair.pth").is_file()
         assert (custom / "Discriminator_pair.pth").is_file()
         assert (custom / "worker.safetensors").is_file()
-        # Older GAN workers used Torch-format pairs with this suffix.
-        expected = copy.deepcopy(trainer.generator.state_dict())
-        torch.save(expected, custom / "Generator_legacy.safetensors")
-        torch.save(
-            trainer.discriminator.state_dict(),
-            custom / "Discriminator_legacy.safetensors",
-        )
-        next(trainer.generator.parameters()).data.zero_()
-        trainer.load_model("legacy.safetensors", location=custom)
-        for key, value in trainer.generator.state_dict().items():
-            torch.testing.assert_close(value, expected[key])
+
+
+def test_gan_server_resumes_from_its_checkpoint(tmp_path):
+    from plato.servers import fedavg_gan
+
+    config = build_minimal_config(model_name="dcgan", trainer_type="gan")
+    config["server"]["do_test"] = False
+    with configure_environment(config, runtime_root=tmp_path):
+
+        def make_server():
+            server = fedavg_gan.Server(
+                model=dcgan.Model, algorithm=Algorithm, trainer=Trainer
+            )
+            server.configure()
+            return server
+
+        server = make_server()
+        saved = copy.deepcopy(server.require_trainer().model.state_dict())
+        server.current_round = 3
+        server.save_to_checkpoint()
+        resumed = make_server()
+        resumed._resume_from_checkpoint()
+        assert resumed.current_round == 3
+        torch.testing.assert_close(resumed.require_trainer().model.state_dict(), saved)
 
 
 def test_gan_worker_history_urgent_snapshots_and_scoped_cleanup(tmp_path):

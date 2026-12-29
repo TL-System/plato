@@ -53,7 +53,7 @@ class Client:
             self.callbacks.extend(callbacks)
         self.callback_handler = CallbackHandler(self.callbacks)
 
-        # Shared context bridging legacy attributes and strategy-based runtime
+        # The strategies share this context with the client
         self._context = ClientContext()
         self._context.owner = self
         self._context.client_id = self.client_id
@@ -82,12 +82,6 @@ class Client:
                 "Call `_configure_composable` before invoking this operation."
             )
         return self._composable
-
-    def _require_sio(self):
-        """Return the socket.io client, ensuring it is available."""
-        if self.sio is None:
-            raise RuntimeError("Socket.io client is not initialised for this client.")
-        return self.sio
 
     def require_trainer(self) -> Any:
         """Return the trainer instance, ensuring it is configured."""
@@ -262,14 +256,3 @@ class Client:
     @abstractmethod
     def _load_payload(self, server_payload) -> None:
         """Loading the payload onto this client."""
-
-    def process_server_response(self, server_response) -> None:
-        """Additional client-specific processing on the server response."""
-
-    @abstractmethod
-    async def _obtain_model_at_time(self, client_id, requested_time):
-        """Retrieving a model update corresponding to a particular wall clock time.
-
-        This method is called during asynchronous training when the server requests
-        a model update at a specific wall-clock time.
-        """

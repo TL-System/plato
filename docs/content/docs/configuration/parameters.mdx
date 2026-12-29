@@ -34,7 +34,7 @@ The arguments of [`trainer.model_name`](/configuration/trainer#model_name).
 
 `num_classes` must fit the data: 100 for CIFAR-100, 200 for TinyImageNet, 47 for EMNIST with the split `balanced`. The section `[data]` does not set it. A Torchvision model with `pretrained = true` must keep its 1,000 outputs for ImageNet.
 
-`framework = "mlx"` in this table chooses the MLX model, as [`trainer.framework`](/configuration/trainer#framework) does.
+`framework = "mlx"` in this table chooses the MLX model, as [`trainer.model_framework`](/configuration/trainer#model_framework) does.
 
 </Setting>
 

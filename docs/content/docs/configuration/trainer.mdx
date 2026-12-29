@@ -85,7 +85,7 @@ It needs the same servers as `local_steps_per_round`, and the same trainers and 
 
 <Setting name="type" type="text" required>
 
-The training loop. You can leave it out only with `framework = "mlx"`.
+The training loop.
 
 | Value | Trainer |
 | --- | --- |
@@ -100,12 +100,6 @@ The training loop. You can leave it out only with `framework = "mlx"`.
 | `self_supervised_learning` | [Self-supervised learning](/methods/self-supervised/). It needs the extra `ssl`. |
 | `split_learning` | [Split learning](/methods/split-learning/). |
 | `gan` | Generative adversarial networks, as in `configs/CelebA/fedavg_gan_dcgan.toml`. |
-
-</Setting>
-
-<Setting name="framework" type="text" default="none" values="mlx">
-
-A short way to choose MLX: `framework = "mlx"` selects the trainer and the model for MLX. Another `type` together with it is an error. The section `[algorithm]` has [the same setting](/configuration/algorithm#framework).
 
 </Setting>
 
@@ -140,9 +134,9 @@ The library that the model comes from. The models in the table above do not need
 
 </Setting>
 
-<Setting name="model_framework" type="text" default="same as `framework`" values="mlx">
+<Setting name="model_framework" type="text" default="none" values="mlx">
 
-Chooses MLX only for the model.
+`model_framework = "mlx"` chooses the MLX model. It goes with `type = "mlx"`.
 
 </Setting>
 

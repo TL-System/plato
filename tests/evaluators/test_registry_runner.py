@@ -112,7 +112,6 @@ def test_composable_trainer_runs_registered_evaluator_and_stores_results(temp_co
         accuracy = trainer.test_model(config={"batch_size": 1}, testset=[], sampler=None)
 
         assert accuracy == 0.5
-        assert trainer.accuracy == 0.5
         assert trainer.context.state[EVALUATION_PRIMARY_KEY] == {
             "evaluator": "mock",
             "metric": "mock_score",
@@ -192,7 +191,7 @@ def test_composable_trainer_replaces_stale_evaluator_payloads(temp_config):
         _clear_evaluation_config()
 
 
-def test_composable_trainer_without_evaluator_keeps_legacy_test_behavior(temp_config):
+def test_composable_trainer_without_evaluator_only_tests(temp_config):
     from plato.evaluators.runner import (
         EVALUATION_PRIMARY_KEY,
         EVALUATION_RESULTS_KEY,
@@ -207,7 +206,6 @@ def test_composable_trainer_without_evaluator_keeps_legacy_test_behavior(temp_co
     accuracy = trainer.test_model(config={"batch_size": 1}, testset=[], sampler=None)
 
     assert accuracy == 0.5
-    assert trainer.accuracy == 0.5
     assert EVALUATION_RESULTS_KEY not in trainer.context.state
     assert EVALUATION_PRIMARY_KEY not in trainer.context.state
     _clear_evaluation_config()
@@ -249,7 +247,6 @@ def test_composable_trainer_tolerates_evaluator_runtime_failure_by_default(
         accuracy = trainer.test_model(config={"batch_size": 1}, testset=[], sampler=None)
 
         assert accuracy == 0.5
-        assert trainer.accuracy == 0.5
         assert EVALUATION_RESULTS_KEY not in trainer.context.state
         assert EVALUATION_PRIMARY_KEY not in trainer.context.state
     finally:

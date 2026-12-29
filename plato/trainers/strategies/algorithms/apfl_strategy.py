@@ -37,7 +37,6 @@ from typing import Any, Dict, Optional
 import numpy as np
 import torch
 import torch.nn as nn
-from numpy._core.multiarray import scalar as numpy_pickle_scalar
 
 from plato.algorithms.private_state import private_state_path
 from plato.config import Config
@@ -168,16 +167,9 @@ class APFLUpdateStrategy(ModelUpdateStrategy):
         # Load alpha if it exists
         if os.path.exists(self.alpha_path):
             try:
-                # Earlier adaptive updates saved numpy.float64. Admit only its
-                # scalar/dtype reconstruction, including the NumPy 1.x spelling.
-                with torch.serialization.safe_globals([
-                    numpy_pickle_scalar,
-                    (numpy_pickle_scalar, "numpy.core.multiarray.scalar"),
-                    np.dtype, type(np.dtype(np.float64)),
-                ]):
-                    self.alpha = float(torch.load(
-                        self.alpha_path, map_location="cpu", weights_only=True,
-                    ))
+                self.alpha = float(
+                    torch.load(self.alpha_path, map_location="cpu", weights_only=True)
+                )
                 if not math.isfinite(self.alpha) or not 0 <= self.alpha <= 1:
                     raise ValueError("APFL saved alpha must be finite and in [0, 1].")
                 logging.info(

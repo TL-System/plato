@@ -59,8 +59,8 @@ uv run clipped_average.py -c configs/MNIST/fedavg_lenet5_noniid.toml
 In each round the log has a line such as `Largest change of a weight: 0.602`, followed by the accuracy
 of the global model. In our run on a CPU, it reached 96.4% after three rounds.
 
-A server class must not have a method `aggregate_weights` or `aggregate_deltas` of its own: it
-stops at startup with an error that points to the strategies. Move such a method into a strategy.
+Always write these methods in a strategy. Plato does not call a method `aggregate_weights` or
+`aggregate_deltas` of the server class.
 
 ### Which method to write
 

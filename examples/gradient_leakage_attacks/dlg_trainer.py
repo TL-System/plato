@@ -2,9 +2,6 @@
 A federated learning trainer for gradient leakage attacks,
 where intermediate gradients can be transmitted,
 and potential defense mechanisms can be applied.
-
-This trainer has been migrated to use the new composable trainer architecture
-with strategies and callbacks instead of inheritance and hooks.
 """
 
 import math
@@ -467,9 +464,6 @@ class DLGTestingStrategy(TestingStrategy):
 class Trainer(ComposableTrainer):
     """
     The federated learning trainer for gradient leakage attacks.
-
-    Migrated to use the new composable trainer architecture with strategies
-    and callbacks instead of inheritance and hooks.
     """
 
     supports_local_steps = False

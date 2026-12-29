@@ -59,7 +59,7 @@ class Model(nn.Module):
         )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """Return logits for compatibility with default evaluation."""
+        """Return the logits that the default evaluation needs."""
         features = self._encode(x)
         logits = self.classifier(features)
         return logits

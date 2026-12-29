@@ -62,8 +62,7 @@ class ServerTrainer(basic.Trainer):
         # Initialize parent trainer
         super().__init__(model=model, callbacks=all_callbacks)
 
-        # Store model class and reinitialize model with config parameters
-        # Note: This maintains backward compatibility with the old behavior
+        # Keep the class and build the model with the arguments of the configuration
         self.model_class = model
         if model is not None:
             self.model = model(**Config().parameters.model._asdict())

@@ -1,7 +1,6 @@
 """Numerical and ownership regressions from the independent Phase 2C review."""
 
 import copy
-import types
 import warnings
 from pathlib import Path
 
@@ -13,8 +12,6 @@ from plato.callbacks.trainer import TrainerCallback
 from plato.config import Config
 from plato.trainers.composable import ComposableTrainer
 from plato.trainers.strategies.algorithms.fedala_strategy import FedALAUpdateStrategy
-from plato.trainers.strategies.algorithms.feddyn_strategy import FedDynUpdateStrategy
-from plato.trainers.strategies.base import TrainingContext
 from plato.trainers.strategies.loss_criterion import DefaultLossCriterionStrategy
 from plato.trainers.strategies.optimizer import (
     DefaultOptimizerStrategy,
@@ -124,54 +121,6 @@ def test_actual_worker_cleanup_full_names_and_unrelated_owners(tmp_path, name):
         assert all(
             (root / filename).read_bytes() == b"retained" for filename in retained
         )
-
-
-@pytest.mark.parametrize("custom_root", [False, True])
-@pytest.mark.parametrize("trailing_slash", [False, True])
-def test_actual_accepted_b_feddyn_writer_migration(
-    tmp_path, custom_root, trailing_slash
-):
-    source = (
-        Path(__file__).resolve().parents[1]
-        / "fixtures/feddyn_accepted_b.py"
-    ).read_text()
-    old = types.ModuleType("accepted_b_feddyn_writer")
-    exec(compile(source, "accepted_b_feddyn_writer", "exec"), old.__dict__)
-    with configure_environment(build_minimal_config(), runtime_root=tmp_path):
-        root = str(tmp_path / "custom") if custom_root else Config.params["model_path"]
-        root = root.rstrip("/") + ("/" if trailing_slash else "")
-        if not custom_root:
-            Config.params["model_path"] = root
-        save_path = root if custom_root else None
-        Path(root).mkdir(parents=True, exist_ok=True)
-        model = torch.nn.Linear(1, 1, bias=False)
-        model.weight.data.zero_()
-        context = TrainingContext()
-        context.model, context.client_id = model, 1
-        writer = old.FedDynUpdateStrategy(save_path=save_path)
-        writer.setup(context)
-        writer.on_train_start(context)
-        model.weight.data.fill_(7.0)
-        writer.on_train_end(context)
-        legacy = Path(writer.grad_vector_path)
-        original = legacy.read_bytes()
-        expected = torch.load(legacy, weights_only=True)["weight"]
-        assert expected.item() == 7.0
-        reader = FedDynUpdateStrategy(save_path=save_path)
-        reader.setup(context)
-        torch.testing.assert_close(reader.read_legacy_history(context)["weight"], expected)
-        context.client_id = 0
-        writer.setup(context)
-        torch.save({"weight": torch.full_like(expected, 99.0)}, writer.grad_vector_path)
-        context.client_id = 2
-        reader.on_client_id_changed(context)
-        assert reader.read_legacy_history(context) is None
-        canonical = Path(root) / "feddyn_grad_1.pth"
-        torch.save({"weight": expected + 1}, canonical)
-        context.client_id = 1
-        reader.on_client_id_changed(context)
-        assert reader.read_legacy_history(context)["weight"].item() == 8.0
-        assert legacy.read_bytes() == original
 
 
 @pytest.mark.parametrize(

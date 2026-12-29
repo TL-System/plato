@@ -403,7 +403,7 @@ class ComposableTrainer(base.Trainer):
 
         simulate_only = getattr(Config().clients, "sleep_simulation", False)
         if simulate_only:
-            # Legacy behaviour: do not block execution, just account for the time.
+            # The client's report includes the time instead.
             return
 
         logging.info(
@@ -1029,10 +1029,10 @@ class ComposableTrainer(base.Trainer):
 
     def test_process(self, config, testset, sampler=None, **kwargs):
         """The testing loop, run in a separate process."""
-        self.test_model(config, testset, sampler, **kwargs)
+        accuracy = self.test_model(config, testset, sampler, **kwargs)
 
         accuracy_filename = self._test_accuracy_filename(config["run_id"])
-        self.save_accuracy(self.accuracy, accuracy_filename)
+        self.save_accuracy(accuracy, accuracy_filename)
         self._save_test_state(self._test_state_filename(config["run_id"]))
 
     def test(self, testset, sampler=None, **kwargs) -> float:
@@ -1081,7 +1081,6 @@ class ComposableTrainer(base.Trainer):
                 ) from error
 
             self._load_test_state(state_filename)
-            self.accuracy = accuracy
 
             self.pause_training()
             return accuracy
@@ -1110,9 +1109,6 @@ class ComposableTrainer(base.Trainer):
         accuracy = self.testing_strategy.test_model(
             model, config, testset, sampler, self.context
         )
-
-        # Store accuracy for compatibility with existing code
-        self.accuracy = accuracy
 
         run_configured_evaluation(
             model=model,

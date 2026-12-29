@@ -66,7 +66,9 @@ def test_client_never_sends_private_layers(
         core, uploads = client._composable, [AsyncMock(), AsyncMock()]
         sio = SimpleNamespace(sid="session", emit=uploads[0])
         client.sio = core.context.sio = sio
-        await core.on_payload_to_arrive({"id": 1, "current_round": current_round})
+        await core.on_payload_to_arrive(
+            {"id": 1, "current_round": current_round, "session_id": "test"}
+        )
         await core.handle_server_payload(serialize_tree(weights))
         # An asynchronous server can also ask for a snapshot of the model.
         sio.emit = uploads[1]

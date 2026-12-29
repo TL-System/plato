@@ -95,7 +95,7 @@ def test_ssl_public_spawn_returns_private_head_and_isolates_identity(tmp_path):
         root = Path(Config.params["model_path"])
         assert (
             root
-            / "private/ssl"
+            / "private/test/ssl"
             / checkpoint_name("org/model", 7, "local_layers", suffix=".safetensors")
         ).is_file()
         trainer.set_client_id(8)
@@ -124,7 +124,7 @@ def test_a_new_run_starts_from_an_untrained_head(tmp_path):
     with configure_environment(config, runtime_root=tmp_path) as run:
         trainer, untrained = client(run, "first")
         # A training process does not know the session ID.
-        run.params["session_id"] = None
+        run.params.pop("session_id")
         trainer.current_round = 2
         data = TensorDataset(torch.ones(4, 2), torch.zeros(4, dtype=torch.int64))
         trainer.train_model({**config["trainer"], "run_id": "a"}, data, [0, 1, 2, 3])

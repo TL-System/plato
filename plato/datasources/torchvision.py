@@ -101,11 +101,6 @@ def _celeba_target_transform(label):
         attr_enabled = bool(getattr(targets_cfg, "attr", False))
         identity_enabled = bool(getattr(targets_cfg, "identity", False))
 
-        if not attr_enabled and not identity_enabled:
-            # Fall back to legacy behaviour if both targets were disabled.
-            attr_enabled = True
-            identity_enabled = True
-
     pieces = list(label)
     attr_value = pieces[0] if pieces else None
     identity_value = pieces[-1] if pieces else None
@@ -131,7 +126,7 @@ def _celeba_target_transform(label):
 
 
 def _dataset_defaults(dataset_name: str, data_cfg) -> dict[str, Any]:
-    """Per-dataset defaults mirroring legacy torchvision-backed datasources."""
+    """Return the default transforms and arguments of a dataset."""
 
     name = dataset_name.lower()
 
@@ -205,15 +200,12 @@ def _dataset_defaults(dataset_name: str, data_cfg) -> dict[str, Any]:
         }
 
     if name == "celeba":
-        target_types: list[str] = []
+        target_types = ["attr", "identity"]
         if data_cfg is not None and hasattr(data_cfg, "celeba_targets"):
             targets_cfg = data_cfg.celeba_targets
-            if getattr(targets_cfg, "attr", False):
-                target_types.append("attr")
-            if getattr(targets_cfg, "identity", False):
-                target_types.append("identity")
-        if not target_types:
-            target_types = ["attr", "identity"]
+            target_types = [
+                name for name in target_types if getattr(targets_cfg, name, False)
+            ]
 
         image_size = 64
         if data_cfg is not None and hasattr(data_cfg, "celeba_img_size"):

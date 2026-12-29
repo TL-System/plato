@@ -32,7 +32,7 @@ def isolated_config_state() -> Generator[None]:
     try:
         for name in previous:
             delattr(Config, name)
-        Config._instance = None
+        Config.reset()
         Config._cli_overrides = {}
         Config.client_sleep_times = None
         yield
@@ -118,6 +118,7 @@ def configure_environment(
         try:
             config = Config()
             Config.args.id = 0
+            Config.params["session_id"] = "test"
             Path(Config.params["data_path"]).mkdir(parents=True, exist_ok=True)
             yield config
         finally:

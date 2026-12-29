@@ -118,7 +118,5 @@ class PFedGraphLossStrategyFromConfig(PFedGraphLossStrategy):
         if hasattr(config, "algorithm"):
             if hasattr(config.algorithm, "pfedgraph_lambda"):
                 lambda_reg = config.algorithm.pfedgraph_lambda
-            elif hasattr(config.algorithm, "pfedgraph_reg_lambda"):
-                lambda_reg = config.algorithm.pfedgraph_reg_lambda
 
         super().__init__(lambda_reg=lambda_reg)
