@@ -18,7 +18,8 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
 - [FedRolex](/methods/model-search#fedrolex) and [AnyCostFL](/methods/model-search#anycostfl) give each client the widest model that fits its budget. In all [model search methods](/methods/model-search), a weight that no client trained keeps its value.
 - [SysHeteroFL](/methods/model-search#sysheterofl) updates the global weights by distillation before each test.
 - [Tempo](/methods/cross-silo#tempo) sets the range of local epochs from `trainer.epochs`.
-- [Cross-silo training](/methods/cross-silo), [client delays](/configuration/clients#simulation_distribution) and [FedNova](/methods/server-aggregation#fednova) check their settings at startup.
+- [Cross-silo training](/methods/cross-silo) needs at least one client per edge server in every round. Otherwise, the run stops at startup with an error.
+- An unknown [distribution of client delays](/configuration/clients#simulation_distribution) stops the run, and the error lists the valid names.
 - [FedProx](/methods/client-training#fedprox) reads its penalty only from `clients.proximal_term_penalty_constant`, and [Pisces](/methods/client-selection#pisces) reads its window only from `server.history_window`.
 - To clean up a server strategy, use the server's [`server_will_close`](/extend/servers#server_will_close) hook.
 
