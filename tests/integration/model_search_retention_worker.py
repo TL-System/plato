@@ -429,7 +429,8 @@ def socket_round(module: Any) -> None:
 
     def select(response: dict[str, Any], client_id: int) -> dict[str, Any]:
         nonlocal selection_index
-        target = (0.5, 1.0)[selection_index]
+        # Check both overlapping channels and channels absent from the whole round.
+        target = (0.25, 0.5)[selection_index]
         selection_index += 1
         rates = server.require_algorithm().rates
         seed = next(

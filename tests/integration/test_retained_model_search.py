@@ -210,7 +210,7 @@ def test_retained_width_round(tmp_path: Path, family: str) -> None:
     selected = [
         event for event in result["events"] if event["event"] == "selected_rate"
     ]
-    assert [event["rate"] for event in selected] == [0.5, 1.0]
+    assert [event["rate"] for event in selected] == [0.25, 0.5]
     assert {event["client_id"] for event in selected} == {1, 2}
     assert sorted(
         event["samples"]

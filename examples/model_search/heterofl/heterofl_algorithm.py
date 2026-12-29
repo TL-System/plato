@@ -125,50 +125,21 @@ class Algorithm(fedavg.Algorithm):
         return local_parameters
 
     def aggregation(self, weights_received):
-        """
-        Aggregate weights of different complexities.
-        """
-        model = self._require_model()
-        global_parameters = copy.deepcopy(model.state_dict())
-        for key, value in model.state_dict().items():
-            if "weight" in key or "bias" in key:
-                count = torch.zeros(value.shape, device=value.device)
-                for local_weights in weights_received:
-                    if value.dim() == 4:
-                        global_parameters[key][
-                            : local_weights[key].shape[0],
-                            : local_weights[key].shape[1],
-                            ...,
-                        ] += copy.deepcopy(local_weights[key])
-                        count[
-                            : local_weights[key].shape[0],
-                            : local_weights[key].shape[1],
-                            ...,
-                        ] += torch.ones(local_weights[key].shape, device=value.device)
-                    elif value.dim() == 2:
-                        global_parameters[key][
-                            : local_weights[key].shape[0],
-                            : local_weights[key].shape[1],
-                        ] += copy.deepcopy(local_weights[key])
-                        count[
-                            : local_weights[key].shape[0],
-                            : local_weights[key].shape[1],
-                        ] += torch.ones(local_weights[key].shape, device=value.device)
-                    elif value.dim() == 1:
-                        global_parameters[key][: local_weights[key].shape[0]] += (
-                            copy.deepcopy(local_weights[key])
-                        )
-                        count[: local_weights[key].shape[0]] += torch.ones(
-                            local_weights[key].shape, device=value.device
-                        )
-                count = torch.where(
-                    count == 0,
-                    torch.ones(count.shape, device=value.device),
-                    count,
-                )
-                global_parameters[key] = torch.div(
-                    global_parameters[key] - value, count
-                )
+        """Average each entry over contributors, keeping the rest of the model."""
+        global_parameters = self._require_model().state_dict()
+        for key, value in global_parameters.items():
+            if "weight" not in key and "bias" not in key:
+                continue
+            total = torch.zeros_like(value)
+            count = torch.zeros_like(value)
+            for weights in weights_received:
+                local = weights[key]
+                region = tuple(slice(n) for n in local.shape)
+                total[region] += local
+                count[region] += 1
+            global_parameters[key] = torch.where(
+                count > 0, total / count.clamp_min(1), value
+            )
         return global_parameters
 
     def stat(self, model_class, trainloader):
