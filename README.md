@@ -16,4 +16,6 @@ uv run plato.py -c configs/MNIST/fedavg_lenet5.toml --cpu
 The [documentation](https://iqua.ece.toronto.edu/plato/docs/) has guides, all methods with their
 commands, every setting, and how to write your own method.
 
+To cite Plato: Ningxin Su, Baochun Li, Bo Li. "[State of the Union: Towards Reproducible Performance Evaluations in Federated Learning](https://iqua.ece.toronto.edu/papers/nsu-tkde26.pdf)," in IEEE Transactions on Knowledge and Data Engineering, vol. 38, no. 9, pp. 6166-6181, September 2026.
+
 Plato is open source under the [Apache License 2.0](https://github.com/TL-System/plato/blob/main/LICENSE).
