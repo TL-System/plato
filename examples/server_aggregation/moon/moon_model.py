@@ -11,10 +11,7 @@ Qinbin Li, Bingsheng He, and Dawn Song.
 
 from __future__ import annotations
 
-from typing import Tuple
-
 import torch
-import torch.nn.functional as F
 from torch import nn
 
 
@@ -51,33 +48,24 @@ class Model(nn.Module):
             nn.ReLU(inplace=True),
         )
 
-        self.classifier = nn.Linear(84, num_classes)
         self.projection_head = nn.Sequential(
             nn.Linear(84, projection_dim),
             nn.ReLU(inplace=True),
             nn.Linear(projection_dim, projection_dim),
         )
+        self.classifier = nn.Linear(projection_dim, num_classes)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Return the logits that the default evaluation needs."""
-        features = self._encode(x)
-        logits = self.classifier(features)
-        return logits
+        return self.forward_with_projection(x)[2]
 
     def forward_with_projection(
         self, x: torch.Tensor
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-        """
-        Return the hidden representation, projection, and logits.
-
-        The projection vectors are L2-normalised as required by MOON's
-        cosine-similarity based loss.
-        """
+        """Return the hidden representation, projection, and logits."""
         features = self._encode(x)
         projection = self.projection_head(features)
-        projection = F.normalize(projection, dim=1, eps=1e-12)
-        logits = self.classifier(features)
-        return features, projection, logits
+        return features, projection, self.classifier(projection)
 
     def _encode(self, x: torch.Tensor) -> torch.Tensor:
         """Encode inputs up to the shared hidden representation."""
