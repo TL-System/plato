@@ -79,7 +79,7 @@ def _run_case(
     if family == "sysheterofl":
         overlays["clients"]["per_round"] = 1
         cast(dict[str, Any], overlays["parameters"]["limitation"]).update(max_loop=1)
-        cast(dict[str, Any], overlays["parameters"])["distillation"] = {"iterations": 1}
+        cast(dict[str, Any], overlays["parameters"])["distillation"] = {"iterations": 2}
     if family == "dlg":
         cast(dict[str, Any], overlays["trainer"])["model_type"] = "resnet"
         if variant == "lenet":
@@ -210,7 +210,7 @@ def test_retained_width_round(tmp_path: Path, family: str) -> None:
     selected = [
         event for event in result["events"] if event["event"] == "selected_rate"
     ]
-    assert [event["rate"] for event in selected] == [0.5, 1.0]
+    assert [event["rate"] for event in selected] == [0.25, 0.5]
     assert {event["client_id"] for event in selected} == {1, 2}
     assert sorted(
         event["samples"]
@@ -223,6 +223,16 @@ def test_retained_width_round(tmp_path: Path, family: str) -> None:
 @pytest.mark.parametrize("family", ["anycostfl", "fedrolex", "heterofl"])
 def test_retained_activated_budget(tmp_path: Path, family: str) -> None:
     _run_case(tmp_path / family, family, "budget", 30)
+
+
+@pytest.mark.parametrize("family", ["anycostfl", "fedrolex", "heterofl", "sysheterofl"])
+def test_configured_server_trainer(tmp_path: Path, family: str) -> None:
+    _run_case(tmp_path / family, family, "trainer", 30)
+
+
+@pytest.mark.parametrize("case", ["search", "minimum", "infeasible", "distillation"])
+def test_sysheterofl_server(tmp_path: Path, case: str) -> None:
+    _run_case(tmp_path / case, "sysheterofl", case, 60)
 
 
 def test_sysheterofl_subnet_round(tmp_path: Path) -> None:

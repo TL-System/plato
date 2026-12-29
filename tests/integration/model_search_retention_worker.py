@@ -343,6 +343,26 @@ def observe_client_run(*args: Any) -> None:
     emit("child_returned", client_id=Config().args.id)
 
 
+def configured_trainer(module: Any) -> None:
+    from torch import nn
+
+    from plato.callbacks.trainer import LogProgressCallback
+    from plato.config import Config
+
+    def build(model_rate=0.5, track=False):
+        return nn.BatchNorm2d(int(8 * model_rate), track_running_stats=track)
+
+    trainer = module.ServerTrainer(model=build, callbacks=[LossObserver])
+    params = Config().parameters.model
+    assert trainer.model.num_features == int(8 * getattr(params, "model_rate", 0.5))
+    assert trainer.model.track_running_stats == params.track
+    assert [type(c) for c in trainer.callback_handler] == [
+        LogProgressCallback,
+        LossObserver,
+    ]
+    emit("success")
+
+
 def socket_round(module: Any) -> None:
     import multiprocessing as mp
 
@@ -352,16 +372,6 @@ def socket_round(module: Any) -> None:
 
     family = os.environ["PLATO_RETENTION_FAMILY"]
     model = module.resnet.resnet18 if family == "heterofl" else module.resnet18
-    if family == "heterofl":
-        callback_module = importlib.import_module("heterofl_trainer")
-        callback_trainer = module.ServerTrainer(model=model)
-        callback_trainer.model = model(model_rate=0.5, track=True)
-        assert callback_trainer.model.conv1.out_channels == 32
-        callback_module.ModelReinitializationCallback(model).on_trainer_initialized(
-            callback_trainer
-        )
-        assert callback_trainer.model.conv1.out_channels == 64
-        emit("explicit_server_trainer_callback", before_channels=32, after_channels=64)
     server = module.Server(
         model=model,
         algorithm=module.Algorithm,
@@ -419,7 +429,8 @@ def socket_round(module: Any) -> None:
 
     def select(response: dict[str, Any], client_id: int) -> dict[str, Any]:
         nonlocal selection_index
-        target = (0.5, 1.0)[selection_index]
+        # Check both overlapping channels and channels absent from the whole round.
+        target = (0.25, 0.5)[selection_index]
         selection_index += 1
         rates = server.require_algorithm().rates
         seed = next(
@@ -481,6 +492,7 @@ def resource_profile(model: Any) -> tuple[float, float]:
 
 def activated_budget(module: Any) -> None:
     import ptflops
+    import pytest
 
     from plato.config import Config
 
@@ -508,6 +520,17 @@ def activated_budget(module: Any) -> None:
         return result
 
     with patch.object(ptflops, "get_model_complexity_info", observe_profile):
+        if family != "heterofl":
+            limits = Config().parameters.limitation
+            low = (limits.min_size, limits.min_flops)
+            high = (limits.max_size, limits.max_flops)
+            minimum = 1 / 16 if family == "fedrolex" else 0.5
+            assert algorithm.choose_rate(low, model) == minimum
+            assert algorithm.choose_rate(high, model) == 1.0
+            for budget in ((2.7, high[1]), (high[0], 34)):
+                assert algorithm.choose_rate(budget, model) == 0.25
+            with pytest.raises(ValueError, match="budget"):
+                algorithm.choose_rate((0, 0), model)
         for candidate_rate in (1.0, 0.75 if family != "heterofl" else 0.5):
             candidate = model(
                 model_rate=candidate_rate, **Config().parameters.client_model._asdict()
@@ -516,8 +539,8 @@ def activated_budget(module: Any) -> None:
             budget = tuple(value * 1.03 for value in measured)
             selected = algorithm.choose_rate(budget, model)
             assert 0.5 <= selected <= 1.0
-            if family != "heterofl":
-                assert selected not in (0.5, 1.0)
+            if family == "anycostfl":
+                assert selected >= candidate_rate
             else:
                 assert selected in algorithm.rates
             payload = algorithm.extract_weights()
@@ -601,10 +624,7 @@ def sysheterofl_round(module: Any) -> None:
     algorithm = module.Algorithm(trainer=trainer)
     algorithm.initialize_arch_map(factory)
     assert len(algorithm.arch_list) == 2 and algorithm.max_loop == 1
-    budget = tuple(
-        max(row[index] for row in algorithm.size_flops_counts_dict) * 1.1
-        for index in (0, 1)
-    )
+    budget = (43, 532)
     # Preserve choose_config's actual greedy/exploration branch; seed the bounded run.
     random.seed(1234)
     selected = algorithm.choose_config(budget)
@@ -613,6 +633,16 @@ def sysheterofl_round(module: Any) -> None:
     subnet.load_state_dict(payload)
     loss = train_batch(subnet)
     aggregate = algorithm.aggregation([subnet.state_dict()])
+    missing = "model.layer3.2.conv1.weight"
+    assert missing not in payload
+    assert torch.equal(aggregate[missing], algorithm.model.state_dict()[missing])
+    conv = "model.conv1.weight"
+    trained = subnet.state_dict()[conv]
+    width = len(trained)
+    assert torch.equal(aggregate[conv][:width], trained)
+    original = algorithm.model.state_dict()[conv]
+    assert width < len(original)
+    assert torch.equal(aggregate[conv][width:], original[width:])
     algorithm.load_weights(aggregate)
     assert all(torch.isfinite(value).all() for value in aggregate.values())
     algorithm.model.eval()
@@ -631,6 +661,77 @@ def sysheterofl_round(module: Any) -> None:
     emit("success")
 
 
+def sysheterofl_search(module: Any, case: str) -> None:
+    import pytest
+
+    factory = module.resnet.ResnetWrapper
+    algorithm = module.Algorithm()
+    algorithm.model = factory(configs=([2] * 4, [1.0] * 4))
+    algorithm.initialize_arch_map(factory)
+    smallest = ([2] * 4, [0.5, 0.5, 1.0, 1.0])
+    size, cost = resource_profile(factory(configs=smallest))
+    if case == "minimum":
+        # The length of the serialized state can vary by a few bytes.
+        assert algorithm.choose_config((size + 0.01, cost)) == smallest
+    elif case == "infeasible":
+        for budget in ((40.1, 316), (41, 315.75)):
+            with pytest.raises(RuntimeError, match="smallest model") as exc:
+                algorithm.choose_config(budget)
+            for detail in (*map(str, budget), f"{size:.2f}", f"{cost:.2f}"):
+                assert detail in str(exc.value)
+    else:
+        # Even a draw that always requests exploration must stop at max_loop.
+        candidate = ([3, 2, 2, 2], [1.0] * 4)
+        profile = resource_profile(factory(configs=candidate))
+        with (
+            patch("random.random", return_value=0.99),
+            patch.object(
+                algorithm, "find_new_arch", return_value=(candidate, *profile)
+            ) as explore,
+        ):
+            assert algorithm.choose_config((50, 700)) == candidate
+            assert explore.call_count == algorithm.max_loop
+    emit("success")
+
+
+def sysheterofl_distillation(module: Any) -> None:
+    import torch
+
+    from plato.config import Config
+
+    factory = module.resnet.ResnetWrapper
+    model = factory(configs=([3, 2, 2, 2], [1.0] * 4))
+    algorithm = module.Algorithm()
+    algorithm.model = model
+    algorithm.model_class = factory
+    server = module.Server()
+    server.algorithm = algorithm
+    before = clone(model.state_dict())
+    gradients = []
+    weight = model.model.linear.weight
+    weight.register_hook(lambda grad: gradients.append(grad.clone()))
+    with patch.object(model, "get_net", return_value=([2] * 4, [0.5, 0.5, 1.0, 1.0])):
+        server.weights_aggregated([])
+    after = model.state_dict()
+    for name, buffer in model.named_buffers():
+        assert torch.equal(buffer, before[name]), name
+    assert not torch.equal(weight, before["model.linear.weight"])
+    # Each Adam step must use only that iteration's gradient.
+    expected = before["model.linear.weight"]
+    optimizer = torch.optim.Adam(
+        [expected], **Config().parameters.distillation.optimizer._asdict()
+    )
+    assert len(gradients) == 2
+    for grad in gradients:
+        expected.grad = grad
+        optimizer.step()
+    torch.testing.assert_close(weight, expected)
+    conv = "model.conv1.weight"
+    assert torch.equal(after[conv][32:], before[conv][32:])
+    assert all(torch.isfinite(p).all() for p in model.parameters())
+    emit("success")
+
+
 def main() -> None:
     from plato.config import Config
 
@@ -646,6 +747,12 @@ def main() -> None:
     case = os.environ["PLATO_RETENTION_CASE"]
     if case == "socket":
         socket_round(module)
+    elif case == "trainer":
+        configured_trainer(module)
+    elif case in ("search", "minimum", "infeasible"):
+        sysheterofl_search(module, case)
+    elif case == "distillation":
+        sysheterofl_distillation(module)
     elif case == "budget":
         activated_budget(module)
     elif case == "update":
