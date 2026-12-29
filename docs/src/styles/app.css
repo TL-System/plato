@@ -2,8 +2,6 @@
 @import 'fumadocs-ui/css/neutral.css';
 @import 'fumadocs-ui/css/preset.css';
 @import 'katex/dist/katex.min.css';
-@import '@fontsource/ibm-plex-mono/latin-400.css';
-@import '@fontsource/ibm-plex-mono/latin-600.css';
 
 /*
  * Söhne is a commercial font. Its files are on the group site, next to this one, and
@@ -39,6 +37,14 @@
   font-display: swap;
 }
 
+@font-face {
+  font-family: 'Paper Mono';
+  src: url('../fonts/PaperMono-Variable.woff2') format('woff2');
+  font-weight: 100 800;
+  font-style: normal;
+  font-display: swap;
+}
+
 /* The colors of days.sh, so that the two documentation sites look like one family. */
 :root {
   color-scheme: light;
@@ -54,7 +60,7 @@
   --node-line: #2766e3;
 
   --ff-text: 'Söhne', 'Helvetica Neue', Helvetica, Arial, sans-serif;
-  --ff-code: 'IBM Plex Mono', Menlo, Consolas, monospace;
+  --ff-code: 'Paper Mono', Menlo, Consolas, monospace;
   --header-h: 3.75rem;
 
   --fd-banner-height: var(--header-h);
@@ -221,6 +227,7 @@ body {
 
 #nd-page :where(code, pre) {
   font-family: var(--ff-code);
+  font-variant-numeric: slashed-zero;
 }
 /* A long name breaks instead of pushing the page to the side. */
 #nd-page :where(p, li, dd, h2, h3, h4, h5) :where(code, a) {

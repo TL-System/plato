@@ -16,7 +16,6 @@
     "format": "biome check --write"
   },
   "dependencies": {
-    "@fontsource/ibm-plex-mono": "^6.0.1",
     "@orama/orama": "3.1.18",
     "@tanstack/react-router": "1.170.41",
     "@tanstack/react-start": "1.168.60",
