@@ -5,6 +5,21 @@ description: "What each version of Plato offers, and which problems are known."
 
 You find all versions under [Releases](https://github.com/TL-System/plato/releases) on GitHub.
 
+## After 2.0.1
+
+- [AFL, Oort, Pisces and Polaris](/methods/client-selection) draw clients with `server.random_seed` and continue the random sequence on `--resume`.
+- [Oort](/methods/client-selection#oort) fills any open places in a round with clients over `server.blacklist_num`, starting with those selected least often.
+- [Pisces](/methods/client-selection#pisces) compares training losses to find outliers, regardless of how many samples each client has.
+- Pisces uses `server.history_window` for both client selection and aggregation.
+- [Polaris](/methods/client-selection#polaris) computes selection probabilities with the objective and constraints in the paper.
+- The Polaris example needs only cvxopt in addition to Plato and writes results under `runtime/results/polaris/`.
+- [MOON](/methods/client-training#moon) predicts the class from the output of the projection network.
+- MOON fits the projection network to the selected model, including `resnet_50`.
+- MOON keeps every name of a shared tensor when it saves a client's earlier models.
+- [Tempo](/methods/cross-silo#tempo) sets its range of local epochs from `trainer.epochs` and rounds up only fractional counts.
+- If a silo sends no update, Tempo gives it the initial epoch count and assigns the other silos their own counts.
+- The Tempo example uses `runtime/data/` by default.
+
 ## 2.0.1
 
 - The FedAvg examples for MNIST send all weights of an update, without pruning. The [quick start](/quickstart) trains for up to five rounds.
