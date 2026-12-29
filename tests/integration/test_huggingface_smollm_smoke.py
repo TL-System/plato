@@ -26,6 +26,9 @@ class SmokeChatTokenizer:
     def __len__(self):
         return 16
 
+    def save_pretrained(self, path):
+        del path
+
     def apply_chat_template(
         self, messages, *, tokenize=False, add_generation_prompt=False
     ):
@@ -65,6 +68,9 @@ class SmokeHFModel(nn.Module):
         super().__init__()
         self.embedding = nn.Embedding(vocab_size, 4)
         self.config = SimpleNamespace(use_cache=True)
+
+    def save_pretrained(self, path):
+        del path
 
     def forward(self, input_ids=None, attention_mask=None, labels=None, **kwargs):
         del attention_mask, kwargs

@@ -7,9 +7,11 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
+import torch
 
 from plato.config import Config, ConfigNode
 from plato.evaluators.base import EvaluationInput
+from plato.trainers.strategies.base import TrainingContext
 
 
 def _clear_evaluation_config() -> None:
@@ -546,6 +548,49 @@ def test_lighteval_evaluator_cleans_up_temp_exports(monkeypatch, temp_config):
     assert result.metrics["ifeval_avg"] == pytest.approx(0.40)
     assert captured["model_name"]
     assert not Path(captured["model_name"]).exists()
+
+
+class _Saveable:
+    def save_pretrained(self, path: str) -> None:
+        del path
+
+
+@pytest.mark.parametrize(
+    ("model", "tokenizer", "missing"),
+    [
+        (_Saveable(), None, "tokenizer"),
+        (_Saveable(), object(), "tokenizer"),
+        (object(), _Saveable(), "model"),
+        (object(), None, "model and tokenizer"),
+    ],
+)
+def test_lighteval_stops_instead_of_scoring_the_untrained_model(
+    monkeypatch, temp_config, model, tokenizer, missing
+):
+    """`trainer.model_name` is untrained; `fail_on_error` is false by default."""
+    from plato.evaluators.runner import run_configured_evaluation
+
+    Config().trainer.model_name = "example/untrained"
+    Config().evaluation = ConfigNode.from_object({"type": "lighteval"})
+    monkeypatch.setattr(
+        "plato.evaluators.lighteval._run_lighteval_pipeline",
+        lambda **kwargs: {"ifeval": 0.5},
+    )
+    with pytest.raises(ValueError, match=rf"save_pretrained\(\).*missing: {missing}\."):
+        run_configured_evaluation(
+            model=model, tokenizer=tokenizer, context=TrainingContext()
+        )
+
+
+def test_server_refuses_lighteval_without_a_tokenizer_before_training(temp_config):
+    from plato.servers import fedavg
+
+    Config().evaluation = ConfigNode.from_object({"type": "lighteval"})
+    with pytest.raises(ValueError, match="missing: model and tokenizer"):
+        fedavg.Server(
+            model=lambda: torch.nn.Linear(1, 1),
+            datasource=lambda: pytest.fail("The server went on to load its data."),
+        ).configure()
 
 
 def test_lighteval_evaluator_raises_helpful_import_error(monkeypatch, temp_config):

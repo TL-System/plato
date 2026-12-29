@@ -54,25 +54,18 @@ environment for the incompatible `ssl` extra.
 
 ### Model artifacts and response caches
 
-When the current model and tokenizer both provide `save_pretrained()`, Plato
-exports them to a fresh temporary directory for each evaluation. This ensures
-that later federated rounds evaluate their current weights rather than reuse
-responses from an earlier round.
+Plato exports the current model and tokenizer to a fresh temporary directory for
+each evaluation. This ensures that later federated rounds evaluate their current
+weights rather than reuse responses from an earlier round.
 
-Otherwise, the adapter falls back to `trainer.model_name` and
-`trainer.tokenizer_name` (the latter defaults to the model reference). Existing
-local directories are copied in full into independent temporary directories;
-if both references resolve to the same directory, it is copied once. The
-configured source directories, including read-only sources, remain unchanged.
-Large checkpoints and existing cache files can make this fallback expensive
-in disk space and copy time. The normal current-model export path does not
-perform this additional copy.
+The trainer's model and its `tokenizer` attribute both need `save_pretrained()`.
+The `HuggingFace` trainer has both. A trainer of your own without one of them
+stops the run with an error, also with `fail_on_error = false`. If the server
+tests the model, the run stops before the first round.
 
 Plato uses fresh per-evaluation response-cache configuration and removes its
-owned temporary model copies, exports, output directories, and response caches
-on success or failure. This does not clear ordinary Hugging Face download
-caches. Keep local source artifacts stable during copying: the fallback does
-not provide an atomic snapshot while another process writes checkpoints.
+temporary exports, output directories, and response caches on success or
+failure. This does not clear ordinary Hugging Face download caches.
 
 ### Supported options
 

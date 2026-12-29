@@ -26,6 +26,8 @@ These changes are in the `main` branch, but not in the 2.0.0 release.
   list, instead of ignoring the setting.
 - An unknown name of a model, client, processor, server or other part stops the run
   with an error that names it.
+- A run with Lighteval stops at startup if the server's model or tokenizer has no
+  `save_pretrained()`, instead of scoring the untrained `trainer.model_name`.
 
 ## Results that change
 

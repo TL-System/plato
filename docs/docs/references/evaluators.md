@@ -151,11 +151,10 @@ Task scoring follows upstream Lighteval metric definitions. Plato maps those
 outputs to stable summary names and detailed CSV columns; normalization does
 not change the upstream scoring rules.
 
-Current-model exports and configured local fallbacks receive fresh response
-caches per evaluation. Local fallback directories are independent full copies,
-with cleanup on success and failure; source artifacts remain untouched. See
-[model artifacts and response caches](../configurations/evaluation.md#model-artifacts-and-response-caches)
-for storage costs and concurrent-writer limits.
+The model and the trainer's `tokenizer` need `save_pretrained()`. Without it, the
+run stops with an error. Each evaluation gets a fresh export and fresh response
+caches, which are removed on success and failure. See
+[model artifacts and response caches](../configurations/evaluation.md#model-artifacts-and-response-caches).
 
 ## Optional runtime qualification
 

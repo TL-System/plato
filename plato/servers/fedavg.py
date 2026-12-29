@@ -10,6 +10,7 @@ import os
 from plato.algorithms import registry as algorithms_registry
 from plato.config import Config
 from plato.datasources import registry as datasources_registry
+from plato.evaluators.runner import check_configured_evaluation
 from plato.processors import registry as processor_registry
 from plato.samplers import all_inclusive
 from plato.servers import base, evaluation_logging
@@ -120,6 +121,10 @@ class Server(base.Server):
         self.aggregation_strategy.setup(self.context)
 
         if not (hasattr(Config().server, "do_test") and not Config().server.do_test):
+            check_configured_evaluation(
+                getattr(self.trainer, "model", None),
+                getattr(self.trainer, "tokenizer", None),
+            )
             if self.datasource is None and self.custom_datasource is None:
                 self.datasource = datasources_registry.get(client_id=0)
             elif self.datasource is None and self.custom_datasource is not None:
