@@ -27,8 +27,9 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
   is missing. Set `parameters.optimizer.lr` to keep a specific rate.
 - The built-in training steps reject `LBFGS`, `MarginRankingLoss` and
   `TripletMarginLoss` at startup. Supply a [custom step](/extend/trainers#training-step).
-- `DefaultLossCriterionStrategy` starts each training with a fresh `NTXentLoss`
-  memory bank. Losses can change when you enable the bank and reuse a trainer.
+- `DefaultLossCriterionStrategy` and the self-supervised trainer start each
+  training with a fresh `NTXentLoss` memory bank. Losses can change when you
+  enable the bank and reuse a trainer.
 - A client that repeats a round restores its [private state](/methods/personalized#what-the-client-keeps)
   from before that round. Privacy spending still counts each attempt. Start a new run when upgrading.
 - In your own [model update strategy](/extend/trainers#model-update), set `private_state_name` and

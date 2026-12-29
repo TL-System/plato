@@ -191,6 +191,10 @@ class SSLLossCriterionStrategy(LossCriterionStrategy):
         # SSL loss criterion - store directly without wrapper
         self._ssl_criterion = loss_criterion.get()
 
+    def on_train_start(self, context: TrainingContext) -> None:
+        """Keep contrastive negatives local to this training."""
+        loss_criterion.reset_memory_bank(self._ssl_criterion)
+
     def compute_loss(
         self, outputs: torch.Tensor, labels: torch.Tensor, context: TrainingContext
     ) -> torch.Tensor:

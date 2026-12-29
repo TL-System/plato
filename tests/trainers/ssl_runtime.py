@@ -351,6 +351,45 @@ def test_default_ntxent_loss_shares_negatives_only_within_one_training(injected)
             assert trainer.run_history.get_metric_values("train_loss") == expected
 
 
+def test_ntxent_memory_lasts_one_training(monkeypatch, tmp_path):
+    from plato.trainers.self_supervised_learning import (
+        SSLLossCriterionStrategy,
+        Trainer,
+    )
+
+    config = TomlConfigLoader(SSL / "configs/simclr_CIFAR10_resnet18.toml").load()
+    del config["trainer"]["max_concurrency"]
+    config["trainer"].update(
+        batch_size=2, epochs=1, projection_out_dim=4, projection_hidden_dim=8
+    )
+    config["parameters"]["loss_criterion"]["memory_bank_size"] = [8, 4]
+    monkeypatch.syspath_prepend(str(SSL / "simclr"))
+    with configure_environment(config, runtime_root=tmp_path):
+        torch.manual_seed(17)
+        model = importlib.import_module("simclr_model").SimCLRModel(
+            FeatureEncoder(torch.nn.Linear(8, 4))
+        )
+        initial = copy.deepcopy(model.state_dict())
+        data = [([torch.randn(8), torch.randn(8)], 0) for _ in range(4)]
+        trainer = Trainer(model=model)
+
+        def train(client_id):
+            trainer.set_client_id(client_id)
+            model.load_state_dict(initial)
+            torch.manual_seed(23)
+            trainer.train(data, list(range(4)))
+            loss = trainer.run_history.get_latest_metric("train_loss")
+            assert isinstance(trainer.loss_strategy, SSLLossCriterionStrategy)
+            criterion = trainer.loss_strategy._ssl_criterion
+            assert criterion is not None
+            bank = criterion.memory_bank
+            return loss, bank.bank_ptr.item()
+
+        # Replay the same two batches on a reused worker, then switch clients.
+        attempts = [train(client_id) for client_id in (1, 1, 2)]
+        assert attempts == [(attempts[0][0], 4)] * 3
+
+
 def test_unknown_ssl_transform_is_named_in_the_error():
     config = TomlConfigLoader(SSL / "configs/simclr_CIFAR10_resnet18.toml").load()
     config["algorithm"]["data_transforms"]["train_transform"]["name"] = "SwaV"
