@@ -93,7 +93,7 @@ type = "fedavg"
 
 # Write the following parameter(s) into a CSV
 types = "round, accuracy, elapsed_time, comm_time, round_time"
-result_path = "./results/polairs2/FEMNIST/verify"
+result_path = "./results/polaris/FEMNIST/verify"
 
 [parameters]
 

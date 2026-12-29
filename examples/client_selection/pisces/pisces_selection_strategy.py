@@ -7,7 +7,6 @@ from __future__ import annotations
 import logging
 import random
 from types import SimpleNamespace
-from typing import List, Tuple
 
 import numpy as np
 from sklearn.cluster import DBSCAN
@@ -139,6 +138,10 @@ class PiscesSelectionStrategy(ClientSelectionStrategy):
 
         score_dict = self._compute_scores(available_clients, effective_count)
 
+        prng_state = context.state.get("prng_state")
+        if prng_state is not None:
+            random.setstate(prng_state)
+
         if current_round > 1:
             unexplored_available = [
                 client_id
@@ -147,7 +150,7 @@ class PiscesSelectionStrategy(ClientSelectionStrategy):
             ]
             exploration_quota = min(
                 len(unexplored_available),
-                np.random.binomial(effective_count, self.exploration_factor, 1)[0],
+                random.binomialvariate(effective_count, self.exploration_factor),
             )
 
             self.exploration_factor = max(
@@ -174,10 +177,6 @@ class PiscesSelectionStrategy(ClientSelectionStrategy):
             selected_clients = explored_sorted[:exploited_clients_count]
         else:
             exploration_quota = min(effective_count, len(self.unexplored_clients))
-
-        prng_state = context.state.get("prng_state")
-        if prng_state:
-            random.setstate(prng_state)
 
         remaining_slots = effective_count - len(selected_clients)
         if remaining_slots > 0 and exploration_quota > 0:
@@ -252,7 +251,7 @@ class PiscesSelectionStrategy(ClientSelectionStrategy):
                     if start_round is not None:
                         self.model_versions_clients_dict.setdefault(
                             start_round, []
-                        ).append((client_id, base_utility))
+                        ).append((client_id, update.report.moving_loss_norm))
                         self._maybe_detect_outliers(start_round)
 
     def _compute_scores(
@@ -283,7 +282,7 @@ class PiscesSelectionStrategy(ClientSelectionStrategy):
         return scores
 
     def _maybe_detect_outliers(self, start_version: int) -> None:
-        """Pool recent utilities and trigger anomaly detection if enough data."""
+        """Pool recent losses and trigger anomaly detection if enough data."""
         tuples: list[tuple[int, float]] = []
         already_existing_clients = set()
 

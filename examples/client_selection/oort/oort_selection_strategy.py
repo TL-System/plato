@@ -8,7 +8,6 @@ import logging
 import math
 import random
 from types import SimpleNamespace
-from typing import Dict, List
 
 import numpy as np
 
@@ -37,7 +36,6 @@ class OortSelectionStrategy(ClientSelectionStrategy):
         self.blacklist_num = blacklist_num
 
         # Runtime state initialised in setup()
-        self.blacklist: list[int] = []
         self.client_utilities: dict[int, float] = {}
         self.client_durations: dict[int, float] = {}
         self.client_last_rounds: dict[int, int] = {}
@@ -66,7 +64,6 @@ class OortSelectionStrategy(ClientSelectionStrategy):
 
         total_clients = context.total_clients
 
-        self.blacklist = []
         self.client_utilities = {
             client_id: 0.0 for client_id in range(1, total_clients + 1)
         }
@@ -103,6 +100,8 @@ class OortSelectionStrategy(ClientSelectionStrategy):
 
         selected_clients: list[int] = []
         current_round = context.current_round
+        counts = self.client_selected_times
+        eligible = [cid for cid in clients_pool if counts[cid] <= self.blacklist_num]
 
         prng_state = context.state.get("prng_state")
         if prng_state is not None:
@@ -116,13 +115,8 @@ class OortSelectionStrategy(ClientSelectionStrategy):
 
             if exploited_clients_count > 0:
                 sorted_by_utility = sorted(
-                    self.client_utilities,
-                    key=lambda client_id: self.client_utilities.get(client_id, 0.0),
-                    reverse=True,
+                    eligible, key=self.client_utilities.__getitem__, reverse=True
                 )
-                sorted_by_utility = [
-                    client for client in sorted_by_utility if client in clients_pool
-                ]
 
                 if sorted_by_utility and exploited_clients_count <= len(
                     sorted_by_utility
@@ -139,10 +133,7 @@ class OortSelectionStrategy(ClientSelectionStrategy):
                 exploited_candidates = [
                     client_id
                     for client_id in sorted_by_utility
-                    if (
-                        self.client_utilities[client_id] > cut_off_util
-                        and client_id not in self.blacklist
-                    )
+                    if self.client_utilities[client_id] > cut_off_util
                 ]
 
                 total_utility = float(
@@ -164,7 +155,8 @@ class OortSelectionStrategy(ClientSelectionStrategy):
                     )
                     probabilities = probabilities / probabilities.sum()
 
-                    exploited_sample = np.random.choice(
+                    rng = np.random.default_rng(random.getrandbits(64))
+                    exploited_sample = rng.choice(
                         exploited_candidates,
                         min(len(exploited_candidates), exploited_clients_count),
                         p=probabilities,
@@ -187,8 +179,6 @@ class OortSelectionStrategy(ClientSelectionStrategy):
                     if last_index >= len(sorted_by_utility):
                         break
                     candidate = sorted_by_utility[last_index]
-                    if candidate in self.blacklist:
-                        continue
                     if candidate not in selected_clients:
                         selected_clients.append(candidate)
 
@@ -197,7 +187,7 @@ class OortSelectionStrategy(ClientSelectionStrategy):
             available_unexplored = [
                 client
                 for client in self.unexplored_clients
-                if client in clients_pool and client not in selected_clients
+                if client in eligible and client not in selected_clients
             ]
             exploration_count = min(remaining_slots, len(available_unexplored))
 
@@ -213,9 +203,7 @@ class OortSelectionStrategy(ClientSelectionStrategy):
 
         if len(selected_clients) < clients_count:
             remaining_candidates = [
-                client
-                for client in clients_pool
-                if client not in selected_clients and client not in self.blacklist
+                client for client in eligible if client not in selected_clients
             ]
             additional_needed = min(
                 clients_count - len(selected_clients), len(remaining_candidates)
@@ -224,6 +212,13 @@ class OortSelectionStrategy(ClientSelectionStrategy):
                 selected_clients.extend(
                     random.sample(remaining_candidates, additional_needed)
                 )
+
+        if len(selected_clients) < clients_count:
+            over_limit = sorted(
+                (cid for cid in clients_pool if counts[cid] > self.blacklist_num),
+                key=counts.__getitem__,
+            )
+            selected_clients.extend(over_limit[: clients_count - len(selected_clients)])
 
         for client in selected_clients:
             self.client_selected_times[client] += 1
@@ -266,14 +261,6 @@ class OortSelectionStrategy(ClientSelectionStrategy):
             current_window = sum(self.util_history[-self.step_window :])
             if last_window > current_window:
                 self.desired_duration += self.pacer_step
-
-        for update in updates:
-            client_id = update.client_id
-            if (
-                self.client_selected_times.get(client_id, 0) > self.blacklist_num
-                and client_id not in self.blacklist
-            ):
-                self.blacklist.append(client_id)
 
     def calc_client_util(self, client_id: int, current_round: int) -> float:
         """Calculate the client utility with exploration-exploitation balance."""

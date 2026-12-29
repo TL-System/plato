@@ -35,6 +35,8 @@ def test_moon_uses_only_the_clients_last_two_models(temp_config, monkeypatch):
     torch.manual_seed(7)
     context = ClientContext()
     context.trainer = moon.MoonTrainer(callbacks=[Observe])
+    # A shared layer has two names in a snapshot but travels only once.
+    context.trainer.model.shared = context.trainer.model.classifier
     context.algorithm = fedavg.Algorithm(context.trainer)
     context.trainset = TensorDataset(torch.randn(2, 1, 28, 28), torch.tensor([0, 1]))
     context.sampler = range(2)

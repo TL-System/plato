@@ -830,6 +830,25 @@ class Server:
             clients_pool, clients_count, self.context
         )
 
+        # Asynchronous runs on the simulated clock process even one reply.
+        # On the real clock, clients still training count toward the minimum.
+        required = clients_count
+        if self.disable_clients:
+            # The round can finish with a client that still trains or has replied.
+            required = 0 if self.training_clients or self.reported_clients else 1
+        elif self.asynchronous_mode and self.simulate_wall_time:
+            required = 1
+        elif self.asynchronous_mode:
+            required = min(
+                clients_count, self.minimum_clients - len(self.training_clients)
+            )
+        if len(selected_clients) < required:
+            raise RuntimeError(
+                f"{type(self.client_selection_strategy).__name__} selected "
+                f"{len(selected_clients)} of {clients_count} requested clients. "
+                f"Round {self.current_round} needs at least {required}."
+            )
+
         # Update PRNG state from context
         self.prng_state = self.context.state["prng_state"]
 

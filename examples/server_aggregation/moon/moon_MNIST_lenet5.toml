@@ -33,7 +33,7 @@ concentration = 0.5
 random_seed = 1
 
 [trainer]
-rounds = 20
+rounds = 60
 type = "basic"
 max_concurrency = 4
 target_accuracy = 1.0

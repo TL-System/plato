@@ -163,7 +163,7 @@ def aggregate(server, received):
     return server.customize_server_payload(server.algorithm.extract_weights())
 
 
-def run_two_round_scenario(root, *, spawn=False):
+def run_two_round_scenario(root, *, spawn=False, resume=False):
     """Return actual results to the bounded subprocess evidence harness."""
     config = shipped_config(spawn=spawn)
     records = []
@@ -191,6 +191,12 @@ def run_two_round_scenario(root, *, spawn=False):
         for round_id, (selected, ys, cis, deltas, global_x, global_c) in enumerate(
             expected_rounds, 1
         ):
+            if resume and round_id == 2:
+                server.save_to_checkpoint()
+                server = make_server()
+                server._resume_from_checkpoint()
+                assert server.current_round == 1
+            server.current_round = round_id
             payload = server.customize_server_payload(
                 server.algorithm.extract_weights()
             )
@@ -270,8 +276,9 @@ def run_two_round_scenario(root, *, spawn=False):
     }
 
 
-def test_shipped_configuration_two_round_independent_rational_oracle(tmp_path):
-    run_two_round_scenario(tmp_path)
+@pytest.mark.parametrize("resume", [False, True])
+def test_shipped_configuration_two_round_independent_rational_oracle(tmp_path, resume):
+    run_two_round_scenario(tmp_path, resume=resume)
 
 
 @pytest.mark.slow

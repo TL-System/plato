@@ -88,8 +88,8 @@ def test_logged_epsilon_follows_the_client_across_processes(
         assert train(Trainer(model=torch.nn.Linear(2, 2)), 2, 1) == spent[0]
 
 
-def test_private_client_reports_its_distinct_records(temp_config):
-    """The count is the client's weight, so padding must not raise it."""
+def test_private_client_reports_distinct_count_but_keeps_loss_local(temp_config):
+    """Report the unpadded aggregation weight without the raw training loss."""
     import asyncio
     from types import SimpleNamespace
 
@@ -97,8 +97,10 @@ def test_private_client_reports_its_distinct_records(temp_config):
     from plato.clients.strategies.base import ClientContext
     from plato.clients.strategies.defaults import DefaultTrainingStrategy
     from plato.samplers.iid import Sampler
-    from plato.trainers.diff_privacy import Trainer
+    from plato.trainers import registry
 
+    torch.manual_seed(12)
+    temp_config.trainer.type = "diff_privacy"
     # Two clients with 12 samples each need 24, but only 16 records exist.
     temp_config.data.partition_size = 12
     data = TensorDataset(torch.randn(16, 2), torch.arange(16) % 2)
@@ -107,13 +109,15 @@ def test_private_client_reports_its_distinct_records(temp_config):
     context.trainset = data
     context.sampler = Sampler(SimpleNamespace(get_train_set=lambda: data), 1, False)
     assert context.sampler.num_samples() == 12
-    context.trainer = Trainer(model=torch.nn.Linear(2, 2))
+    context.trainer = registry.get(model=torch.nn.Linear(2, 2))
     context.trainer.set_client_id(1)
     context.algorithm = Algorithm(context.trainer)
 
     report, _ = asyncio.run(DefaultTrainingStrategy().train(context))
 
     assert report.num_samples == len(set(context.sampler.subset_indices)) == 8
+    assert context.trainer.run_history.get_latest_metric("train_loss") is not None
+    assert not hasattr(report, "train_loss")
 
 
 def test_dp_actual_time_snapshot_writer_to_plain_urgent_reader(tmp_path):

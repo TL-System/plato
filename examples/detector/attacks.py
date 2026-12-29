@@ -153,64 +153,37 @@ def lambda_attack(baseline_weights, weights_received, deltas_received, num_attac
     return weights_poisoned
 
 
+def _lie_strength(num_attackers: int) -> float | None:
+    """Standard deviations from Algorithm 3 of arXiv:1902.06156."""
+    if num_attackers < 2:
+        return None
+    total = Config().clients.per_round
+    supporters = total // 2 + 1 - num_attackers
+    if supporters <= 0:
+        logging.warning("Skipping LIE because a majority has no finite quantile.")
+        return None
+    return float(norm.ppf((total - supporters) / total))
+
+
 def lie_attack(baseline_weights, weights_received, deltas_received, num_attackers):
-    """
-    Attack name: Little is enough
-
-    Reference:
-
-    Baruch et al., "A little is enough: Circumventing defenses for distributed learning," in Proceedings of Advances in Neural Information Processing Systems (NeurIPS) 2019.
-
-    https://proceedings.neurips.cc/paper_files/paper/2019/file/ec1c59141046cd1866bbbcdfb6ae31d4-Paper.pdf
-    """
-    if num_attackers == 1:
-        # LIE attack does not apply to solo attacker
+    """Shift each simulated update by the LIE strength."""
+    strength = _lie_strength(num_attackers)
+    if strength is None:
         return weights_received
-    else:
-        total_clients = Config().clients.per_round
-        # num_attackers = len(Config().clients.attacker_ids)
 
-        attacker_weights = flatten_weights(weights_received)
-        attacker_deltas = flatten_weights(deltas_received)
-        baseline_weights = flatten_weight(baseline_weights)
-
-        # Calculate perturbation range
-        s_value = total_clients / 2 + 1 - num_attackers
-        possibility = (total_clients - s_value) / total_clients
-        z_value = norm.cdf(possibility)
-
-        deltas_avg = torch.mean(attacker_deltas, dim=0)
-        weights_std = -1 * torch.std(attacker_deltas, dim=0)
-
-        # Calculate poisoning model
-        poison_value = z_value * weights_std
-        # Perform model poisoning
-        weights_poisoned = perform_model_poisoning(weights_received, poison_value)
-        logging.info(f"Finished LIE model poisoning attack.")
-        # poisoning_performance_evaluation(attacker_weights, poison_value, weights_poisoned)
-        return weights_poisoned
+    spread = flatten_weights(deltas_received).std(dim=0)
+    return perform_model_poisoning(weights_received, -strength * spread)
 
 
 def oblivion_lie_attack(
     baseline_weights, weights_received, deltas_received, num_attackers
 ):
-    """Little is enough"""
-    """     LIE importance dynamic momentum attack   """
-    if num_attackers == 1:
-        # One update has no standard deviation, as in the LIE attack.
+    """Weight the LIE shift by parameter importance and smooth the result."""
+    z_value = _lie_strength(num_attackers)
+    if z_value is None:
         return weights_received
 
-    total_clients = Config().clients.per_round
-    # num_attackers = len(Config().clients.attacker_ids)
-
     attacker_weights = flatten_weights(weights_received)
-    attacker_deltas = flatten_weights(deltas_received)
-
-    # Calculate perturbation range
-    s_value = total_clients / 2 + 1 - num_attackers
-    possibility = (total_clients - s_value) / total_clients
-    z_value = norm.cdf(possibility)
-
     weights_avg = torch.mean(attacker_weights, dim=0)
     weights_std = torch.std(attacker_weights, dim=0)
 
@@ -229,9 +202,32 @@ def oblivion_lie_attack(
     # Perform model poisoning
     weights_poisoned = replace_weights(weights_received, poison_value)
     logging.info(f"Finished LIE Oblivion model poisoning attack.")
-    # poisoning_performance_evaluation(attacker_weights, poison_value, weights_poisoned)
-
     return weights_poisoned
+
+
+def _update_line(deltas, dev_type: str):
+    """Return the original updates, starting point and unit direction."""
+    updates = flatten_weights(deltas)
+    center = updates.mean(0)
+    if dev_type == "unit_vec":
+        direction = center.clone()
+    elif dev_type == "sign":
+        direction = center.sign()
+    elif dev_type == "std":
+        direction = updates.std(0)
+    else:
+        raise ValueError(f"Unknown deviation type: {dev_type}")
+
+    # Moving an integer batch counter by a fraction can change it by a
+    # whole batch on the wire. Fix it at the nearest integer before scoring.
+    start = 0
+    for value in deltas[0].values():
+        end = start + value.numel()
+        if not value.is_floating_point():
+            center[start:end].round_()
+            direction[start:end] = 0
+        start = end
+    return updates, center, F.normalize(direction, dim=0)
 
 
 def min_max_attack(
@@ -241,54 +237,24 @@ def min_max_attack(
     num_attackers,
     dev_type="unit_vec",
 ):
-    # attacker_weights = flatten_weights(weights_received)
-    attacker_weights = flatten_weights(deltas_received)
+    """NDSS 2021, Eq. (6). Every attacker sends the same bounded update."""
+    if num_attackers == 1:
+        return weights_received
 
-    # weights_avg = torch.mean(attacker_weights, 0)
-    weights_avg = torch.mean(attacker_weights, 0)
-
-    # Generate perturbation vectors (Inverse unit vector by default)
-    if dev_type == "unit_vec":
-        # Inverse unit vector
-        perturbation_vector = weights_avg / torch.norm(weights_avg)
-    elif dev_type == "sign":
-        # Inverse sign
-        perturbation_vector = torch.sign(weights_avg)
-    elif dev_type == "std":
-        # Inverse standard deviation
-        perturbation_vector = torch.std(attacker_weights, 0)
-
-    # Calculate the maximum distance between any two benign updates (unpoisoned)
-    max_distance = torch.tensor([0])
-    for attacker_weight in attacker_weights:
-        distance = torch.norm((attacker_weights - attacker_weight), dim=1) ** 2
-        max_distance = torch.max(max_distance, torch.max(distance))
-    # Search for lambda such that its maximum distance from any other gradient is bounded
-    lambda_value = torch.Tensor([10000.0]).float()
-    threshold = 1e-5
-    lambda_step = lambda_value
-    lambda_succ = 0
-
-    while torch.abs(lambda_succ - lambda_value) > threshold:
-        poison_value = weights_avg - lambda_value * perturbation_vector
-        distance = torch.norm((attacker_weights - poison_value), dim=1) ** 2
-        max_d = torch.max(distance)
-
-        if max_d <= max_distance:
-            lambda_succ = lambda_value
-            lambda_value = lambda_value + lambda_step / 2
+    updates, center, direction = _update_line(deltas_received, dev_type)
+    diameter = torch.pdist(updates).max()
+    # Every feasible point is within the diameter of the mean.
+    low, high = 0.0, float(diameter)
+    while high - low > 1e-5:
+        step = (low + high) / 2
+        candidate = center - step * direction
+        if torch.linalg.vector_norm(updates - candidate, dim=1).max() <= diameter:
+            low = step
         else:
-            lambda_value = lambda_value - lambda_step / 2
+            high = step
 
-        lambda_step = lambda_step / 2
-
-    # poison_value = weights_avg - lambda_succ * perturbation_vector
-    poison_value = -1 * lambda_succ * perturbation_vector
-    # Perform model poisoning
-    weights_poisoned = perform_model_poisoning(weights_received, poison_value)
-    logging.info(f"Finished Min-Max model poisoning attack.")
-    # poisoning_performance_evaluation(attacker_weights, poison_value, weights_poisoned)
-    return weights_poisoned
+    update = center - low * direction
+    return replace_weights(weights_received, flatten_weight(baseline_weights) + update)
 
 
 def oblivion_min_max_attack(
@@ -373,64 +339,18 @@ def min_sum_attack(
     num_attackers,
     dev_type="unit_vec",
 ):
-    """
-    Attack: Min-Sum
+    """NDSS 2021, Eq. (7). Every attacker sends the same bounded update."""
+    if num_attackers == 1:
+        return weights_received
 
-    Reference:
-
-    Shejwalkar et al., “Manipulating the Byzantine: Optimizing model poisoning attacks and defenses for federated learning,” in Proceedings of 28th Annual Network and Distributed System Security Symposium (NDSS), 2021
-
-    https://www.ndss-symposium.org/ndss-paper/manipulating-the-byzantine-optimizing-model-poisoning-attacks-and-defenses-for-federated-learning/
-    """
-
-    attacker_weights = flatten_weights(weights_received)
-    attacker_deltas = flatten_weights(deltas_received)
-
-    # deltas_avg = torch.mean(attacker_deltas, 0)
-    weights_avg = torch.mean(attacker_weights, 0)
-
-    # Generate perturbation vectors (Inverse unit vector by default)
-    if dev_type == "unit_vec":
-        # Inverse unit vector
-        perturbation_vector = weights_avg / torch.norm(weights_avg)
-    elif dev_type == "sign":
-        # Inverse sign
-        perturbation_vector = torch.sign(weights_avg)
-    elif dev_type == "std":
-        # Inverse standard deviation
-        perturbation_vector = torch.std(attacker_deltas, 0)
-
-    # Calculate the minimal sum of squared distances of benign update from the other benign updates
-    min_sum_distance = torch.tensor([50000000000])
-    for attacker_weight in attacker_deltas:
-        distance = torch.norm((attacker_deltas - attacker_weight), dim=1) ** 2
-        min_sum_distance = torch.min(min_sum_distance, torch.sum(distance))
-
-    # Search for lambda
-    lambda_value = torch.Tensor([10000.0]).float()
-    threshold = 1e-5
-    lambda_step = lambda_value
-    lambda_succ = 0
-
-    while torch.abs(lambda_succ - lambda_value) > threshold:
-        poison_value = weights_avg - lambda_value * perturbation_vector
-        distance = torch.norm((attacker_deltas - poison_value), dim=1) ** 2
-        score = torch.sum(distance)
-        if score <= min_sum_distance:
-            lambda_succ = lambda_value
-            lambda_value = lambda_value + lambda_step / 2
-        else:
-            lambda_succ = lambda_value  # incase no succ
-
-            lambda_value = lambda_value - lambda_step / 2
-
-        lambda_step = lambda_step / 2
-    poison_value = lambda_succ * perturbation_vector
-    # perform model poisoning
-    weights_poisoned = perform_model_poisoning(weights_received, poison_value)
-    logging.info(f"Finished Min-Sum model poisoning attack.")
-    # poisoning_performance_evaluation(attacker_weights, poison_value, weights_poisoned)
-    return weights_poisoned
+    updates, center, direction = _update_line(deltas_received, dev_type)
+    mean = updates.mean(0)
+    # The sum of squared distances to x equals a constant plus n ||x - mean||².
+    # A rounded counter already uses part of the squared distance budget.
+    radius_squared = (updates - mean).square().sum(1).max()
+    remaining = radius_squared - (center - mean).square().sum()
+    update = center - remaining.clamp_min(0).sqrt() * direction
+    return replace_weights(weights_received, flatten_weight(baseline_weights) + update)
 
 
 def oblivion_min_sum_attack(
