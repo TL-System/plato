@@ -16,6 +16,7 @@ import torch
 from torch.utils.data import Dataset
 
 from plato.clients import simple
+from plato.clients.strategies import ClientContext
 from plato.clients.strategies.unlearning import UnlearningLifecycleStrategy
 from plato.config import Config
 from plato.samplers import registry as samplers
@@ -152,6 +153,39 @@ def test_only_knot_accepts_asynchronous_mode(unlearning_modules, knot_module):
     else:
         with pytest.raises(SystemExit, match="late updates.*deleted data"):
             module.Server()
+
+
+@pytest.mark.parametrize("mia_eval", [None, False, True])
+def test_sample_numbers_leave_the_client_only_for_the_attack(
+    temp_config, monkeypatch, mia_eval
+):
+    folder = EXAMPLES / "unlearning/fedunlearning/lib_mia"
+    package = ModuleType("lib_mia")
+    package.__path__ = [str(folder)]
+    attack = SimpleNamespace(launch_attack=None, train_attack_model=None)
+    monkeypatch.setitem(sys.modules, "lib_mia", package)
+    monkeypatch.setitem(sys.modules, "lib_mia.mia", attack)
+    if mia_eval is not None:
+        Config().server.mia_eval = mia_eval
+    client = load_module("lib_mia.mia_client", folder / "mia_client.py")
+    server = load_module("lib_mia.mia_server", folder / "mia_server.py").Server()
+
+    sampler = SimpleNamespace(subset_indices=[1, 2], deleted_subset_indices=[3])
+    context = ClientContext()
+    context.sampler = sampler
+    report = client.FedUnlearningReportingStrategy().build_report(
+        context, SimpleNamespace(num_samples=2)
+    )
+    server.weights_aggregated([SimpleNamespace(client_id=1, report=report)])
+
+    if mia_eval:
+        assert (report.indices, report.deleted_indices) == ([1, 2], [3])
+        assert server.sample_indices == {
+            1: {"learned_indices": [1, 2], "unlearned_indices": [3]}
+        }
+    else:
+        assert vars(report) == {"num_samples": 2}
+        assert server.sample_indices == {}
 
 
 @pytest.mark.parametrize("unlearning_modules", ["fedunlearning"], indirect=True)

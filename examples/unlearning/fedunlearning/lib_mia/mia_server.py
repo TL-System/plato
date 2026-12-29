@@ -44,7 +44,9 @@ class Server(fedavg.Server):
         self.sample_indices = {}
 
     def weights_aggregated(self, updates):
-        """Extract required information from client reports after aggregating weights."""
+        """Keep the sample numbers in the reports for the attack."""
+        if not getattr(Config().server, "mia_eval", False):
+            return
         for update in updates:
             if update.client_id not in self.sample_indices:
                 self.sample_indices[update.client_id] = {}

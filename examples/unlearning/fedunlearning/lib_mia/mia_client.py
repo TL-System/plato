@@ -12,23 +12,16 @@ https://arxiv.org/pdf/1610.05820.pdf
 
 from plato.clients.strategies.base import ClientContext
 from plato.clients.strategies.defaults import DefaultReportingStrategy
+from plato.config import Config
 
 
 class FedUnlearningReportingStrategy(DefaultReportingStrategy):
-    """Reporting strategy that records sampler indices for unlearning."""
+    """Report the sample numbers that the membership inference attack needs."""
 
     def build_report(self, context: ClientContext, report):
         report = super().build_report(context, report)
-
-        sampler = getattr(context, "sampler", None)
-
-        if sampler is not None and hasattr(sampler, "subset_indices"):
-            report.indices = sampler.subset_indices
-            report.deleted_indices = []
-            if hasattr(sampler, "deleted_subset_indices"):
-                report.deleted_indices = sampler.deleted_subset_indices
-        else:
-            report.indices = []
-            report.deleted_indices = []
-
+        if getattr(Config().server, "mia_eval", False):
+            sampler = context.sampler
+            report.indices = getattr(sampler, "subset_indices", [])
+            report.deleted_indices = getattr(sampler, "deleted_subset_indices", [])
         return report
