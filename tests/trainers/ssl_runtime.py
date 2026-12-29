@@ -224,13 +224,15 @@ def test_calibre_personalization_trains_only_the_classifier(monkeypatch, tmp_pat
         trainer.current_round = cfg.trainer.rounds + 1
         # Includes the batch normalization statistics.
         before = copy.deepcopy(encoder.state_dict())
-        trainer.train(data, list(range(20)))
+        indices = torch.utils.data.SequentialSampler(data)
+        trainer.train(data, indices)
         head = copy.deepcopy(trainer.local_layers.state_dict())
-        trainer.train(data, list(range(20)))
+        trainer.train(data, indices)
         for name, value in encoder.state_dict().items():
             torch.testing.assert_close(value, before[name], rtol=0, atol=0)
-        for name, value in trainer.local_layers.state_dict().items():
-            assert not torch.equal(value, head[name])
+        torch.testing.assert_close(
+            trainer.local_layers.state_dict(), head, rtol=0, atol=0
+        )
 
 
 @pytest.mark.parametrize("device", ["cpu", "mps"])
@@ -249,11 +251,23 @@ def test_calibre_classifier_returns_from_the_worker(monkeypatch, tmp_path, devic
         data = TensorDataset(torch.randn(20, 8), torch.arange(20) % 10)
         trainer.set_personalized_datasets(data, data)
         trainer.current_round = cfg.trainer.rounds + 1
-        trainer.train(data, list(range(20)))
+        indices = torch.utils.data.SequentialSampler(data)
+        trainer.train(data, indices)
         head = copy.deepcopy(trainer.local_layers.state_dict())
-        trainer.train(data, list(range(20)))
-        for name, value in trainer.local_layers.state_dict().items():
-            assert not torch.equal(value, head[name])
+        for tensor in trainer.local_layers.state_dict().values():
+            tensor.zero_()
+        trainer.train(data, indices)
+        torch.testing.assert_close(
+            trainer.local_layers.state_dict(), head, rtol=0, atol=0
+        )
+        assert any(tensor.count_nonzero() for tensor in head.values())
+        processor = importlib.import_module("calibre_processor").AddDivergenceRateProcessor(
+            trainer.client_id, trainer
+        )
+        rate = processor.process({})["divergence_rate"]
+        assert torch.isfinite(rate) and rate >= 0
+        torch.testing.assert_close(rate, trainer.context.state["divergence_rate"])
+        assert not list(tmp_path.rglob("*divergence_rate.pth"))
 
 
 def test_calibre_personalization_uses_the_shared_settings(monkeypatch, tmp_path):

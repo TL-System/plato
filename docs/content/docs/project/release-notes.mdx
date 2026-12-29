@@ -23,6 +23,9 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
 - If you use [private layers](/methods/personalized#what-the-client-keeps), load the server
   model and call `train` on a composable trainer. The trainer restores local layers before
   the first hook and saves them at acceptance. A manual export needs a filename.
+- [FedEMA](/methods/self-supervised#fedema) restores its previous local model from
+  the client's model folder. [Calibre](/methods/self-supervised#calibre) keeps each
+  classifier with its client. Its divergence score travels with the training result.
 - The [self-supervised examples](/methods/self-supervised) use the CIFAR-10 version
   of ResNet-18 and adapt the image augmentations to small images. Results change
   for SimCLR, BYOL, FedEMA and Calibre, and for your own runs that use

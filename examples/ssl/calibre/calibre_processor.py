@@ -1,14 +1,8 @@
-"""
-An outbound prossor for Calibre algorithm to save the divergence on the client locally.
-"""
+"""Attach the divergence computed by the accepted Calibre run."""
 
 import logging
-import os
 from collections import OrderedDict
 
-import torch
-
-from plato.config import Config
 from plato.processors import base
 
 
@@ -18,19 +12,15 @@ class AddDivergenceRateProcessor(base.Processor):
     """
 
     def __init__(self, client_id, trainer, **kwargs) -> None:
-        super().__init__(**kwargs)
-
+        super().__init__(trainer=trainer, **kwargs)
         self.client_id = client_id
-        self.trainer = trainer
+        self.divergence_rate = trainer.context.state.get("divergence_rate")
 
     def process(self, data: OrderedDict):
         """Process the payload by adding the computed divergence rate to the payload."""
-        model_path = Config().params["model_path"]
-        filename = f"client_{self.client_id}_divergence_rate.pth"
-        save_path = os.path.join(model_path, filename)
-
-        divergence_rate = torch.load(save_path)
-        data["divergence_rate"] = divergence_rate
+        if self.divergence_rate is None:
+            raise RuntimeError("Calibre has no divergence for this result.")
+        data["divergence_rate"] = self.divergence_rate
 
         logging.info(
             "[Client #%d] Divergence Rate attached to payload.", self.client_id
