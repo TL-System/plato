@@ -118,6 +118,47 @@ def test_ditto_final_test_uses_private_model_but_uploads_global(tmp_path, monkey
         assert algorithm.extract_weights()["bias"].argmax().item() == 0
 
 
+@pytest.mark.parametrize(
+    ("initial", "steps", "expected"),
+    [
+        (1.0, 1, 0.8),  # 1 - 0.1 * (2 + 0), no pull on the first visit.
+        (2.0, 1, 1.5),  # 2 - 0.1 * (4 + 1).
+        (2.0, 2, 0.7),  # 1.5 - 0.1 * (3 + 0.5 + 0.9 * 5) with momentum.
+    ],
+)
+def test_ditto_uses_the_distance_before_each_step(tmp_path, initial, steps, expected):
+    """Algorithm 1 with F(v) = v², broadcast w = 1 and lambda = 1."""
+    config = build_minimal_config()
+    config["parameters"]["optimizer"] = {"lr": 0.1, "momentum": 0.9}
+    with configure_environment(config, runtime_root=tmp_path):
+        model = torch.nn.Linear(1, 1, bias=False, dtype=torch.double)
+        model.weight.detach().fill_(1.0)
+        context = TrainingContext()
+        context.model, context.client_id = model, 1
+        update = DittoUpdateStrategy(
+            ditto_lambda=1.0,
+            model_fn=lambda: copy.deepcopy(model),
+            personalization_epochs=1,
+        )
+        update.setup(context)
+        saved = None
+        if initial != 1.0:
+            saved = {"weight": torch.full_like(model.weight, initial)}
+        update.load_private_state(saved, context)
+        update.on_train_start(context)
+        # Local shared training must not change the reference for the penalty.
+        model.weight.detach().fill_(3.0)
+        batch = torch.ones_like(model.weight), torch.zeros_like(model.weight)
+        context.state["train_loader"] = [batch] * steps
+        context.state["loss_criterion"] = torch.nn.MSELoss()
+        update.on_train_end(context)
+
+        assert isinstance(update.personalized_model, torch.nn.Linear)
+        actual = update.personalized_model.weight.item()
+        assert actual == pytest.approx(expected, abs=1e-12)
+        assert model.weight.item() == 3.0
+
+
 def test_ditto_uses_configured_optimizer_for_personal_steps(tmp_path):
     config = build_minimal_config()
     config["trainer"]["optimizer"] = "Adam"

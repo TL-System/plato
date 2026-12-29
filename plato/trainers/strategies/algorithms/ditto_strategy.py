@@ -154,8 +154,8 @@ class DittoUpdateStrategy(ModelUpdateStrategy):
         """
         Train personalized model after global model training completes.
 
-        After the optimizer steps to v_step, pull those weights toward the
-        broadcast model w^t using v_{k+1} = v_step - ηλ(v_step - w^t).
+        Evaluate both the local loss and the penalty against the broadcast
+        at the same private weights, as in Algorithm 1.
 
         Args:
             context: Training context
@@ -212,20 +212,17 @@ class DittoUpdateStrategy(ModelUpdateStrategy):
                 outputs = personalized_model(examples)
                 loss = loss_criterion_fn(outputs, labels)
 
-                # Backward pass
-                loss.backward()
-
-                # Apply optimizer step
+                # Differentiate F(v) + λ/2 ‖v − w‖² before updating v.
+                objective = loss
+                if self.ditto_lambda:
+                    distance_squared = sum(
+                        (v - initial_global_weights[name].to(v)).square().sum()
+                        for name, v in personalized_model.named_parameters()
+                        if v.requires_grad
+                    )
+                    objective = loss + (self.ditto_lambda / 2) * distance_squared
+                objective.backward()
                 personalized_optimizer.step()
-
-                # Apply Ditto regularization: v -= ηλ(v - w^t)
-                current_lr = personalized_optimizer.param_groups[0]["lr"]
-                with torch.no_grad():
-                    for v_name, v_param in personalized_model.named_parameters():
-                        w_global = initial_global_weights[v_name].to(context.device)
-                        v_param.add_(
-                            w_global - v_param, alpha=current_lr * self.ditto_lambda
-                        )
 
                 # Update loss tracker
                 epoch_loss_meter.update(loss, labels.size(0))
