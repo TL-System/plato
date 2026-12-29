@@ -28,6 +28,8 @@ from plato.trainers.strategies.base import (
     TrainingStepStrategy,
 )
 
+DEFENSES = ("no", "Outpost", "Soteria", "GradDefense", "GC", "DP")
+
 GradientList = list[torch.Tensor]
 NestedGradientList = list[GradientList]
 GradientsLike = Union[GradientList, NestedGradientList]
@@ -461,6 +463,24 @@ class DLGTestingStrategy(TestingStrategy):
         return accuracy
 
 
+def check_defense(model) -> None:
+    """Stop when the configured defense is unknown or would leave data unprotected."""
+    defense = getattr(Config().algorithm, "defense", "no")
+    if defense not in DEFENSES:
+        raise ValueError(
+            f"algorithm.defense must be one of {', '.join(DEFENSES)}, not {defense!r}."
+        )
+    if defense == "no" or getattr(Config().algorithm, "target_eval", False):
+        return
+    if any(name.endswith("running_mean") for name, _ in model.named_buffers()):
+        raise ValueError(
+            f"The defense {defense} does not protect the statistics of batch "
+            "normalization, which the client computes from its images and sends. "
+            "Set algorithm.target_eval = true, or use a model without batch "
+            'normalization, such as trainer.model_name = "lenet".'
+        )
+
+
 class Trainer(ComposableTrainer):
     """
     The federated learning trainer for gradient leakage attacks.
@@ -497,6 +517,8 @@ class Trainer(ComposableTrainer):
             data_loader_strategy=DLGDataLoaderStrategy(),
             testing_strategy=DLGTestingStrategy(),
         )
+
+        check_defense(self.model)
 
         # DLG explicit weights initialization
         if (

@@ -8,6 +8,7 @@ import pytest
 import torch
 from torch.utils.data import Dataset
 
+from plato.config import Config
 from tests.integration.utils import build_minimal_config, configure_environment
 
 EXAMPLE = Path(__file__).resolve().parents[2] / "examples/gradient_leakage_attacks"
@@ -125,3 +126,66 @@ def test_outpost_prunes_and_adds_noise_where_the_risk_is(algorithm, seed, device
     expected[:, 1] += noise[:, 1]
     assert perturbed.device.type == device
     torch.testing.assert_close(perturbed.cpu(), expected)
+
+
+def make_trainer():
+    """Build the trainer in the way the server and every client do."""
+    model = importlib.import_module("dlg_model").get()
+    return importlib.import_module("dlg_trainer").Trainer(model=model)
+
+
+def test_an_unknown_defense_stops_the_run(algorithm):
+    algorithm.defense = "Outposts"
+    with pytest.raises(ValueError, match="one of no, Outpost, .* not 'Outposts'"):
+        make_trainer()
+
+
+@pytest.mark.parametrize(
+    ("defense", "target_eval", "model_name", "refused"),
+    [
+        ("DP", False, "resnet_18", True),
+        ("DP", True, "resnet_18", False),
+        ("no", False, "resnet_18", False),
+        ("DP", False, "lenet", False),
+    ],
+)
+def test_a_defense_needs_protected_batch_statistics(
+    algorithm, defense, target_eval, model_name, refused
+):
+    algorithm.defense, algorithm.target_eval = defense, target_eval
+    Config().trainer.model_name = model_name
+    if refused:
+        with pytest.raises(ValueError, match="target_eval = true"):
+            make_trainer()
+    else:
+        make_trainer()
+
+
+@pytest.mark.parametrize(
+    ("dataset", "shape"),
+    [("MNIST", (1, 28, 28)), ("FashionMNIST", (1, 28, 28)), ("CIFAR100", (3, 32, 32))],
+)
+def test_lenet_fits_the_torchvision_dataset(algorithm, dataset, shape):
+    data = Config().data
+    data.datasource, data.dataset_name = "Torchvision", dataset
+    model = importlib.import_module("dlg_model").get()()
+    assert model(torch.zeros(2, *shape)).shape == (2, 10)
+
+
+@pytest.mark.parametrize("defense", ["Outpost", "GradDefense", "GC", "DP"])
+def test_a_defended_model_keeps_its_batch_statistics(algorithm, defense):
+    algorithm.defense, algorithm.target_eval, algorithm.clip = defense, True, True
+    trainer = importlib.import_module("dlg_trainer").Trainer(
+        model=lambda: torch.nn.Sequential(
+            torch.nn.Conv2d(1, 4, kernel_size=5, stride=4),
+            torch.nn.BatchNorm2d(4),
+            torch.nn.Sigmoid(),
+            torch.nn.Flatten(),
+            torch.nn.Linear(144, 10),
+        )
+    )
+    trainer.set_client_id(1)
+    before = {name: value.clone() for name, value in trainer.model.named_buffers()}
+    trainer.train_model({"epochs": 1, "batch_size": 2}, Images(), range(4))
+    after = dict(trainer.model.named_buffers())
+    assert before and all(torch.equal(before[name], after[name]) for name in before)

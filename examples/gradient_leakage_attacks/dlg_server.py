@@ -156,18 +156,7 @@ class Server(fedavg.Server):
             and not Config().algorithm.use_updates
         ):
             self.use_updates = False
-        self.defense_method = "no"
-        if hasattr(Config().algorithm, "defense"):
-            if Config().algorithm.defense in [
-                "GradDefense",
-                "Soteria",
-                "GC",
-                "DP",
-                "Outpost",
-            ]:
-                self.defense_method = Config().algorithm.defense
-            else:
-                logging.info("No Defense Applied")
+        self.defense_method = getattr(Config().algorithm, "defense", "no")
         self.best_mse = math.inf
         # Save trail 1 as the best as default when results are all bad
         self.best_trial = 1
@@ -262,6 +251,8 @@ class Server(fedavg.Server):
                 "CIFAR100": (consts.cifar100_mean, consts.cifar100_std),
                 "TinyImageNet": (consts.imagenet_mean, consts.imagenet_std),
                 "MNIST": (consts.mnist_mean, consts.mnist_std),
+                # Plato scales the images of FashionMNIST like those of MNIST.
+                "FashionMNIST": (consts.mnist_mean, consts.mnist_std),
                 "EMNIST": (consts.emnist_mean, consts.emnist_std),
             }
             dataset_name = getattr(Config().data, "dataset_name", None)

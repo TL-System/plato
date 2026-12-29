@@ -7,6 +7,10 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
 
 ## After 2.0.1
 
+These changes are in the branch `main` and not in a release yet.
+
+- In the [gradient leakage](/methods/gradient-leakage#defenses) example, an unknown defense stops the run at startup. So does a defense that would leave the statistics of batch normalization unprotected.
+- The LeNet model of this example works with the data sets of Torchvision that the page lists, and `fishing.toml` attacks without a defense.
 - If a [selection strategy](/extend/servers#client-selection) chooses too few clients to finish a round, the server stops and reports the strategy name and the client counts.
 - [SCAFFOLD](/methods/client-training#scaffold) restores the server's correction from the checkpoint when you use `--resume`.
 - With [`diff_privacy`](/configuration/trainer#differential-privacy), the training loss stays on the client and the `train_loss` column stays empty.
