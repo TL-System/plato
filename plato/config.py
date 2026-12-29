@@ -282,23 +282,21 @@ class Config:
             root_logger = logging.getLogger()
             root_logger.setLevel(numeric_level)
 
-            if "config_file" in os.environ:
-                filename = os.environ["config_file"]
-            else:
-                filename = args.config
-
+            filename = os.environ.get("config_file", args.config)
             config_path = Path(filename)
             if config_path.is_file():
                 loader = TomlConfigLoader(config_path)
                 raw_config = loader.load()
                 config = ConfigNode.from_object(raw_config)
             else:
-                usage = parser.format_usage().strip()
-                raise SystemExit(
-                    f"No such configuration file: {filename}. "
-                    "Please provide one using the '-c' option.\n"
-                    f"{usage}"
-                )
+                if "config_file" in os.environ:
+                    hint = "Correct or unset the config_file environment variable."
+                else:
+                    hint = (
+                        "Please provide one using the '-c' option.\n"
+                        f"{parser.format_usage().strip()}"
+                    )
+                raise SystemExit(f"No such configuration file: {filename}. {hint}")
 
             # Client processes load the same file. Only the server warns. A spawned
             # process imports this before parent_process() knows its parent.

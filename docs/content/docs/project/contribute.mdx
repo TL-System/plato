@@ -130,7 +130,7 @@ uv run --no-project --python 3.14 python .github/scripts/check_distribution.py
 It builds the package, compares its files with your last commit, installs it into a new environment and
 imports it there. The results are in `ci-artifacts/docs-package`. This folder must not exist yet; choose another with `--output-dir`.
 
-A release on GitHub starts the workflow that publishes the package. You do not upload it yourself.
+Publishing a release on GitHub starts the workflow that uploads the package to PyPI, even if you saved the release as a draft first.
 
 If you change the dependencies, run `uv lock` and commit `uv.lock` too.
 

@@ -204,14 +204,7 @@ class FedProxLossStrategyFromConfig(FedProxLossStrategy):
     """
     FedProx loss strategy that reads configuration from Config.
 
-    This variant automatically reads the mu parameter from the configuration
-    file, making it easier to use in existing Plato workflows.
-
-    Configuration:
-        The strategy looks for:
-        - Config().clients.proximal_term_penalty_constant
-        - Config().algorithm.fedprox_mu (fallback)
-        - Default: 0.01 if neither is specified
+    The penalty is clients.proximal_term_penalty_constant, defaulting to 0.01.
 
     Example:
         >>> # In config file:
@@ -239,15 +232,5 @@ class FedProxLossStrategyFromConfig(FedProxLossStrategy):
             base_loss_fn: Base loss function. Defaults to the configured loss
             norm_type: Norm type for proximal term ('l2' or 'l1')
         """
-        # Read mu from config
-        config = Config()
-        mu = 0.01  # default
-
-        if hasattr(config, "clients") and hasattr(
-            config.clients, "proximal_term_penalty_constant"
-        ):
-            mu = config.clients.proximal_term_penalty_constant
-        elif hasattr(config, "algorithm") and hasattr(config.algorithm, "fedprox_mu"):
-            mu = config.algorithm.fedprox_mu
-
+        mu = getattr(Config().clients, "proximal_term_penalty_constant", 0.01)
         super().__init__(mu=mu, base_loss_fn=base_loss_fn, norm_type=norm_type)

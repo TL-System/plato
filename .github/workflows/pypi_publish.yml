@@ -6,7 +6,7 @@ permissions:
 on:
   release:
     types:
-      - created
+      - published
 
 jobs:
   build_and_deploy:

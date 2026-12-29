@@ -14,7 +14,10 @@ from plato.config import TomlConfigLoader
 from plato.trainers.basic import TrainerWithTimmScheduler
 from plato.trainers.composable import ComposableTrainer
 from plato.trainers.strategies.algorithms.feddyn_strategy import FedDynLossStrategy
-from plato.trainers.strategies.algorithms.fedprox_strategy import FedProxLossStrategy
+from plato.trainers.strategies.algorithms.fedprox_strategy import (
+    FedProxLossStrategy,
+    FedProxLossStrategyFromConfig,
+)
 from plato.trainers.strategies.algorithms.pfedgraph_strategy import (
     PFedGraphLossStrategy,
 )
@@ -142,6 +145,13 @@ def test_algorithm_task_loss_uses_config_unless_overridden(temp_config, strategy
         strategy.setup(context)
         loss = strategy.compute_loss(outputs, labels, context)
         assert loss.item() == pytest.approx(expected)
+
+
+def test_fedprox_reads_only_the_client_penalty(temp_config):
+    temp_config.algorithm.fedprox_mu = 0.5
+    assert FedProxLossStrategyFromConfig().mu == 0.01
+    temp_config.clients.proximal_term_penalty_constant = 0.2
+    assert FedProxLossStrategyFromConfig().mu == 0.2
 
 
 @pytest.mark.parametrize("mu,norm", [(0.0, "l2"), (0.1, "l2"), (0.1, "l1")])

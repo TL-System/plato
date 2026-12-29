@@ -66,12 +66,9 @@ class Algorithm(fedavg.Algorithm):
             )
             payload = pre_model.state_dict()
             size = sys.getsizeof(pickle.dumps(payload)) / 1024**2
-            in_channel = (
-                1 if hasattr(Config().parameters.client_model, "channels") else 3
-            )
             macs, _ = ptflops.get_model_complexity_info(
                 pre_model,
-                (in_channel, 32, 32),
+                (3, 32, 32),
                 as_strings=False,
                 print_per_layer_stat=False,
                 verbose=False,

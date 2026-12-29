@@ -68,10 +68,12 @@ def test_lenet5_split_forward_matches_full():
     assert torch.allclose(split_outputs, full_outputs, atol=1e-6)
 
 
-def test_resnet_rejects_unknown_variant():
+@pytest.mark.parametrize("name", ["resnet_13", "resnet_20", "resnet_x"])
+def test_resnet_rejects_unknown_variant(name):
     """The ResNet factory should validate the requested variant name."""
-    with pytest.raises(ValueError):
-        resnet.Model.get(model_name="resnet_13")
+    with pytest.raises(ValueError, match=rf"{name}.*resnet_18.*resnet_152") as error:
+        resnet.Model.get(model_name=name)
+    assert "resnet_32" not in str(error.value)
 
 
 def test_resnet_split_roundtrip_matches_full():

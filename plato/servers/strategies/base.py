@@ -269,7 +269,7 @@ class ClientSelectionStrategy(ServerStrategy):
         self, updates: list[SimpleNamespace], context: ServerContext
     ) -> None:
         """
-        Hook called after client reports are received and aggregated.
+        Hook called after receiving client reports, before aggregation.
 
         Use this to:
         - Update client utilities/valuations

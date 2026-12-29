@@ -11,7 +11,6 @@ class ServerTrainer(Trainer):
 
     def __init__(self, model=None, callbacks=None):
         super().__init__(model=model, callbacks=callbacks)
-        self.model_class = model
         if model is not None:
             self.model = model(**Config().parameters.model._asdict())
         self.biggest_net_config = None
