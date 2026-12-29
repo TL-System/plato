@@ -7,13 +7,14 @@ from pathlib import Path
 import numpy as np
 import pytest
 import torch
+from lightly.transforms import SimCLRTransform
 from torch.utils.data import TensorDataset
 from torchvision import transforms
 from torchvision.datasets import FakeData
 
 from plato.callbacks.trainer import TrainerCallback
 from plato.config import TomlConfigLoader
-from plato.datasources.self_supervised_learning import get_transforms
+from plato.datasources.self_supervised_learning import CIFAR10_NORMALIZE, get_transforms
 from plato.trainers import loss_criterion
 from plato.trainers.strategies.base import TrainingContext
 from tests.integration.utils import configure_environment
@@ -61,6 +62,64 @@ def test_encoder_setting_overrides_the_dataset(ssl_example):
         encoder = model().encoder
         assert encoder.conv1.kernel_size == (7, 7)
         assert isinstance(encoder.maxpool, torch.nn.MaxPool2d)
+
+
+def test_shipped_ssl_views_use_cifar_augmentations(ssl_example):
+    config, _ = ssl_example
+    image, _ = FakeData(1, (3, 32, 32))[0]
+
+    def views(transform):
+        torch.manual_seed(17)
+        np.random.seed(17)
+        return transform(image)
+
+    reference = SimCLRTransform(
+        input_size=32, cj_strength=0.5, gaussian_blur=0.0, normalize=CIFAR10_NORMALIZE
+    )
+    with configure_environment(config):
+        actual = get_transforms()["train_transform"]
+        torch.testing.assert_close(views(actual), views(reference))
+
+
+@pytest.mark.parametrize("method", ["byol", "fedema"])
+def test_targets_follow_each_optimizer_step(monkeypatch, method):
+    config = TomlConfigLoader(SSL / f"configs/{method}_CIFAR10_resnet18.toml").load()
+    del config["trainer"]["max_concurrency"]
+    config["trainer"].update(epochs=2, batch_size=4, rounds=2)
+    monkeypatch.syspath_prepend(str(SSL / method))
+    steps = []
+
+    def weights(*modules):
+        return torch.nn.utils.parameters_to_vector(
+            p.detach() for module in modules for p in module.parameters()
+        )
+
+    class Recorder(TrainerCallback):
+        def on_train_step_end(self, trainer, config, batch, loss, **kwargs):
+            model = trainer.model
+            online = weights(model.encoder, model.projector)
+            target = weights(model.momentum_encoder, model.momentum_projector)
+            steps.append((online, target))
+
+    with configure_environment(config):
+        torch.manual_seed(17)
+        encoder = FeatureEncoder(torch.nn.Linear(8, 4))
+        model = importlib.import_module(f"{method}_model").BYOLModel(encoder)
+        trainer = importlib.import_module(f"{method}_trainer").Trainer(
+            model=model, callbacks=[Recorder()]
+        )
+        expected = weights(model.encoder, model.projector)
+        data = [([torch.randn(8), torch.randn(8)], 0) for _ in range(8)]
+        for round_id in (1, 2):
+            trainer.current_round = round_id
+            trainer.train(data, list(range(8)))
+
+    assert len(steps) == 8
+    for step, (online, target) in enumerate(steps):
+        # BYOL §3.3 uses the step across the full run, starting at zero.
+        momentum = 1 - 0.004 * (1 + np.cos(np.pi * step / len(steps))) / 2
+        expected = momentum * expected + (1 - momentum) * online
+        torch.testing.assert_close(target, expected, rtol=1e-6, atol=1e-7)
 
 
 def test_simclr_backpropagates_through_both_views(monkeypatch):

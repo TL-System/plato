@@ -53,16 +53,8 @@ projection_out_dim = 256
 # Aggregation algorithm
 type = "fedavg_personalized"
 
-# - STL10 (Image size=96)
-# - CIFAR10 (Image size=32)
-# - MNIST (Image size=28)
-[algorithm.data_transforms]
-
 [algorithm.data_transforms.train_transform]
-name = "SimCLR"
-
-[algorithm.data_transforms.train_transform.parameters]
-input_size = 32
+include = "cifar10_ssl_views.toml"
 
 [algorithm.personalization]
 include = "ssl_personalization.toml"

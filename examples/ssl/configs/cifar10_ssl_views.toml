@@ -1,0 +1,7 @@
+name = "SimCLR"
+
+# For small images, follow the CIFAR-10 recipe in SimCLR, Appendix B.9.
+[parameters]
+input_size = 32
+cj_strength = 0.5
+gaussian_blur = 0.0

@@ -59,16 +59,8 @@ adaptive_divergence_scale = true
 default_divergence_scale = 0.0
 divergence_scale_tau = 0.7
 
-# - STL10 (Image size=96)
-# - CIFAR10 (Image size=32)
-# - MNIST (Image size=28)
-[algorithm.data_transforms]
-
 [algorithm.data_transforms.train_transform]
-name = "SimCLR"
-
-[algorithm.data_transforms.train_transform.parameters]
-input_size = 32
+include = "cifar10_ssl_views.toml"
 
 [algorithm.personalization]
 include = "ssl_personalization.toml"
