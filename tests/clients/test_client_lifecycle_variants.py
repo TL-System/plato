@@ -298,6 +298,12 @@ def test_composable_client_chunk_flow_supports_retries(dummy_client):
     assert "handle_done" in payload_strategy.events
 
 
+def test_split_learning_defaults_to_no_local_testing(temp_config):
+    del Config().clients["do_test"]
+    client = split_learning.Client()
+    assert client.iterations == client.iter_left == 1
+
+
 def test_split_learning_client_state_management(temp_config):
     original_clients = Config.clients
     clients_dict = dict(original_clients._asdict())

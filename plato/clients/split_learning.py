@@ -38,7 +38,7 @@ class Client(simple.Client):
             trainer=trainer,
             callbacks=callbacks,
         )
-        assert not Config().clients.do_test
+        assert not getattr(Config().clients, "do_test", False)
 
         split_state = self._context.state.setdefault(
             "split_learning",
