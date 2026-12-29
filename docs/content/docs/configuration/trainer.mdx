@@ -65,7 +65,7 @@ The same for the perplexity of a language model, where lower is better. If you s
 
 The exact number of optimizer steps that a client takes in each round. It replaces `epochs`: training stops in the middle of an epoch, or goes through the data again. With gradient accumulation, only the updates count and not the mini-batches.
 
-[Schedules](#learning-rate-schedule) then count steps instead of epochs.
+[Schedules](#learning-rate-schedule) then count steps instead of epochs. A client with an empty partition takes no steps and reports zero samples.
 
 It needs the server `fedavg`, `fedavg_lora` or `diloco`. Plato refuses it with [`clients.sleep_simulation`](/configuration/clients#sleep_simulation), with the trainers `diff_privacy`, `gan`, `mlx`, `self_supervised_learning` and `split_learning`, and in the examples for FedNova, Calibre and gradient leakage.
 

@@ -59,6 +59,8 @@ Cross-silo training has four more:
 
 With `server.do_test = false`, `accuracy` is the average of the clients that tested, weighted by their number of samples. A client that skipped its test does not count, but a measured 0 does. If nobody tested, `accuracy` and `accuracy_std` are `nan`, and the round cannot reach a target.
 
+FedAvg ignores clients with zero training samples when averaging models, loss and client accuracy. If all clients in a round report zero samples, the run stops with an error.
+
 In cross-silo training, the central server does the same with its edge servers, so `accuracy_std` shows how much the silos differ.
 
 ## Files of edge servers

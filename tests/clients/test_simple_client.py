@@ -93,6 +93,43 @@ def test_simple_client_trains_with_default_strategies(temp_config):
     assert all(isinstance(value, torch.Tensor) for value in payload.values())
 
 
+@pytest.mark.parametrize("delete_all", [True, False])
+def test_empty_partition_reports_zero_on_a_nonempty_dataset(temp_config, delete_all):
+    from plato.clients.strategies.unlearning import _RetainedPartition
+
+    client = _build_client()
+    client._load_data()
+    client.configure()
+    client._allocate_data()
+    context = client._context
+    assert len(context.trainset) == 8
+    context.sampler = _RetainedPartition(context.sampler, 1.0) if delete_all else []
+
+    report, _ = asyncio.run(client._train())
+
+    assert type(report.num_samples) is int and report.num_samples == 0
+    assert client.trainer.context.state["num_samples"] == 0
+    assert len(client.trainer.train_loader) == 0
+    assert client.trainer.context.state["local_optimizer_steps"] == 0
+
+
+@pytest.mark.parametrize(
+    "dataset, state, expected",
+    [([1], {"num_samples": 0}, 0), ([1], {}, 1), (None, {}, 0)],
+)
+def test_report_without_a_countable_sampler_is_still_integral(
+    temp_config, dataset, state, expected
+):
+    client = _build_client()
+    client.configure()
+    client._context.sampler = None
+    client._context.trainset = dataset
+    client._context.state.update(state)
+    client.trainer.train = Mock(return_value=1)
+    report, _ = asyncio.run(client._train())
+    assert type(report.num_samples) is int and report.num_samples == expected
+
+
 def test_skipped_test_does_not_report_zero(temp_config):
     Config().clients.do_test = True
     Config().clients.test_interval = 2

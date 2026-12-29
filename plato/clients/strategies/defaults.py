@@ -33,6 +33,7 @@ from plato.config import Config
 from plato.datasources import registry as datasources_registry
 from plato.processors import registry as processor_registry
 from plato.samplers import registry as samplers_registry
+from plato.samplers.sampler_utils import count_samples
 from plato.trainers import registry as trainers_registry
 from plato.utils import fonts
 from plato.utils.checkpoint_paths import checkpoint_name, checkpoint_path
@@ -391,34 +392,14 @@ class DefaultTrainingStrategy(TrainingStrategy):
                 avg_training_time + sleep_seconds
             ) * Config().trainer.epochs
 
-        num_samples = 0
-        sampler = context.sampler
-        if sampler is not None:
-            if hasattr(sampler, "num_samples"):
-                try:
-                    num_samples = sampler.num_samples()
-                except TypeError:
-                    num_samples = 0
-            if num_samples == 0 and hasattr(sampler, "__len__"):
-                try:
-                    num_samples = len(sampler)
-                except TypeError:
-                    num_samples = 0
-
-        if num_samples == 0:
-            num_samples = context.state.get("num_samples", 0)
-
-        if num_samples == 0:
-            trainset = getattr(context, "trainset", None)
-            if trainset is not None and hasattr(trainset, "__len__"):
-                try:
-                    num_samples = len(trainset)
-                except TypeError:
-                    num_samples = 0
-
         report = SimpleNamespace(
             client_id=context.client_id,
-            num_samples=num_samples,
+            num_samples=count_samples(
+                context.sampler,
+                context.trainset,
+                loader=getattr(context.trainer, "train_loader", None),
+                fallback=context.state.get("num_samples"),
+            ),
             accuracy=accuracy,
             training_time=training_time,
             comm_time=time.time(),
