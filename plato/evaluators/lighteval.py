@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import logging
 import tempfile
 from contextlib import contextmanager
@@ -279,7 +280,12 @@ def check_exportable(model: Any, tokenizer: Any) -> None:
 def _resolve_model_reference(
     request: EvaluationInput, export_dir: str
 ) -> LightevalModelReference:
-    request.model.save_pretrained(export_dir)
+    model = request.model
+    if hasattr(model, "merge_and_unload"):
+        # A LoRA model saves only its adapter, which Lighteval cannot load. Merging
+        # changes the model, so use a copy; it is freed on return.
+        model = copy.deepcopy(model).merge_and_unload()
+    model.save_pretrained(export_dir)
     cast(Any, request.tokenizer).save_pretrained(export_dir)
     return LightevalModelReference(model_name=export_dir, tokenizer_name=export_dir)
 

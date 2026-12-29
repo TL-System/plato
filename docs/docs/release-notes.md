@@ -28,6 +28,7 @@ These changes are in the `main` branch, but not in the 2.0.0 release.
   with an error that names it.
 - A run with Lighteval stops at startup if the server's model or tokenizer has no
   `save_pretrained()`, instead of scoring the untrained `trainer.model_name`.
+- Lighteval can score LoRA models.
 
 ## Results that change
 

@@ -63,6 +63,9 @@ The `HuggingFace` trainer has both. A trainer of your own without one of them
 stops the run with an error, also with `fail_on_error = false`. If the server
 tests the model, the run stops before the first round.
 
+With LoRA, Plato merges the adapter into a copy of the model and exports that.
+This needs memory for a second copy of the model during the export.
+
 Plato uses fresh per-evaluation response-cache configuration and removes its
 temporary exports, output directories, and response caches on success or
 failure. This does not clear ordinary Hugging Face download caches.
