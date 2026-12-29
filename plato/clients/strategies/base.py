@@ -7,6 +7,7 @@ strategy interfaces of a client. `ComposableClient` calls the strategies.
 
 from __future__ import annotations
 
+import time
 from abc import ABC, abstractmethod
 from typing import Any, Dict, Optional, Tuple
 
@@ -87,6 +88,18 @@ class ClientStrategy(ABC):
     cleanup, mirroring the behaviour of trainer strategies.
     """
 
+    # Whether this part is also right for an early answer, which the server asks for
+    # with `server.request_update` and which holds the model of an earlier epoch.
+    # A class with a `train` or `build_report` of its own may need the end of the
+    # training. It cannot answer early unless it says so itself.
+    answers_early = True
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        super().__init_subclass__(**kwargs)
+        own = vars(cls)
+        if "answers_early" not in own and ("train" in own or "build_report" in own):
+            cls.answers_early = False
+
     def setup(self, context: ClientContext) -> None:
         """Prepare `context.state` when attached to a client and for each new run."""
 
@@ -110,6 +123,9 @@ class LifecycleStrategy(ClientStrategy):
     @abstractmethod
     def configure(self, context: ClientContext) -> None:
         """Construct trainers, algorithms, processors, and callbacks."""
+
+    def configure_processors(self, context: ClientContext) -> None:
+        """Create the processors for the client and trainer in the context."""
 
     @abstractmethod
     def allocate_data(self, context: ClientContext) -> None:
@@ -135,6 +151,29 @@ class PayloadStrategy(ClientStrategy):
         outbound_payload: Any,
     ) -> None:
         """Hook executed before outbound processors begin."""
+
+    async def send(
+        self,
+        context: ClientContext,
+        report: Any,
+        payload: Any,
+        communication: CommunicationStrategy,
+    ) -> None:
+        """Send an answer. Normal and early answers both take these steps."""
+        processor = context.outbound_processor
+        self.outbound_ready(context, report, payload)
+        if context.callback_handler is not None:
+            context.callback_handler.call_event(
+                "on_outbound_ready", context.owner or context, report, processor
+            )
+
+        tic = time.perf_counter()
+        if processor is not None:
+            payload = processor.process(payload)
+        context.processing_time += time.perf_counter() - tic
+        report.processing_time = context.processing_time
+
+        await communication.send_report_and_payload(context, report, payload)
 
     async def accumulate_chunk(self, context: ClientContext, chunk: bytes) -> None:
         """Append an inbound payload chunk to the local buffer."""
@@ -184,19 +223,25 @@ class TrainingStrategy(ClientStrategy):
     async def train(self, context: ClientContext) -> tuple[Any, Any]:
         """Run local training and return (report, outbound_payload)."""
 
+    def payload(self, context: ClientContext, model: Any, report: Any) -> Any:
+        """Return what this method sends for a model of `context.client_id`.
+
+        The model is the trained one or, for an early answer, one of an earlier epoch.
+        The trainer in the context may have trained another client since then.
+        """
+        raise NotImplementedError
+
 
 class ReportingStrategy(ClientStrategy):
-    """Strategy interface for report construction and async retrieval."""
+    """Strategy interface for the reports of normal and early answers."""
 
     @abstractmethod
     def build_report(self, context: ClientContext, report: Any) -> Any:
         """Finalise the report produced after training."""
 
     @abstractmethod
-    async def obtain_model_at_time(
-        self, context: ClientContext, client_id: int, requested_time: float
-    ) -> tuple[Any, Any]:
-        """Return (report, payload) for asynchronous update requests."""
+    def early_report(self, context: ClientContext, requested_time: float) -> Any:
+        """Return a new report of `context.client_id` for a moment of its training."""
 
 
 class CommunicationStrategy(ClientStrategy):

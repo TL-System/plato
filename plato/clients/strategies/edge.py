@@ -35,17 +35,16 @@ class EdgeLifecycleStrategy(DefaultLifecycleStrategy):
     def allocate_data(self, context: ClientContext) -> None:
         """Edge clients do not allocate local datasets."""
 
-    def configure(self, context: ClientContext) -> None:
-        """Configure processors to use the edge server trainer."""
-        super().configure(context)
-
+    def configure_processors(self, context: ClientContext) -> None:
+        """Create the processors with the trainer of the edge server."""
         owner = context.owner
-        if owner is not None:
-            outbound, inbound = processor_registry.get(
-                "Client", client_id=context.client_id, trainer=owner.server.trainer
-            )
-            context.outbound_processor = outbound
-            context.inbound_processor = inbound
+        if owner is None:
+            raise RuntimeError("EdgeLifecycleStrategy requires an owning client.")
+        context.outbound_processor, context.inbound_processor = processor_registry.get(
+            "Client",
+            client_id=context.client_id,
+            trainer=owner.server.trainer,
+        )
 
 
 class EdgeTrainingStrategy(TrainingStrategy):

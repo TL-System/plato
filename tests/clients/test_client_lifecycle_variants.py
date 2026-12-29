@@ -258,13 +258,15 @@ def test_composable_client_request_update_orders_callbacks(dummy_client):
     )
 
     client._context.state["event_log"] = []
+    client._context.state["rounds"] = {client.client_id: 1}
+    client.trainer = SimpleNamespace(obtain_model_at_time=lambda *_: None)
     payload_strategy.events.clear()
 
     asyncio.run(client._request_update({"client_id": client.client_id, "time": 0.5}))
 
     assert client._context.state["event_log"] == [
-        "callback_outbound",
         "payload_outbound",
+        "callback_outbound",
     ]
     assert callback_instance.events == ["callback_outbound"]
     assert payload_strategy.events.count("outbound_ready") == 1

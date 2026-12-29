@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import asyncio
 import importlib.util
 import sys
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
 import torch
 
@@ -51,6 +50,7 @@ def test_feddf_training_strategy_returns_teacher_logits(temp_config):
         algorithm=SimpleNamespace(load_weights=lambda weights: loaded_weights.append(weights)),
         trainer=SimpleNamespace(model=FakeModel(), device="cpu"),
         state={},
+        processing_time=1.0,
     )
     proxy_inputs = torch.randn(3, 4)
     inbound_payload = {
@@ -59,29 +59,15 @@ def test_feddf_training_strategy_returns_teacher_logits(temp_config):
     }
     strategy.load_payload(context, inbound_payload)
 
-    mock_report = SimpleNamespace(num_samples=8)
-    async_mock = AsyncMock(return_value=(mock_report, {"weights": torch.ones(1)}))
+    report = SimpleNamespace(num_samples=8, training_time=3.0)
+    with patch.object(feddf_client.time, "perf_counter", side_effect=[10.0, 10.25]):
+        payload = strategy.payload(context, context.trainer.model, report)
 
-    with patch.object(
-        feddf_client.DefaultTrainingStrategy,
-        "train",
-        new=async_mock,
-    ) as mock_train, patch.object(
-        feddf_client.time,
-        "perf_counter",
-        side_effect=[10.0, 10.25],
-    ):
-        report, payload = asyncio.run(strategy.train(context))
-
-    mock_train.assert_awaited_once()
-    assert report is mock_report
-    assert getattr(report, "training_time") == 0.25
-    assert getattr(report, "feddf_proxy_logits_time") == 0.25
-    assert getattr(report, "payload_type") == "feddf_logits"
-    assert getattr(report, "proxy_size") == 3
-    assert "logits" in payload
-    assert "weights" not in payload
+    assert report.training_time == 3.0
+    assert context.processing_time == 1.25
+    assert report.feddf_proxy_logits_time == 0.25
+    assert report.payload_type == "feddf_logits"
+    assert report.proxy_size == 3
+    assert payload.keys() == {"logits"}
     assert tuple(payload["logits"].shape) == (3, 2)
     assert loaded_weights == [inbound_payload["weights"]]
-    assert torch.equal(context.state["feddf_proxy_inputs"], proxy_inputs)
-    assert context.state["feddf_proxy_logits_time"] == 0.25

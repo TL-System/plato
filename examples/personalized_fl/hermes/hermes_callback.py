@@ -15,6 +15,9 @@ class HermesCallback(ClientCallback):
     processors.
     """
 
+    # The trainer only has the mask of the client that it trained last.
+    answers_early = False
+
     def on_outbound_ready(self, client, report, outbound_processor):
         """
         Insert a SendMaskProcessor to the list of outbound processors.

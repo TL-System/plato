@@ -14,6 +14,10 @@ class ClientCallback(ABC):
     The abstract base class to be subclassed when creating new client callbacks.
     """
 
+    # Set this to False if the callback needs the end of the training. Then the client
+    # refuses `server.request_update`, which asks for the model of an earlier epoch.
+    answers_early = True
+
     def on_inbound_received(self, client, inbound_processor):
         """
         Event called before inbound processors start to process data.

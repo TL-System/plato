@@ -12,6 +12,9 @@ from plato.config import Config
 class SysHeteroFLLifecycleStrategy(DefaultLifecycleStrategy):
     """Lifecycle strategy that adapts the client model to server-provided configs."""
 
+    # A process only has the architecture of the client that it trained last.
+    answers_early = False
+
     _STATE_KEY = "sysheterofl"
 
     @staticmethod

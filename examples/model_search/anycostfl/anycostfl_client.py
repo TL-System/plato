@@ -9,6 +9,9 @@ from plato.config import Config
 class AnyCostFLLifecycleStrategy(DefaultLifecycleStrategy):
     """Lifecycle strategy that configures client models from server-provided rates."""
 
+    # A process only has the architecture of the client that it trained last.
+    answers_early = False
+
     _STATE_KEY = "anycostfl"
 
     @staticmethod

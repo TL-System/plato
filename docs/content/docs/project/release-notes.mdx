@@ -79,6 +79,16 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
   needs an even `trainer.rounds`. The CIFAR-10 example runs for up to 12 pairs of rounds.
 - LeNet in the gradient leakage example reads the class count at construction.
 - `count_parameters` prints trainable parameter counts without `prettytable`.
+- In your own training strategy, move what builds the payload from `train` to
+  [`payload(context, model, report)`](/extend/clients#answer-before-the-training-ends). A reporting
+  strategy now has `early_report` instead of `obtain_model_at_time`. If your lifecycle strategy
+  creates processors in `configure`, move that to `configure_processors`.
+- With `server.request_update = true`, a client strategy with a `train` or `build_report` of its
+  own needs `answers_early = True`. Methods that need the end of the training, the MLX trainer
+  and cross-silo training refuse the setting.
+- An early answer uses the processors, the number and the round of the client that answers.
+  [FedDF](/methods/server-aggregation#feddf) sends its logits early, too. It counts the time for them as
+  processing time, not as training time.
 
 ## 2.1.0
 

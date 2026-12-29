@@ -356,10 +356,7 @@ def test_simulated_client_writer_and_server_reader_do_not_alias_names(tmp_path):
             Config().trainer.model_name = name
             payload = {"weight": torch.tensor([number])}
             context = ClientContext()
-            # Preserve B's urgent report identity even when the physical worker
-            # has already been reassigned to another logical client.
-            context.client_id = 2
-            context.state["outbound_client_id"] = 1
+            context.client_id = 1
             asyncio.run(DefaultCommunicationStrategy().send_payload(context, payload))
             root = Path(Config.params["checkpoint_path"])
             paths.append(root / checkpoint_name(name, "client", 1, suffix=".pkl"))

@@ -65,6 +65,9 @@ class ScaffoldCallback(ClientCallback):
     processors.
     """
 
+    # The change of the control variates is known at the end of the training.
+    answers_early = False
+
     def on_inbound_received(self, client, inbound_processor):
         """
         Insert an ExtractPayloadProcessor to the list of inbound processors.

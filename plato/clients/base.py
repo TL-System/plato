@@ -231,6 +231,8 @@ class Client:
         """Adds a list of callbacks to the client callback handler."""
         self.callback_handler.add_callbacks(callbacks)
         self._context.callback_handler = self.callback_handler
+        if self._composable is not None:
+            self._composable.check_early_answers()
 
     @abstractmethod
     async def _train(self):

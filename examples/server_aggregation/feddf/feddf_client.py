@@ -14,7 +14,7 @@ from plato.clients.strategies.defaults import DefaultTrainingStrategy
 
 
 class FedDFTrainingStrategy(DefaultTrainingStrategy):
-    """Train locally, then emit teacher logits on a shared proxy set."""
+    """Train locally, then send teacher logits on a shared proxy set."""
 
     def __init__(
         self,
@@ -37,34 +37,21 @@ class FedDFTrainingStrategy(DefaultTrainingStrategy):
         context.state["feddf_proxy_inputs"] = server_payload["proxy_inputs"]
         super().load_payload(context, server_payload["weights"])
 
-    async def train(self, context):
-        report, _ = await super().train(context)
-
-        trainer = getattr(context, "trainer", None)
-        if trainer is None or getattr(trainer, "model", None) is None:
-            raise RuntimeError("FedDF requires a trainer with a model for logits.")
-
-        proxy_inputs = context.state.get("feddf_proxy_inputs")
-        if proxy_inputs is None:
-            raise RuntimeError("FedDF requires shared proxy inputs from the server.")
-
-        proxy_batch_size = resolve_algorithm_value(
-            "proxy_batch_size", self.proxy_batch_size, 128
-        )
+    def payload(self, context, model, report):
+        """Send the logits of the model on the proxy set instead of its weights."""
+        proxy_inputs = context.state["feddf_proxy_inputs"]
         tic = time.perf_counter()
         logits = collect_proxy_logits(
-            trainer.model,
+            model,
             TensorDataset(proxy_inputs),
-            batch_size=proxy_batch_size,
-            device=getattr(trainer, "device", "cpu"),
+            batch_size=resolve_algorithm_value(
+                "proxy_batch_size", self.proxy_batch_size, 128
+            ),
+            device=context.trainer.device,
         )
-        proxy_logits_time = time.perf_counter() - tic
-
-        report.training_time = getattr(report, "training_time", 0.0) + proxy_logits_time
-        report.feddf_proxy_logits_time = proxy_logits_time
-        context.state["feddf_proxy_logits_time"] = proxy_logits_time
-
+        report.feddf_proxy_logits_time = time.perf_counter() - tic
+        context.processing_time += report.feddf_proxy_logits_time
         report.payload_type = "feddf_logits"
         report.proxy_size = len(proxy_inputs)
 
-        return report, {"logits": logits}
+        return {"logits": logits}

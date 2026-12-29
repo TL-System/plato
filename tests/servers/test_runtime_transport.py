@@ -360,7 +360,7 @@ def test_actual_urgent_request_and_writer_use_requested_logical_client(temp_conf
                 await server._client_payload_done("worker", data["id"])
 
         context = ClientContext()
-        context.client_id = 9
+        context.client_id = 7
         context.comm_simulation = False
         context.sio = SimpleNamespace(emit=emit)
         report = pickle.loads(report_bytes(7))
@@ -368,8 +368,6 @@ def test_actual_urgent_request_and_writer_use_requested_logical_client(temp_conf
         await DefaultCommunicationStrategy().send_report_and_payload(
             context, report, {"w": 7}
         )
-        assert context.client_id == 9
-        assert "outbound_client_id" not in context.state
         assert events == [
             "client_report",
             "chunk",

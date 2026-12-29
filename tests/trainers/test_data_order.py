@@ -113,7 +113,9 @@ def test_clients_of_an_edge_server_learn_its_global_round(settings):
     context = ClientContext()
     context.current_round = 1
     context.current_global_round = response["current_global_round"]
-    context.trainer = SimpleNamespace(current_round=0, train=Mock(return_value=0.0))
+    context.trainer = SimpleNamespace(
+        current_round=0, model=None, train=Mock(return_value=0.0)
+    )
     context.algorithm = Mock()
     context.sampler = Mock(num_samples=Mock(return_value=1))
     asyncio.run(DefaultTrainingStrategy().train(context))

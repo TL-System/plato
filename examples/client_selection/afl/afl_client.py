@@ -24,6 +24,9 @@ from plato.clients.strategies.defaults import DefaultReportingStrategy
 class AFLReportingStrategy(DefaultReportingStrategy):
     """Reporting strategy that annotates AFL valuation metrics."""
 
+    # The value comes from the loss before the training, so it is true at any epoch.
+    answers_early = True
+
     def build_report(self, context: ClientContext, report):
         report = super().build_report(context, report)
 
