@@ -1,7 +1,6 @@
 """Actual spawned SCAFFOLD cleanup rejection and same-client retry."""
 
 import json
-import pickle
 import sys
 from pathlib import Path
 
@@ -17,7 +16,13 @@ from tests.integration.test_scaffold_round_flow import (
     shipped_config,
 )
 from tests.integration.utils import configure_environment
-from tests.trainers.test_scaffold_strategy import ScalarModel, scalar_controls
+from tests.trainers.test_scaffold_strategy import (
+    ScalarModel,
+    control_store,
+    restore_controls,
+    scalar_controls,
+    seed_controls,
+)
 
 
 class FailedCleanup(SCAFFOLDUpdateStrategy):
@@ -45,10 +50,9 @@ def scenario(root, existing):
         c.configure()
         assert c.trainer is not None
         strategy = c.trainer.model_update_strategy
-        strategy.client_control_variate = scalar_controls(1)
-        canonical = Path(strategy.client_control_variate_path)
+        canonical = control_store(c.trainer, 0).path
         if existing:
-            canonical.write_bytes(pickle.dumps(scalar_controls(1)))
+            seed_controls(c.trainer)
         before = canonical.read_bytes() if existing else None
         try:
             local_round(
@@ -62,7 +66,11 @@ def scenario(root, existing):
             pass
         else:
             raise AssertionError("Spawned cleanup failure was accepted")
-        assert strategy.client_control_variate["theta"].item() == 1
+        assert not control_store(c.trainer, 1).path.exists()
+        if existing:
+            assert strategy.client_control_variate["theta"].item() == 1
+        else:
+            assert strategy.client_control_variate is None
         assert (canonical.read_bytes() if canonical.exists() else None) == before
         try:
             strategy.get_update_payload(c.trainer.context)
@@ -73,19 +81,15 @@ def scenario(root, existing):
         for i in (2, 1):
             c.client_id = c._context.client_id = i
             c.configure()
-        fresh = create_client(1).trainer.model_update_strategy.client_control_variate
+        fresh = restore_controls(create_client(1).trainer, 2)
         if existing:
             assert fresh["theta"].item() == 1
         else:
             assert fresh is None
-            strategy.client_control_variate = scalar_controls(1)
         strategy.fail = False
         _, payload = local_round(
             c, [scalar_controls(1), scalar_controls(2)], round_id=2, target=0, samples=2
         )
-        assert abs(c.trainer.model.theta.item() - 0.62) < 1e-12
-        assert abs(strategy.client_control_variate["theta"].item() - 0.9) < 1e-12
-        assert abs(payload[1]["theta"].item() + 0.1) < 1e-12
         assert "complete_optimizer_step" not in c.trainer.context.state
         return dict(
             y=c.trainer.model.theta.item(),

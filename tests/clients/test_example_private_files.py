@@ -16,19 +16,31 @@ EXAMPLES = Path(__file__).resolve().parents[2] / "examples"
 
 def hermes_client(client_id):
     trainer_module = importlib.import_module("hermes_trainer")
-    processor = importlib.import_module("hermes_processor").SendMaskProcessor(client_id)
     trainer = trainer_module.Trainer(model=lambda: torch.nn.Linear(2, 2))
     trainer.set_client_id(client_id)
-    callback = trainer_module.HermesPruningCallback()
 
     def save():
-        callback._save_mask(trainer, [np.array([[1.0, 1.0], [0.0, 0.0]])])
+        trainer.current_round = 1
+        trainer._set_run_context()
+        trainer.context.state["hermes_mask"] = [np.array([[1.0, 1.0], [0.0, 0.0]])]
+        trainer._accept_result()
 
     def load_in_training():
-        model = callback._apply_mask(trainer, torch.nn.Linear(2, 2))
-        return hasattr(model, "weight_mask") and model.weight_mask.tolist()
+        trainer.current_round = 2
+        trainer._set_run_context()
+        trainer._load_private_state()
+        mask = trainer.context.state["hermes_mask"]
+        if mask is None:
+            return False
+        model = trainer_module.pruning.apply_mask(
+            torch.nn.Linear(2, 2), list(mask), trainer.device
+        )
+        return model.weight_mask.tolist()
 
     def load_in_client():
+        processor = importlib.import_module("hermes_processor").SendMaskProcessor(
+            client_id, trainer.context.state["hermes_mask"]
+        )
         mask = processor.process({})[1]
         return mask is not None and mask[0].tolist()
 
@@ -42,10 +54,19 @@ def fedscr_client(client_id):
     trainer.set_client_id(client_id)
 
     def save():
-        trainer._acc_grads = [0.25]
-        trainer.save_acc_grads()
+        trainer.current_round = 1
+        trainer._set_run_context()
+        trainer.context.state["residuals"] = {"weight": np.array([0.25])}
+        trainer._accept_result()
 
-    return save, trainer.load_acc_grads, trainer.load_acc_grads
+    def load():
+        trainer.current_round = 2
+        trainer._set_run_context()
+        trainer._load_private_state()
+        residuals = trainer.context.state["residuals"]
+        return residuals.get("weight", np.array([0])).tolist()
+
+    return save, load, load
 
 
 def maskcrypt_client(client_id):
@@ -100,13 +121,9 @@ def test_only_the_same_run_reads_a_clients_file(
         with configure_environment(config, runtime_root=tmp_path) as run:
             run.params["session_id"] = session
             save, load_in_training, load_in_client = client(client_id)
-            if load_in_training is not None:
-                # A training process does not know the session ID.
-                run.params.pop("session_id")
             if save_first:
                 save()
             trained = load_in_training() if load_in_training else None
-            run.params["session_id"] = session
             result = load_in_client()
             assert trained is None or trained == result
             return result
@@ -117,7 +134,7 @@ def test_only_the_same_run_reads_a_clients_file(
     assert read("second", 1) == initial
 
 
-def test_fedscr_server_removes_only_its_own_runs_files(tmp_path, monkeypatch):
+def test_fedscr_server_leaves_accepted_client_versions_intact(tmp_path, monkeypatch):
     monkeypatch.syspath_prepend(str(EXAMPLES / "model_pruning/fedscr"))
     server = importlib.import_module("fedscr_server").Server
     with configure_environment(build_minimal_config(), runtime_root=tmp_path) as run:
@@ -126,6 +143,6 @@ def test_fedscr_server_removes_only_its_own_runs_files(tmp_path, monkeypatch):
             save, _, load = fedscr_client(1)
             save()
         server.server_will_close(SimpleNamespace(total_clients=1))
-        assert load() == [0]
+        assert load() == [0.25]
         run.params["session_id"] = "first"
         assert fedscr_client(1)[2]() == [0.25]

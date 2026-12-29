@@ -168,16 +168,16 @@ def test_edge_builds_a_private_trainer_before_it_has_a_session(tmp_path):
 
 
 @pytest.mark.parametrize(
-    ("example", "path_name"),
+    "example",
     [
-        ("personalized_fl/ditto", "personalized_model_path"),
-        ("personalized_fl/apfl", "personalized_model_path"),
-        ("personalized_fl/fedala", "_local_model_path"),
-        ("customized_client_training/scaffold", "client_control_variate_path"),
+        "personalized_fl/ditto",
+        "personalized_fl/apfl",
+        "personalized_fl/fedala",
+        "customized_client_training/scaffold",
     ],
 )
 def test_running_device_forgets_its_state_only_for_a_new_run(
-    tmp_path, monkeypatch, example, path_name
+    tmp_path, monkeypatch, example
 ):
     folder = Path(__file__).parents[2] / "examples" / example
     monkeypatch.syspath_prepend(str(folder))
@@ -224,8 +224,8 @@ def test_running_device_forgets_its_state_only_for_a_new_run(
         second = assign("second")
         assert second is not first
         assert second.model_update_strategy is not first.model_update_strategy
-        assert "/first/" in getattr(first.model_update_strategy, path_name)
-        assert "/second/" in getattr(second.model_update_strategy, path_name)
+        assert first.context.session_id == "first"
+        assert second.context.session_id == "second"
         assert built == [first, second]
         assert client.datasource is datasource
 
@@ -379,6 +379,13 @@ def test_simulated_client_writer_and_server_reader_do_not_alias_names(tmp_path):
             assert pickle.load(file)["weight"].item() == 7
 
 
+def _personalized_round(algorithm, round_id):
+    """Accept the current model without modifying its hand-set tensors."""
+    trainer = algorithm.require_trainer()
+    trainer.current_round = round_id
+    trainer.train(torch.utils.data.TensorDataset(torch.ones(1)), [])
+
+
 def _personalized_upload(algorithm):
     context = ClientContext()
     context.client_id = algorithm.client_id
@@ -413,6 +420,7 @@ def test_personalized_exchange_keeps_private_parameters_and_buffers_local(tmp_pa
             model.body.weight.fill_(2)
             model.head.bias.fill_(3)
             model.head.running_mean.fill_(4)
+        _personalized_round(client, 1)
         payload = _personalized_upload(client)
         assert set(payload) == {"body.weight", "body.bias"}
         assert set(client.extract_weights(model)) == set(payload)
@@ -431,6 +439,7 @@ def test_personalized_exchange_keeps_private_parameters_and_buffers_local(tmp_pa
                 )
         restored = make_algorithm(1)
         restored.load_weights(server.extract_weights())
+        _personalized_round(restored, 2)
         torch.testing.assert_close(
             restored.require_model().state_dict(), model.state_dict()
         )
@@ -460,19 +469,22 @@ def test_private_layers_are_scoped_to_the_run_and_method(tmp_path, monkeypatch):
         global_layer_names=["weight"], local_layer_names=["bias"]
     )
 
-    def client(trainer_type):
+    def client(trainer_type, round_id=2):
         trainer = trainer_type(model=torch.nn.Linear(2, 2))
         trainer.set_client_id(1)
         algorithm = fedavg_personalized.Algorithm(trainer)
         algorithm.set_client_id(1)
         algorithm.load_weights({"weight": torch.eye(2), "bias": torch.zeros(2)})
+        if round_id is not None:
+            _personalized_round(algorithm, round_id)
         return algorithm
 
     with configure_environment(config, runtime_root=tmp_path) as run:
         run.params["session_id"] = "first"
-        fedper = client(fedper_trainer.Trainer)
+        fedper = client(fedper_trainer.Trainer, round_id=None)
         with torch.no_grad():
             fedper.require_model().bias.fill_(3)
+        _personalized_round(fedper, 1)
         _personalized_upload(fedper)
         fedrep = client(fedrep_trainer.Trainer)
         assert torch.all(fedrep.require_model().bias == 0)
@@ -500,15 +512,19 @@ def test_actual_personalized_outbound_hook_to_local_layer_reader(
         algorithm.set_client_id(7)
         assert trainer.model is not None
         trainer.model.bias.data.fill_(4)
+        with pytest.raises(RuntimeError, match="No accepted"):
+            _personalized_upload(algorithm)
+        _personalized_round(algorithm, 1)
         _personalized_upload(algorithm)
         root = Path(Config.params["model_path"])
-        name = checkpoint_name("org/model", 7, "local_layers", suffix=".safetensors")
-        assert len(list((root / "private").rglob(name))) == 1
+        name = checkpoint_name("org/model", 7, "state", suffix="")
+        assert len(list((root / "private").rglob(f"{name}/1.safetensors"))) == 1
         incoming = {
             name: torch.zeros_like(value)
             for name, value in trainer.model.state_dict().items()
         }
         algorithm.load_weights(incoming)
+        _personalized_round(algorithm, 2)
         assert torch.all(trainer.model.bias == 4)
         assert torch.all(trainer.model.weight == 0)
         for filename in (

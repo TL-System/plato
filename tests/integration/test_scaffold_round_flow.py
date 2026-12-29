@@ -4,7 +4,6 @@ import asyncio
 import copy
 import importlib.util
 import json
-import pickle
 import shlex
 import subprocess
 import sys
@@ -27,8 +26,11 @@ from tests.integration.utils import configure_environment, isolated_config_state
 from tests.trainers.test_scaffold_strategy import (
     MixedParameters,
     ScalarModel,
+    control_store,
     quadratic_loss,
+    restore_controls,
     scalar_controls,
+    seed_controls,
 )
 
 CONFIG_PATH = (
@@ -85,9 +87,9 @@ class StaleStateTrainer(QuadraticTrainer):
     def train_process(self, config, trainset, sampler, **kwargs):
         super().train_process(config, trainset, sampler, **kwargs)
         path = Path(self._training_state_path(config["run_id"]))
-        state = pickle.loads(path.read_bytes())
+        state = deserialize_tree(path.read_bytes())
         state["token"] = "previous-attempt"
-        path.write_bytes(pickle.dumps(state))
+        path.write_bytes(serialize_tree(state))
 
 
 class ModelSaveFailureTrainer(QuadraticTrainer):
@@ -173,9 +175,7 @@ def run_two_round_scenario(root, *, spawn=False, resume=False):
         server.server_control_variate = scalar_controls(2.0)
         clients = {client_id: create_client(client_id) for client_id in (1, 2, 3)}
         for client_id, ci in ((1, 1.0), (2, 3.0), (3, 2.0)):
-            clients[
-                client_id
-            ].trainer.model_update_strategy.client_control_variate = scalar_controls(ci)
+            seed_controls(clients[client_id].trainer, ci)
         expected_rounds = [
             ((1, 2), [0.62, 1.38], [0.9, -0.9], [-0.1, -3.9], 1.19, 2 / 3),
             (
@@ -267,7 +267,8 @@ def run_two_round_scenario(root, *, spawn=False, resume=False):
                     "all_ci": all_ci,
                 }
             )
-        assert not list((root / "models").glob("*.train.pkl")) if spawn else True
+        if spawn:
+            assert not list((root / "models").glob("*.train.safetensors"))
     return {
         "spawn": spawn,
         "config_source": str(CONFIG_PATH),
@@ -308,9 +309,7 @@ def test_shipped_spawn_pipeline_parent_control_return_with_deadline(tmp_path):
 def run_failed_worker_scenario(root, mode):
     with configure_environment(shipped_config(spawn=True), runtime_root=root):
         client = create_client(1)
-        client.trainer.model_update_strategy.client_control_variate = scalar_controls(
-            1.0
-        )
+        seed_controls(client.trainer)
         local_round(
             client,
             [scalar_controls(1.0), scalar_controls(2.0)],
@@ -319,7 +318,7 @@ def run_failed_worker_scenario(root, mode):
             samples=2,
         )
         strategy = client.trainer.model_update_strategy
-        canonical = Path(strategy.client_control_variate_path)
+        canonical = control_store(client.trainer, 1).path
         accepted_bytes = canonical.read_bytes()
         accepted_ci = copy.deepcopy(strategy.client_control_variate)
         if mode == "commit":
@@ -330,7 +329,11 @@ def run_failed_worker_scenario(root, mode):
                 "stale": StaleStateTrainer,
                 "model-save": ModelSaveFailureTrainer,
             }[mode]
-        with pytest.raises(ValueError, match="Training .*client 1"):
+        if mode == "commit":
+            failure = pytest.raises(OSError, match="parent control-commit failure")
+        else:
+            failure = pytest.raises(ValueError, match="Training .*client 1")
+        with failure:
             local_round(
                 client,
                 [scalar_controls(1.0), scalar_controls(3.0)],
@@ -343,16 +346,15 @@ def run_failed_worker_scenario(root, mode):
         with pytest.raises(RuntimeError, match="successful"):
             SendControlVariateProcessor(1, client.trainer).process(scalar_controls(1.0))
         assert canonical.read_bytes() == accepted_bytes
+        assert not control_store(client.trainer, 2).path.exists()
         client.trainer.__class__ = QuadraticTrainer
         strategy.__class__ = SCAFFOLDUpdateStrategy
         for client_id in (2, 1):
             client.client_id = client._context.client_id = client_id
             client.configure()
         reconstructed = create_client(1)
-        for actual in (strategy, reconstructed.trainer.model_update_strategy):
-            torch.testing.assert_close(
-                actual.client_control_variate["theta"], accepted_ci["theta"]
-            )
+        for trainer in (client.trainer, reconstructed.trainer):
+            torch.testing.assert_close(restore_controls(trainer, 3), accepted_ci)
         _, retry_payload = local_round(
             client, [scalar_controls(1.0), scalar_controls(3.0)],
             round_id=3, target=0.0, samples=2,
@@ -397,15 +399,9 @@ def test_reused_and_reconstructed_clients_match_dedicated_two_round_controls(tmp
         for client_id, client in dedicated.items():
             strategy = client.trainer.model_update_strategy
             strategy.save_path = str(tmp_path / f"reference-{client_id}")
-            client.trainer.set_client_id(0)
-            client.trainer.set_client_id(client_id)
-            strategy.client_control_variate = scalar_controls(float(client_id))
-        for client_id in (1, 2):
+            seed_controls(client.trainer, float(client_id))
             reused.trainer.set_client_id(client_id)
-            strategy = reused.trainer.model_update_strategy
-            path = Path(strategy.client_control_variate_path)
-            path.write_bytes(pickle.dumps(scalar_controls(float(client_id))))
-        # Assign away/back to import the seeded logical client's canonical state.
+            seed_controls(reused.trainer, float(client_id))
         reused.trainer.set_client_id(0)
         for round_id, client_id in enumerate((1, 2, 1, 2), 1):
             reused.client_id = reused._context.client_id = client_id
@@ -433,7 +429,7 @@ def test_reused_and_reconstructed_clients_match_dedicated_two_round_controls(tmp
             )
             fresh = create_client(client_id)
             torch.testing.assert_close(
-                fresh.trainer.model_update_strategy.client_control_variate["theta"],
+                restore_controls(fresh.trainer, round_id + 1)["theta"],
                 reused.trainer.model_update_strategy.client_control_variate["theta"],
             )
 
@@ -444,9 +440,7 @@ def test_actual_shipped_optimizer_lr_and_next_round_rate(tmp_path, rate):
     with configure_environment(config, runtime_root=tmp_path):
         assert not hasattr(Config().trainer, "lr")
         client = create_client(1)
-        client.trainer.model_update_strategy.client_control_variate = scalar_controls(
-            1.0
-        )
+        seed_controls(client.trainer)
         received = local_round(
             client,
             [scalar_controls(1.0), scalar_controls(2.0)],
@@ -492,7 +486,7 @@ def test_config_loads_exact_shipped_toml_before_optimizer_overrides(
         )
         client = create_client(1)
         strategy = client.trainer.model_update_strategy
-        strategy.client_control_variate = scalar_controls(1.0)
+        seed_controls(client.trainer)
         for round_id, actual_rate, initial, server_c in [
             (1, rate, 1.0, 2.0),
             (2, 0.05, 2.0, 3.0),
@@ -537,9 +531,7 @@ def test_equal_count_model_update_reduces_to_uniform_reference(tmp_path):
         received = []
         for client_id, ci, target in [(1, 1.0, 0.0), (2, 3.0, 2.0)]:
             client = create_client(client_id)
-            client.trainer.model_update_strategy.client_control_variate = (
-                scalar_controls(ci)
-            )
+            seed_controls(client.trainer, ci)
             received.append(
                 local_round(
                     client,
@@ -562,9 +554,7 @@ def test_unmodified_shipped_momentum_optimizer_composition(tmp_path, caplog):
     assert config["parameters"]["optimizer"] == raw_parameters
     with configure_environment(config, runtime_root=tmp_path):
         client = create_client(1)
-        client.trainer.model_update_strategy.client_control_variate = scalar_controls(
-            1.0
-        )
+        seed_controls(client.trainer)
         reference = ScalarModel()
         optimizer = torch.optim.SGD(reference.parameters(), **raw_parameters)
         for _ in range(2):

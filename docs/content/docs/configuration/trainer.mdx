@@ -75,7 +75,9 @@ It needs the server `fedavg`, `fedavg_lora` or `diloco`. Plato refuses it with [
 
 Whether a client continues with the state that its optimizer had at the end of its last round, such as the averages of AdamW. The learning rate still comes from the config file and the schedule.
 
-The state stays on the client, in the folder `private/<session ID>/optimizer/` of [`server.model_path`](/configuration/server#model_path). For AdamW, one file is about twice as large as the trained parameters.
+The client keeps the last two versions in `private/<session ID>/optimizer/` under [`server.model_path`](/configuration/server#model_path).
+For AdamW, each file is about twice as large as the trained parameters. A method with other
+private state keeps the optimizer in the same file as that state.
 
 It needs the same servers as `local_steps_per_round`, and the same trainers and the examples for Calibre and gradient leakage refuse it.
 

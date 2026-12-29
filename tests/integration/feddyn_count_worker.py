@@ -4,11 +4,11 @@ import asyncio
 import copy
 import json
 import multiprocessing as mp
-import pickle
 import sys
 from fractions import Fraction
 from pathlib import Path
 
+from plato.serialization.safetensor import deserialize_tree, serialize_tree
 from tests.integration.test_feddyn_round_flow import (
     QuadraticTrainer,
     assert_state_equal,
@@ -31,10 +31,10 @@ class CorruptCountTrainer(QuadraticTrainer):
         if not self.corrupt_count:
             return
         path = Path(self._training_state_path(config["run_id"]))
-        envelope = pickle.loads(path.read_bytes())
+        envelope = deserialize_tree(path.read_bytes())
         assert envelope["state"]["num_samples"] == len(sampler) == 2
         envelope["state"]["num_samples"] = 3
-        path.write_bytes(pickle.dumps(envelope))
+        path.write_bytes(serialize_tree(envelope))
 
 
 def scenario(root, mode):

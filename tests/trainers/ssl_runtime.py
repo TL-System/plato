@@ -224,13 +224,15 @@ def test_calibre_personalization_trains_only_the_classifier(monkeypatch, tmp_pat
         trainer.current_round = cfg.trainer.rounds + 1
         # Includes the batch normalization statistics.
         before = copy.deepcopy(encoder.state_dict())
-        trainer.train(data, list(range(20)))
+        indices = torch.utils.data.SequentialSampler(data)
+        trainer.train(data, indices)
         head = copy.deepcopy(trainer.local_layers.state_dict())
-        trainer.train(data, list(range(20)))
+        trainer.train(data, indices)
         for name, value in encoder.state_dict().items():
             torch.testing.assert_close(value, before[name], rtol=0, atol=0)
-        for name, value in trainer.local_layers.state_dict().items():
-            assert not torch.equal(value, head[name])
+        torch.testing.assert_close(
+            trainer.local_layers.state_dict(), head, rtol=0, atol=0
+        )
 
 
 @pytest.mark.parametrize("device", ["cpu", "mps"])
@@ -249,11 +251,23 @@ def test_calibre_classifier_returns_from_the_worker(monkeypatch, tmp_path, devic
         data = TensorDataset(torch.randn(20, 8), torch.arange(20) % 10)
         trainer.set_personalized_datasets(data, data)
         trainer.current_round = cfg.trainer.rounds + 1
-        trainer.train(data, list(range(20)))
+        indices = torch.utils.data.SequentialSampler(data)
+        trainer.train(data, indices)
         head = copy.deepcopy(trainer.local_layers.state_dict())
-        trainer.train(data, list(range(20)))
-        for name, value in trainer.local_layers.state_dict().items():
-            assert not torch.equal(value, head[name])
+        for tensor in trainer.local_layers.state_dict().values():
+            tensor.zero_()
+        trainer.train(data, indices)
+        torch.testing.assert_close(
+            trainer.local_layers.state_dict(), head, rtol=0, atol=0
+        )
+        assert any(tensor.count_nonzero() for tensor in head.values())
+        processor = importlib.import_module("calibre_processor").AddDivergenceRateProcessor(
+            trainer.client_id, trainer
+        )
+        rate = processor.process({})["divergence_rate"]
+        assert torch.isfinite(rate) and rate >= 0
+        torch.testing.assert_close(rate, trainer.context.state["divergence_rate"])
+        assert not list(tmp_path.rglob("*divergence_rate.pth"))
 
 
 def test_calibre_personalization_uses_the_shared_settings(monkeypatch, tmp_path):
@@ -335,6 +349,45 @@ def test_default_ntxent_loss_shares_negatives_only_within_one_training(injected)
                 {"epochs": 2, "batch_size": 2, "run_id": "test"}, data, None
             )
             assert trainer.run_history.get_metric_values("train_loss") == expected
+
+
+def test_ntxent_memory_lasts_one_training(monkeypatch, tmp_path):
+    from plato.trainers.self_supervised_learning import (
+        SSLLossCriterionStrategy,
+        Trainer,
+    )
+
+    config = TomlConfigLoader(SSL / "configs/simclr_CIFAR10_resnet18.toml").load()
+    del config["trainer"]["max_concurrency"]
+    config["trainer"].update(
+        batch_size=2, epochs=1, projection_out_dim=4, projection_hidden_dim=8
+    )
+    config["parameters"]["loss_criterion"]["memory_bank_size"] = [8, 4]
+    monkeypatch.syspath_prepend(str(SSL / "simclr"))
+    with configure_environment(config, runtime_root=tmp_path):
+        torch.manual_seed(17)
+        model = importlib.import_module("simclr_model").SimCLRModel(
+            FeatureEncoder(torch.nn.Linear(8, 4))
+        )
+        initial = copy.deepcopy(model.state_dict())
+        data = [([torch.randn(8), torch.randn(8)], 0) for _ in range(4)]
+        trainer = Trainer(model=model)
+
+        def train(client_id):
+            trainer.set_client_id(client_id)
+            model.load_state_dict(initial)
+            torch.manual_seed(23)
+            trainer.train(data, list(range(4)))
+            loss = trainer.run_history.get_latest_metric("train_loss")
+            assert isinstance(trainer.loss_strategy, SSLLossCriterionStrategy)
+            criterion = trainer.loss_strategy._ssl_criterion
+            assert criterion is not None
+            bank = criterion.memory_bank
+            return loss, bank.bank_ptr.item()
+
+        # Replay the same two batches on a reused worker, then switch clients.
+        attempts = [train(client_id) for client_id in (1, 1, 2)]
+        assert attempts == [(attempts[0][0], 4)] * 3
 
 
 def test_unknown_ssl_transform_is_named_in_the_error():

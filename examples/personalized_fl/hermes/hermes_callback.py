@@ -21,6 +21,7 @@ class HermesCallback(ClientCallback):
         """
         send_payload_processor = SendMaskProcessor(
             client_id=client.client_id,
+            mask=client.trainer.context.state["hermes_mask"],
             name="SendMaskProcessor",
         )
 

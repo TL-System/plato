@@ -126,8 +126,8 @@ def test_actual_worker_cleanup_full_names_and_unrelated_owners(tmp_path, name):
 @pytest.mark.parametrize(
     "spawn", [False, pytest.param(True, marks=pytest.mark.slow)]
 )
-def test_fedala_memory_only_return_matches_dedicated_rounds(tmp_path, spawn):
-    config = build_minimal_config(model_name="org/model")
+def test_fedala_return_matches_dedicated_rounds(tmp_path, spawn):
+    config = build_minimal_config(model_name="org/model", rounds=3)
     config["parameters"]["optimizer"].update(lr=0.1, momentum=0.0)
     config["clients"]["random_seed"] = 17
     if spawn:
@@ -137,7 +137,7 @@ def test_fedala_memory_only_return_matches_dedicated_rounds(tmp_path, spawn):
             model = torch.nn.Linear(1, 2, bias=False)
             model.weight.data.copy_(torch.tensor([[1.0], [-1.0]]))
             strategy = FedALAUpdateStrategy(
-                save_state=False, eta=1.0, max_ala_epochs=2, rand_percent=100
+                eta=1.0, max_ala_epochs=2, rand_percent=100
             )
             trainer = ComposableTrainer(model=model, model_update_strategy=strategy)
             trainer.device = "cpu"
@@ -150,6 +150,9 @@ def test_fedala_memory_only_return_matches_dedicated_rounds(tmp_path, spawn):
         data = TensorDataset(torch.tensor([[1.0], [2.0]]), torch.tensor([1, 1]))
         for round_id, incoming in ((1, [[1.0], [-1.0]]), (2, [[2.0], [-1.0]])):
             for trainer in (reused, dedicated):
+                Config.params["session_id"] = (
+                    "dedicated" if trainer is dedicated else "reused"
+                )
                 trainer.current_round = round_id
                 trainer.model.weight.data.copy_(torch.tensor(incoming))
                 trainer.train(data, [0, 1])
@@ -157,12 +160,16 @@ def test_fedala_memory_only_return_matches_dedicated_rounds(tmp_path, spawn):
             expected = copy.deepcopy(dedicated.model_update_strategy.get_worker_state(
                 dedicated.context
             ))
+            Config.params["session_id"] = "reused"
             reused.set_client_id(2)
             reused.model.weight.data.copy_(torch.tensor([[5.0], [-4.0]]))
             reused.train(data, [0, 1])
             second = copy.deepcopy(reused.model_update_strategy.local_model_state)
             reused.set_client_id(1)
             strategy = reused.model_update_strategy
+            reused.current_round = round_id + 1
+            reused._set_run_context()
+            reused._load_private_state()
             for name, value in expected["local_model"].items():
                 torch.testing.assert_close(strategy.local_model_state[name], value)
             assert strategy.start_phase == expected["start_phase"]
@@ -172,7 +179,9 @@ def test_fedala_memory_only_return_matches_dedicated_rounds(tmp_path, spawn):
                 for value, reference in zip(strategy.weights, expected["weights"]):
                     torch.testing.assert_close(value, reference)
             reused.set_client_id(2)
+            reused._load_private_state()
             for name, value in second.items():
                 torch.testing.assert_close(strategy.local_model_state[name], value)
             reused.set_client_id(1)
-        assert not list(Path(Config.params["model_path"]).glob("*fedala_*.pth"))
+        private = Path(Config.params["model_path"]) / "private" / "reused"
+        assert len(list(private.rglob("*.safetensors"))) == 4

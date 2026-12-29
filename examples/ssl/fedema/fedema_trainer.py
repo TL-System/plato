@@ -9,6 +9,7 @@ and momentum updates).
 from collections.abc import Callable
 
 import torch
+from fedema_callback import FedEMAState
 
 from plato.callbacks.byol import BYOLMomentumCallback
 from plato.config import Config
@@ -94,6 +95,8 @@ class Trainer(ssl_trainer.Trainer):
         super().__init__(
             model=model, callbacks=[BYOLMomentumCallback(), *(callbacks or [])]
         )
+
+        self.model_update_strategy = FedEMAState(self.local_layers)
 
         # Replace the SSL loss strategy with FedEMA loss strategy
         self.loss_strategy = FedEMALossCriterionStrategy()

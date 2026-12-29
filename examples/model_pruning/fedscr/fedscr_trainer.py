@@ -4,27 +4,32 @@ The training loop that takes place on clients of FedSCR.
 
 import copy
 import logging
-import os
-import pickle
 from collections import OrderedDict
 from typing import Any, Optional
 
 import numpy as np
 import torch
 
-from plato.algorithms.private_state import private_state_path
 from plato.callbacks.trainer import TrainerCallback
 from plato.config import Config
 from plato.trainers.composable import ComposableTrainer
+from plato.trainers.strategies.base import ModelUpdateStrategy, TrainingContext
+
+
+class Residuals(ModelUpdateStrategy):
+    """Carry only the convolution updates withheld from the last upload."""
+
+    private_state_name = "fedscr"
+
+    def load_private_state(self, state: Any, context: TrainingContext) -> None:
+        context.state["residuals"] = {} if state is None else state
+
+    def get_private_state(self, context: TrainingContext) -> dict[str, np.ndarray]:
+        return context.state["residuals"]
 
 
 class FedSCRCallback(TrainerCallback):
     """Callback for FedSCR pruning and gradient accumulation operations."""
-
-    def __init__(self):
-        """Initialize the callback."""
-        # The accumulated gradients for a client throughout the FL session
-        self.acc_grads = []
 
     def on_train_run_start(self, trainer, config, **kwargs):
         """Initialize at the start of training."""
@@ -36,7 +41,7 @@ class FedSCRCallback(TrainerCallback):
         """Process weight update pruning at the end of training."""
         # Get the overall weight updates
         logging.info("[Client #%d] Pruning weight updates.", trainer.client_id)
-        trainer.prune_update(self.acc_grads)
+        trainer.prune_update()
         logging.info(
             "[Client #%d] SCR ratio (pruned amount): %.2f%%",
             trainer.client_id,
@@ -69,9 +74,6 @@ class FedSCRCallback(TrainerCallback):
 
         trainer.model.load_state_dict(trainer.total_grad, strict=True)
 
-        # Update accumulated gradients for next round
-        self.acc_grads = trainer._acc_grads
-
 
 class Trainer(ComposableTrainer):
     """A federated learning trainer used by the client."""
@@ -87,9 +89,6 @@ class Trainer(ComposableTrainer):
 
         # The overall weight updates applied to the model in a single round
         self.total_grad: OrderedDict[str, torch.Tensor] = OrderedDict()
-
-        # The accumulated gradients for a client throughout the FL session
-        self._acc_grads: list[Any] = []
 
         # Should the clients use the adaptive algorithm?
         self.use_adaptive = bool(
@@ -108,17 +107,12 @@ class Trainer(ComposableTrainer):
         super().__init__(
             model=model,
             callbacks=fedscr_callbacks,
+            model_update_strategy=Residuals(),
         )
 
-    def set_client_id(self, client_id):
-        """Resolve the gradients' path here: training processes have no session ID."""
-        super().set_client_id(client_id)
-        self.acc_grad_path = private_state_path("fedscr", client_id, "grad")
-
-    def prune_update(self, acc_grads):
-        """Prunes the weight update by setting some parameters in update to 0."""
-        self._acc_grads = self.load_acc_grads()
-
+    def prune_update(self) -> None:
+        """Prune the update and keep the removed part for this client."""
+        residuals = self.context.state["residuals"]
         orig_weights = self.orig_weights
         model = self.model
         if orig_weights is None or model is None:
@@ -127,7 +121,6 @@ class Trainer(ComposableTrainer):
             )
 
         conv_updates: OrderedDict[str, np.ndarray] = OrderedDict()
-        i = 0
         for (orig_name, orig_module), (__, trained_module) in zip(
             orig_weights.named_modules(), model.named_modules()
         ):
@@ -136,7 +129,8 @@ class Trainer(ComposableTrainer):
             ):
                 orig_tensor = orig_module.weight.data.cpu().numpy()
                 trained_tensor = trained_module.weight.data.cpu().numpy()
-                delta = trained_tensor - orig_tensor + self._acc_grads[i]
+                delta_name = f"{orig_name}.weight" if orig_name else "weight"
+                delta = trained_tensor - orig_tensor + residuals.get(delta_name, 0)
                 orig_delta = copy.deepcopy(delta)
 
                 aggregated_channels = self.aggregate_channels(delta)
@@ -145,10 +139,8 @@ class Trainer(ComposableTrainer):
                 delta = self.prune_channels(aggregated_channels, delta)
                 delta = self.prune_filters(aggregated_filters, delta)
 
-                delta_name = f"{orig_name}.weight"
-                self._acc_grads[i] = orig_delta - delta
+                residuals[delta_name] = orig_delta - delta
                 conv_updates[delta_name] = delta
-                i += 1
 
         orig_state_dict = orig_weights.state_dict()
         trained_state_dict = model.state_dict()
@@ -160,8 +152,6 @@ class Trainer(ComposableTrainer):
                 self.total_grad[orig_key] = delta
             else:
                 self.total_grad[orig_key] = torch.from_numpy(conv_updates[orig_key])
-
-        self.save_acc_grads()
 
     def aggregate_channels(self, delta):
         """Aggregates the sum of a certain channel from all filters."""
@@ -212,30 +202,6 @@ class Trainer(ComposableTrainer):
                 delta[i, :, :, :] = 0
 
         return delta
-
-    def save_acc_grads(self):
-        """Saves the accumulated client gradients for the next communication round."""
-        with open(self.acc_grad_path, "wb") as payload_file:
-            pickle.dump(self._acc_grads, payload_file)
-
-    def load_acc_grads(self):
-        """Loads the accumulated gradients from a previous communication round."""
-        if os.path.exists(self.acc_grad_path):
-            with open(self.acc_grad_path, "rb") as payload_file:
-                return pickle.load(payload_file)
-        else:
-            model = self.model
-            if model is None:
-                raise RuntimeError(
-                    "FedSCR trainer requires a model to determine gradient slots."
-                )
-            count = 0
-            for module in model.modules():
-                if isinstance(
-                    module, (torch.nn.Conv1d, torch.nn.Conv2d, torch.nn.Conv3d)
-                ):
-                    count += 1
-            return [0] * count
 
     def compute_pruned_amount(self):
         """Computes the pruned percentage of the entire model."""

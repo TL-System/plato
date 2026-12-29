@@ -9,8 +9,9 @@ import pytest
 import torch
 from torch import nn
 
-from plato.algorithms.private_state import private_state_path
 from plato.config import Config
+from plato.processors.pipeline import Processor
+from plato.trainers.strategies.loss_criterion import DefaultLossCriterionStrategy
 
 
 @pytest.fixture
@@ -84,37 +85,39 @@ def test_hermes_masks_survive_training_and_return_plain_state_dicts(
     hermes, monkeypatch, fake_datasource_cls
 ):
     import hermes_trainer
-    from hermes_processor import SendMaskProcessor
+    from hermes_callback import HermesCallback
 
     monkeypatch.setattr(
         hermes_trainer.datasources_registry,
         "get",
         lambda client_id: fake_datasource_cls(),
     )
+    Config().trainer.rounds = 3
     Config().clients.pruning_amount = 0.25
     Config().clients.pruning_target = 0.5
-    callback = hermes_trainer.HermesPruningCallback()
-    send = SendMaskProcessor(client_id=1)
     model = nn.Linear(2, 4, bias=False)
     with torch.no_grad():
         model.weight.copy_(torch.arange(1.0, 5.0).view(4, 1).expand(4, 2))
-    trainer = SimpleNamespace(
-        model=model,
-        client_id=1,
-        device="cpu",
-        test_model=lambda *_: 1.0,
-        mask_path=private_state_path("hermes", 1, "mask"),
+    trainer = hermes_trainer.Trainer(model=model)
+    trainer.set_client_id(1)
+    monkeypatch.setattr(trainer, "test_model", lambda *_: 1.0)
+    trainer.loss_strategy = DefaultLossCriterionStrategy(lambda x, y: x.sum())
+    trainer.loss_strategy.setup(trainer.context)
+    callback = next(
+        cb for cb in trainer.callbacks
+        if isinstance(cb, hermes_trainer.HermesPruningCallback)
     )
-
-    for should_prune, removed in [(True, 1), (True, 2), (False, 2)]:
-        callback.on_train_run_start(trainer, {})
+    data = torch.utils.data.TensorDataset(torch.ones(1, 2), torch.tensor([0]))
+    client = SimpleNamespace(trainer=trainer, client_id=1)
+    for r, (should_prune, removed) in enumerate([(True, 1), (True, 2), (False, 2)], 1):
+        trainer.current_round = r
+        trainer.train_model(
+            {**Config().trainer._asdict(), "epochs": 1, "run_id": "hermes"}, data, [0]
+        )
         assert callback.need_prune is should_prune
-        optimizer = torch.optim.SGD(model.parameters(), lr=0.1)
-        optimizer.zero_grad()
-        model(torch.ones(1, 2)).sum().backward()
-        optimizer.step()
-        callback.on_train_run_end(trainer, {})
-        weights, masks = send.process(model.state_dict())
+        outbound = Processor([])
+        HermesCallback().on_outbound_ready(client, None, outbound)
+        weights, masks = outbound.process(model.state_dict())
         assert set(weights) == {"weight"}
         torch.testing.assert_close(weights["weight"][:removed], torch.zeros(removed, 2))
         expected = np.ones((4, 2))

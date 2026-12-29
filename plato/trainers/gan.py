@@ -29,6 +29,7 @@ from plato.trainers.strategies.base import (
     TrainingContext,
     TrainingStepStrategy,
 )
+from plato.trainers.strategies.model_update import LocalLayersStrategy
 from plato.utils.checkpoint_paths import (
     checkpoint_name,
     checkpoint_path,
@@ -448,7 +449,6 @@ class Trainer(ComposableTrainer):
             testing_strategy=GANTestingStrategy(),
             loss_strategy=None,  # Not used for GAN
             lr_scheduler_strategy=None,  # Use default
-            model_update_strategy=None,  # Use default
             data_loader_strategy=None,  # Use default
         )
 
@@ -456,6 +456,20 @@ class Trainer(ComposableTrainer):
         model_instance = self._require_model()
         self.generator = getattr(model_instance, "generator")
         self.discriminator = getattr(model_instance, "discriminator")
+
+        # A new client has no broadcast to reset the omitted network. Keep
+        # its initial parameters and buffers separate from the working model.
+        sync = getattr(Config().server, "network_to_sync", "both").lower()
+        if sync != "both":
+            omitted = {"generator", "discriminator"} - {sync}
+            initial = {
+                name: tensor.detach().cpu().clone()
+                for name, tensor in model_instance.state_dict().items()
+                if name.partition(".")[0] in omitted
+            }
+            self.model_update_strategy = LocalLayersStrategy(
+                "gan", set(initial), initial
+            )
 
     def save_model(self, filename=None, location=None):
         """

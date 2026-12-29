@@ -31,14 +31,12 @@ Training procedure:
 
 import copy
 import logging
-import os
 from collections.abc import Callable
-from typing import Any, Dict, Optional
+from typing import Any
 
 import torch
 import torch.nn as nn
 
-from plato.algorithms.private_state import private_state_path
 from plato.config import Config
 from plato.models import registry as models_registry
 from plato.trainers import loss_criterion, optimizers, tracking
@@ -93,6 +91,8 @@ class DittoUpdateStrategy(ModelUpdateStrategy):
         have access to the training data during on_train_end().
     """
 
+    private_state_name = "ditto"
+
     def __init__(
         self,
         ditto_lambda: float = 0.1,
@@ -123,87 +123,39 @@ class DittoUpdateStrategy(ModelUpdateStrategy):
         self.save_path = save_path
         self.personalized_model: nn.Module | None = None
         self.initial_global_weights: dict[str, torch.Tensor] | None = None
-        self.personalized_model_path: str | None = None
 
     def setup(self, context: TrainingContext) -> None:
-        """
-        Setup the strategy and create personalized model.
-
-        Args:
-            context: Training context with model
-        """
-        # Create personalized model
-        if self.model_fn is None:
-            self.personalized_model = models_registry.get()
-        else:
-            self.personalized_model = self.model_fn()
-
-        self.personalized_model_path = private_state_path(
-            "ditto", context.client_id, "v_net", root=self.save_path
-        )
+        self.personalized_model = (self.model_fn or models_registry.get)()
 
     def on_client_id_changed(self, context: TrainingContext) -> None:
         self.initial_global_weights = None
-        context.state.pop("ditto_initial_global_weights", None)
         context.state.pop("ditto_personalized_model", None)
         self.setup(context)
 
+    def load_private_state(self, state: Any, context: TrainingContext) -> None:
+        """First visits copy the broadcast. Later ones keep the client's model."""
+        if self.personalized_model is None or context.model is None:
+            raise ValueError("Ditto needs both the shared and the private model.")
+        self.personalized_model.load_state_dict(
+            context.model.state_dict() if state is None else state
+        )
+        context.state["ditto_personalized_model"] = self.personalized_model
+
+    def get_private_state(self, context: TrainingContext) -> dict[str, torch.Tensor]:
+        return context.state["ditto_personalized_model"].state_dict()
+
     def on_train_start(self, context: TrainingContext) -> None:
-        """
-        Save global model weights at start of training.
-
-        Args:
-            context: Training context with model
-        """
-        # Save initial global model weights (w^t in the paper)
-        model = context.model
-        if model is None:
+        """Keep the broadcast fixed throughout this round's private steps."""
+        if context.model is None:
             raise ValueError("Training context must provide a model for Ditto.")
-        self.initial_global_weights = copy.deepcopy(model.cpu().state_dict())
-
-        # Load existing personalized model if available
-        personalized_model = self.personalized_model
-        if personalized_model is None:
-            raise RuntimeError("Ditto personalized model has not been initialised.")
-        personalized_model_path = self.personalized_model_path
-        if personalized_model_path is None:
-            raise RuntimeError(
-                "Ditto personalized model path has not been initialised."
-            )
-
-        # A new client starts from the global model it has just received.
-        # A returning client then loads its own model over it.
-        personalized_model.load_state_dict(self.initial_global_weights)
-        if os.path.exists(personalized_model_path):
-            try:
-                personalized_model.load_state_dict(
-                    torch.load(
-                        personalized_model_path,
-                        map_location=torch.device("cpu"),
-                        weights_only=True,
-                    )
-                )
-                logging.info(
-                    "[Client #%d] Loaded existing Ditto personalized model",
-                    context.client_id,
-                )
-            except Exception as e:
-                logging.warning(
-                    "[Client #%d] Failed to load personalized model: %s",
-                    context.client_id,
-                    str(e),
-                )
-
-        # Store in context
-        context.state["ditto_initial_global_weights"] = self.initial_global_weights
-        context.state["ditto_personalized_model"] = personalized_model
+        self.initial_global_weights = copy.deepcopy(context.model.cpu().state_dict())
 
     def on_train_end(self, context: TrainingContext) -> None:
         """
         Train personalized model after global model training completes.
 
-        After the optimizer steps to v_step, pull those weights toward the
-        broadcast model w^t using v_{k+1} = v_step - ηλ(v_step - w^t).
+        Evaluate both the local loss and the penalty against the broadcast
+        at the same private weights, as in Algorithm 1.
 
         Args:
             context: Training context
@@ -260,20 +212,17 @@ class DittoUpdateStrategy(ModelUpdateStrategy):
                 outputs = personalized_model(examples)
                 loss = loss_criterion_fn(outputs, labels)
 
-                # Backward pass
-                loss.backward()
-
-                # Apply optimizer step
+                # Differentiate F(v) + λ/2 ‖v − w‖² before updating v.
+                objective = loss
+                if self.ditto_lambda:
+                    distance_squared = sum(
+                        (v - initial_global_weights[name].to(v)).square().sum()
+                        for name, v in personalized_model.named_parameters()
+                        if v.requires_grad
+                    )
+                    objective = loss + (self.ditto_lambda / 2) * distance_squared
+                objective.backward()
                 personalized_optimizer.step()
-
-                # Apply Ditto regularization: v -= ηλ(v - w^t)
-                current_lr = personalized_optimizer.param_groups[0]["lr"]
-                with torch.no_grad():
-                    for v_name, v_param in personalized_model.named_parameters():
-                        w_global = initial_global_weights[v_name].to(context.device)
-                        v_param.add_(
-                            w_global - v_param, alpha=current_lr * self.ditto_lambda
-                        )
 
                 # Update loss tracker
                 epoch_loss_meter.update(loss, labels.size(0))
@@ -288,43 +237,6 @@ class DittoUpdateStrategy(ModelUpdateStrategy):
 
         # Move personalized model back to CPU
         personalized_model.to(torch.device("cpu"))
-
-        # Save personalized model
-        personalized_model_path = self.personalized_model_path
-        if personalized_model_path is None:
-            raise RuntimeError(
-                "Ditto personalized model path has not been initialised."
-            )
-        try:
-            torch.save(personalized_model.state_dict(), personalized_model_path)
-            logging.info(
-                "[Client #%d] Saved Ditto personalized model to %s",
-                context.client_id,
-                personalized_model_path,
-            )
-        except Exception as e:
-            logging.error(
-                "[Client #%d] Failed to save personalized model: %s",
-                context.client_id,
-                str(e),
-            )
-
-    @property
-    def requires_worker_state(self) -> bool:
-        return True
-
-    def get_worker_state(self, context: TrainingContext) -> dict[str, Any]:
-        if self.personalized_model is None:
-            raise RuntimeError("Ditto worker has no personalized model.")
-        return copy.deepcopy({"model": self.personalized_model.state_dict(),
-                              "initial_global_weights": self.initial_global_weights})
-
-    def load_worker_state(self, state: Any, context: TrainingContext) -> None:
-        if not isinstance(state, dict) or self.personalized_model is None:
-            raise ValueError("Ditto worker personalized state is missing.")
-        self.personalized_model.load_state_dict(state["model"], strict=True)
-        self.initial_global_weights = copy.deepcopy(state["initial_global_weights"])
-        context.state["ditto_personalized_model"] = self.personalized_model
 
     def get_update_payload(self, context: TrainingContext) -> dict[str, Any]:
         """

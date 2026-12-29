@@ -15,6 +15,7 @@ from plato.callbacks.trainer import TrainerCallback
 from plato.clients.strategies.base import ClientContext
 from plato.config import Config
 from plato.processors.pipeline import Processor
+from plato.trainers.composable import ComposableTrainer
 
 EXAMPLES = Path(__file__).resolve().parents[2] / "examples"
 
@@ -68,30 +69,43 @@ def test_fedema_mixes_only_the_clients_own_snapshot(temp_config, monkeypatch):
     Config.params["session_id"] = "test"
     monkeypatch.syspath_prepend(str(EXAMPLES / "ssl/fedema"))
     monkeypatch.delitem(sys.modules, "utils", raising=False)
-    callback = importlib.import_module("fedema_callback").FedEMACallback()
-    other_worker = copy.deepcopy(callback)
+    module = importlib.import_module("fedema_callback")
+    callback = module.FedEMACallback()
     temp_config.algorithm.encoder_layer_names = ["encoder"]
-    model = torch.nn.Module()
-    encoder = torch.nn.Linear(1, 1, bias=False)
-    model.encoder = encoder
-    client = SimpleNamespace(trainer=SimpleNamespace(model=model))
+    temp_config.trainer.rounds = 3
 
-    def exchange(client_id, trained_weight, worker=callback, rate=0.25, round_=1):
-        client.client_id = client.trainer.client_id = client_id
-        client.current_round = round_
+    def make_worker():
+        model = torch.nn.Module()
+        model.encoder = torch.nn.Linear(1, 1, bias=False)
+        return ComposableTrainer(
+            model=model, model_update_strategy=module.FedEMAState(torch.nn.Linear(1, 2))
+        )
+
+    first, other_worker = make_worker(), make_worker()
+
+    def exchange(client_id, trained_weight, worker=first, rate=0.25, round_=1):
+        worker.set_client_id(client_id)
+        client = SimpleNamespace(client_id=client_id, current_round=round_, trainer=worker)
         inbound = Processor([])
-        worker.on_inbound_received(client, inbound)
+        callback.on_inbound_received(client, inbound)
         incoming = inbound.process([{"encoder.weight": torch.tensor([[4.0]])}, rate])
+        worker.require_model().load_state_dict(incoming)
+        worker.current_round = round_
+        worker._set_run_context()
+        worker._load_private_state()
+        weight = worker.require_model().get_parameter("encoder.weight")
+        received = weight.item()
         with torch.no_grad():
-            encoder.weight.fill_(trained_weight)
-        worker.on_outbound_ready(client, SimpleNamespace(client_id=client_id), None)
-        return incoming["encoder.weight"].item()
+            weight.fill_(trained_weight)
+        worker._accept_result()
+        return received
 
     assert exchange(1, 2.0, rate=0) == 4.0
     assert exchange(2, 6.0) == 4.0
-    assert exchange(1, 1.0) == 3.0
-    assert exchange(2, 8.0, other_worker) == 5.0
-    assert exchange(1, 9.0, other_worker) == 1.75
+    assert exchange(1, 1.0, round_=2) == 3.0
+    assert exchange(1, 1.0, other_worker, round_=2) == 3.0  # retry
+    assert exchange(2, 8.0, other_worker, round_=2) == 5.0
+    assert exchange(1, 9.0, other_worker, round_=3) == 1.75
     # Personalization freezes the global encoder, also for a returning client.
     assert exchange(1, 9.0, round_=temp_config.trainer.rounds + 1) == 4.0
     # The process can outlive the server and serve its next run.

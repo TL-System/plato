@@ -68,7 +68,8 @@ number of samples. Option I of the paper is not available.
 
 **Limits.** The server saves its correction with each [checkpoint](/configuration/server#checkpoint_path).
 The clients save theirs in `private/<session ID>/scaffold/` in the [model folder](/configuration/server#model_path).
-Keep both folders so that `--resume` can restore all the corrections.
+Keep both folders so that `--resume` can restore all the corrections. A client that repeats
+a round uses its correction from before that round.
 
 ## FedProx
 

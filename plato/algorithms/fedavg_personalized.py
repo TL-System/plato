@@ -8,10 +8,14 @@ import torch
 from torch.nn import Module
 
 from plato.algorithms import fedavg
-from plato.algorithms.private_state import private_state_path
 from plato.config import Config
-from plato.serialization.safetensor import deserialize_tree, serialize_tree
+from plato.serialization.safetensor import serialize_tree
 from plato.trainers.base import Trainer
+from plato.trainers.composable import ComposableTrainer
+from plato.trainers.strategies.model_update import (
+    CompositeUpdateStrategy,
+    LocalLayersStrategy,
+)
 from plato.utils.checkpoint_paths import checkpoint_path
 
 
@@ -39,17 +43,18 @@ class Algorithm(fedavg.Algorithm):
                 id(state[key]) for key in state if layers.intersection(key.split("."))
             }
             self._local_keys = {key for key in state if id(state[key]) in private}
-
-    def _local_path(self) -> Path:
-        trainer = type(self.require_trainer())
-        return Path(
-            private_state_path(
-                f"{trainer.__module__}.{trainer.__qualname__}",
-                self.client_id,
-                "local_layers",
-                suffix=".safetensors",
-            )
-        )
+            # The client's assignment arrives after the broadcast is loaded.
+            # Restore the selected keys when training starts, alongside any
+            # other state the trainer must carry between visits.
+            if not isinstance(trainer, ComposableTrainer):
+                raise TypeError("Private layers require a composable trainer.")
+            cls = type(trainer)
+            name = f"{cls.__module__}.{cls.__qualname__}"
+            strategy = trainer.model_update_strategy
+            if strategy.private_state_name != name:
+                trainer.model_update_strategy = CompositeUpdateStrategy(
+                    [LocalLayersStrategy(name, self._local_keys), strategy]
+                )
 
     def _weight_names(
         self, model: Module, state_dict: Mapping[str, torch.Tensor]
@@ -59,41 +64,33 @@ class Algorithm(fedavg.Algorithm):
             return names
         return (name for name in names if name not in self._local_keys)
 
-    def load_weights(self, weights):
-        """Restore local state over the server template when the client returns."""
-        if self.client_id and self._local_keys:
-            path = self._local_path()
-            if path.is_file():
-                local = deserialize_tree(path.read_bytes())
-                weights = {
-                    **weights,
-                    **{k: v for k, v in local.items() if k in self._local_keys},
-                }
-        super().load_weights(weights)
-
     def save_local_layers(
         self,
         local_layers: Mapping[str, torch.Tensor] | None = None,
         filename: str | None = None,
     ) -> None:
-        """Persist local tensors separately from the outbound payload."""
+        """Check the accepted version before upload, or export to a named file."""
+        if filename is None:
+            if local_layers is not None:
+                raise ValueError("A manual layer export requires a filename.")
+            store = self.require_trainer()._private_state()
+            if store is None or not store.path.is_file():
+                raise RuntimeError("No accepted private layers for this round.")
+            return
         if local_layers is None:
             state = self.require_model().state_dict()
             local_layers = {
                 key: self._to_transport_tensor(state[key], key)
                 for key in self._local_keys
             }
-        if filename is None:
-            path = self._local_path()
-        else:
-            root = Config().params["model_path"]
-            relative = (
-                os.path.relpath(filename, root) if os.path.isabs(filename) else filename
+        root = Config().params["model_path"]
+        relative = (
+            os.path.relpath(filename, root) if os.path.isabs(filename) else filename
+        )
+        path = Path(checkpoint_path(root, relative))
+        if path.suffix != ".safetensors":
+            raise ValueError(
+                "Personalized layer checkpoints must end with '.safetensors'."
             )
-            path = Path(checkpoint_path(root, relative))
-            if path.suffix != ".safetensors":
-                raise ValueError(
-                    "Personalized layer checkpoints must end with '.safetensors'."
-                )
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(serialize_tree(local_layers))

@@ -19,17 +19,15 @@ def main():
     """
     A self-supervised federated learning session with FedEMA.
     """
-    callback = fedema_callback.FedEMACallback()
     client = ssl_client.Client(
         model=fedema_model.BYOLModel,
         datasource=ssl_datasource.SSLDataSource,
         trainer=fedema_trainer.Trainer,
-        callbacks=[callback],
+        callbacks=[fedema_callback.FedEMACallback()],
     )
     server = fedema_server.Server(
         model=fedema_model.BYOLModel,
         trainer=fedema_trainer.Trainer,
-        callbacks=[callback.history],
     )
 
     server.run(client)

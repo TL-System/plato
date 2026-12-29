@@ -15,7 +15,8 @@ FedSCR prunes the update of a client after its local training. In each convoluti
 it adds up the absolute weight changes of every filter and every channel. Filters and
 channels whose sum is below a threshold are set to zero. The client saves what it left out
 and adds it to its next update, so a small change that repeats is sent in the end. Other
-layers are sent in full.
+layers are sent in full. If a round repeats, the client adds only the changes it held back
+before that round.
 
 Use FedSCR for convolutional models when the traffic from the clients to the server limits
 the run.

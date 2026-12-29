@@ -4,7 +4,6 @@ import asyncio
 import copy
 import json
 import multiprocessing as mp
-import pickle
 import sys
 from fractions import Fraction
 from pathlib import Path
@@ -12,6 +11,7 @@ from pathlib import Path
 import torch
 
 from plato.config import Config
+from plato.serialization.safetensor import deserialize_tree, serialize_tree
 from plato.trainers.strategies.algorithms.feddyn_strategy import FedDynUpdateStrategy
 from plato.utils.checkpoint_paths import checkpoint_name, checkpoint_path
 from tests.integration.test_feddyn_round_flow import (
@@ -74,7 +74,7 @@ class BrokenWorker(QuadraticTrainer):
                 b"not a model"
             )
             return
-        envelope = pickle.loads(path.read_bytes())
+        envelope = deserialize_tree(path.read_bytes())
         state = envelope["state"]
         if defect == "token":
             envelope["token"] = "stale"
@@ -92,7 +92,7 @@ class BrokenWorker(QuadraticTrainer):
             state["history"]["theta"].add_(1)
         else:
             raise AssertionError(defect)
-        path.write_bytes(pickle.dumps(envelope))
+        path.write_bytes(serialize_tree(envelope))
 
 
 def scenario(root, defect):

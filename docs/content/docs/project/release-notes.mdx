@@ -27,8 +27,31 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
   is missing. Set `parameters.optimizer.lr` to keep a specific rate.
 - The built-in training steps reject `LBFGS`, `MarginRankingLoss` and
   `TripletMarginLoss` at startup. Supply a [custom step](/extend/trainers#training-step).
-- `DefaultLossCriterionStrategy` starts each training with a fresh `NTXentLoss`
-  memory bank. Losses can change when you enable the bank and reuse a trainer.
+- `DefaultLossCriterionStrategy` and the self-supervised trainer start each
+  training with a fresh `NTXentLoss` memory bank. Losses can change when you
+  enable the bank and reuse a trainer.
+- A client that repeats a round restores its [private state](/methods/personalized#what-the-client-keeps)
+  from before that round. Privacy spending still counts each attempt. Start a new run when upgrading.
+- In your own [model update strategy](/extend/trainers#model-update), set `private_state_name` and
+  implement `get_private_state` and `load_private_state`. Remove writes from training hooks.
+  Worker results must fit Plato's Safetensors format. A save error stops the upload.
+- [APFL](/methods/personalized#apfl) keeps both optimizers with the client. Results change
+  when a returning client uses momentum or another stateful optimizer.
+- [Ditto](/methods/personalized#ditto) computes the penalty before each private optimizer
+  step. With a positive `algorithm.ditto_lambda`, private weights and final accuracy can
+  change. The shared update stays the same.
+- [FedALA](/methods/personalized#fedala) learns the mix on every return. Results change when
+  the first tensor stays fixed or its changes sum to zero. Remove `save_state` from calls to
+  `FedALAUpdateStrategy`. The trainer saves each client's state.
+- When the [GAN server](/configuration/server#network_to_sync) sends only one network
+  or neither, each client keeps its own copy of the omitted networks. Results change
+  when clients share workers.
+- If you use [private layers](/methods/personalized#what-the-client-keeps), load the server
+  model and call `train` on a composable trainer. The trainer restores local layers before
+  the first hook and saves them at acceptance. A manual export needs a filename.
+- [FedEMA](/methods/self-supervised#fedema) restores its previous local model from
+  the client's model folder. [Calibre](/methods/self-supervised#calibre) keeps each
+  classifier with its client. Its divergence score travels with the training result.
 - The [self-supervised examples](/methods/self-supervised) use the CIFAR-10 version
   of ResNet-18 and adapt the image augmentations to small images. Results change
   for SimCLR, BYOL, FedEMA and Calibre, and for your own runs that use

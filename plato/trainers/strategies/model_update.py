@@ -6,7 +6,9 @@ the composable trainer architecture. These strategies handle state
 management and model modifications during training.
 """
 
-from typing import Any, Dict
+from typing import Any
+
+from torch import Tensor
 
 from plato.trainers.strategies.base import ModelUpdateStrategy, TrainingContext
 
@@ -42,6 +44,40 @@ class NoOpUpdateStrategy(ModelUpdateStrategy):
     def get_update_payload(self, context: TrainingContext) -> dict[str, Any]:
         """No-op: return empty payload."""
         return {}
+
+
+class LocalLayersStrategy(ModelUpdateStrategy):
+    """Keep selected parameters and buffers across client visits."""
+
+    def __init__(
+        self,
+        name: str,
+        keys: set[str],
+        initial: dict[str, Tensor] | None = None,
+    ) -> None:
+        self.private_state_name = name
+        self.keys = keys
+        self.initial = initial
+
+    @property
+    def requires_worker_state(self) -> bool:
+        # The trained model already comes back from the worker in full.
+        return False
+
+    def get_private_state(self, context: TrainingContext) -> dict[str, Tensor]:
+        if context.model is None:
+            raise ValueError("Private layers require a model.")
+        state = context.model.state_dict()
+        return {key: state[key] for key in self.keys}
+
+    def load_private_state(self, state: Any, context: TrainingContext) -> None:
+        if state is None:
+            state = self.initial
+        if state is None:
+            return  # The server sent a full template for a first visit.
+        if context.model is None or state.keys() != self.keys:
+            raise ValueError("Private layers do not match the configured model.")
+        context.model.load_state_dict(state, strict=False)
 
 
 class StateTrackingUpdateStrategy(ModelUpdateStrategy):
@@ -107,6 +143,25 @@ class CompositeUpdateStrategy(ModelUpdateStrategy):
     def __init__(self, strategies: list):
         """Initialize with list of strategies."""
         self.strategies = strategies
+        private = [s for s in strategies if s.private_state_name]
+        names = [s.private_state_name for s in private]
+        self.private_state_name = ".".join(names) or None
+        roots = {s.save_path for s in private if s.save_path is not None}
+        if len(roots) > 1:
+            raise ValueError("Composed strategies must share one private state folder.")
+        self.save_path = next(iter(roots), None)
+        self.preserve_optimizer_state = any(
+            s.preserve_optimizer_state for s in strategies
+        )
+
+    def get_private_state(self, context: TrainingContext) -> list:
+        return [s.get_private_state(context) for s in self.strategies]
+
+    def load_private_state(self, state: Any, context: TrainingContext) -> None:
+        if state is None:
+            state = [None] * len(self.strategies)
+        for strategy, part in zip(self.strategies, state, strict=True):
+            strategy.load_private_state(part, context)
 
     def setup(self, context: TrainingContext) -> None:
         """Setup all strategies."""

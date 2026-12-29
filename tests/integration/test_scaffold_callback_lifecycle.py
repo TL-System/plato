@@ -3,11 +3,9 @@
 import asyncio
 import copy
 import json
-import pickle
 import shlex
 import subprocess
 import sys
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -24,7 +22,12 @@ from tests.integration.test_scaffold_round_flow import (
     shipped_config,
 )
 from tests.integration.utils import configure_environment
-from tests.trainers.test_scaffold_strategy import scalar_controls
+from tests.trainers.test_scaffold_strategy import (
+    control_store,
+    restore_controls,
+    scalar_controls,
+    seed_controls,
+)
 
 
 class InterruptBatch(ServerCallback):
@@ -83,7 +86,7 @@ def test_actual_report_callbacks_reject_and_clear_before_successful_retry(
         server = make_server()
         server.server_control_variate = scalar_controls(2.0)
         client = create_client(1)
-        client.trainer.model_update_strategy.client_control_variate = scalar_controls(1)
+        seed_controls(client.trainer)
         report, _ = local_round(
             client,
             [scalar_controls(1), scalar_controls(2)],
@@ -172,11 +175,11 @@ def test_fallible_end_hook_rejects_before_acceptance_and_releases_ownership(
     with configure_environment(config, runtime_root=tmp_path):
         client = create_client(1)
         trainer, strategy = client.trainer, client.trainer.model_update_strategy
-        strategy.client_control_variate = scalar_controls(1)
+        trainer.current_round = 1
         trainer.context.state["server_control_variate"] = scalar_controls(2)
-        canonical = Path(strategy.client_control_variate_path)
+        canonical = control_store(trainer, 0).path
         if existing:
-            canonical.write_bytes(pickle.dumps(scalar_controls(1)))
+            seed_controls(trainer)
         before = canonical.read_bytes() if existing else None
         ending = trainer.training_step_strategy = InterruptEnd()
         if not end_failure:
@@ -203,10 +206,12 @@ def test_fallible_end_hook_rejects_before_acceptance_and_releases_ownership(
                 {**config["trainer"], "run_id": "successful-end"}, data, [0, 1]
             )
             assert ending.end_calls == 1
-            assert strategy.client_control_variate["theta"].item() == pytest.approx(0.9)
+            assert strategy.client_control_variate["theta"].item() == pytest.approx(
+                0.9 if existing else 0.85
+            )
             assert strategy.get_update_payload(trainer.context)[
                 "control_variate_delta"
-            ]["theta"].item() == pytest.approx(-0.1)
+            ]["theta"].item() == pytest.approx(-0.1 if existing else 0.85)
             assert not trainer.optimizer._optimizer_step_pre_hooks
             assert cleanup_calls == [True]
             return
@@ -223,7 +228,8 @@ def test_fallible_end_hook_rejects_before_acceptance_and_releases_ownership(
             assert isinstance(failure.value, BaseExceptionGroup)
             assert "training step end failure" in str(failure.value.exceptions[0])
             assert "secondary cleanup failure" in str(failure.value.exceptions[1])
-        assert strategy.client_control_variate["theta"].item() == 1
+        assert strategy.client_control_variate["theta"].item() == int(existing)
+        assert not control_store(trainer, 1).path.exists()
         assert canonical.exists() is existing
         if existing:
             assert canonical.read_bytes() == before
@@ -236,14 +242,11 @@ def test_fallible_end_hook_rejects_before_acceptance_and_releases_ownership(
         for client_id in (2, 1):
             client.client_id = client._context.client_id = client_id
             client.configure()
-        reconstructed = create_client(1).trainer.model_update_strategy
+        reconstructed = restore_controls(create_client(1).trainer, 2)
         if existing:
-            assert reconstructed.client_control_variate["theta"].item() == 1
+            assert reconstructed["theta"].item() == 1
         else:
-            assert reconstructed.client_control_variate is None
-            # No persisted state was accepted; explicitly retain the caller's
-            # original ci=1 for the numerical retry, rather than adopting zero.
-            strategy.client_control_variate = scalar_controls(1)
+            assert reconstructed is None
         trainer.training_step_strategy = GradientAccumulationStepStrategy(1)
         _, retry = local_round(
             client,
@@ -252,11 +255,15 @@ def test_fallible_end_hook_rejects_before_acceptance_and_releases_ownership(
             target=0.0,
             samples=2,
         )
-        assert trainer.model.theta.item() == pytest.approx(0.62, abs=1e-12)
-        assert strategy.client_control_variate["theta"].item() == pytest.approx(
-            0.9, abs=1e-12
+        assert trainer.model.theta.item() == pytest.approx(
+            0.62 if existing else 0.43, abs=1e-12
         )
-        assert retry[1]["theta"].item() == pytest.approx(-0.1, abs=1e-12)
+        assert strategy.client_control_variate["theta"].item() == pytest.approx(
+            0.9 if existing else 0.85, abs=1e-12
+        )
+        assert retry[1]["theta"].item() == pytest.approx(
+            -0.1 if existing else 0.85, abs=1e-12
+        )
 
 
 @pytest.mark.parametrize("existing", [False, True])
@@ -278,4 +285,9 @@ def test_actual_spawned_successful_run_cleanup_rejects_before_parent_acceptance(
     )
     assert completed.returncode == 0, completed.stdout + completed.stderr
     result = json.loads(output.read_text())
-    assert result == pytest.approx(dict(y=0.62, ci=0.9, delta=-0.1), abs=1e-12)
+    expected = (
+        dict(y=0.62, ci=0.9, delta=-0.1)
+        if existing
+        else dict(y=0.43, ci=0.85, delta=0.85)
+    )
+    assert result == pytest.approx(expected, abs=1e-12)

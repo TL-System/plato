@@ -33,7 +33,8 @@ The accuracy in the results means different things in the two parts:
 | Final | The average accuracy of the clients' classifiers |
 
 The final round does not change the global model. The saved model has the encoder of the last
-regular round and no classifier.
+regular round and no classifier. Each client saves its own classifier [locally](/methods/personalized#what-the-client-keeps)
+after a successful round. Repeating the final round starts the classifier from the same earlier state.
 
 All four examples train ResNet-18 on CIFAR-10 with two of ten clients in each regular
 round. Calibre runs for ten regular rounds, the others for two. Raise `trainer.rounds`
@@ -242,8 +243,9 @@ however old that is. Plato also averages the target network on the server. The
 heads have 4096 hidden units and 2048 outputs in the paper, and 1024 hidden units
 and 256 outputs in the example.
 
-**Limits.** Each run keeps one copy of the model for every client that has taken part, in a temporary
-folder below the model folder.
+Each client keeps its last two versions under `private/<session ID>/fedema/`. A repeated
+round mixes the broadcast with the model from the previous visit. The final classifier
+always uses the global encoder.
 
 ## Calibre
 

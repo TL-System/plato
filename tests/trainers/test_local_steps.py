@@ -212,13 +212,14 @@ def test_optimizer_state_follows_the_client_across_processes(settings):
     torch.testing.assert_close(second.model.state_dict(), whole.model.state_dict())
 
 
-def test_missing_and_repeated_rounds_are_reported(settings, caplog):
+def test_missing_state_and_repeated_round_start_fresh(settings, caplog):
     settings.preserve_optimizer_state = True
     caplog.set_level(logging.INFO)
     make_trainer(2).train(RecordedData(), list(range(8)))
     assert "Found no optimizer state before round 2" in caplog.text
-    make_trainer(2).train(RecordedData(), list(range(8)))
-    assert "already includes round 2" in caplog.text
+    retry = make_trainer(2)
+    retry.train(RecordedData(), list(range(8)))
+    assert optimizer_steps(retry) == {3}
 
 
 @pytest.mark.parametrize("steps", [0, -1, 2.0, True, "5"])

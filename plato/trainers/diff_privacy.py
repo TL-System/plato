@@ -275,7 +275,7 @@ class DPAccountingStateStrategy(ModelUpdateStrategy):
         self._path: str | None = None
 
     def on_client_id_changed(self, context: TrainingContext) -> None:
-        """Resolve the path here: training processes have no session ID."""
+        """Bind the unversioned account to this client."""
         self._path = private_state_path(
             "diff_privacy", context.client_id, "accountant", suffix=".json"
         )
@@ -486,7 +486,7 @@ class Trainer(ComposableTrainer):
         self.trainset = trainset
         self.sampler = sampler
         self.context.config = config
-        self.context.current_round = self.current_round
+        self._set_run_context()
 
         # Reset tracking
         self.run_history.reset()

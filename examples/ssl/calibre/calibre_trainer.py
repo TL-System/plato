@@ -3,7 +3,6 @@ A self-supervised federated learning trainer with Calibre.
 """
 
 import logging
-import os
 from collections.abc import Callable
 
 import torch
@@ -17,6 +16,7 @@ from plato.config import Config
 from plato.trainers import loss_criterion
 from plato.trainers.composable import ComposableTrainer
 from plato.trainers.self_supervised_learning import (
+    SSLLocalStateStrategy,
     SSLTestingStrategy,
     SSLTrainingStepStrategy,
     SSLTrainRunStartCallback,
@@ -26,6 +26,7 @@ from plato.trainers.strategies.base import (
     ModelUpdateStrategy,
     TrainingContext,
 )
+from plato.trainers.strategies.model_update import CompositeUpdateStrategy
 
 
 class CalibreLossStrategy(LossCriterionStrategy):
@@ -122,12 +123,11 @@ class CalibreLossStrategy(LossCriterionStrategy):
 
 
 class CalibreDivergenceStrategy(ModelUpdateStrategy):
-    """
-    Model update strategy that computes and saves divergence rate after training.
-    """
+    """Return this visit's divergence with the worker result."""
 
     def on_train_start(self, context: TrainingContext) -> None:
-        # Only the worker moves the classifier: MPS tensors cannot be sent to it.
+        context.state.pop("divergence_rate", None)
+        # Only the worker moves the classifier. MPS tensors cannot be sent to it.
         head = context.state.get("local_layers")
         if head is not None:
             head.to(context.device)
@@ -136,15 +136,11 @@ class CalibreDivergenceStrategy(ModelUpdateStrategy):
     def requires_worker_state(self) -> bool:
         return True
 
-    def get_worker_state(self, context: TrainingContext):
-        head = context.state.get("local_layers")
-        if head is None:
-            return None
-        return {name: value.cpu() for name, value in head.state_dict().items()}
+    def get_worker_state(self, context: TrainingContext) -> torch.Tensor | None:
+        return context.state.get("divergence_rate")
 
     def load_worker_state(self, state, context: TrainingContext) -> None:
-        if state is not None:
-            context.state["local_layers"].load_state_dict(state)
+        context.state["divergence_rate"] = state
 
     def compute_divergence_rate(self, encodings, device):
         """
@@ -166,8 +162,7 @@ class CalibreDivergenceStrategy(ModelUpdateStrategy):
     def on_train_end(self, context: TrainingContext):
         """
         Compute divergence rate based on the learned features of local samples
-        after training. The computed value will be saved to disk to be loaded
-        when the client sends it to the server.
+        after training. Only this round's upload needs it.
         """
         # Get personalized trainset from context state
         personalized_trainset = context.state.get("personalized_trainset")
@@ -227,12 +222,7 @@ class CalibreDivergenceStrategy(ModelUpdateStrategy):
 
         divergence_rate = self.compute_divergence_rate(sample_encodings, device)
 
-        # Save the divergence
-        model_path = Config().params["model_path"]
-        filename = f"client_{context.client_id}_divergence_rate.pth"
-        save_path = os.path.join(model_path, filename)
-
-        torch.save(divergence_rate.detach().cpu(), save_path)
+        context.state["divergence_rate"] = divergence_rate.detach().cpu()
 
 
 class Trainer(ComposableTrainer):
@@ -329,6 +319,11 @@ class Trainer(ComposableTrainer):
                     model_name=Config().algorithm.personalization.model_name,
                     model_type=Config().algorithm.personalization.model_type,
                     model_params=model_params,
+                )
+                head = SSLLocalStateStrategy(self.local_layers)
+                head.private_state_name = "calibre"
+                self.model_update_strategy = CompositeUpdateStrategy(
+                    [self.model_update_strategy, head]
                 )
 
             if self.local_layers is not None:
