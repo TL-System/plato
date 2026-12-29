@@ -216,9 +216,8 @@ class LargeContextDummyTokenizer(DummyTokenizer):
     model_max_length = 4096
 
 
-def test_huggingface_corpus_mode_keeps_the_default_block_size(
-    temp_config, monkeypatch
-):
+@pytest.fixture
+def corpus_splits(temp_config, monkeypatch):
     from plato.datasources import huggingface as huggingface_datasource
 
     cfg = Config()
@@ -235,14 +234,16 @@ def test_huggingface_corpus_mode_keeps_the_default_block_size(
 
     dataset = DatasetDict(
         {
-            "train": Dataset.from_dict({"text": ["hello world"]}),
-            "validation": Dataset.from_dict({"text": ["bye world"]}),
+            "train": Dataset.from_dict({"text": ["hello"] * 43, "id": range(43)}),
+            "validation": Dataset.from_dict(
+                {"text": ["bye"] * 43, "source": ["x"] * 43}
+            ),
         }
     )
 
-    monkeypatch.setattr(huggingface_datasource, "load_dataset", lambda *args, **kwargs: dataset)
-    monkeypatch.setattr(huggingface_datasource, "load_from_disk", lambda *args, **kwargs: dataset)
-    monkeypatch.setattr(huggingface_datasource.os.path, "exists", lambda *args: False)
+    monkeypatch.setattr(
+        huggingface_datasource, "load_dataset", lambda *args, **kwargs: dataset
+    )
     monkeypatch.setattr(
         huggingface_datasource.AutoConfig,
         "from_pretrained",
@@ -253,10 +254,28 @@ def test_huggingface_corpus_mode_keeps_the_default_block_size(
         "from_pretrained",
         lambda *args, **kwargs: LargeContextDummyTokenizer(),
     )
+    return dataset
 
-    datasource = huggingface_datasource.DataSource()
+
+def test_corpus_packs_only_token_columns_at_the_default_block_size(corpus_splits):
+    from plato.datasources.huggingface import DataSource
+
+    datasource = DataSource()
 
     assert datasource.block_size == 128
+    tokens = ([1, 2, 3] * 43)[:128]
+    for split in (datasource.get_train_set(), datasource.get_test_set()):
+        assert split[0] == {"input_ids": tokens, "labels": tokens}
+
+
+def test_corpus_requires_a_complete_training_block(corpus_splits):
+    from plato.datasources.huggingface import DataSource
+
+    corpus_splits["train"] = Dataset.from_dict({"text": ["short"]})
+    corpus_splits["validation"] = Dataset.from_dict({"text": ["long"] * 43})
+    message = r"no training blocks.*preprocessing_num_proc = 1"
+    with pytest.raises(ValueError, match=message):
+        DataSource()
 
 
 def test_chat_sft_tokenizes_only_requested_conversations(

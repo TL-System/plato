@@ -56,6 +56,17 @@ class Server(fedavg_he.Server):
         )
         self.last_selected_clients = []
 
+    def configure(self) -> None:
+        """Require a weight upload after every mask proposal."""
+        if self._last_round() % 2:
+            raise ValueError("MaskCrypt requires trainer.rounds to be even.")
+        super().configure()
+
+    def _reached_target(self, accuracy: float) -> str | None:
+        if self.current_round % 2:
+            return None
+        return super()._reached_target(accuracy)
+
     def choose_clients(self, clients_pool, clients_count):
         """Choose the same clients every two rounds."""
         if self.current_round % 2 != 0 or not self.last_selected_clients:

@@ -66,8 +66,10 @@ uv run plato.py -c configs/MNIST/fedavg_lenet5_he.toml
 </MethodInfo>
 
 After each round, the server prints `Average client accuracy`. To encrypt another run with
-`algorithm.type = "fedavg"`, set all of these lines in its config file. With another value of
-`do_test`, the server stops with an error.
+`algorithm.type = "fedavg"`, replace these settings in its config file and add any
+that are missing. In the [quick start](/quickstart), the empty list below removes
+`model_decompress` because the clients no longer compress their uploads.
+The server requires both `do_test` values shown here.
 
 ```toml title="Settings for encrypted updates"
 [clients]
@@ -78,6 +80,7 @@ outbound_processors = ["model_encrypt"]
 [server]
 type = "fedavg_he"
 do_test = false
+inbound_processors = []
 ```
 
 **What the server sees.**
@@ -130,8 +133,9 @@ For ResNet-18 and CIFAR-10, use `maskcrypt_CIFAR10_resnet18.toml` from the same 
 
 One training step takes two rounds. In an odd round, the clients train and send their
 proposals. In the even round that follows, the same clients send the trained weights,
-encrypted under the mask. Therefore set `trainer.rounds` to an even number. Both rounds
-report the same accuracy.
+encrypted under the mask. Both rounds report the same accuracy, but the server checks
+`trainer.target_accuracy` only after the upload. It rejects an odd `trainer.rounds` at
+startup. The CIFAR-10 example runs for up to 24 rounds, or 12 updates.
 
 <Setting name="clients.encrypt_ratio" type="number from 0 to 1" required>
 

@@ -21,7 +21,7 @@ from torch.utils.data import Subset
 from torchvision import datasets, transforms
 
 from plato.config import Config
-from plato.datasources import base
+from plato.datasources import _image_folder, base
 
 
 def _to_plain_dict(value: Any) -> dict[str, Any]:
@@ -268,7 +268,7 @@ class DataSource(base.DataSource):
         logging.info("Torchvision dataset: %s", dataset_name)
 
         dataset_cls = self._resolve_dataset_class(dataset_name)
-        signature = inspect.signature(dataset_cls.__init__)
+        signature = inspect.signature(dataset_cls)
 
         dataset_defaults = _dataset_defaults(dataset_name, data_cfg)
 
@@ -291,12 +291,6 @@ class DataSource(base.DataSource):
         else:
             unlabeled_split = None
 
-        user_common_kwargs = _to_plain_dict(getattr(data_cfg, "dataset_kwargs", None))
-        user_train_kwargs = _to_plain_dict(getattr(data_cfg, "train_kwargs", None))
-        user_test_kwargs = _to_plain_dict(getattr(data_cfg, "test_kwargs", None))
-        user_unlabeled_kwargs = _to_plain_dict(
-            getattr(data_cfg, "unlabeled_kwargs", None)
-        )
         train_subset = _normalize_subset_spec(getattr(data_cfg, "train_subset", None))
         test_subset = _normalize_subset_spec(getattr(data_cfg, "test_subset", None))
         unlabeled_subset = _normalize_subset_spec(
@@ -306,34 +300,23 @@ class DataSource(base.DataSource):
         common_args = list(dataset_defaults.get("dataset_args", [])) + _to_plain_list(
             getattr(data_cfg, "dataset_args", None)
         )
-        train_args = list(dataset_defaults.get("train_args", [])) + _to_plain_list(
-            getattr(data_cfg, "train_args", None)
-        )
-        test_args = list(dataset_defaults.get("test_args", [])) + _to_plain_list(
-            getattr(data_cfg, "test_args", None)
-        )
-        unlabeled_args = list(
-            dataset_defaults.get("unlabeled_args", [])
-        ) + _to_plain_list(getattr(data_cfg, "unlabeled_args", None))
-
         common_kwargs = {
+            "root": config.params["data_path"],
             **dataset_defaults.get("dataset_kwargs", {}),
-            **user_common_kwargs,
-        }
-        train_kwargs = {
-            **dataset_defaults.get("train_kwargs", {}),
-            **user_train_kwargs,
-        }
-        test_kwargs = {
-            **dataset_defaults.get("test_kwargs", {}),
-            **user_test_kwargs,
-        }
-        unlabeled_kwargs = {
-            **dataset_defaults.get("unlabeled_kwargs", {}),
-            **user_unlabeled_kwargs,
+            **_to_plain_dict(getattr(data_cfg, "dataset_kwargs", None)),
         }
 
-        common_kwargs.setdefault("root", config.params["data_path"])
+        def split_kwargs(split: str) -> dict[str, Any]:
+            args = list(dataset_defaults.get(f"{split}_args", [])) + _to_plain_list(
+                getattr(data_cfg, f"{split}_args", None)
+            )
+            bound = signature.bind_partial(*common_args, *args)
+            return {
+                **deepcopy(common_kwargs),
+                **dataset_defaults.get(f"{split}_kwargs", {}),
+                **bound.arguments,
+                **_to_plain_dict(getattr(data_cfg, f"{split}_kwargs", None)),
+            }
 
         download_flag = getattr(data_cfg, "download", kwargs.get("download", True))
         # Some torchvision datasets accept download via **kwargs (e.g., EMNIST).
@@ -383,72 +366,57 @@ class DataSource(base.DataSource):
         if load_train:
             self.trainset = self._instantiate_dataset(
                 dataset_cls,
-                common_args,
-                train_args,
-                common_kwargs,
-                train_kwargs,
+                split_kwargs("train"),
                 split_parameter,
                 train_split,
                 download_flag if download_supported else None,
                 train_transform,
                 train_target_transform,
             )
-            self.trainset = self._subset_dataset(
-                self.trainset, train_subset, subset_name="train"
-            )
-        else:
-            self.trainset = None
 
         if load_test:
-            test_download = None
-            if download_supported and "download" not in test_kwargs:
-                test_download = download_flag if not load_train else False
-
+            test_download = False if load_train else download_flag
             self.testset = self._instantiate_dataset(
                 dataset_cls,
-                common_args,
-                test_args,
-                common_kwargs,
-                test_kwargs,
+                split_kwargs("test"),
                 split_parameter,
                 test_split,
-                test_download,
+                test_download if download_supported else None,
                 test_transform,
                 test_target_transform,
             )
-            self.testset = self._subset_dataset(
-                self.testset, test_subset, subset_name="test"
-            )
-        else:
-            self.testset = None
 
+        self.unlabeledset = None
         if unlabeled_split is not None:
-            unlabeled_download = None
-            if download_supported and "download" not in unlabeled_kwargs:
-                unlabeled_download = False
-
             self.unlabeledset = self._instantiate_dataset(
                 dataset_cls,
-                common_args,
-                unlabeled_args,
-                common_kwargs,
-                unlabeled_kwargs,
+                split_kwargs("unlabeled"),
                 split_parameter,
                 unlabeled_split,
-                unlabeled_download,
+                False if download_supported else None,
                 unlabeled_transform,
                 unlabeled_target_transform,
             )
-            self.unlabeledset = self._subset_dataset(
-                self.unlabeledset, unlabeled_subset, subset_name="unlabeled"
-            )
-        else:
-            self.unlabeledset = None
 
         if self.trainset is None and self.testset is None:
             raise ValueError(
                 "Torchvision datasource requires at least one split to be loaded."
             )
+
+        if dataset_name.lower() == "imagefolder" and self.trainset is not None:
+            for dataset in (self.testset, self.unlabeledset):
+                if dataset is not None:
+                    _image_folder.align_classes(dataset, self.trainset)
+
+        self.trainset = self._subset_dataset(
+            self.trainset, train_subset, subset_name="train"
+        )
+        self.testset = self._subset_dataset(
+            self.testset, test_subset, subset_name="test"
+        )
+        self.unlabeledset = self._subset_dataset(
+            self.unlabeledset, unlabeled_subset, subset_name="unlabeled"
+        )
 
     @staticmethod
     def _resolve_dataset_class(dataset_name: str):
@@ -517,23 +485,14 @@ class DataSource(base.DataSource):
     def _instantiate_dataset(
         self,
         dataset_cls,
-        shared_args: list[Any],
-        extra_args: list[Any],
-        shared_kwargs: dict[str, Any],
-        extra_kwargs: dict[str, Any],
+        kwargs: dict[str, Any],
         split_parameter: str | None,
         split_value: Any,
         download: bool | None,
         transform: Any,
         target_transform: Any,
     ):
-        """Instantiate a dataset split with merged positional and keyword args."""
-        args = list(shared_args)
-        args.extend(extra_args)
-
-        kwargs = deepcopy(shared_kwargs)
-        kwargs.update(extra_kwargs)
-
+        """Fill in defaults for a split and load it under the download guard."""
         if (
             split_parameter
             and split_parameter not in kwargs
@@ -556,14 +515,14 @@ class DataSource(base.DataSource):
                 # error, the code below downloads the files or raises it again.
                 with contextlib.suppress(Exception):
                     with self._download_guard(root, fcntl.LOCK_SH):
-                        dataset = dataset_cls(*args, **{**kwargs, "download": False})
+                        dataset = dataset_cls(**{**kwargs, "download": False})
                         self._attach_metadata(dataset)
                         return dataset
                 # A read-only folder must hold the files already, so load them
                 # without the lock.
                 with contextlib.suppress(OSError):
                     guard.enter_context(self._download_guard(root))
-            dataset = dataset_cls(*args, **kwargs)
+            dataset = dataset_cls(**kwargs)
         self._attach_metadata(dataset)
         return dataset
 

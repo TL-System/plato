@@ -14,10 +14,13 @@ from plato.config import Config
 class Model(nn.Module):
     """The LeNet model."""
 
-    def __init__(self, num_classes=Config().parameters.model.num_classes):
+    def __init__(self, num_classes: int | None = None) -> None:
         super().__init__()
+        config = Config()
+        if num_classes is None:
+            num_classes = config.parameters.model.num_classes
         act = nn.Sigmoid
-        dataset = getattr(Config().data, "dataset_name", Config().data.datasource)
+        dataset = getattr(config.data, "dataset_name", config.data.datasource)
         if dataset in ["MNIST", "EMNIST", "FashionMNIST"]:
             in_channel = 1
             in_size = 588

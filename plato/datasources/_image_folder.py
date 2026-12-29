@@ -39,6 +39,14 @@ def evaluation_folder(
 ) -> datasets.ImageFolder:
     """Load labeled evaluation subsets and align all metadata to training IDs."""
     dataset = datasets.ImageFolder(root=str(root), transform=transform)
+    align_classes(dataset, training)
+    return dataset
+
+
+def align_classes(
+    dataset: datasets.ImageFolder, training: datasets.ImageFolder
+) -> None:
+    """Use the training class numbers in an already loaded folder."""
     unknown = set(dataset.classes) - set(training.classes)
     if unknown:
         raise ValueError(f"Unknown evaluation classes: {sorted(unknown)}")
@@ -50,4 +58,3 @@ def evaluation_folder(
     dataset.class_to_idx = dict(training.class_to_idx)
     dataset.samples = dataset.imgs = samples
     dataset.targets = [label for _, label in samples]
-    return dataset

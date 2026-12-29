@@ -19,13 +19,18 @@ def test_empty_compound_loader_terminates(loader_cls):
     assert list(loader) == []
 
 
-def test_parameter_count_utility_import_never_downloads_models(monkeypatch):
+def test_count_parameters_prints_only_trainable_parameters(monkeypatch, capsys):
     def network_access(*_args, **_kwargs):
         raise AssertionError("Import attempted a network model download")
 
     monkeypatch.setattr(torch.hub, "load", network_access)
     module = importlib.import_module("plato.utils.count_parameters")
-    assert callable(module.count_parameters)
+    model = torch.nn.Linear(3, 2)
+    model.bias.requires_grad_(False)
+    assert module.count_parameters(model) == 6
+    output = capsys.readouterr().out
+    assert "weight" in output and "bias" not in output
+    assert "Total Trainable Params: 6" in output
 
 
 def test_csv_extension_preserves_rows_and_quotes(tmp_path):
