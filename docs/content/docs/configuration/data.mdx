@@ -448,8 +448,8 @@ Training images are cropped and turned at random. Test images are not. A complet
 
 These settings are for `HuggingFace` and `LoRA`, with the [trainer `HuggingFace`](/configuration/trainer#type). `HuggingFace` can prepare text in two ways:
 
-- **Plain text** (`preprocessing_mode = "corpus_lm"`) joins the texts in each map
-  batch and cuts them into blocks of equal length.
+- **Plain text** (`preprocessing_mode = "corpus_lm"`): the texts of each map batch are
+  joined and cut into blocks of equal length.
 - **Conversations** (`preprocessing_mode = "chat_sft"`): each conversation is one sample. The tokenizer's chat template turns it into tokens each time the sample is read.
 
 `LoRA` takes each text as one sample, cuts it after `max_length` tokens and leaves out texts with fewer than two tokens.
