@@ -1,0 +1,141 @@
+---
+title: "Multi-modal learning"
+description: "Train one model on several kinds of input, such as two different sensors."
+---
+
+A multi-modal model reads several kinds of input, called modalities, to make one prediction: the picture and the
+sound of a video, or the accelerometer and the gyroscope of a phone. Each modality has a sub-network of its own,
+and a fusion network predicts from the features of all of them. The sub-networks do not learn at the same speed. One
+may already memorize the training data while another still improves on new data. If all of them get the same weight, the
+first one can spoil the joint model. In federated learning, the clients differ in the same way.
+
+| Method | Idea | When to use it |
+| --- | --- | --- |
+| [Hierarchical Gradient Blending](#hierarchical-gradient-blending) | A modality or a client that improves on new data without overfitting gets a higher weight. | Your samples have several kinds of input, and some clients may lack some of them. |
+
+## Hierarchical Gradient Blending
+
+Hierarchical Gradient Blending (HGB) computes two sets of weights in every round: one for the losses of the
+modalities in the training of a client, and one for the clients in the average of the server. Both come from losses
+that each client measures before and after its training, on a part of its training data and on validation data that it
+never trains on.
+
+<MethodInfo
+  code="examples/multimodal/hgb"
+  paper="S. Chen, B. Li. Towards Optimal Multi-Modal Federated Learning on Non-IID Data with Hierarchical Gradient Blending. INFOCOM 2022"
+  link="https://iqua.ece.toronto.edu/papers/schen-infocom22.pdf"
+  settings="data.partition_size, data.concentration, data.random_seed, server.random_seed"
+>
+
+```bash
+uv run examples/multimodal/hgb/hgb.py -c examples/multimodal/hgb/hgb_HAR.toml
+```
+
+</MethodInfo>
+
+The example trains a small network for 120 rounds with 10 of 20 clients in each round. A client has 360 samples with its own
+mix of activities, because `data.sampler` is `noniid`. Every sub-network and the fusion network have a classifier of
+their own, and the prediction comes from the fusion network. After each round, the log shows the `Weights of the losses`, the
+`Weights of the clients` and the `Global model accuracy`.
+
+A round has these steps:
+
+1. The server sends the global model and the weights $z$ of the losses. There is one weight for each modality and
+   one for the fusion network. They start equal, and their sum is 1.
+2. The client measures all losses, trains with the sum of the losses weighted by $z$, and measures them again on the
+   same samples.
+3. For each loss, the client computes $\Delta G$, how much the validation loss fell, and $\Delta O$, how much the gap between
+   validation and training loss grew. The new weight of the loss is proportional to $\Delta G / (2\,\Delta O^2)$.
+4. The client blends its losses with these new weights and computes one $\Delta G$ and one $\Delta O$ for its whole model.
+5. The server averages the models. The weight of a client is proportional to its own $\Delta G / (2\,\Delta O^2)$. For
+   the next $z$, the server adds up the weights that the clients computed for each loss and scales them to a sum of 1.
+
+**What a client sends.** Besides its model and the usual report, a client sends its new $z$, its $\Delta G$ and its
+$\Delta O$. The client computes them from its data. They show which modalities it has and how well its training went.
+
+**Weights that cannot be computed.** A loss or client with $\Delta G \le 0$ gets the weight 0, and $\Delta O^2$ counts as
+at least $10^{-6}$. If no weight is left, or a value is not finite, the client keeps the $z$ that it received, and the server
+uses the numbers of samples, as FedAvg does. The log has a line each time.
+
+<Setting name="algorithm.blend_modalities" type="true or false" default="true">
+
+Whether the weights of the losses change. With `false`, they stay equal.
+
+</Setting>
+
+<Setting name="algorithm.blend_clients" type="true or false" default="true">
+
+Whether the server weighs the clients by $\Delta G$ and $\Delta O$. With `false`, it uses the numbers of samples. If both
+settings are `false`, the run is FedAvg with the same model and data.
+
+</Setting>
+
+<Setting name="algorithm.measured_share" type="number from 0 to 1" default="0.4">
+
+The part of the training data and of the validation data on which a client measures its losses. The client draws the samples anew in
+each round.
+
+</Setting>
+
+<Setting name="data.modalities_per_client" type="text or integer" values="all, random, 1, 2" default="all">
+
+How many modalities each client has. With `random`, the number of each client is random. Which ones it has depends only on
+`data.random_seed` and the client's ID. A client skips the sub-network of a missing modality and sends it back unchanged. The
+fusion network gets zeros in place of its features, and the other losses share its weight.
+
+</Setting>
+
+<Setting name="data.validation_share" type="number from 0 to 1" default="0.2">
+
+The part of its samples that each client keeps for validation. These samples are the same in all rounds.
+
+</Setting>
+
+### Data
+
+The example uses [Human Activity Recognition Using Smartphones](https://doi.org/10.24432/C54S4K) by J. Reyes-Ortiz,
+D. Anguita, A. Ghio, L. Oneto and X. Parra, from the UCI Machine Learning Repository, under the license
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The first run downloads 61 MB. People carried a phone while they
+walked, climbed stairs, sat, stood or lay. The modalities are the accelerometer and the gyroscope, each with three axes and
+128 readings per sample. The clients share 7,352 samples of 21 people, and the server tests on 2,947 samples of 9
+other people. Neighbouring samples share half of their readings, so the validation data of a client is not entirely new to its
+model.
+
+### Results
+
+In this small example, HGB does not beat FedAvg. New weights for the losses change little, and new weights for the clients
+lower the accuracy by about 5 points.
+
+| Method | Accuracy, all modalities | Accuracy, random modalities | Rounds to 85% (all / random) |
+| --- | --- | --- | --- |
+| FedAvg | 88.7% ± 0.8 | 88.0% ± 1.1 | 39 / 37 |
+| Only `blend_modalities` | 88.6% ± 0.9 | 88.1% ± 1.2 | 40 / 36 |
+| Only `blend_clients` | 84.2% ± 1.6 | 83.0% ± 4.1 | 68 / 74 |
+| Both (HGB) | 83.0% ± 0.8 | 83.4% ± 1.4 | 55 / 57 |
+
+The accuracy is the average of the last 10 of 120 rounds on the test people, as mean and standard deviation of three runs
+with the seeds 1, 2 and 3 for `server.random_seed` and `data.random_seed`. The runs of a column with the same seed start from
+the same model and data. The last column is the mean of the first round with at least 85%. All runs used the CPU.
+
+We chose the learning rate, the number of rounds and the 85% with FedAvg before the other runs. For this, we removed
+four of the 21 training people from the training data and tested on them.
+
+The likely reason is the size of the data. A client measures its validation losses on only 29 samples, so $\Delta O$ is
+sometimes close to 0 by chance, and its square is in the denominator. In half of the rounds, one of the ten clients got
+about 70% of the weight or more, and the accuracy changed by about 5 points from one round to the next, compared with 1 point in
+FedAvg. If your clients have as little data, also try
+`algorithm.blend_clients = false`.
+
+The rule for weights that cannot be computed was rarely needed: at most 5% of the clients' answers kept the received $z$,
+and the server always had weights for its clients.
+
+**Differences from the paper.** The paper trains large networks on videos with pictures, optical flow and sound. This example is small and does
+not reproduce its results.
+
+- The loss of the fusion network is one more term next to the modalities, with its own weight. The formulas of the paper name only
+  the modalities, but without this term nothing would train the fusion network. The
+  [work that HGB builds on](https://arxiv.org/abs/1905.12681) does the same.
+- The rule for weights that cannot be computed is Plato's own.
+- The paper also has clients with different amounts of data for each modality. The example does not.
+
+**Limits.** The weights $z$ are not in the checkpoints. After `--resume`, they start equal again.
