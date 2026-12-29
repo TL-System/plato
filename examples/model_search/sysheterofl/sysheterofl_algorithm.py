@@ -175,53 +175,23 @@ class Algorithm(fedavg.Algorithm):
         local_parameters = pre_model.state_dict()
         return local_parameters
 
-    def aggregation(self, weights_received, update_track=True):
-        """
-        Aggregate weights of different complexities.
-        """
-        model = self._require_model()
-        global_parameters = copy.deepcopy(model.state_dict())
-        for key, value in model.state_dict().items():
-            value_org = copy.deepcopy(value)
-            count = torch.zeros(value.shape, device=value.device)
-            for local_weights in weights_received:
-                if key in local_weights:
-                    if value.dim() == 4:
-                        global_parameters[key][
-                            : local_weights[key].shape[0],
-                            : local_weights[key].shape[1],
-                            : local_weights[key].shape[2],
-                            : local_weights[key].shape[3],
-                        ] += copy.deepcopy(local_weights[key])
-                        count[
-                            : local_weights[key].shape[0],
-                            : local_weights[key].shape[1],
-                            : local_weights[key].shape[2],
-                            : local_weights[key].shape[3],
-                        ] += torch.ones(local_weights[key].shape, device=value.device)
-                    elif value.dim() == 2:
-                        global_parameters[key][
-                            : local_weights[key].shape[0],
-                            : local_weights[key].shape[1],
-                        ] += copy.deepcopy(local_weights[key])
-                        count[
-                            : local_weights[key].shape[0],
-                            : local_weights[key].shape[1],
-                        ] += torch.ones(local_weights[key].shape, device=value.device)
-                    elif value.dim() == 1:
-                        if update_track or (
-                            not update_track
-                            and not ("running" in key or "tracked" in key)
-                        ):
-                            global_parameters[key][: local_weights[key].shape[0]] += (
-                                copy.deepcopy(local_weights[key])
-                            )
-                            count[: local_weights[key].shape[0]] += torch.ones(
-                                local_weights[key].shape, device=value.device
-                            )
-            count = torch.where(count == 0, torch.ones(count.shape), count)
-            global_parameters[key] = torch.div(
-                global_parameters[key] - value_org, count
+    def aggregation(self, weights_received):
+        """Average each entry over contributors, keeping the rest of the model."""
+        global_parameters = self._require_model().state_dict()
+        for key, value in global_parameters.items():
+            if value.ndim == 0:
+                continue
+            total = torch.zeros_like(value)
+            count = torch.zeros_like(value)
+            for weights in weights_received:
+                if key not in weights:
+                    continue
+                local = weights[key]
+                region = tuple(slice(n) for n in local.shape)
+                total[region] += local
+                count[region] += 1
+            global_parameters[key] = torch.where(
+                count > 0, total / count.clamp_min(1), value
             )
         return global_parameters
 
@@ -284,46 +254,41 @@ class Algorithm(fedavg.Algorithm):
         size, macs = self.calculate_flops_size(new_arch)
         return new_arch, size, macs
 
-    def distillation(self):
-        """
-        Match the distribution of the outputs of subnets as the supernet.
-        """
+    def distillation(self) -> None:
+        """Distil the global predictions into shared subnet weights (Algorithm 1)."""
         model = self._require_model()
         model_factory = self._require_model_class()
+        config = Config().parameters.distillation
         device = Config.device()
-        model.train()
-        criterion = torch.nn.KLDivLoss()
-        # Cifar10 mean and std.
-        mean = torch.tensor([0.0]).repeat(Config().trainer.batch_size, 3, 32, 32)
-        std = torch.tensor([1.0]).repeat(Config().trainer.batch_size, 3, 32, 32)
-        for rounds in range(Config.clients.per_round):
-            model = model.to(device)
-            self.model = model
-            func = min if rounds == 0 else random.choice
-            raw_config = model.get_net(func)
-            subnet_config = self._normalise_config(raw_config)
-            subnet = model_factory(
-                configs=subnet_config, **Config().parameters.client_model._asdict()
-            ).to(device)
-            optimizer = torch.optim.Adam(
-                subnet.parameters(),
-                **Config().parameters.distillation.optimizer._asdict(),
-            )
-            for _ in range(
-                int(
-                    Config().parameters.distillation.iterations
-                    / Config().trainer.batch_size
-                )
-            ):
-                inputs = torch.normal(mean, std).to(device)
-                subnet = subnet.to(device)
+        batch_size = Config().trainer.batch_size
+        training = model.training
+        model.to(device).eval()
+        optimizer = torch.optim.Adam(model.parameters(), **config.optimizer._asdict())
+        criterion = torch.nn.KLDivLoss(reduction="batchmean")
+
+        # Only the subnet shapes are needed. Their weights come from the global model.
+        with torch.device("meta"):
+            subnets = [
+                model_factory(
+                    configs=model.get_net(random.choice),
+                    **Config().parameters.model._asdict(),
+                ).eval()
+                for _ in range(Config().clients.per_round)
+            ]
+        state = model.state_dict(keep_vars=True)
+        for _ in range(config.iterations):
+            optimizer.zero_grad()
+            for subnet in subnets:
+                inputs = torch.randn(batch_size, 3, 32, 32, device=device)
                 with torch.no_grad():
-                    soft_label = model(inputs)
-                outputs = subnet(inputs)
-                loss = criterion(outputs, soft_label)
-                loss.backward()
-                optimizer.step()
-            subnet = subnet.cpu()
-            model = model.cpu()
-            self.model = model
-            self.aggregation([subnet.state_dict()], update_track=False)
+                    target = model(inputs).softmax(dim=1)
+                # Slices route the mean KL gradient back to the selected channels.
+                weights = {
+                    key: state[key][tuple(slice(n) for n in value.shape)]
+                    for key, value in subnet.state_dict().items()
+                }
+                logits = torch.func.functional_call(subnet, weights, (inputs,))
+                loss = criterion(logits.log_softmax(dim=1), target)
+                (loss / len(subnets)).backward()
+            optimizer.step()
+        model.cpu().train(training)

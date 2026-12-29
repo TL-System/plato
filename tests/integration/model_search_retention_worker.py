@@ -624,10 +624,7 @@ def sysheterofl_round(module: Any) -> None:
     algorithm = module.Algorithm(trainer=trainer)
     algorithm.initialize_arch_map(factory)
     assert len(algorithm.arch_list) == 2 and algorithm.max_loop == 1
-    budget = tuple(
-        max(row[index] for row in algorithm.size_flops_counts_dict) * 1.1
-        for index in (0, 1)
-    )
+    budget = (43, 532)
     # Preserve choose_config's actual greedy/exploration branch; seed the bounded run.
     random.seed(1234)
     selected = algorithm.choose_config(budget)
@@ -636,6 +633,16 @@ def sysheterofl_round(module: Any) -> None:
     subnet.load_state_dict(payload)
     loss = train_batch(subnet)
     aggregate = algorithm.aggregation([subnet.state_dict()])
+    missing = "model.layer3.2.conv1.weight"
+    assert missing not in payload
+    assert torch.equal(aggregate[missing], algorithm.model.state_dict()[missing])
+    conv = "model.conv1.weight"
+    trained = subnet.state_dict()[conv]
+    width = len(trained)
+    assert torch.equal(aggregate[conv][:width], trained)
+    original = algorithm.model.state_dict()[conv]
+    assert width < len(original)
+    assert torch.equal(aggregate[conv][width:], original[width:])
     algorithm.load_weights(aggregate)
     assert all(torch.isfinite(value).all() for value in aggregate.values())
     algorithm.model.eval()
@@ -687,6 +694,44 @@ def sysheterofl_search(module: Any, case: str) -> None:
     emit("success")
 
 
+def sysheterofl_distillation(module: Any) -> None:
+    import torch
+
+    from plato.config import Config
+
+    factory = module.resnet.ResnetWrapper
+    model = factory(configs=([3, 2, 2, 2], [1.0] * 4))
+    algorithm = module.Algorithm()
+    algorithm.model = model
+    algorithm.model_class = factory
+    server = module.Server()
+    server.algorithm = algorithm
+    before = clone(model.state_dict())
+    gradients = []
+    weight = model.model.linear.weight
+    weight.register_hook(lambda grad: gradients.append(grad.clone()))
+    with patch.object(model, "get_net", return_value=([2] * 4, [0.5, 0.5, 1.0, 1.0])):
+        server.weights_aggregated([])
+    after = model.state_dict()
+    for name, buffer in model.named_buffers():
+        assert torch.equal(buffer, before[name]), name
+    assert not torch.equal(weight, before["model.linear.weight"])
+    # Each Adam step must use only that iteration's gradient.
+    expected = before["model.linear.weight"]
+    optimizer = torch.optim.Adam(
+        [expected], **Config().parameters.distillation.optimizer._asdict()
+    )
+    assert len(gradients) == 2
+    for grad in gradients:
+        expected.grad = grad
+        optimizer.step()
+    torch.testing.assert_close(weight, expected)
+    conv = "model.conv1.weight"
+    assert torch.equal(after[conv][32:], before[conv][32:])
+    assert all(torch.isfinite(p).all() for p in model.parameters())
+    emit("success")
+
+
 def main() -> None:
     from plato.config import Config
 
@@ -706,6 +751,8 @@ def main() -> None:
         configured_trainer(module)
     elif case in ("search", "minimum", "infeasible"):
         sysheterofl_search(module, case)
+    elif case == "distillation":
+        sysheterofl_distillation(module)
     elif case == "budget":
         activated_budget(module)
     elif case == "update":

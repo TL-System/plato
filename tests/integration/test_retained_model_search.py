@@ -79,7 +79,7 @@ def _run_case(
     if family == "sysheterofl":
         overlays["clients"]["per_round"] = 1
         cast(dict[str, Any], overlays["parameters"]["limitation"]).update(max_loop=1)
-        cast(dict[str, Any], overlays["parameters"])["distillation"] = {"iterations": 1}
+        cast(dict[str, Any], overlays["parameters"])["distillation"] = {"iterations": 2}
     if family == "dlg":
         cast(dict[str, Any], overlays["trainer"])["model_type"] = "resnet"
         if variant == "lenet":
@@ -230,7 +230,7 @@ def test_configured_server_trainer(tmp_path: Path, family: str) -> None:
     _run_case(tmp_path / family, family, "trainer", 30)
 
 
-@pytest.mark.parametrize("case", ["search", "minimum", "infeasible"])
+@pytest.mark.parametrize("case", ["search", "minimum", "infeasible", "distillation"])
 def test_sysheterofl_server(tmp_path: Path, case: str) -> None:
     _run_case(tmp_path / case, "sysheterofl", case, 60)
 
