@@ -6,7 +6,9 @@ the composable trainer architecture. These strategies handle state
 management and model modifications during training.
 """
 
-from typing import Any, Dict
+from typing import Any
+
+from torch import Tensor
 
 from plato.trainers.strategies.base import ModelUpdateStrategy, TrainingContext
 
@@ -42,6 +44,40 @@ class NoOpUpdateStrategy(ModelUpdateStrategy):
     def get_update_payload(self, context: TrainingContext) -> dict[str, Any]:
         """No-op: return empty payload."""
         return {}
+
+
+class LocalLayersStrategy(ModelUpdateStrategy):
+    """Keep selected parameters and buffers across client visits."""
+
+    def __init__(
+        self,
+        name: str,
+        keys: set[str],
+        initial: dict[str, Tensor] | None = None,
+    ) -> None:
+        self.private_state_name = name
+        self.keys = keys
+        self.initial = initial
+
+    @property
+    def requires_worker_state(self) -> bool:
+        # The trained model already comes back from the worker in full.
+        return False
+
+    def get_private_state(self, context: TrainingContext) -> dict[str, Tensor]:
+        if context.model is None:
+            raise ValueError("Private layers require a model.")
+        state = context.model.state_dict()
+        return {key: state[key] for key in self.keys}
+
+    def load_private_state(self, state: Any, context: TrainingContext) -> None:
+        if state is None:
+            state = self.initial
+        if state is None:
+            return  # The server sent a full template for a first visit.
+        if context.model is None or state.keys() != self.keys:
+            raise ValueError("Private layers do not match the configured model.")
+        context.model.load_state_dict(state, strict=False)
 
 
 class StateTrackingUpdateStrategy(ModelUpdateStrategy):

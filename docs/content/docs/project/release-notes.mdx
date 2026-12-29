@@ -17,6 +17,9 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
 - [FedALA](/methods/personalized#fedala) learns the mix on every return. Results change when
   the first tensor stays fixed or its changes sum to zero. Remove `save_state` from calls to
   `FedALAUpdateStrategy`. The trainer saves each client's state.
+- When the [GAN server](/configuration/server#network_to_sync) sends only one network
+  or neither, each client keeps its own copy of the omitted networks. Results change
+  when clients share workers.
 - The [self-supervised examples](/methods/self-supervised) use the CIFAR-10 version
   of ResNet-18 and adapt the image augmentations to small images. Results change
   for SimCLR, BYOL, FedEMA and Calibre, and for your own runs that use
