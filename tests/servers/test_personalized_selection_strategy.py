@@ -18,7 +18,7 @@ def _build_context(total_clients: int, clients_per_round: int) -> ServerContext:
 
 
 def test_personalized_selection_respects_ratio():
-    clients_pool = list(range(10))
+    clients_pool = list(range(1, 11))
     context = _build_context(total_clients=10, clients_per_round=3)
     context.current_round = 1
 
@@ -30,11 +30,21 @@ def test_personalized_selection_respects_ratio():
 
     selected = strategy.select_clients(clients_pool, 3, context)
     assert len(selected) == 3
-    assert all(client < 4 for client in selected)
+    assert all(client <= 4 for client in selected)
+
+
+def test_busy_participant_does_not_make_a_held_out_client_eligible():
+    context = _build_context(total_clients=4, clients_per_round=2)
+    context.current_round = 2
+    for ratio in (0.5, 0.1):
+        strategy = PersonalizedRatioSelectionStrategy(ratio, personalization_rounds=3)
+        strategy.setup(context)
+        # Client 1 is busy. Client 2 is the only free regular participant.
+        assert strategy.select_clients([2, 3, 4], 1, context) == [2]
 
 
 def test_personalized_selection_ensures_minimum_candidates():
-    clients_pool = list(range(10))
+    clients_pool = list(range(1, 11))
     context = _build_context(total_clients=10, clients_per_round=4)
     context.current_round = 2
 

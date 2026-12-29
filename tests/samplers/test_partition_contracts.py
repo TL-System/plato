@@ -54,6 +54,18 @@ def assert_numpy_state_equal(before, rng=None):
     assert before[2:] == after[2:]
 
 
+def test_empty_mlx_loader_counts_the_partition_without_native_arrays():
+    from plato.trainers.mlx import DefaultMLXDataLoaderStrategy, MLXTrainingContext
+
+    data = Dataset([1])
+    sampler = torch.utils.data.SubsetRandomSampler([])
+    loader = DefaultMLXDataLoaderStrategy().create_train_loader(
+        data, sampler, 2, MLXTrainingContext()
+    )
+    assert list(loader) == []
+    assert sampler_utils.count_samples(sampler, data, loader=loader) == 0
+
+
 @pytest.mark.parametrize("distribution", ["uniform", "normal"])
 def test_dirichlet_realized_count_is_stable_and_matches_loader(
     temp_config, distribution

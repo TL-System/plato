@@ -34,7 +34,7 @@ from plato.callbacks.trainer import LogProgressCallback
 from plato.config import Config
 from plato.datasources import registry as datasources_registry
 from plato.models import registry as models_registry
-from plato.samplers.sampler_utils import shuffle_for_round
+from plato.samplers.sampler_utils import count_samples, shuffle_for_round
 from plato.serialization.safetensor import deserialize_tree, serialize_tree
 from plato.trainers import base, tracking
 
@@ -1016,10 +1016,7 @@ class ComposableMLXTrainer(base.Trainer):
 
         self._apply_model_state(state_tree)
 
-        history_path = model_path + ".pkl"
-        if os.path.exists(history_path):
-            with open(history_path, "rb") as history_file:
-                self.run_history = pickle.load(history_file)
+        self.run_history.load(model_path + ".pkl")
 
         identity = "Server" if self.client_id == 0 else f"Client #{self.client_id}"
         logging.info("[%s] MLX model loaded from %s.", identity, model_path)
@@ -1039,7 +1036,7 @@ class ComposableMLXTrainer(base.Trainer):
         if index >= len(sleep_times):
             return
 
-        sleep_seconds = max(0.0, float(sleep_times[index]))
+        sleep_seconds = float(sleep_times[index])
         if sleep_seconds <= 0:
             return
 
@@ -1110,8 +1107,9 @@ class ComposableMLXTrainer(base.Trainer):
         )
         self.context.state["train_loader"] = self.train_loader
 
-        sampled_size = self._infer_sampled_size(trainset, sampler)
-        self.context.state["num_samples"] = sampled_size
+        self.context.state["num_samples"] = count_samples(
+            sampler, trainset, loader=self.train_loader
+        )
 
         self.context.state.pop("train_label_debug_logged", None)
 
@@ -1240,7 +1238,8 @@ class ComposableMLXTrainer(base.Trainer):
                         else finalize_loss
                     )
 
-            self.lr_scheduler_strategy.step(self.lr_scheduler, self.context)
+            if batches_seen:
+                self.lr_scheduler_strategy.step(self.lr_scheduler, self.context)
 
             if (
                 self.client_id != 0
@@ -1276,19 +1275,6 @@ class ComposableMLXTrainer(base.Trainer):
         )
 
         self.run_history.update_metric("train_time", training_time)
-
-    def _infer_sampled_size(self, dataset: Any, sampler: Any) -> int:
-        if sampler is not None:
-            if hasattr(sampler, "num_samples") and callable(sampler.num_samples):
-                try:
-                    return int(sampler.num_samples())
-                except TypeError:
-                    pass
-            if isinstance(sampler, Sequence):
-                return len(sampler)
-        if hasattr(dataset, "__len__"):
-            return len(dataset)
-        return 0
 
     def test(self, testset, sampler=None, **kwargs) -> float:
         config = Config().trainer._asdict()

@@ -181,7 +181,10 @@ class Config:
         cls.client_sleep_times = None
 
     def __new__(cls):
-        if cls._instance is None:
+        if cls._instance is not None:
+            return cls._instance
+
+        try:
             parser = argparse.ArgumentParser()
             if not parser.prog.startswith("uv run "):
                 parser.prog = f"uv run {parser.prog}"
@@ -313,7 +316,9 @@ class Config:
                     "and server.do_test = true."
                 )
 
-            cls._instance = super().__new__(cls)
+            if config.clients.get("avg_training_time", 0) < 0:
+                raise ValueError("clients.avg_training_time must be nonnegative.")
+
             Config.config_path = config_path
             Config.config = config
             Config.clients = config.clients
@@ -365,9 +370,9 @@ class Config:
             os.makedirs(Config.params["base_path"], exist_ok=True)
 
             # Directory of dataset
-            if hasattr(Config().data, "data_path"):
+            if hasattr(config.data, "data_path"):
                 Config.params["data_path"] = os.path.join(
-                    Config.params["base_path"], Config().data.data_path
+                    Config.params["base_path"], config.data.data_path
                 )
             else:
                 Config.params["data_path"] = os.path.join(
@@ -379,9 +384,9 @@ class Config:
                 Config.evaluation = config.evaluation
 
             # Pretrained models
-            if hasattr(Config().server, "model_path"):
+            if hasattr(config.server, "model_path"):
                 Config.params["model_path"] = os.path.join(
-                    Config.params["base_path"], Config().server.model_path
+                    Config.params["base_path"], config.server.model_path
                 )
             else:
                 Config.params["model_path"] = os.path.join(
@@ -390,9 +395,9 @@ class Config:
             os.makedirs(Config.params["model_path"], exist_ok=True)
 
             # Resume checkpoint
-            if hasattr(Config().server, "checkpoint_path"):
+            if hasattr(config.server, "checkpoint_path"):
                 Config.params["checkpoint_path"] = os.path.join(
-                    Config.params["base_path"], Config().server.checkpoint_path
+                    Config.params["base_path"], config.server.checkpoint_path
                 )
             else:
                 Config.params["checkpoint_path"] = os.path.join(
@@ -422,7 +427,11 @@ class Config:
 
             if hasattr(config, "parameters"):
                 Config.parameters = config.parameters
+        except BaseException:
+            cls.reset()
+            raise
 
+        cls._instance = super().__new__(cls)
         return cls._instance
 
     def __getattr__(self, name: str) -> Any:
@@ -483,9 +492,7 @@ class Config:
                 "Choose pareto, normal, zipf or uniform."
             )
 
-        Config.client_sleep_times = np.minimum(
-            sleep_times, np.repeat(max_sleep_time, total_clients)
-        )
+        Config.client_sleep_times = np.clip(sleep_times, 0, max(0, max_sleep_time))
         return Config.client_sleep_times
 
     @staticmethod

@@ -229,8 +229,9 @@ def test_gan_explicit_normalized_paths_keep_networks_distinct_and_validate_first
             copy.deepcopy(trainer.discriminator.state_dict()),
         )
         custom = tmp_path / "pairs"
+        history = trainer.run_history
         for filename in ("nested/pair.pth", "nested/../normalized.pth"):
-            trainer.run_history.update_metric("marker", 7)
+            history.update_metric("marker", 7)
             trainer.save_model(filename, custom)
             next(trainer.generator.parameters()).data.zero_()
             next(trainer.discriminator.parameters()).data.zero_()
@@ -241,7 +242,7 @@ def test_gan_explicit_normalized_paths_keep_networks_distinct_and_validate_first
             ):
                 for name, value in network.state_dict().items():
                     torch.testing.assert_close(value, state[name])
-            assert trainer.run_history.get_latest_metric("marker") == 7
+            assert history.get_latest_metric("marker") == 7
         assert (custom / "Generator_nested/pair.pth").is_file()
         assert (custom / "Discriminator_nested/pair.pth").is_file()
         assert (custom / "Generator_normalized.pth").is_file()

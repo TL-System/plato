@@ -8,7 +8,6 @@ import asyncio
 import logging
 import math
 import pickle
-import re
 import sys
 import time
 import uuid
@@ -28,11 +27,13 @@ from plato.clients.transport import (
     InboundTransfer,
     TransportLimits,
     receive_s3_payload,
+    validate_s3_key,
 )
 from plato.config import Config
 from plato.datasources import registry as datasources_registry
 from plato.processors import registry as processor_registry
 from plato.samplers import registry as samplers_registry
+from plato.samplers.sampler_utils import count_samples
 from plato.trainers import registry as trainers_registry
 from plato.utils import fonts
 from plato.utils.checkpoint_paths import checkpoint_name, checkpoint_path
@@ -237,13 +238,9 @@ class DefaultPayloadStrategy(PayloadStrategy):
             if s3_key is not None:
                 if context.s3_client is None:
                     raise RuntimeError("S3 client not initialised for payload.")
-                if (
-                    not isinstance(s3_key, str)
-                    or re.fullmatch(
-                        rf"server_payload_\d+_{context.current_round}", s3_key
-                    ) is None
-                ):
-                    raise ValueError("S3 payload key does not match the current round.")
+                validate_s3_key(
+                    s3_key, f"server_payload_{client_id}_{context.current_round}"
+                )
                 if transfer.chunk_count or transfer.part_count:
                     raise ValueError("S3 payload cannot replace an active socket payload.")
                 payload = await receive_s3_payload(
@@ -395,34 +392,14 @@ class DefaultTrainingStrategy(TrainingStrategy):
                 avg_training_time + sleep_seconds
             ) * Config().trainer.epochs
 
-        num_samples = 0
-        sampler = context.sampler
-        if sampler is not None:
-            if hasattr(sampler, "num_samples"):
-                try:
-                    num_samples = sampler.num_samples()
-                except TypeError:
-                    num_samples = 0
-            if num_samples == 0 and hasattr(sampler, "__len__"):
-                try:
-                    num_samples = len(sampler)
-                except TypeError:
-                    num_samples = 0
-
-        if num_samples == 0:
-            num_samples = context.state.get("num_samples", 0)
-
-        if num_samples == 0:
-            trainset = getattr(context, "trainset", None)
-            if trainset is not None and hasattr(trainset, "__len__"):
-                try:
-                    num_samples = len(trainset)
-                except TypeError:
-                    num_samples = 0
-
         report = SimpleNamespace(
             client_id=context.client_id,
-            num_samples=num_samples,
+            num_samples=count_samples(
+                context.sampler,
+                context.trainset,
+                loader=getattr(context.trainer, "train_loader", None),
+                fallback=context.state.get("num_samples"),
+            ),
             accuracy=accuracy,
             training_time=training_time,
             comm_time=time.time(),
@@ -535,8 +512,15 @@ class DefaultCommunicationStrategy(CommunicationStrategy):
         metadata: dict[str, Any] = {"id": client_id}
 
         if context.s3_client is not None:
-            unique_key = uuid.uuid4().hex[:6].upper()
-            s3_key = f"client_payload_{client_id}_{unique_key}"
+            # A reused worker may send another payload for an earlier assignment.
+            rounds = context.state.setdefault("s3_rounds", {})
+            if client_id == context.client_id:
+                rounds[client_id] = context.current_round
+            server_id = getattr(context.owner, "edge_server_id", None) or 0
+            s3_key = (
+                f"client_payload_{client_id}_{server_id}_{rounds[client_id]}_"
+                f"{uuid.uuid4().hex}"
+            )
             context.s3_client.send_to_s3(s3_key, payload)
             data_size = sys.getsizeof(pickle.dumps(payload))
             metadata["s3_key"] = s3_key

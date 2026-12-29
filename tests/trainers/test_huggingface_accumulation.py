@@ -194,6 +194,22 @@ def test_single_step_keeps_the_models_own_gradient_and_loss(tmp_path):
         assert torch.equal(gradient, parameter.grad)
 
 
+def test_hf_empty_partition_has_no_accumulation_or_update(tmp_path):
+    from plato.trainers.huggingface import Trainer
+    from tests.integration.utils import configure_environment
+    from tests.test_utils.qwen3 import create_tiny_qwen3, reference_config
+
+    config = reference_config(create_tiny_qwen3(tmp_path / "model"))
+    with configure_environment(config):
+        trainer = Trainer(model=RegressionModel())
+        trainer.train_model(config["trainer"], [_row(3)], [])
+        assert trainer.train_loader is not None
+        assert len(trainer.train_loader) == 0
+        assert trainer.context.state["num_samples"] == 0
+        assert trainer.context.state["local_optimizer_steps"] == 0
+        assert trainer._hf_state.global_step == 0
+
+
 @pytest.mark.parametrize("stop_after_tail", [False, True])
 def test_real_hf_trainer_tail_callbacks_scheduler_and_control_flags(
     tmp_path,

@@ -357,7 +357,7 @@ class Server(base.Server):
         weighted_loss = total_samples = 0
         for update in self.updates:
             loss = getattr(update.report, "train_loss", None)
-            if loss is not None:
+            if loss is not None and update.report.num_samples > 0:
                 weighted_loss += loss * update.report.num_samples
                 total_samples += update.report.num_samples
         logged["train_loss"] = weighted_loss / total_samples if total_samples else None

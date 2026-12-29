@@ -369,6 +369,26 @@ def test_no_measured_client_accuracy_is_nan(temp_config, samples):
     assert math.isnan(mean) and math.isnan(std)
 
 
+def test_empty_partition_cannot_poison_the_round_with_nan(temp_config):
+    temp_config.server.do_test = False
+    temp_config.clients.do_test = True
+    server = _dispatch_server("ordinary")
+    empty, other = server.updates
+    empty.report.num_samples = 0
+    empty.report.train_loss = empty.report.accuracy = float("nan")
+    empty.payload["weight"].fill_(float("nan"))
+    other.report.num_samples = 4
+    other.report.train_loss = 1.25
+
+    asyncio.run(server._process_reports())
+
+    assert server.algorithm.current["weight"].item() == 4.0
+    logged = server.get_logged_items()
+    assert logged["accuracy"] == pytest.approx(0.8)
+    assert logged["accuracy_std"] == 0
+    assert logged["train_loss"] == 1.25
+
+
 def test_accuracy_weights_only_measured_clients_including_zero(temp_config):
     server = _dispatch_server("ordinary")
     server.updates[0].report.accuracy = 0.0

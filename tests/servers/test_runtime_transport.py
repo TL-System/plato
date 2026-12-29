@@ -8,6 +8,10 @@ from unittest.mock import AsyncMock
 import pytest
 
 
+def upload_key(client_id):
+    return f"client_payload_{client_id}_0_1_" + "a" * 32
+
+
 def assigned_server():
     from plato.servers import fedavg
 
@@ -83,7 +87,7 @@ def test_unknown_or_stale_session_rejected_at_every_payload_stage(
                 await server._client_payload_done(
                     session,
                     2,
-                    s3_key="client_payload_2_ABC123" if stage == "s3" else None,
+                    s3_key=upload_key(2) if stage == "s3" else None,
                 )
         assert server.reports["other"].client_id == 2
         assert server.client_chunks["other"] == []
@@ -102,7 +106,7 @@ def test_payload_identity_checked_before_parsing_or_s3(temp_config, stage):
         server._client_payload_arrived("worker", 2)
         if stage == "part"
         else server._client_payload_done(
-            "worker", 2, s3_key="client_payload_2_ABC123" if stage == "s3" else None
+            "worker", 2, s3_key=upload_key(2) if stage == "s3" else None
         )
     )
     with pytest.raises(ValueError, match="assign|session"):
@@ -219,7 +223,14 @@ def test_duplicate_report_does_not_replace_active_payload(temp_config):
 
 
 @pytest.mark.parametrize(
-    "key", ["client_payload_2_ABC123", "client_payload_7_ABC123/extra", "other"]
+    "key",
+    [
+        upload_key(2),
+        "client_payload_7_3_1_" + "a" * 32,
+        upload_key(7) + "/extra",
+        upload_key(7)[:-1],
+        "other",
+    ],
 )
 def test_s3_reference_cannot_borrow_another_client_key(temp_config, key):
     async def scenario():
@@ -528,9 +539,7 @@ def test_s3_ingress_uses_bounded_actual_http_reader(temp_config, kind):
             server._process_clients = AsyncMock()
             await server._client_report_arrived("worker", 7, report_bytes(7))
             if kind == "valid":
-                await server._client_payload_done(
-                    "worker", 7, s3_key="client_payload_7_ABC123"
-                )
+                await server._client_payload_done("worker", 7, s3_key=upload_key(7))
                 assert server._process_clients.call_args.args[0][2]["payload"] == {
                     "w": 7
                 }
@@ -538,9 +547,7 @@ def test_s3_ingress_uses_bounded_actual_http_reader(temp_config, kind):
                 with pytest.raises(
                     (ValueError, pickle.UnpicklingError, EOFError, TimeoutError)
                 ):
-                    await server._client_payload_done(
-                        "worker", 7, s3_key="client_payload_7_ABC123"
-                    )
+                    await server._client_payload_done("worker", 7, s3_key=upload_key(7))
                 server._process_clients.assert_not_awaited()
             assert server._inbound_transfers == {}
             if kind == "valid":
@@ -553,7 +560,7 @@ def test_s3_ingress_uses_bounded_actual_http_reader(temp_config, kind):
                     == server.client_payload
                     == {}
                 )
-            assert seen[0]["Params"]["Key"] == "prefix/client_payload_7_ABC123"
+            assert seen[0]["Params"]["Key"] == f"prefix/{upload_key(7)}"
         finally:
             await runner.cleanup()
 

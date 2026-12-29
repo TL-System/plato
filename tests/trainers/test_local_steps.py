@@ -12,7 +12,10 @@ from torch.utils.data import TensorDataset
 from plato.config import Config
 from plato.samplers.iid import Sampler
 from plato.trainers.composable import ComposableTrainer
-from plato.trainers.strategies import GradientAccumulationStepStrategy
+from plato.trainers.strategies import (
+    DefaultDataLoaderStrategy,
+    GradientAccumulationStepStrategy,
+)
 from plato.trainers.strategies.algorithms import LGFedAvgStepStrategy
 from plato.trainers.strategies.base import OptimizerStrategy
 
@@ -93,9 +96,22 @@ def test_epochs_are_not_needed(settings):
     assert optimizer_steps(trainer) == {3}
 
 
-def test_epoch_without_an_update_stops_training(settings):
+def test_empty_partition_needs_no_epochs_to_reach_a_step_budget(settings):
+    del settings["epochs"]
+    data = RecordedData()
+    trainer = make_trainer()
+    trainer.train(data, [])
+    assert trainer.context.state["optimizer_updates_per_epoch"] == 0
+    assert trainer.context.state["num_samples"] == 0
+    assert not data.order and not optimizer_steps(trainer)
+
+
+def test_nonempty_partition_without_an_update_stops_training(settings):
+    trainer = make_trainer(
+        data_loader_strategy=DefaultDataLoaderStrategy(drop_last=True)
+    )
     with pytest.raises(ValueError, match="with 0 in this epoch"):
-        make_trainer().train(RecordedData(0), [])
+        trainer.train(RecordedData(1), [0])
 
 
 def test_two_steps_per_batch_cannot_take_an_odd_number(settings):
