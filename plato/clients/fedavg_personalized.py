@@ -29,12 +29,5 @@ class Client(simple.Client):
             trainer=trainer,
             callbacks=callbacks,
             trainer_callbacks=trainer_callbacks,
-        )
-
-        self._configure_composable(
-            lifecycle_strategy=self.lifecycle_strategy,
             payload_strategy=FedAvgPersonalizedPayloadStrategy(),
-            training_strategy=self.training_strategy,
-            reporting_strategy=self.reporting_strategy,
-            communication_strategy=self.communication_strategy,
         )

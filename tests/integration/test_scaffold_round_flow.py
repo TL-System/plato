@@ -16,6 +16,7 @@ import pytest
 import torch
 from torch.utils.data import TensorDataset
 
+from plato.clients import simple
 from plato.config import Config
 from plato.serialization.safetensor import deserialize_tree, serialize_tree
 from plato.trainers.strategies.algorithms.scaffold_strategy import (
@@ -47,7 +48,6 @@ def load_example(name):
     return module
 
 
-scaffold_client = load_example("scaffold_client")
 scaffold_trainer = load_example("scaffold_trainer")
 scaffold_callback = load_example("scaffold_callback")
 ScaffoldCallback = scaffold_callback.ScaffoldCallback
@@ -106,7 +106,7 @@ class CaptureResult:
 
 
 def create_client(client_id):
-    client = scaffold_client.create_client(
+    client = simple.Client(
         model=ScalarModel, trainer=QuadraticTrainer, callbacks=[ScaffoldCallback]
     )
     client.client_id = client._context.client_id = client_id

@@ -17,6 +17,7 @@ import torch
 from plato import client as client_launcher
 from plato.algorithms import fedavg, fedavg_personalized
 from plato.clients import edge, simple, split_learning
+from plato.clients.strategies import SplitLearningTrainingStrategy
 from plato.clients.strategies.base import ClientContext
 from plato.clients.strategies.defaults import (
     DefaultCommunicationStrategy,
@@ -85,15 +86,18 @@ def test_devices_get_the_server_session_before_initialization(tmp_path):
                 seen.append(("data", Config.params.get("session_id")))
                 return FakeDatasource()
 
-            def process_response(context, response):
-                # Strategies such as FedSCR use the trainer on the first response.
-                assert context.trainer is not None
-                seen.append(("response", Config.params["session_id"]))
+            class Lifecycle(DefaultLifecycleStrategy):
+                def process_server_response(self, context, server_response):
+                    # FedSCR needs the trainer on the first response.
+                    assert context.trainer is not None
+                    seen.append(("response", Config.params["session_id"]))
 
             client = simple.Client(
-                model=torch.nn.Linear(4, 2), trainer=trainer, datasource=data
+                model=torch.nn.Linear(4, 2),
+                trainer=trainer,
+                datasource=data,
+                lifecycle_strategy=Lifecycle(),
             )
-            client.lifecycle_strategy.process_server_response = process_response
             client.start_client = partial(client._payload_to_arrive, response)
             client_launcher.run(response["id"], None, client=client)
             assert seen == [
@@ -196,13 +200,7 @@ def test_running_device_forgets_its_state_only_for_a_new_run(
             model=lambda: torch.nn.Linear(2, 2),
             datasource=FakeDatasource,
             trainer=build_trainer,
-        )
-        client._configure_composable(
             lifecycle_strategy=Lifecycle(),
-            payload_strategy=client.payload_strategy,
-            training_strategy=client.training_strategy,
-            reporting_strategy=client.reporting_strategy,
-            communication_strategy=client.communication_strategy,
         )
         client_launcher._prepare_client(client)
 
@@ -242,6 +240,7 @@ def test_split_learning_device_forgets_its_layers_in_a_new_run(tmp_path):
             model=lambda: torch.nn.Linear(2, 2), datasource=FakeDatasource
         )
         strategy, context = client.training_strategy, client._context
+        assert isinstance(strategy, SplitLearningTrainingStrategy)
 
         def layers_after_prompt(session_id):
             response = {"id": 1, "current_round": 1, "session_id": session_id}
@@ -335,7 +334,7 @@ def test_server_simulated_writer_to_actual_supplied_filename_reader(tmp_path):
         assert filename.parent == Path(Config.params["checkpoint_path"])
         expected = copy.deepcopy(server.trainer.model.state_dict())
         client = BoundaryClient()
-        client._configure_composable(
+        client.configure_strategies(
             lifecycle_strategy=IdentityLifecycleStrategy(),
             payload_strategy=RecordingPayloadStrategy(),
             training_strategy=StaticTrainingStrategy(),

@@ -204,7 +204,7 @@ def _startup_task(loop, coroutine, *, stop_on_failure=True, stop_on_success=Fals
 
 def _prepare_client(client) -> None:
     """Wait for the server's session before constructing a composable trainer."""
-    if getattr(client, "_composable_configured", False):
+    if getattr(client, "_composable", None) is not None:
         client._context.state["initial_configure"] = client.configure
     else:
         client.configure()

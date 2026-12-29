@@ -233,17 +233,12 @@ def main():
     datasource = DataSource
     trainer = Trainer
 
-    client = simple.Client()
-    client._configure_composable(
+    client = simple.Client(
         lifecycle_strategy=CustomLifecycleStrategy(
             model_factory=model,
             datasource_factory=datasource,
             trainer_factory=trainer,
         ),
-        payload_strategy=client.payload_strategy,
-        training_strategy=client.training_strategy,
-        reporting_strategy=client.reporting_strategy,
-        communication_strategy=client.communication_strategy,
     )
     _ensure_client_id(client)
 

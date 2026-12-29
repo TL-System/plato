@@ -8,11 +8,12 @@ in FedRolex NIPS2022.
 """
 
 from fedrolex_algorithm import Algorithm
-from fedrolex_client import create_client
+from fedrolex_client import FedRolexLifecycleStrategy as ClientLifecycle
 from fedrolex_server import Server
 from fedrolex_trainer import ServerTrainer
 from resnet import resnet18
 
+from plato.clients import simple
 from plato.config import Config
 
 
@@ -26,7 +27,7 @@ def main() -> None:
             f"No such FedRolex model: {model_name}. Supported: resnet18."
         )
     server = Server(model=model, algorithm=Algorithm, trainer=ServerTrainer)
-    client = create_client(model=model)
+    client = simple.Client(model=model, lifecycle_strategy=ClientLifecycle())
     server.run(client)
 
 

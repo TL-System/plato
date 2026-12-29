@@ -64,21 +64,12 @@ def create_client(
     """Build an AFL client configured with valuation hooks."""
     callbacks_list = _ensure_pretraining_callback(trainer_callbacks)
 
-    client = simple.Client(
+    return simple.Client(
         model=model,
         datasource=datasource,
         algorithm=algorithm,
         trainer=trainer,
         callbacks=callbacks,
         trainer_callbacks=callbacks_list,
-    )
-
-    client._configure_composable(
-        lifecycle_strategy=client.lifecycle_strategy,
-        payload_strategy=client.payload_strategy,
-        training_strategy=client.training_strategy,
         reporting_strategy=AFLReportingStrategy(),
-        communication_strategy=client.communication_strategy,
     )
-
-    return client

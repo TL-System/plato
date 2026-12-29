@@ -9,7 +9,6 @@ Training," in Proceedings of ACM Symposium on Cloud Computing (SoCC), 2022.
 URL: https://arxiv.org/abs/2206.09264
 """
 
-from plato.clients import simple
 from plato.clients.strategies.base import ClientContext
 from plato.clients.strategies.defaults import DefaultReportingStrategy
 
@@ -57,36 +56,3 @@ class PiscesReportingStrategy(DefaultReportingStrategy):
 
         report.start_round = context.current_round
         return report
-
-
-def create_client(
-    *,
-    model=None,
-    datasource=None,
-    algorithm=None,
-    trainer=None,
-    callbacks=None,
-    trainer_callbacks=None,
-    loss_decay: float = 1e-2,
-):
-    """
-    Build a Pisces client that reports statistical utility with an EMA of squared loss.
-    """
-    client = simple.Client(
-        model=model,
-        datasource=datasource,
-        algorithm=algorithm,
-        trainer=trainer,
-        callbacks=callbacks,
-        trainer_callbacks=trainer_callbacks,
-    )
-
-    client._configure_composable(
-        lifecycle_strategy=client.lifecycle_strategy,
-        payload_strategy=client.payload_strategy,
-        training_strategy=client.training_strategy,
-        reporting_strategy=PiscesReportingStrategy(loss_decay),
-        communication_strategy=client.communication_strategy,
-    )
-
-    return client

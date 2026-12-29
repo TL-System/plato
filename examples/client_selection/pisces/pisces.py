@@ -9,15 +9,19 @@ Training," in Proceedings of ACM Symposium on Cloud Computing (SoCC), 2022.
 URL: https://arxiv.org/abs/2206.09264
 """
 
-import pisces_client
 import pisces_server
 import pisces_trainer
+from pisces_client import PiscesReportingStrategy
+
+from plato.clients import simple
 
 
 def main():
     """Pisces: an asynchronous client selection and server aggregation algorithm."""
     trainer = pisces_trainer.Trainer
-    client = pisces_client.create_client(trainer=trainer)
+    client = simple.Client(
+        trainer=trainer, reporting_strategy=PiscesReportingStrategy(loss_decay=1e-2)
+    )
     server = pisces_server.Server(trainer=trainer)
 
     server.run(client)

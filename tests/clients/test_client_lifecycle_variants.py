@@ -13,7 +13,8 @@ import pytest
 import torch
 
 from plato.callbacks.client import LogProgressCallback
-from plato.clients import base, split_learning
+from plato.clients import base, edge, fedavg_personalized, split_learning
+from plato.clients.strategies import DefaultCommunicationStrategy
 from plato.config import Config
 from tests.test_utils.fakes import (
     IdentityLifecycleStrategy,
@@ -45,7 +46,7 @@ class DummyClient(base.Client):
         self._context.report_customizer = lambda report: report
         self._context.state.setdefault("event_log", [])
 
-        self._configure_composable(
+        self.configure_strategies(
             lifecycle_strategy=lifecycle_strategy,
             payload_strategy=payload_strategy,
             training_strategy=training_strategy,
@@ -296,6 +297,20 @@ def test_composable_client_chunk_flow_supports_retries(dummy_client):
     asyncio.run(client._payload_arrived(client.client_id))
     asyncio.run(client._payload_done(client.client_id))
     assert "handle_done" in payload_strategy.events
+
+
+def test_specialized_clients_set_up_shared_defaults_once(temp_config, monkeypatch):
+    Config().clients.do_test = False
+    calls = []
+    monkeypatch.setattr(
+        DefaultCommunicationStrategy, "setup", lambda self, context: calls.append(self)
+    )
+    clients = (
+        edge.Client(server=object()),
+        fedavg_personalized.Client(),
+        split_learning.Client(),
+    )
+    assert calls == [client.communication_strategy for client in clients]
 
 
 def test_split_learning_defaults_to_no_local_testing(temp_config):

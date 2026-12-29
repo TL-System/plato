@@ -2,14 +2,7 @@
 A basic federated learning client who sends weight updates to the server.
 """
 
-from plato.clients import base
-from plato.clients.strategies import (
-    DefaultCommunicationStrategy,
-    DefaultLifecycleStrategy,
-    DefaultPayloadStrategy,
-    DefaultReportingStrategy,
-    DefaultTrainingStrategy,
-)
+from plato.clients import base, strategies
 
 
 class Client(base.Client):
@@ -23,7 +16,13 @@ class Client(base.Client):
         trainer=None,
         callbacks=None,
         trainer_callbacks=None,
-    ):
+        *,
+        lifecycle_strategy: strategies.LifecycleStrategy | None = None,
+        payload_strategy: strategies.PayloadStrategy | None = None,
+        training_strategy: strategies.TrainingStrategy | None = None,
+        reporting_strategy: strategies.ReportingStrategy | None = None,
+        communication_strategy: strategies.CommunicationStrategy | None = None,
+    ) -> None:
         super().__init__(callbacks=callbacks)
 
         self.model = None
@@ -43,12 +42,12 @@ class Client(base.Client):
         self._context.trainer_callbacks = trainer_callbacks
         self._context.report_customizer = self.customize_report
 
-        self._configure_composable(
-            lifecycle_strategy=DefaultLifecycleStrategy(),
-            payload_strategy=DefaultPayloadStrategy(),
-            training_strategy=DefaultTrainingStrategy(),
-            reporting_strategy=DefaultReportingStrategy(),
-            communication_strategy=DefaultCommunicationStrategy(),
+        self.configure_strategies(
+            lifecycle_strategy=lifecycle_strategy,
+            payload_strategy=payload_strategy,
+            training_strategy=training_strategy,
+            reporting_strategy=reporting_strategy,
+            communication_strategy=communication_strategy,
         )
 
     def configure(self) -> None:

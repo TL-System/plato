@@ -10,15 +10,21 @@ Retraining," in Proc. INFOCOM, 2022.
 Reference: https://arxiv.org/abs/2203.07320
 """
 
-import fedunlearning_client
 import fedunlearning_server
+from lib_mia import FedUnlearningReportingStrategy
+
+from plato.clients import simple
+from plato.clients.strategies.unlearning import UnlearningLifecycleStrategy
 
 
 def main():
     """
     Federated unlearning with retraining from scratch.
     """
-    client = fedunlearning_client.create_client()
+    client = simple.Client(
+        lifecycle_strategy=UnlearningLifecycleStrategy(),
+        reporting_strategy=FedUnlearningReportingStrategy(),
+    )
     server = fedunlearning_server.Server()
     server.run(client)
 

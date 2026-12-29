@@ -3,7 +3,6 @@ The base class for all federated learning clients on edge devices or edge server
 """
 
 import contextlib
-import logging
 import os
 from abc import abstractmethod
 from collections.abc import Iterable
@@ -13,8 +12,8 @@ import numpy as np
 
 from plato.callbacks.client import LogProgressCallback
 from plato.callbacks.handler import CallbackHandler
+from plato.clients import strategies
 from plato.clients.composable import ComposableClient
-from plato.clients.strategies import ClientContext
 from plato.clients.transport import use_file_transport
 from plato.config import Config
 from plato.utils.checkpoint_paths import snapshot_details
@@ -54,7 +53,7 @@ class Client:
         self.callback_handler = CallbackHandler(self.callbacks)
 
         # The strategies share this context with the client
-        self._context = ClientContext()
+        self._context = strategies.ClientContext()
         self._context.owner = self
         self._context.client_id = self.client_id
         self._context.current_round = self.current_round
@@ -65,7 +64,6 @@ class Client:
         self._context.processing_time = self.processing_time
 
         self._composable: ComposableClient | None = None
-        self._composable_configured = False
 
     def __repr__(self):
         return f"Client #{self.client_id}"
@@ -79,7 +77,7 @@ class Client:
         if self._composable is None:
             raise RuntimeError(
                 "Composable client runtime has not been configured. "
-                "Call `_configure_composable` before invoking this operation."
+                "Call `configure_strategies()` in the client constructor."
             )
         return self._composable
 
@@ -93,23 +91,29 @@ class Client:
             )
         return trainer
 
-    def _configure_composable(
+    def configure_strategies(
         self,
         *,
-        lifecycle_strategy,
-        payload_strategy,
-        training_strategy,
-        reporting_strategy,
-        communication_strategy,
+        lifecycle_strategy: strategies.LifecycleStrategy | None = None,
+        payload_strategy: strategies.PayloadStrategy | None = None,
+        training_strategy: strategies.TrainingStrategy | None = None,
+        reporting_strategy: strategies.ReportingStrategy | None = None,
+        communication_strategy: strategies.CommunicationStrategy | None = None,
     ) -> None:
-        """Attach strategies and rebuild the composable client runtime."""
+        """Build the runtime once, after a base client has prepared its context."""
+        if self._composable is not None:
+            raise RuntimeError("Client strategies are already configured.")
 
-        if hasattr(self, "_composable_strategies"):
-            for strategy in self._composable_strategies:
-                try:
-                    strategy.teardown(self._context)
-                except Exception:  # pragma: no cover - defensive cleanup
-                    logging.debug("Failed to teardown strategy %s.", strategy)
+        if lifecycle_strategy is None:
+            lifecycle_strategy = strategies.DefaultLifecycleStrategy()
+        if payload_strategy is None:
+            payload_strategy = strategies.DefaultPayloadStrategy()
+        if training_strategy is None:
+            training_strategy = strategies.DefaultTrainingStrategy()
+        if reporting_strategy is None:
+            reporting_strategy = strategies.DefaultReportingStrategy()
+        if communication_strategy is None:
+            communication_strategy = strategies.DefaultCommunicationStrategy()
 
         self.lifecycle_strategy = lifecycle_strategy
         self.payload_strategy = payload_strategy
@@ -117,24 +121,15 @@ class Client:
         self.reporting_strategy = reporting_strategy
         self.communication_strategy = communication_strategy
 
-        self._composable_strategies = (
-            self.lifecycle_strategy,
-            self.payload_strategy,
-            self.training_strategy,
-            self.reporting_strategy,
-            self.communication_strategy,
-        )
-
         self._composable = ComposableClient(
             owner=self,
             context=self._context,
-            lifecycle_strategy=self.lifecycle_strategy,
-            payload_strategy=self.payload_strategy,
-            training_strategy=self.training_strategy,
-            reporting_strategy=self.reporting_strategy,
-            communication_strategy=self.communication_strategy,
+            lifecycle_strategy=lifecycle_strategy,
+            payload_strategy=payload_strategy,
+            training_strategy=training_strategy,
+            reporting_strategy=reporting_strategy,
+            communication_strategy=communication_strategy,
         )
-        self._composable_configured = True
 
     def _sync_to_context(self, attrs: Iterable[str] | None = None) -> None:
         """Propagate selected owner attributes to the shared context."""

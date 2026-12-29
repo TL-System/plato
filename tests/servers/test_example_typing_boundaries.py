@@ -15,6 +15,8 @@ import pytest
 import torch
 from torch.utils.data import Dataset
 
+from plato.clients import simple
+from plato.clients.strategies.unlearning import UnlearningLifecycleStrategy
 from plato.config import Config
 from plato.samplers import registry as samplers
 from plato.servers.strategies.aggregation.fedavg import FedAvgAggregationStrategy
@@ -117,15 +119,17 @@ def unlearning_modules(request, knot_module, monkeypatch):
     example = request.param
     folder = EXAMPLES / "unlearning" / example
     module = knot_module
+    reporting = None
     if example == "fedunlearning":
         # The optional membership inference dependencies are outside this test.
         from plato.servers import fedavg
 
         mia_client = load_module("mia_client", folder / "lib_mia/mia_client.py")
-        lib_mia = SimpleNamespace(mia_server=fedavg, mia_client=mia_client)
+        reporting = mia_client.FedUnlearningReportingStrategy
+        lib_mia = SimpleNamespace(mia_server=fedavg)
         monkeypatch.setitem(sys.modules, "lib_mia", lib_mia)
         module = load_module("fedunlearning_server", folder / "fedunlearning_server.py")
-    return module, load_module(f"{example}_client", folder / f"{example}_client.py")
+    return module, reporting
 
 
 def test_unlearning_rejects_resume_at_startup(unlearning_modules):
@@ -191,7 +195,7 @@ def test_fedunlearning_retrains_before_stopping_at_target(
 def test_unlearning_filters_the_assigned_partition(
     unlearning_modules, knot_module, first_round
 ):
-    module, clients = unlearning_modules
+    module, reporting = unlearning_modules
     Config().clients.comm_simulation = False
     Config().clients.data_deletion_round = 2
     Config().clients.clients_requesting_deletion = [1]
@@ -218,8 +222,11 @@ def test_unlearning_filters_the_assigned_partition(
     control = sorted(samplers.get(data, 2).get())
 
     def worker():
-        return clients.create_client(
-            model=lambda: torch.nn.Linear(1, 1), datasource=lambda: data
+        return simple.Client(
+            model=lambda: torch.nn.Linear(1, 1),
+            datasource=lambda: data,
+            lifecycle_strategy=UnlearningLifecycleStrategy(),
+            reporting_strategy=reporting() if reporting else None,
         )
 
     def assign(client, client_id):

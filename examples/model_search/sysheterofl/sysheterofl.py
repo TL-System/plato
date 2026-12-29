@@ -7,16 +7,18 @@ https://arxiv.org/abs/2409.08858.
 
 import resnet
 from sysheterofl_algorithm import Algorithm
-from sysheterofl_client import create_client
+from sysheterofl_client import SysHeteroFLLifecycleStrategy as ClientLifecycle
 from sysheterofl_server import Server
 from sysheterofl_trainer import ServerTrainer
+
+from plato.clients import simple
 
 
 def main():
     """A Plato federated learning training session."""
     model = resnet.ResnetWrapper
     server = Server(model=model, algorithm=Algorithm, trainer=ServerTrainer)
-    client = create_client(model=model)
+    client = simple.Client(model=model, lifecycle_strategy=ClientLifecycle())
 
     server.run(client)
 
