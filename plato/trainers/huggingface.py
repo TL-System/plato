@@ -877,10 +877,7 @@ class Trainer(ComposableTrainer):
             return super().load_model(filename=filename, location=location)
         root, path = self._adapter_checkpoint_path(filename, location)
         self._load_adapter(model, root, path)
-        history_path = checkpoint_sidecar(root, path)
-        if os.path.exists(history_path):
-            with open(history_path, "rb") as history:
-                self.run_history = pickle.load(history)
+        self.run_history.load(checkpoint_sidecar(root, path))
 
     def obtain_model_at_time(self, client_id, requested_time):
         """Restore an adapter snapshot without altering the active base/model."""

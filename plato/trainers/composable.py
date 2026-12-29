@@ -377,9 +377,7 @@ class ComposableTrainer(base.Trainer):
 
         logging.info("[Client #%d] Model loaded from %s.", self.client_id, model_path)
 
-        if os.path.exists(history_path):
-            with open(history_path, "rb") as history_file:
-                self.run_history = pickle.load(history_file)
+        self.run_history.load(history_path)
 
     def simulate_sleep_time(self):
         """Simulate or enforce wall-clock sleep for straggler emulation."""

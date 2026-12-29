@@ -593,6 +593,4 @@ class Trainer(ComposableTrainer):
         )
         self.generator.load_state_dict(generator_state)
         self.discriminator.load_state_dict(discriminator_state)
-        if os.path.isfile(history_path):
-            with open(history_path, "rb") as history_file:
-                self.run_history = pickle.load(history_file)
+        self.run_history.load(history_path)

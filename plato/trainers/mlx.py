@@ -1016,10 +1016,7 @@ class ComposableMLXTrainer(base.Trainer):
 
         self._apply_model_state(state_tree)
 
-        history_path = model_path + ".pkl"
-        if os.path.exists(history_path):
-            with open(history_path, "rb") as history_file:
-                self.run_history = pickle.load(history_file)
+        self.run_history.load(model_path + ".pkl")
 
         identity = "Server" if self.client_id == 0 else f"Client #{self.client_id}"
         logging.info("[%s] MLX model loaded from %s.", identity, model_path)

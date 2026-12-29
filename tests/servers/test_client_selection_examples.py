@@ -1,6 +1,8 @@
 """Client selection with real reports and the server's checkpoint stream."""
 
+import asyncio
 import importlib
+import math
 import random
 import sys
 from pathlib import Path
@@ -12,6 +14,7 @@ import torch
 
 from plato.config import Config
 from plato.servers.strategies.base import ServerContext
+from tests.integration.utils import build_minimal_config, configure_environment
 
 EXAMPLES = Path(__file__).resolve().parents[2] / "examples/client_selection"
 
@@ -34,6 +37,30 @@ def update(client_id, samples=100, loss=1.0, staleness=0):
         start_round=1,
     )
     return SimpleNamespace(client_id=client_id, report=report, staleness=staleness)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("name", ["oort", "pisces"])
+def test_reused_worker_reports_utility_for_each_visit(tmp_path, monkeypatch, name):
+    monkeypatch.syspath_prepend(str(EXAMPLES / name))
+    config = build_minimal_config()
+    config["trainer"]["max_concurrency"] = 1
+    with configure_environment(config, runtime_root=tmp_path) as env:
+        env.args.id = 1
+        trainer = importlib.import_module(f"{name}_trainer").Trainer
+        client = importlib.import_module(f"{name}_client").create_client(
+            model=torch.nn.Linear(2, 2, bias=False), trainer=trainer
+        )
+        client.configure()
+        # Zero logits give a loss of log(2) for every row.
+        client._context.trainset = torch.utils.data.TensorDataset(
+            torch.zeros(2, 2), torch.tensor([0, 1])
+        )
+        for indices in ([0, 1], [1]):
+            client._context.sampler = indices
+            report, _ = asyncio.run(client._train())
+            expected = len(indices) * math.log(2)
+            assert report.statistical_utility == pytest.approx(expected)
 
 
 @pytest.mark.parametrize("name", ["afl", "oort", "pisces", "polaris"])

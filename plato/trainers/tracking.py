@@ -2,6 +2,8 @@
 Keeping a history of metrics during the training run.
 """
 
+import os
+import pickle
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from typing import Any, DefaultDict
@@ -14,6 +16,12 @@ class RunHistory:
 
     def __init__(self) -> None:
         self._metrics: DefaultDict[str, list[Any]] = defaultdict(list)
+
+    def load(self, path: str) -> None:
+        """Restore saved metrics without detaching strategies from this history."""
+        if os.path.isfile(path):
+            with open(path, "rb") as history:
+                self._metrics = pickle.load(history)._metrics
 
     def get_metric_names(self) -> Iterable[str]:
         """
