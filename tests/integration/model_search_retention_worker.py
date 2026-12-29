@@ -492,6 +492,7 @@ def resource_profile(model: Any) -> tuple[float, float]:
 
 def activated_budget(module: Any) -> None:
     import ptflops
+    import pytest
 
     from plato.config import Config
 
@@ -519,6 +520,17 @@ def activated_budget(module: Any) -> None:
         return result
 
     with patch.object(ptflops, "get_model_complexity_info", observe_profile):
+        if family != "heterofl":
+            limits = Config().parameters.limitation
+            low = (limits.min_size, limits.min_flops)
+            high = (limits.max_size, limits.max_flops)
+            minimum = 1 / 16 if family == "fedrolex" else 0.5
+            assert algorithm.choose_rate(low, model) == minimum
+            assert algorithm.choose_rate(high, model) == 1.0
+            for budget in ((2.7, high[1]), (high[0], 34)):
+                assert algorithm.choose_rate(budget, model) == 0.25
+            with pytest.raises(ValueError, match="budget"):
+                algorithm.choose_rate((0, 0), model)
         for candidate_rate in (1.0, 0.75 if family != "heterofl" else 0.5):
             candidate = model(
                 model_rate=candidate_rate, **Config().parameters.client_model._asdict()
@@ -527,8 +539,8 @@ def activated_budget(module: Any) -> None:
             budget = tuple(value * 1.03 for value in measured)
             selected = algorithm.choose_rate(budget, model)
             assert 0.5 <= selected <= 1.0
-            if family != "heterofl":
-                assert selected not in (0.5, 1.0)
+            if family == "anycostfl":
+                assert selected >= candidate_rate
             else:
                 assert selected in algorithm.rates
             payload = algorithm.extract_weights()
