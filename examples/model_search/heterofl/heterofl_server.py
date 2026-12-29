@@ -4,7 +4,6 @@ HeteroFL algorithm trainer.
 
 from __future__ import annotations
 
-import copy
 import logging
 import os
 from typing import Callable, cast
@@ -69,7 +68,6 @@ class Server(fedavg.Server):
                 limitation.max_flops,
                 (Config().trainer.rounds, Config().clients.total_clients),
             )
-        self.train_model: Module | None = None
 
     def customize_server_response(self, server_response: dict, client_id) -> dict:
         algorithm = cast(HeteroAlgorithm, self.require_algorithm())
@@ -84,14 +82,10 @@ class Server(fedavg.Server):
         server_response["rate"] = rate
         return super().customize_server_response(server_response, client_id)
 
-    def weights_aggregated(self, updates):
+    def weights_aggregated(self, updates) -> None:
         super().weights_aggregated(updates)
-        # Implement sBN operation.
         datasource = self.require_datasource()
         algorithm = cast(HeteroAlgorithm, self.require_algorithm())
-        model_factory = self.model
-        if model_factory is None:
-            raise RuntimeError("Server model factory is not configured.")
         trainset = datasource.get_train_set()
         trainset_sampler = all_inclusive.Sampler(datasource, testing=False)
         trainloader = torch.utils.data.DataLoader(
@@ -105,13 +99,10 @@ class Server(fedavg.Server):
             os.getpid(),
             dataset_size,
         )
-        test_model = algorithm.stat(model_factory, trainloader)
+        # Replay the same random image transforms when resuming this round.
+        with torch.random.fork_rng(devices=[]):
+            torch.random.default_generator.manual_seed(
+                trainset_sampler.random_seed + self.current_round
+            )
+            algorithm.stat(trainloader)
         logging.info("[Server #%d] sBN pass complete.", os.getpid())
-        self.train_model = copy.deepcopy(algorithm.require_model())
-        algorithm.model = test_model
-
-    def clients_processed(self) -> None:
-        super().clients_processed()
-        algorithm = cast(HeteroAlgorithm, self.require_algorithm())
-        if self.train_model is not None:
-            algorithm.model = self.train_model

@@ -42,7 +42,14 @@ def _group_members(group: int) -> list[int]:
 
 
 def _run_case(
-    directory: Path, family: str, case: str, timeout: int, *, variant: str = ""
+    directory: Path,
+    family: str,
+    case: str,
+    timeout: int,
+    *,
+    variant: str = "",
+    rounds: int = 1,
+    resume_from: Path | None = None,
 ) -> dict[str, Any]:
     """Run a main-guarded worker, keeping its config, logs and containment receipt."""
     from plato.utils import toml_writer
@@ -63,10 +70,9 @@ def _run_case(
         },
         "server": {"port": port, "simulate_wall_time": False, "random_seed": 1234},
         "trainer": {
-            "rounds": 1,
+            "rounds": rounds,
             "epochs": 1,
             "batch_size": 2,
-            "max_concurrency": 2,
         },
         "data": {
             "download": False,
@@ -76,6 +82,14 @@ def _run_case(
         },
         "parameters": {"limitation": {"activated": case == "budget"}},
     }
+    if case == "checkpoint":
+        # Run two clients in their own processes with fixed logical partitions.
+        del config["trainer"]["max_concurrency"]
+        del config["trainer"]["target_accuracy"]
+        overlays["server"]["random_seed"] = 10
+        overlays["data"].update(sampler="iid", partition_size=3)
+    else:
+        overlays["trainer"]["max_concurrency"] = 2
     if family == "sysheterofl":
         overlays["clients"]["per_round"] = 1
         cast(dict[str, Any], overlays["parameters"]["limitation"]).update(max_loop=1)
@@ -120,8 +134,10 @@ def _run_case(
         "-c",
         str(directory / "config.toml"),
         "-b",
-        str(directory / "runtime"),
+        str((resume_from or directory) / "runtime"),
     ]
+    if resume_from is not None:
+        command.append("--resume")
     cwd = REPOSITORY
     if case == "import" and variant == "example":
         cwd = REPOSITORY / "examples" / "model_search" / family
@@ -218,6 +234,42 @@ def test_retained_width_round(tmp_path: Path, family: str) -> None:
         if event["event"] == "client_trained"
     ) == [2, 6]
     assert any(e["event"] == "aggregation_oracle" for e in result["events"])
+
+
+def test_heterofl_checkpoint_resume(tmp_path: Path) -> None:
+    import torch
+
+    from plato.serialization.safetensor import deserialize_tree
+
+    control = tmp_path / "control"
+    split = tmp_path / "split"
+    _run_case(control, "heterofl", "checkpoint", 90, rounds=2)
+    _run_case(split, "heterofl", "checkpoint", 90)
+    resumed = _run_case(
+        tmp_path / "resume", "heterofl", "checkpoint", 90, rounds=2, resume_from=split
+    )
+
+    def checkpoint(root: Path, number: int) -> dict[str, torch.Tensor]:
+        path = root / "runtime" / "checkpoints"
+        filename = f"checkpoint_resnet18_{number}.safetensors"
+        return deserialize_tree((path / filename).read_bytes())
+
+    first = checkpoint(control, 1)
+    second = checkpoint(control, 2)
+    assert not torch.equal(first["conv1.weight"], second["conv1.weight"])
+    for state in (first, second):
+        assert state["bn4.num_batches_tracked"].item() == 3
+    inputs = [
+        e for e in resumed["events"] if e["event"] == "client_replaced_before_load"
+    ]
+    assert sorted((e["round"], e["client_id"]) for e in inputs) == [(2, 1), (2, 2)]
+    # Every width includes the entire classifier bias.
+    assert all(e["classifier_bias"] == first["linear.bias"].tolist() for e in inputs)
+    torch.testing.assert_close(checkpoint(split, 2), second, rtol=0, atol=0)
+    exported = split / "runtime" / "models" / "pretrained" / "resnet18.safetensors"
+    torch.testing.assert_close(
+        deserialize_tree(exported.read_bytes()), second, rtol=0, atol=0
+    )
 
 
 @pytest.mark.parametrize("family", ["anycostfl", "fedrolex", "heterofl"])

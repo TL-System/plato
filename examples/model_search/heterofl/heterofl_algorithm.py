@@ -142,18 +142,13 @@ class Algorithm(fedavg.Algorithm):
             )
         return global_parameters
 
-    def stat(self, model_class, trainloader):
-        """
-        The implementation of sBN.
-        """
+    @torch.no_grad()
+    def stat(self, trainloader: torch.utils.data.DataLoader) -> None:
+        """Recompute batch statistics on the shared global model for this round."""
         model = self._require_model()
-        with torch.no_grad():
-            model_param = Config().parameters.model._asdict()
-            if "track" in model_param:
-                model_param.pop("track")
-            test_model = model_class(track=True, **model_param)
-            test_model.load_state_dict(model.state_dict(), strict=False)
-            test_model.train(True)
-            for example, _ in trainloader:
-                test_model(example)
-        return test_model
+        for layer in model.modules():
+            if isinstance(layer, torch.nn.BatchNorm2d):
+                layer.reset_running_stats()
+        model.train()
+        for examples, _ in trainloader:
+            model(examples)

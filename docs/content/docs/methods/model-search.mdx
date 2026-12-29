@@ -119,13 +119,14 @@ As above. With `false`, the clients send no statistics.
 
 </Setting>
 
-**Differences from the paper.** The paper computes the statistics of batch normalization by asking
-the clients. In Plato, the server computes them from the whole training set after each round. The
-server therefore needs the training data, and without a GPU this adds minutes to each round.
+**Differences from the paper.** The paper asks clients for batch normalization statistics after
+training. In Plato, the server computes them after each round.
 The paper also hides the classes a client does not have from its loss. Plato uses all classes.
 
-**Limits.** The server computes these statistics on a separate copy of the model. The trainer
-tests and saves its own model, which does not receive the statistics from that pass.
+**Limits.** The server needs the entire training set. On a CPU, the extra pass over all the
+images can take minutes per round. With `parameters.model.track = true`, the server tests and
+saves the current global model with the statistics from that pass. It uses `data.random_seed`
+plus the round number for random crops and flips during the pass, including after `--resume`.
 
 ## FedRolex
 
@@ -147,9 +148,10 @@ uv run --package fedrolex examples/model_search/fedrolex/fedrolex.py -c examples
 </MethodInfo>
 
 The example trains for 400 rounds with 5 of 50 clients in each round. It draws a size budget
-from 0.2 to 64 MiB and a cost budget from 2.3 to 800. Each client gets the widest model that
-fits both limits, with 1/16, 1/8, 1/4, 1/2 or all of the channels. For example, a client with
-3 MiB and a cost budget of 40 trains a quarter of the channels.
+from 0.21 to 64 MiB and a cost budget from 2.3 to 800. With `parameters.client_model.track = true`,
+the smallest model takes about 0.205 MiB. Each client gets the widest model that fits both
+limits, with 1/16, 1/8, 1/4, 1/2 or all of the channels. For example, a client with 3 MiB and a
+cost budget of 40 trains a quarter of the channels.
 
 The tables `parameters.model` and `parameters.client_model` are the same as in
 [HeteroFL](#heterofl).
