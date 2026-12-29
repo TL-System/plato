@@ -18,6 +18,9 @@ All four examples train on CIFAR-10. HeteroFL, FedRolex and AnyCostFL work with
 `trainer.model_name = "resnet18"` only. SysHeteroFL always uses its own family of ResNets,
 whatever `trainer.model_name` says.
 
+In all four methods, the server averages each weight over the clients that trained it.
+If no client trained it in this round, the server keeps its previous value.
+
 ## Set what a client can afford [#budget]
 
 All four methods read these settings. In every round, the server draws a new budget for each
@@ -50,7 +53,7 @@ The largest budget for the size of the model.
 <Setting name="min_flops" type="number" default="none">
 
 The smallest budget for the cost of one 32×32 image, in units of 1,048,576 multiply-accumulate
-operations. The full ResNet-18 needs 531, and one with half of the channels needs 134.
+operations. Allow 532 for the full ResNet-18 and 134 for one with half the channels.
 
 </Setting>
 
@@ -65,9 +68,8 @@ The largest budget for the cost of one image, in the same unit.
 ## HeteroFL
 
 HeteroFL has five widths, from all channels of the ResNet down to 1/16 of them. A client with
-width 1/4 trains the first quarter of the channels in every layer. The server averages each weight
-over the clients that trained it. Use it as the baseline when clients can train models of different
-sizes.
+width 1/4 trains the first quarter of the channels in every layer. Use it as the baseline when
+clients can train models of different sizes.
 
 <MethodInfo
   code="examples/model_search/heterofl"
@@ -99,8 +101,7 @@ The width of the global model. All examples use 1.0.
 <Setting name="track" type="true or false" default="false">
 
 Whether batch normalization keeps running statistics. With `false`, it uses the statistics of each
-batch, also in tests. The HeteroFL example uses `true` for the global model. HeteroFL
-always tests with statistics that the server computes.
+batch, also in tests. The HeteroFL example uses `true` for the global model.
 
 </Setting>
 
@@ -120,11 +121,11 @@ As above. With `false`, the clients send no statistics.
 
 **Differences from the paper.** The paper computes the statistics of batch normalization by asking
 the clients. In Plato, the server computes them from the whole training set after each round. The
-server therefore needs the training data, and without a GPU this adds minutes to each round. The paper also hides the
-classes that a client does not have from its loss; Plato does not.
+server therefore needs the training data, and without a GPU this adds minutes to each round.
+The paper also hides the classes a client does not have from its loss. Plato uses all classes.
 
-**Limits.** If no client of a round trained a part of the global model, the server sets the weights
-of this part to 0. This happens when no client gets the full width.
+**Limits.** The server computes these statistics on a separate copy of the model. The trainer
+tests and saves its own model, which does not receive the statistics from that pass.
 
 ## FedRolex
 
@@ -145,28 +146,16 @@ uv run --package fedrolex examples/model_search/fedrolex/fedrolex.py -c examples
 
 </MethodInfo>
 
-The example trains for 400 rounds with 5 of 50 clients in each round. Its budgets are all large
-enough for the full ResNet-18, so every client trains almost the whole model. To see different
-widths, change them in a copy of the file:
-
-```toml title="Budgets between half and all of the channels"
-[parameters.limitation]
-activated = true
-min_size = 11
-max_size = 43
-min_flops = 134
-max_flops = 532
-```
+The example trains for 400 rounds with 5 of 50 clients in each round. It draws a size budget
+from 0.2 to 64 MiB and a cost budget from 2.3 to 800. Each client gets the widest model that
+fits both limits, with 1/16, 1/8, 1/4, 1/2 or all of the channels. For example, a client with
+3 MiB and a cost budget of 40 trains a quarter of the channels.
 
 The tables `parameters.model` and `parameters.client_model` are the same as in
 [HeteroFL](#heterofl).
 
-**Differences from the paper.** In the paper, a weight that no client of the round trained keeps its
-value. In Plato, it becomes 0.
-
-**Limits.** The search for the width never goes below about half of the channels. With a smaller
-budget, the client still gets this half, and its model is larger than the budget. To give clients
-less than half, use `activated = false`.
+**Differences from the paper.** The paper gives each width to the same share of clients in
+its main experiment. With random budgets, the shares can differ.
 
 ## AnyCostFL
 
@@ -187,21 +176,19 @@ uv run --package anycostfl examples/model_search/anycostfl/anycostfl.py -c examp
 
 </MethodInfo>
 
-The config file is the same as that of [FedRolex](#fedrolex). Change the budgets in the same way to
-see different widths.
+The example draws a size budget from 11 to 64 MiB and a cost budget from 134 to 800. The server
+searches for the widest model that fits both limits. These budgets give clients between half and
+all of the channels, including widths such as 3/4. Smaller budgets can give narrower models.
 
 **Differences from the paper.** Plato has only the shrinking of the model. It does not have the
 compression of the updates, and it does not choose the width of each client from its delay and
 energy.
 
-**Limits.** The two limits of [FedRolex](#fedrolex) apply: weights that nobody trained become 0, and
-no client gets less than about half of the channels from a budget.
-
 ## SysHeteroFL
 
-SysHeteroFL searches for models with different depth and width. The server remembers every model that
-it tried, with its size and its cost. For each client, it takes the largest known model that fits the
-budget, or tries a new one at random. Use it when clients differ in both memory and speed.
+SysHeteroFL searches for models with different depth and width. The server starts with the
+smallest and largest models and remembers the size and cost of each new model it tries.
+Each client gets the largest known model that fits its budget.
 
 <MethodInfo
   code="examples/model_search/sysheterofl"
@@ -232,9 +219,9 @@ decides again. The example uses 0.8.
 
 <Setting name="parameters.limitation.max_loop" type="integer" required>
 
-The most tries for one client. After that, the run stops with an error, even if a known model fits.
-With a low `epsilon`, raise this value, for example to 100. If no model fits, raise the budget. The
-example uses 5.
+The most new models the server tries for one client. At this limit it chooses the best fit it
+has found. If even the smallest model is too large, the error gives the client's budget and
+the size and cost of that model. The example uses 5.
 
 </Setting>
 
@@ -259,8 +246,10 @@ With `false`, all models keep their full width.
 
 <Setting name="parameters.distillation" type="table">
 
-A step on the server after each round, in which small models learn from the global model on random
-noise.
+After averaging the client updates and before testing, the server samples `clients.per_round`
+parts of the global model. It trains each part to match the predictions of the full model on
+random noise. The parts share weights with the global model, so each step updates that model
+and leaves its batch normalization statistics unchanged.
 
 <Setting name="activate" type="true or false" default="false">
 
@@ -270,8 +259,8 @@ Runs the step. The example turns it on.
 
 <Setting name="iterations" type="integer" default="none">
 
-The number of noise images for each of the `clients.per_round` small models. Required with
-`activate = true`.
+The number of optimizer steps per round. Each step uses one batch of `trainer.batch_size`
+noise images per sampled model. Required with `activate = true`.
 
 </Setting>
 
@@ -283,8 +272,5 @@ The arguments of the Adam optimizer, such as `lr`. Required with `activate = tru
 
 </Setting>
 
-**Limits.** Turn the distillation off with `activate = false`. It does not change the weights of the
-global model, only the running statistics of its batch normalization, and these then fit the random
-noise. This happens after the server has measured the accuracy, so the saved model can be less accurate
-than the results say. As in the other three methods, weights that no client of the round trained become
-0.
+**Limits.** With five clients per round and 100 iterations, distillation takes 500 batches
+per round on the server. For a short run, lower `iterations`.

@@ -5,6 +5,14 @@ description: "What each version of Plato offers, and which problems are known."
 
 You find all versions under [Releases](https://github.com/TL-System/plato/releases) on GitHub.
 
+## After 2.0.1
+
+- All four [model search methods](/methods/model-search) keep the previous value of a weight when no client trained it in the round.
+- The [FedRolex](/methods/model-search#fedrolex) and [AnyCostFL](/methods/model-search#anycostfl) examples choose different model widths that fit each client's size and computation budgets.
+- [SysHeteroFL](/methods/model-search#sysheterofl) distillation updates the global weights before testing and keeps the batch normalization statistics from training.
+- SysHeteroFL uses the largest model it found that fits the budget and reports the cost of the smallest model if none fits.
+- The model search trainers build the server model with `parameters.model` and accept user callbacks directly.
+
 ## 2.0.1
 
 - The FedAvg examples for MNIST send all weights of an update, without pruning. The [quick start](/quickstart) trains for up to five rounds.
