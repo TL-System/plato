@@ -5,7 +5,6 @@ import importlib
 import pickle
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, cast
 from unittest.mock import AsyncMock
 
 import pytest
@@ -17,7 +16,8 @@ from plato.clients import fedavg_personalized as personalized_client
 from plato.config import TomlConfigLoader
 from plato.models import registry
 from plato.serialization.safetensor import deserialize_tree, serialize_tree
-from tests.integration.utils import configure_environment
+from plato.trainers.composable import ComposableTrainer
+from tests.integration.utils import build_minimal_config, configure_environment
 
 EXAMPLES = Path(__file__).resolve().parents[2] / "examples/personalized_fl"
 BODY = {"conv1", "bn1", "layer1", "layer2", "layer3", "layer4"}
@@ -113,19 +113,14 @@ class TiedModel(torch.nn.Module):
 
 @pytest.mark.parametrize("private_layer", ["encoder", "decoder"])
 def test_private_tensor_stays_private_under_every_name(private_layer, tmp_path):
-    config = {
-        "clients": {"type": "simple", "total_clients": 1, "per_round": 1},
-        "server": {"address": "127.0.0.1", "port": 8000},
-        "data": {"datasource": "Torchvision"},
-        "trainer": {"type": "basic", "rounds": 1, "model_name": "tied"},
-        "algorithm": {
-            "type": "fedavg_personalized",
-            "local_layer_names": [private_layer],
-        },
-    }
+    config = build_minimal_config(model_name="tied", rounds=2)
+    config["algorithm"].update(
+        type="fedavg_personalized", local_layer_names=[private_layer]
+    )
     with configure_environment(config, runtime_root=tmp_path):
         model = TiedModel()
-        trainer = cast(Any, SimpleNamespace(model=model))
+        trainer = ComposableTrainer(model=model)
+        trainer.set_client_id(1)
         algorithm = fedavg_personalized.Algorithm(trainer)
         algorithm.set_client_id(1)
         payload = algorithm.extract_weights()
@@ -136,6 +131,11 @@ def test_private_tensor_stays_private_under_every_name(private_layer, tmp_path):
         assert shared.numpy().tobytes() not in serialize_tree(payload)
 
         # The private tensor also survives the next server model.
+        data = TensorDataset(torch.ones(1))
+        trainer.current_round = 1
+        trainer.train(data, [])
         algorithm.save_local_layers()
         algorithm.load_weights({k: v + 1 for k, v in model.state_dict().items()})
+        trainer.current_round = 2
+        trainer.train(data, [])
         assert torch.equal(tensor, shared)
