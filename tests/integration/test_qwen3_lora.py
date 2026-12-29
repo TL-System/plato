@@ -196,6 +196,31 @@ def test_adapter_checkpoint_rejects_different_pin_and_preserves_active_model(tmp
         assert tensor_digest(algorithm.extract_weights()) == before
 
 
+@pytest.mark.parametrize(
+    "name,value",
+    [
+        ("r", 2),
+        ("lora_alpha", 32),
+        ("use_rslora", True),
+        ("target_modules", ["q_proj"]),
+    ],
+)
+def test_adapter_checkpoint_rejects_other_adapter_settings(tmp_path, name, value):
+    from plato.config import Config
+    from plato.models.huggingface import Model
+    from plato.trainers.huggingface import Trainer
+
+    directory = create_tiny_qwen3(tmp_path / "model")
+    with configure_environment(reference_config(directory)):
+        trainer = Trainer(model=Model.get())
+        trainer.save_model("saved.safetensors", str(tmp_path))
+        trainer.load_model("saved.safetensors", str(tmp_path))
+        assert Config().parameters.lora.get(name) != value
+        Config().parameters.lora[name] = value
+        with pytest.raises(ValueError, match=f"adapter checkpoint has {name}"):
+            Trainer(model=Model.get()).load_model("saved.safetensors", str(tmp_path))
+
+
 def test_worker_cleanup_removes_every_file_of_the_adapter_checkpoint(tmp_path):
     from plato.config import Config
     from plato.models.huggingface import Model

@@ -132,8 +132,9 @@ uv run python examples/customized_client_training/feddyn/feddyn.py \
 ```
 
 For the shipped configuration, the bundle is
-`./runtime/feddyn/models/feddyn/mnist/feddyn_lenet5.pth`.
-It is atomically replaced when the server saves a completed round. It contains
+`./runtime/feddyn/models/feddyn/mnist/lenet5/extra_<round>_feddyn.pth`.
+The server writes one for each completed round and then removes the one before.
+It contains
 the full model, all population histories, observed counts, algorithm settings,
 model schema, run identity, committed round, accepted dispatch tokens, and
 random-number states. The latter include separate Python global and

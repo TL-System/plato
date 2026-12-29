@@ -79,7 +79,7 @@ uv run --package gradient-leakage-attacks examples/gradient_leakage_attacks/feda
 Then attack it.
 
 1. Copy the checkpoint folder of the training. For ResNet-18, it is
-   `runtime/checkpoints/resnet18_cifar100_0.8`. The attack saves a checkpoint too, so use a new copy
+   `runtime/checkpoints/resnet18_cifar100_0.8`. It has a folder with the name of the model. The attack saves a checkpoint too, so use a new copy
    for each attack.
 2. Copy an attack config file, such as `pretrained_eval.toml`. Set `server.checkpoint_path` to the
    copy of the folder, without `runtime/`. Set `trainer.model_name` to the trained model, and

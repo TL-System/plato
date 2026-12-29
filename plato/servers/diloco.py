@@ -2,12 +2,10 @@
 
 import logging
 
-import torch
-
 from plato.config import Config
+from plato.serialization.safetensor import deserialize_tree, serialize_tree
 from plato.servers import fedavg
 from plato.servers.strategies.aggregation import DiLoCoAggregationStrategy
-from plato.utils.checkpoint_paths import checkpoint_name, checkpoint_path
 
 
 class Server(fedavg.Server):
@@ -44,19 +42,12 @@ class Server(fedavg.Server):
                 "Set trainer.global_lr_scheduler = true to continue it."
             )
 
-    def _momentum_path(self) -> str:
-        """Locate the outer momentum next to the checkpoint of this round."""
-        return checkpoint_path(
-            Config.params["checkpoint_path"],
-            checkpoint_name("diloco_momentum", self.current_round, suffix=".pth"),
-        )
+    def save_extra(self, round_number: int) -> None:
+        """Save the momentum of the outer optimizer."""
+        path = self.extra_path(round_number, "diloco_momentum.safetensors")
+        path.write_bytes(serialize_tree(self.outer.momentum))
 
-    def save_to_checkpoint(self) -> None:
-        """Save the outer momentum before the round that a resumed run reads."""
-        torch.save(self.outer.momentum, self._momentum_path())
-        super().save_to_checkpoint()
-
-    def _resume_from_checkpoint(self):
-        """Continue with the outer momentum of the restored round."""
-        super()._resume_from_checkpoint()
-        self.outer.momentum = torch.load(self._momentum_path(), weights_only=True)
+    def load_extra(self, round_number: int) -> None:
+        """Continue with the momentum of the restored round."""
+        path = self.extra_path(round_number, "diloco_momentum.safetensors")
+        self.outer.momentum = deserialize_tree(path.read_bytes())

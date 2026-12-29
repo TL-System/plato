@@ -12,6 +12,7 @@ from plato.serialization.safetensor import deserialize_tree, serialize_tree
 from tests.integration.test_feddyn_round_flow import (
     QuadraticTrainer,
     assert_state_equal,
+    bundle_path,
     client,
     committed_state,
     configuration,
@@ -52,7 +53,7 @@ def scenario(root, mode):
         prior_dispatch = copy.deepcopy(c.trainer.model_update_strategy.dispatch)
         before = committed_state(s)
         s.save_to_checkpoint()
-        canonical = Path(s.checkpoint_bundle_path()).read_bytes()
+        canonical = bundle_path(s).read_bytes()
         try:
             local(c, assignment, 0.0, 2)
         except ValueError:
@@ -66,7 +67,7 @@ def scenario(root, mode):
         assert_state_equal(committed_state(s), before)
         assert [id(p) for p in c.trainer.model.parameters()] == parameter_ids
         assert c.trainer.model.theta.grad is None
-        assert Path(s.checkpoint_bundle_path()).read_bytes() == canonical
+        assert bundle_path(s).read_bytes() == canonical
         try:
             strategy.get_update_payload(c.trainer.context)
         except ValueError:

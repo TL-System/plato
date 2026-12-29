@@ -73,11 +73,13 @@ class Server(fedavg.Server):
         self._waiting_for_busy_clients = False
 
     @property
+    def _personalizing(self) -> bool:
+        return self.current_round > self.personalization_rounds
+
+    @property
     def _batched(self) -> bool:
         """Reuse local workers in the personalization round, whatever their number."""
-        return super()._batched or (
-            self.current_round > self.personalization_rounds and not self._fixed_ids
-        )
+        return super()._batched or (self._personalizing and not self._fixed_ids)
 
     async def _select_clients(self, for_next_batch: bool = False) -> None:
         """Select every client once the regular rounds are over and nobody is busy."""
@@ -122,9 +124,7 @@ class Server(fedavg.Server):
     async def _evaluate_model(self) -> None:
         """Report the clients' accuracy in the personalization round."""
         await super()._evaluate_model()
-        if self.current_round > self.personalization_rounds and getattr(
-            Config().server, "do_test", True
-        ):
+        if self._personalizing and getattr(Config().server, "do_test", True):
             # The server tested its own model, which is not personalized.
             self.accuracy, self.accuracy_std = self._client_accuracy()
             logging.info(
@@ -156,6 +156,6 @@ class Server(fedavg.Server):
 
     def _reached_target(self, accuracy: float) -> str | None:
         """Ignore the target in regular rounds, which precede personalization."""
-        if self.current_round <= self.personalization_rounds:
+        if not self._personalizing:
             return None
         return super()._reached_target(accuracy)

@@ -14,6 +14,8 @@ Deep Learning." arXiv preprint arXiv:2112.01637 (2021).
 https://arxiv.org/pdf/2112.01637.pdf
 """
 
+import json
+
 from plato.config import Config
 from plato.datasources import registry as datasources_registry
 from plato.samplers import all_inclusive
@@ -82,6 +84,21 @@ class Server(fedavg.Server):
         """Save once per turn, and at the end so that `--resume` sees a finished run."""
         if self.phase == "prompt" or self.current_round >= self._last_round():
             super().save_to_checkpoint()
+
+    def _client_queue(self) -> list[int]:
+        """Return the clients that still have a turn before the next shuffle."""
+        key = SplitLearningSequentialSelectionStrategy.STATE_KEY
+        return self.context.state.setdefault(key, {}).setdefault("client_queue", [])
+
+    def save_extra(self, round_number: int) -> None:
+        """Save the order of the clients still to come."""
+        path = self.extra_path(round_number, "client_queue.json")
+        path.write_text(json.dumps(self._client_queue()))
+
+    def load_extra(self, round_number: int) -> None:
+        """Go on with that order instead of a new shuffle."""
+        path = self.extra_path(round_number, "client_queue.json")
+        self._client_queue()[:] = json.loads(path.read_text())
 
     async def _evaluate_model(self) -> None:
         """Test the assembled model once before scheduling another client."""

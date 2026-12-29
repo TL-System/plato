@@ -79,6 +79,20 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
   needs an even `trainer.rounds`. The CIFAR-10 example runs for up to 12 pairs of rounds.
 - LeNet in the gradient leakage example reads the class count at construction.
 - `count_parameters` prints trainable parameter counts without `prettytable`.
+- [Checkpoints](/configuration/server#checkpoint_path) of each model are in a folder of its own, such as
+  `checkpoints/lenet5/`. The file `run.json` there says where `--resume` continues. Runs that an
+  earlier version saved cannot be resumed.
+- `--resume` stops with an error if the last run in the folder has no finished round, if
+  it used a method that saves a different state, if it is encrypted, or if the [LoRA](/guides/lora)
+  settings have changed. It saves the final model if
+  the run stopped before that.
+- `--resume` also restores the personal models of [pFedGraph](/methods/personalized#pfedgraph) and
+  the order of the clients in [split learning](/methods/split-learning).
+- Raise `trainer.rounds` to add rounds to a finished
+  [personalized run](/methods/personalized#what-the-client-keeps).
+- In your own server, replace overrides of `save_to_checkpoint` by
+  [`save_extra` and `load_extra`](/extend/servers#methods-to-override).
+- Every start writes its own [results files](/configuration/results), also if the process ID was used before.
 
 ## 2.1.0
 
