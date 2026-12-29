@@ -236,10 +236,10 @@ layers, and a batch takes longer.
 
 ## Ditto
 
-Each client trains a shared model as in FedAvg, then trains a private model. Before each
-private step, Ditto adds `λ (v − w)` to the loss gradient. Here `v` is the current private
-model and `w` is the model the client received at the start of the round. When they start
-equal, the first step has no penalty.
+Each client trains two models: the shared model, as in FedAvg, and a private model. After each
+step, the private model moves a little toward the shared weights that the client received at the
+start of the round. Use it when you want one setting that goes from separate training to one
+shared model.
 
 <MethodInfo
   code="examples/personalized_fl/ditto"
@@ -256,8 +256,9 @@ uv run examples/personalized_fl/ditto/ditto.py -c examples/personalized_fl/confi
 
 <Setting name="algorithm.ditto_lambda" type="number, 0 or larger" default="0.1">
 
-The coefficient λ controls how strongly the penalty pulls the private model toward the
-received weights. With 0, the private model trains on its own. The example uses 1.0.
+How strongly the private model is held close to the shared weights. Each private step removes
+the learning rate times this value of the difference. With 0, the private model trains on its
+own. The example uses 1.0.
 
 </Setting>
 
