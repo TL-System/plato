@@ -271,6 +271,9 @@ seed = 1
 ```
 
 For `ImageFolder` with two folders, set `root` in `train_kwargs` and in `test_kwargs`.
+The test and unlabeled folders use the training folder's class numbers. They can omit
+classes, but an unknown class stops the run. If you load only the test folder, it
+must contain all classes to give them the same numbers as in training.
 
 <Setting name="dataset_kwargs" type="table of arguments" default="none">
 
@@ -445,7 +448,8 @@ Training images are cropped and turned at random. Test images are not. A complet
 
 These settings are for `HuggingFace` and `LoRA`, with the [trainer `HuggingFace`](/configuration/trainer#type). `HuggingFace` can prepare text in two ways:
 
-- **Plain text** (`preprocessing_mode = "corpus_lm"`): all texts are joined and cut into blocks of equal length.
+- **Plain text** (`preprocessing_mode = "corpus_lm"`) joins the texts in each map
+  batch and cuts them into blocks of equal length.
 - **Conversations** (`preprocessing_mode = "chat_sft"`): each conversation is one sample. The tokenizer's chat template turns it into tokens each time the sample is read.
 
 `LoRA` takes each text as one sample, cuts it after `max_length` tokens and leaves out texts with fewer than two tokens.
@@ -512,6 +516,9 @@ For `corpus_lm`: the length of a block, at most 1024. Plato logs a warning and u
 <Setting name="preprocessing_num_proc" type="integer" default="4">
 
 For `corpus_lm`: the number of processes that prepare the text.
+Each process drops the last incomplete block of each map batch, so changing
+`preprocessing_num_proc` changes which blocks you get and can leave a small corpus
+with no blocks at all (use `preprocessing_num_proc = 1` for a small corpus).
 
 </Setting>
 
