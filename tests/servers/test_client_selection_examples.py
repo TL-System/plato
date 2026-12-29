@@ -88,10 +88,11 @@ def test_selection_repeats_and_resumes_exactly(temp_config, monkeypatch, name):
 
     def learn(server, number):
         """Give the server what it would learn from the clients in one round."""
-        server.client_selection_strategy.on_reports_received(
-            [update(i, loss=1 + i % 5, staleness=i % 2) for i in pool[number::3]],
-            server.context,
-        )
+        updates = [update(i, loss=1 + i % 5, staleness=i % 2) for i in pool[number::3]]
+        if name == "oort":
+            for received in updates:  # Its clients report NumPy's single precision.
+                received.report.statistical_utility = np.float32(received.client_id / 3)
+        server.client_selection_strategy.on_reports_received(updates, server.context)
         if name == "pisces":
             for i in pool[number::3]:
                 server.aggregation_strategy.client_staleness[i].append(i % 2)

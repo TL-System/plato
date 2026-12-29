@@ -227,11 +227,14 @@ class OortSelectionStrategy(ClientSelectionStrategy):
     ) -> None:
         """Update utility statistics after each round."""
         current_round = context.current_round
+        total_utility = 0.0
 
         for update in updates:
             client_id = update.client_id
             report = update.report
-            statistical_utility = getattr(report, "statistical_utility", 0.0)
+            # NumPy's single precision would be lost when a run resumes.
+            statistical_utility = float(getattr(report, "statistical_utility", 0.0))
+            total_utility += statistical_utility
             training_time = getattr(report, "training_time", 0.0)
 
             self.client_utilities[client_id] = statistical_utility
@@ -242,9 +245,6 @@ class OortSelectionStrategy(ClientSelectionStrategy):
             )
 
         if updates:
-            total_utility = sum(
-                getattr(update.report, "statistical_utility", 0.0) for update in updates
-            )
             self.util_history.append(total_utility)
 
         if self.step_window > 0 and len(self.util_history) >= 2 * self.step_window:
