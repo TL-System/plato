@@ -35,6 +35,19 @@ def test_shipped_he_runs_evaluate_on_clients(config):
     settings = tomllib.loads(config.read_text())
     assert settings["clients"]["do_test"] is True
     assert settings["server"]["do_test"] is False
+    if config.parent == MASKCRYPT:
+        assert settings["trainer"]["rounds"] % 2 == 0
+
+
+def test_maskcrypt_rejects_an_incomplete_pair(monkeypatch):
+    monkeypatch.syspath_prepend(str(MASKCRYPT))
+    module = importlib.import_module("maskcrypt_server")
+    homo_enc.create_ckks_contexts()
+    Config().server.do_test = False
+    Config().clients.do_test = True
+    Config().trainer.rounds = 3
+    with pytest.raises(ValueError, match=r"trainer\.rounds.*even"):
+        module.Server(model=lambda: torch.nn.Linear(2, 1)).configure()
 
 
 def test_missing_public_context_does_not_create_keys():
@@ -123,6 +136,8 @@ def test_he_reports_client_mean_and_sends_aggregate_to_next_round(
     if selective:
         monkeypatch.syspath_prepend(str(MASKCRYPT))
         module = importlib.import_module("maskcrypt_server")
+        Config().trainer.rounds = 2
+    Config().trainer.target_accuracy = 0.6
     server = module.Server(model=lambda: torch.nn.Linear(2, 1, bias=False))
     server.configure()
     warnings = [
@@ -155,6 +170,7 @@ def test_he_reports_client_mean_and_sends_aggregate_to_next_round(
     mask = None
     if selective:
         asyncio.run(server._process_reports())
+        assert server._reached_target(server.accuracy) is None
         server.current_round += 1
         mask = server.customize_server_payload(None)
         assert mask == [0]
@@ -164,6 +180,7 @@ def test_he_reports_client_mean_and_sends_aggregate_to_next_round(
         )
     asyncio.run(server._process_reports())
     assert server.accuracy == pytest.approx(0.7)
+    assert server._reached_target(server.accuracy) == "target_accuracy"
     torch.testing.assert_close(server.trainer.model.weight, baseline)
     server.current_round += 1
     received = client.process(server.customize_server_payload(None))

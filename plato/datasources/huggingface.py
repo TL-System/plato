@@ -235,7 +235,6 @@ class DataSource(base.DataSource):
         self.label_strategy = getattr(data_cfg, "label_strategy", "assistant_only")
         self.max_seq_length = getattr(data_cfg, "max_seq_length", None)
         self.pack_sequences = getattr(data_cfg, "pack_sequences", False)
-        self.column_names = [self.text_column_name]
         self.preprocess_num_proc = getattr(data_cfg, "preprocessing_num_proc", 4)
         self.block_size = getattr(data_cfg, "block_size", 128)
         self.saved_data_path = saved_data_path
@@ -253,6 +252,13 @@ class DataSource(base.DataSource):
         )
 
         self.trainset = self.preprocess_split(dataset_mapping[self.train_split_name])
+        if self.preprocessing_mode == "corpus_lm" and not self.trainset:
+            raise ValueError(
+                f"Corpus packing produced no training blocks of {self.block_size} "
+                "tokens. Each map batch drops its incomplete block, so several "
+                "processes can leave a small corpus with none. Try "
+                "preprocessing_num_proc = 1 or a smaller block_size."
+            )
         self.testset = self.preprocess_split(
             dataset_mapping[self.validation_split_name]
         )
@@ -320,7 +326,7 @@ class DataSource(base.DataSource):
                 self.tokenize_function,
                 batched=True,
                 num_proc=self.preprocess_num_proc,
-                remove_columns=self.column_names,
+                remove_columns=dataset_split.column_names,
                 load_from_cache_file=True,
                 desc="Running tokenizer on dataset",
             )

@@ -87,6 +87,37 @@ def image_file(path):
     Image.new("RGB", (8, 8), color=(10, 20, 30)).save(path)
 
 
+@pytest.fixture
+def image_folders(temp_config, tmp_path):
+    for folder in ("train/a", "train/b", "test/b", "unlabeled/b"):
+        image_file(tmp_path / folder / "sample.png")
+    data = Config().data
+    data.datasource = "Torchvision"
+    data.dataset_name = "ImageFolder"
+    data.train_kwargs = {"root": str(tmp_path / "train")}
+    data.test_kwargs = {"root": str(tmp_path / "test")}
+    data.unlabeled_split = "unlabeled"
+    data.unlabeled_kwargs = {"root": str(tmp_path / "unlabeled")}
+    data.train_subset = data.test_subset = data.unlabeled_subset = {"size": 1}
+    return tmp_path
+
+
+def test_image_folder_subsets_share_training_labels(image_folders):
+    source = registry.get()
+    for split in (source.get_test_set(), source.get_unlabeled_set()):
+        assert split.classes == ["a", "b"]
+        assert split.targets == [1]
+        assert split[0][1] == 1
+        assert split.dataset.class_to_idx == {"a": 0, "b": 1}
+        assert split.dataset.imgs == split.dataset.samples
+
+
+def test_image_folder_rejects_unknown_class_before_subsetting(image_folders):
+    image_file(image_folders / "test/zebra/sample.png")
+    with pytest.raises(ValueError, match="zebra"):
+        registry.get()
+
+
 def test_cinic_existing_empty_root_recovers_download(
     temp_config, tmp_path, monkeypatch
 ):
@@ -197,9 +228,8 @@ def test_prepartitioned_femnist_ids_and_counts(temp_config, tmp_path):
                 source.get_test_set()
 
 
-def test_torchvision_alias_selection_with_real_local_idx_files(temp_config, tmp_path):
-    Config.params["data_path"] = str(tmp_path)
-    Config.data.download = False
+@pytest.fixture
+def local_mnist(tmp_path):
     for name, labels in [("MNIST", [0, 1, 2]), ("FashionMNIST", [7, 8, 9])]:
         raw = tmp_path / name / "raw"
         raw.mkdir(parents=True)
@@ -211,12 +241,32 @@ def test_torchvision_alias_selection_with_real_local_idx_files(temp_config, tmp_
                 struct.pack(">IIII", 2051, 3, 28, 28) + bytes(3 * 784)
             )
             (raw / targets).write_bytes(struct.pack(">II", 2049, 3) + bytes(labels))
+    return str(tmp_path)
+
+
+def test_torchvision_alias_selection_with_real_local_idx_files(
+    temp_config, local_mnist
+):
+    Config.params["data_path"] = local_mnist
+    Config.data.download = False
     mnist = registry.get(datasource_name="MNIST")
     fashion = registry.get(datasource_name="FashionMNIST")
     assert mnist.targets() == [0, 1, 2]
     assert fashion.targets() == [7, 8, 9]
     assert fashion.trainset[0][0].shape == (1, 28, 28)
     assert mnist.num_train_examples() == fashion.num_test_examples() == 3
+
+
+@pytest.mark.parametrize("download", [False, True])
+def test_mnist_with_positional_root_and_split(temp_config, local_mnist, download):
+    Config.data.download = download
+    Config.data.dataset_args = [local_mnist]
+    Config.data.train_args = [False]
+    Config.data.test_args = [True]
+    source = registry.get(datasource_name="MNIST")
+    assert source.trainset.train is False
+    assert source.testset.train is True
+    assert source.trainset[0][0].shape == (1, 28, 28)
 
 
 @pytest.mark.parametrize("variant", [None, "digits"])
