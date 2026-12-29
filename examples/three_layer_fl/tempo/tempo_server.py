@@ -22,12 +22,9 @@ class Server(fedavg_cs.Server):
     def __init__(self):
         super().__init__()
 
-        # The central server uses a list to store each edge server's clients' local epoch numbers
         self.local_epoch_list: list[int] | None = None
         if Config().is_central_server():
-            self.local_epoch_list = [
-                Config().trainer.epochs for i in range(Config().algorithm.total_silos)
-            ]
+            self.local_epoch_list = [Config().trainer.epochs] * self.total_clients
 
     def customize_server_response(self, server_response: dict, client_id) -> dict:
         """Wraps up generating the server response with any additional information."""
@@ -50,63 +47,37 @@ class Server(fedavg_cs.Server):
         if Config().is_central_server():
             self._update_local_epoch_list()
 
-    def _update_local_epoch_list(self):
-        """
-        Updates the local epoch list:
-        decide clients' local epoch numbers of each edge server.
-        """
-        weights_diff_list = self.get_weights_differences()
+    def _update_local_epoch_list(self) -> None:
+        self._compute_local_epoch(self.get_weights_differences())
 
-        self._compute_local_epoch(weights_diff_list)
-
-    def _compute_local_epoch(self, weights_diff_list):
-        """A method to compute local epochs."""
-        # Handle empty weights_diff_list
-        if not weights_diff_list:
-            self.local_epoch_list = [
-                Config().trainer.epochs for i in range(Config().algorithm.total_silos)
-            ]
+    def _compute_local_epoch(self, weights_diff_list: list[float | None]) -> None:
+        """Apply Eq. 9 to reporting silos, using the first epoch count for gaps."""
+        initial = Config().trainer.epochs
+        self.local_epoch_list = [initial] * self.total_clients
+        reported = [d for d in weights_diff_list if d is not None]
+        if not reported or min(reported) == max(reported):
             return
 
-        log_list = [math.log(i) for i in weights_diff_list]
-        min_log = min(log_list)
-        max_log = max(log_list)
-
-        if min_log == max_log:
-            self.local_epoch_list = [
-                Config().trainer.epochs for i in range(Config().algorithm.total_silos)
-            ]
-        else:
-            a_value = Config().algorithm.total_silos / 2 / (min_log - max_log)
-            b_value = min_log - 4 * max_log
-            self.local_epoch_list = [
-                max(1, math.ceil(a_value * (3 * i + b_value))) for i in log_list
-            ]
-
-    def get_weights_differences(self):
-        """
-        Gets the weights divergence of each edge server's aggregated model
-        and the global model accuracy.
-        """
-        weights_diff_list = []
-        for i in range(Config().algorithm.total_silos):
-            client_id = i + 1 + Config().clients.total_clients
-
-            try:
-                (report, weights) = [
-                    (update.report, update.payload)
-                    for update in self.updates
-                    if int(update.client_id) == client_id
-                ][0]
-
-                num_samples = report.num_samples
-                weights_diff = self.compute_weights_difference(weights, num_samples)
-                weights_diff_list.append(weights_diff)
-            except IndexError:
-                # Skip this silo if no updates found
+        min_log = math.log(min(reported))
+        max_log = math.log(max(reported))
+        for index, distance in enumerate(weights_diff_list):
+            if distance is None:
                 continue
+            fraction = (max_log - math.log(distance)) / (max_log - min_log)
+            epochs = initial * (1 + 3 * fraction) / 2
+            # Discard floating-point noise before taking the ceiling.
+            self.local_epoch_list[index] = math.ceil(round(epochs, 12))
 
-        return weights_diff_list
+    def get_weights_differences(self) -> list[float | None]:
+        """Return model distances in silo order, keeping a slot for every silo."""
+        distances: list[float | None] = [None] * self.total_clients
+        first_silo = Config().clients.total_clients + 1
+        for update in self.updates:
+            index = int(update.client_id) - first_silo
+            distances[index] = self.compute_weights_difference(
+                update.payload, update.report.num_samples
+            )
+        return distances
 
     def compute_weights_difference(self, local_weights, num_samples):
         """
