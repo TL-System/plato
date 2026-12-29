@@ -5,6 +5,12 @@ description: "What each version of Plato offers, and which problems are known."
 
 You find all versions under [Releases](https://github.com/TL-System/plato/releases) on GitHub.
 
+## After 2.0.1
+
+- If a [selection strategy](/extend/servers#client-selection) chooses too few clients to finish a round, the server stops and reports the strategy name and the client counts.
+- [SCAFFOLD](/methods/client-training#scaffold) restores the server's correction from the checkpoint when you use `--resume`.
+- With [`diff_privacy`](/configuration/trainer#differential-privacy), the training loss stays on the client and the `train_loss` column stays empty.
+
 ## 2.0.1
 
 - The FedAvg examples for MNIST send all weights of an update, without pruning. The [quick start](/quickstart) trains for up to five rounds.

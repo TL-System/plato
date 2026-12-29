@@ -191,8 +191,9 @@ Chooses the clients. A selection strategy must have this method.
 - `context`: the [server context](#the-context). `context.updates` is empty at this time; keep what
   you need from earlier rounds yourself.
 
-Returns a list with exactly `clients_count` different IDs from the pool. If the list is shorter, the
-server waits for updates that do not come.
+Return `clients_count` different IDs from the pool. If the strategy selects too few clients for
+the round to finish, the server stops with an error that names the strategy and gives the
+selected and requested counts. An asynchronous round can finish with fewer replies.
 
 </Method>
 
@@ -275,9 +276,11 @@ All strategies of the server share one `context` object:
 | `payload` | what it sent, after the inbound processors |
 | `staleness` | how many rounds ago the client received its model; 0 in synchronous training |
 
-A report has `num_samples`, `train_loss`, `training_time`, `comm_time`, `processing_time` and
-`accuracy`. The accuracy is `nan` unless [`clients.do_test`](/configuration/clients#do_test) is
-set. Your client can [add its own values](/extend/clients).
+A report has `num_samples`, `training_time`, `comm_time`, `processing_time` and `accuracy`.
+The accuracy is `nan` unless [`clients.do_test`](/configuration/clients#do_test) is set.
+The [`diff_privacy` trainer](/configuration/trainer#differential-privacy) omits `train_loss`,
+so the examples on this page that use the loss need a trainer that reports it.
+Your client can [add its own values](/extend/clients).
 
 ## Callbacks
 
