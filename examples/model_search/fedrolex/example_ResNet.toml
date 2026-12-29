@@ -90,7 +90,7 @@ gamma = 0.1
 
 [parameters.limitation]
 activated = true
-min_size = 43
-max_size = 82
-min_flops = 531
-max_flops = 1108
+min_size = 0.2
+max_size = 64
+min_flops = 2.3
+max_flops = 800
