@@ -477,7 +477,6 @@ def test_config_loads_exact_shipped_toml_before_optimizer_overrides(
         monkeypatch.setenv("config_file", str(CONFIG_PATH))
         monkeypatch.setattr(sys, "argv", ["pytest", "-b", str(tmp_path), "--cpu"])
         config = Config()
-        Config.params["session_id"] = "test"
         assert config.parameters.optimizer.momentum == 0.9
         assert config.trainer.max_concurrency == 2
         assert not hasattr(config.trainer, "lr")

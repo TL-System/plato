@@ -16,7 +16,9 @@ def private_state_path(
 ) -> str:
     """Resolve one client's state file for the current run and method."""
     params = Config().params
-    folder = Path("private", checkpoint_name(params["session_id"]))
+    session = params.get("session_id")
+    # An edge server builds its trainer before the central server sends the ID.
+    folder = Path("private", checkpoint_name(session) if session else "")
     filename = checkpoint_name(
         Config().trainer.model_name, client_id, state, suffix=suffix
     )

@@ -95,7 +95,7 @@ def test_ssl_public_spawn_returns_private_head_and_isolates_identity(tmp_path):
         root = Path(Config.params["model_path"])
         assert (
             root
-            / "private/test/ssl"
+            / "private/ssl"
             / checkpoint_name("org/model", 7, "local_layers", suffix=".safetensors")
         ).is_file()
         trainer.set_client_id(8)

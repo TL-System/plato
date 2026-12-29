@@ -20,6 +20,7 @@ EXAMPLES = Path(__file__).resolve().parents[2] / "examples"
 
 
 def test_moon_uses_only_the_clients_last_two_models(temp_config, monkeypatch):
+    Config.params["session_id"] = "test"
     monkeypatch.syspath_prepend(str(EXAMPLES / "server_aggregation/moon"))
     moon = importlib.import_module("moon_client")
     observed = []
@@ -62,6 +63,7 @@ def test_moon_uses_only_the_clients_last_two_models(temp_config, monkeypatch):
 
 
 def test_fedema_mixes_only_the_clients_own_snapshot(temp_config, monkeypatch):
+    Config.params["session_id"] = "test"
     monkeypatch.syspath_prepend(str(EXAMPLES / "ssl/fedema"))
     monkeypatch.delitem(sys.modules, "utils", raising=False)
     callback = importlib.import_module("fedema_callback").FedEMACallback()
@@ -128,6 +130,7 @@ def test_fedema_measures_each_client_once_after_its_first_round(
 
 
 def test_history_is_shared_only_within_the_run(temp_config):
+    Config.params["session_id"] = "test"
     from plato.callbacks.server import ClientModelHistory
 
     history = ClientModelHistory()
