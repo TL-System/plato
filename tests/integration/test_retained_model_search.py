@@ -250,7 +250,7 @@ def test_heterofl_checkpoint_resume(tmp_path: Path) -> None:
     )
 
     def checkpoint(root: Path, number: int) -> dict[str, torch.Tensor]:
-        path = root / "runtime" / "checkpoints"
+        path = root / "runtime" / "checkpoints" / "resnet18"
         filename = f"checkpoint_resnet18_{number}.safetensors"
         return deserialize_tree((path / filename).read_bytes())
 

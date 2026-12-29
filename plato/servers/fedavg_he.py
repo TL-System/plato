@@ -36,6 +36,11 @@ class Server(fedavg.Server):
         aggregation_strategy=None,
         client_selection_strategy=None,
     ):
+        if Config().args.resume:
+            raise SystemExit(
+                "Encrypted runs cannot be resumed: their checkpoints have the initial "
+                "weights. Start the run again without --resume."
+            )
         if aggregation_strategy is None:
             aggregation_strategy = FedAvgHEAggregationStrategy()
 

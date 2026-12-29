@@ -50,6 +50,15 @@ def test_maskcrypt_rejects_an_incomplete_pair(monkeypatch):
         module.Server(model=lambda: torch.nn.Linear(2, 1)).configure()
 
 
+@pytest.mark.parametrize("name", ["plato.servers.fedavg_he", "maskcrypt_server"])
+def test_encrypted_runs_refuse_to_resume(monkeypatch, name):
+    monkeypatch.syspath_prepend(str(MASKCRYPT))
+    module = importlib.import_module(name)
+    Config().args.resume = True
+    with pytest.raises(SystemExit, match="without --resume"):
+        module.Server(model=lambda: torch.nn.Linear(2, 1))
+
+
 def test_missing_public_context_does_not_create_keys():
     from plato.servers.fedavg_he import Server
 

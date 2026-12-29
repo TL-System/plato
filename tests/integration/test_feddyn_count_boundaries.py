@@ -16,6 +16,7 @@ from torch.utils.data import TensorDataset
 from plato.callbacks.server import ServerCallback
 from tests.integration.test_feddyn_round_flow import (
     assert_state_equal,
+    bundle_path,
     client,
     committed_state,
     configuration,
@@ -125,7 +126,7 @@ def test_nonzero_history_requires_saved_observed_count(
             s.updates = [local(client(i), dispatch(s, [i])[i], (0.0, 4.0)[i - 1], 2)]
             asyncio.run(s._process_reports())
         s.save_to_checkpoint()
-        path = Path(s.checkpoint_bundle_path())
+        path = bundle_path(s)
         original_bytes = path.read_bytes()
         bundle = torch.load(path, weights_only=True)
         assert torch.count_nonzero(bundle["histories"][missing_client]["theta"])
@@ -173,7 +174,7 @@ def test_inactive_callback_count_types_rejected_before_commit(tmp_path, event, m
         s.updates = [local(client(2), dispatch(s, [2])[2], 4.0, 1)]
         asyncio.run(s._process_reports())
         s.save_to_checkpoint()
-        path = Path(s.checkpoint_bundle_path())
+        path = bundle_path(s)
         canonical = path.read_bytes()
         update = local(client(1), dispatch(s, [1])[1], 0.0, 1)
         s.updates = [update]
@@ -206,4 +207,4 @@ def test_inactive_callback_count_types_rejected_before_commit(tmp_path, event, m
         asyncio.run(s._process_reports())
         assert s.committed_round == 2 and s.observed_counts == {1: 1, 2: 1}
         s.save_to_checkpoint()
-        assert torch.load(path, weights_only=True)["committed_round"] == 2
+        assert torch.load(bundle_path(s), weights_only=True)["committed_round"] == 2

@@ -82,21 +82,26 @@ class LogProgressCallback(ServerCallback):
         recorded_items = Config().params["result_types"]
         self.recorded_items = [x.strip() for x in recorded_items.split(",")]
 
-        # Initialize the .csv file for logging runtime results
-        result_csv_file = f"{Config().params['result_path']}/{os.getpid()}.csv"
-        csv_processor.initialize_csv(
-            result_csv_file, self.recorded_items, Config().params["result_path"]
+        # Every start of a run writes files of its own
+        result_path = Config().params["result_path"]
+        self.result_csv_file = csv_processor.create_results_csv(
+            result_path, self.recorded_items
         )
+        self.accuracy_csv_file: str | None = None
+        if getattr(Config().clients, "do_test", False) and getattr(
+            getattr(Config(), "results", None), "record_clients_accuracy", False
+        ):
+            stem = self.result_csv_file.removesuffix(".csv")
+            self.accuracy_csv_file = f"{stem}_accuracy.csv"
+            csv_processor.initialize_csv(
+                self.accuracy_csv_file, ["round", "client_id", "accuracy"], result_path
+            )
 
         logging.info(
             fonts.colourize(
-                f"[{os.getpid()}] Logging runtime results to: {result_csv_file}."
+                f"[{os.getpid()}] Logging runtime results to: {self.result_csv_file}."
             )
         )
-
-    def _result_csv_file(self) -> str:
-        """Return the runtime CSV file path for the current server process."""
-        return f"{Config().params['result_path']}/{os.getpid()}.csv"
 
     def _ensure_evaluation_columns(self, logged_items: dict[str, object]) -> None:
         """Expand the CSV schema when new structured evaluation metrics appear."""
@@ -109,7 +114,7 @@ class LogProgressCallback(ServerCallback):
             return
 
         self.recorded_items.extend(additional_columns)
-        csv_processor.expand_csv_columns(self._result_csv_file(), additional_columns)
+        csv_processor.expand_csv_columns(self.result_csv_file, additional_columns)
 
     def on_weights_received(self, server, weights_received):
         """
@@ -133,29 +138,17 @@ class LogProgressCallback(ServerCallback):
             item_value = logged_items.get(item)
             new_row.append(item_value)
 
-        csv_processor.write_csv(self._result_csv_file(), new_row)
+        csv_processor.write_csv(self.result_csv_file, new_row)
 
-        if (
-            hasattr(Config().clients, "do_test")
-            and Config().clients.do_test
-            and (
-                hasattr(Config(), "results")
-                and hasattr(Config().results, "record_clients_accuracy")
-                and Config().results.record_clients_accuracy
-            )
-        ):
+        if self.accuracy_csv_file is not None:
             # Updates the log for client test accuracies
-            accuracy_csv_file = (
-                f"{Config().params['result_path']}/{os.getpid()}_accuracy.csv"
-            )
-
             for update in server.updates:
                 accuracy_row = [
                     server.current_round,
                     update.client_id,
                     update.report.accuracy,
                 ]
-                csv_processor.write_csv(accuracy_csv_file, accuracy_row)
+                csv_processor.write_csv(self.accuracy_csv_file, accuracy_row)
 
         logging.info("[%s] All client reports have been processed.", server)
 

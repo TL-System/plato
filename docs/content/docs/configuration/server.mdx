@@ -102,17 +102,19 @@ The folder for models, inside [`general.base_path`](/configuration/general#base_
 
 <Setting name="checkpoint_path" type="path" default="checkpoints">
 
-The folder for checkpoints, inside [`general.base_path`](/configuration/general#base_path). The server saves the global model and the state of the run after every round. To continue an interrupted run, start it with the same config file and `-r`:
+The folder for checkpoints, inside [`general.base_path`](/configuration/general#base_path). Each [model](/configuration/trainer#model_name) has a folder of its own there. After every round, the server saves the global model, the random states and what the method needs. Last, it replaces the file `run.json`, which says where the run is. An interruption at any moment leaves the round before. To continue an interrupted run, start it with the same config file and `-r`:
 
 ```bash
 uv run plato.py -c my-run.toml -r
 ```
 
-The run continues after the last finished round and writes a new results file. If all rounds are done, Plato logs a warning and stops. Raise `trainer.rounds` to continue. Encrypted runs cannot be resumed.
+The run continues after the last finished round and writes a new results file. If all rounds are done, Plato logs a warning and stops. Raise `trainer.rounds` to continue. If the run stopped while it saved the final model, `-r` saves it. Encrypted runs cannot be resumed.
 
-Two runs with the same model and the same folder overwrite each other's checkpoints.
+A new run with the same model and the same folder takes the place of the earlier one, also before its first round is finished. Then `-r` stops with an error.
 
-Each new run has a random session ID. It is the name of the run's folder in `private` in the model folder. The file `session_id.txt` in the checkpoint folder has it, and a resumed run keeps it. It is not secret.
+`-r` also stops with an error if the last run had another `algorithm.type`, or a method that saves other files. To keep the runs of several methods with the same model, give each its own `server.checkpoint_path`.
+
+Each new run has a random session ID. It is the name of the run's folder in `private` in the model folder. The file `run.json` has it, and a resumed run keeps it. It is not secret.
 
 </Setting>
 

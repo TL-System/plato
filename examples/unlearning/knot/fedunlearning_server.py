@@ -132,4 +132,4 @@ class Server(fedavg.Server):
                         self.current_round,
                     )
 
-                    self._restore_random_states(self.current_round, checkpoint_path)
+                    self._restore_random_states(self.current_round)

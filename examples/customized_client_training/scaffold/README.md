@@ -108,8 +108,7 @@ zero client controls, even in the same folder. Starting the server with
 floating-point tensors of the right shapes for every trainable parameter, and
 no other keys.
 
-Client control persistence and worker handoff do not provide a complete
-experiment restart: they do not restore the server control, optimizer history,
-random-number state, or privacy accounting state as a coordinated checkpoint.
+The server saves its own control, its model and its random-number state after
+each round and restores them together. Optimizer history is not kept.
 
 [paper]: https://arxiv.org/pdf/1910.06378v4

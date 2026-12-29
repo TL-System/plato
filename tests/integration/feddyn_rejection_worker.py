@@ -17,6 +17,7 @@ from plato.utils.checkpoint_paths import checkpoint_name, checkpoint_path
 from tests.integration.test_feddyn_round_flow import (
     QuadraticTrainer,
     assert_state_equal,
+    bundle_path,
     client,
     configuration,
     dispatch,
@@ -99,7 +100,8 @@ def scenario(root, defect):
     with configure_environment(configuration(spawn=True), runtime_root=root):
         s, c = server(), client(1, BrokenWorker)
         s.save_to_checkpoint()
-        canonical = Path(s.checkpoint_bundle_path()).read_bytes()
+        path = bundle_path(s)
+        canonical = path.read_bytes()
         assignment = dispatch(s, [1])[1]
         strategy = c.trainer.model_update_strategy
         # Bind the actual downlink once so failed training can be compared to
@@ -122,7 +124,7 @@ def scenario(root, defect):
         assert_state_equal(strategy.dispatch, original_dispatch)
         assert strategy.result is None and not strategy.accepted
         assert c.trainer.model.theta.grad is None
-        assert Path(s.checkpoint_bundle_path()).read_bytes() == canonical
+        assert path.read_bytes() == canonical
         assert s.committed_round == 0 and all(
             h["theta"].item() == 0 for h in s.histories.values()
         )

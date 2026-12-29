@@ -102,7 +102,9 @@ privacy accountant.
 
 Every new run has a new [session ID](/configuration/server) and starts without private state,
 even in the same folder. To continue a run, keep the server's checkpoints and the model folder
-of each client, and start the server with `--resume`. When you do not need to continue a run,
+of each client, and start the server with `--resume`. To add rounds to a finished run, also raise
+`trainer.rounds`: training goes on from the last regular round, and then every client
+personalizes again. When you do not need to continue a run,
 you can delete its folder `private/<session ID>/`.
 
 Private layers do not work with [homomorphic encryption](/methods/homomorphic-encryption),
@@ -468,6 +470,9 @@ of the run. The server compares only the clients of one round with each other. T
 the server tests and saves is the average of the personal models of the round, weighted by the
 number of samples. A client gets this global model on its first visit, and its own personal model
 from the round of its last visit on later ones.
+
+The server saves the initial model and the personal model of every client that took part, so that
+`--resume` can continue with them. In each round, this writes about one model per client.
 
 ## Per-FedAvg
 

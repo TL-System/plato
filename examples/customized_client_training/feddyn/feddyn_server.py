@@ -1,14 +1,11 @@
-"""Synchronous FedDyn cloud/history authority and atomic round bundles."""
+"""Synchronous FedDyn cloud/history authority and complete round bundles."""
 
 from __future__ import annotations
 
 import copy
-import os
 import random
-import tempfile
 import uuid
 from collections import OrderedDict
-from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -31,7 +28,6 @@ from plato.trainers.strategies.algorithms.feddyn_strategy import (
     validate_identity,
     validate_tensors,
 )
-from plato.utils.checkpoint_paths import checkpoint_name, checkpoint_path
 
 
 class _Callbacks(CallbackHandler):
@@ -521,28 +517,12 @@ class Server(fedavg.Server):
             rng=self._rng_snapshot(),
         )
 
-    def checkpoint_bundle_path(self):
-        name = getattr(Config().trainer, "model_name", "custom")
-        return checkpoint_path(
-            Config().params["checkpoint_path"],
-            checkpoint_name("feddyn", name, suffix=".pth"),
-        )
-
-    def save_to_checkpoint(self):
-        """Atomically publish the coherent last committed CPU bundle."""
+    def save_extra(self, round_number):
+        """Save the coherent CPU bundle of the last committed round."""
         self._ensure_session()
-        snapshot = copy.deepcopy(self._committed_snapshot)
-        self._validate_bundle(snapshot)
-        path = Path(self.checkpoint_bundle_path())
-        path.parent.mkdir(parents=True, exist_ok=True)
-        fd, temporary = tempfile.mkstemp(prefix=".feddyn-", dir=path.parent)
-        try:
-            with os.fdopen(fd, "wb") as stream:
-                torch.save(snapshot, stream)
-            os.replace(temporary, path)
-        finally:
-            if os.path.exists(temporary):
-                os.unlink(temporary)
+        self._validate_bundle(self._committed_snapshot)
+        path = self.extra_path(round_number, "feddyn.pth")
+        torch.save(self._committed_snapshot, path)
 
     @staticmethod
     def _validate_rng(rng):
@@ -662,23 +642,24 @@ class Server(fedavg.Server):
         rng = self._validate_rng(bundle["rng"])
         return {**copy.deepcopy(bundle), "model": full, "histories": h, "rng": rng}
 
-    def _resume_from_checkpoint(self):
-        path = self.checkpoint_bundle_path()
-        if not os.path.isfile(path):
+    def load_extra(self, round_number):
+        """Validate the bundle of this round and install its histories.
+
+        `start()` installs its model and random states, after the server has
+        restored its own copies.
+        """
+        path = self.extra_path(round_number, "feddyn.pth")
+        if not path.is_file():
             raise ValueError(f"FedDyn cannot resume: {path} is missing.")
         bundle = self._validate_bundle(
             torch.load(path, weights_only=True, map_location="cpu")
         )
-        # Validation above touches only private generators/owned copies. Install
-        # known validated tensors without a partial custom loader mutation.
-        with torch.no_grad():
-            for k, tensor in self._model().state_dict().items():
-                tensor.copy_(bundle["model"][k])
+        if bundle["committed_round"] != round_number:
+            raise ValueError("FedDyn checkpoint belongs to another round.")
         self.schema = bundle["schema"]
         self.histories, self.observed_counts = bundle["histories"], bundle["counts"]
         self.run_id, self.committed_round = bundle["run_id"], bundle["committed_round"]
-        self.current_round = self.context.current_round = self.committed_round
-        self.resumed_session = True
+        self.context.current_round = self.committed_round
         self.dispatches = {}
         self.accepted_tokens = set(bundle["accepted_tokens"])
         self._committed_snapshot = copy.deepcopy(bundle)
@@ -686,11 +667,12 @@ class Server(fedavg.Server):
             run_id=self.run_id,
             round=self.committed_round,
             schema=copy.deepcopy(self.schema),
+            model=bundle["model"],
             rng=copy.deepcopy(bundle["rng"]),
         )
 
     def start(self, *args, **kwargs):
-        """Install every promised CPU RNG once, before inherited registration."""
+        """Install the validated model and CPU RNG once, before registration."""
         pending = self._pending_resume_rng
         if pending is not None:
             if (
@@ -718,5 +700,8 @@ class Server(fedavg.Server):
                 np.random.set_state((ns[0], ns[1].numpy().copy(), ns[2], ns[3], ns[4]))
                 torch.set_rng_state(previous["torch"])
                 raise
+            with torch.no_grad():
+                for k, tensor in self._model().state_dict().items():
+                    tensor.copy_(pending["model"][k])
             self._pending_resume_rng = None
         return super().start(*args, **kwargs)

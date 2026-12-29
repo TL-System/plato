@@ -159,8 +159,8 @@ Run the same command again with `--resume`, and with the same `-b` if you used i
 uv run plato.py -c configs/MNIST/my_run.toml --cpu --resume
 ```
 
-The server loads the global model and its random state from the last finished round and goes on
-with the next one. If the run has already finished or reached its target, the server says so and
+The server loads the global model, its random state and the state of the method from the last
+finished round and goes on with the next one. If no round is finished, it stops with an error. If the run has already finished or reached its target, the server says so and
 stops without training. To go on, raise `trainer.rounds` or change the target.
 
 - Resume synchronous runs only. An asynchronous run does not save the updates that are still on

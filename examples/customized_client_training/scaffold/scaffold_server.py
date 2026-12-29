@@ -15,11 +15,11 @@ import torch
 from plato.algorithms.fedavg import Algorithm
 from plato.callbacks.handler import CallbackHandler
 from plato.config import Config
+from plato.serialization.safetensor import deserialize_tree, serialize_tree
 from plato.servers import fedavg
 from plato.trainers.strategies.algorithms.scaffold_strategy import (
     validate_control_variates,
 )
-from plato.utils.checkpoint_paths import checkpoint_name, checkpoint_path
 
 
 class _BatchCallbacks(CallbackHandler):
@@ -52,23 +52,17 @@ class Server(fedavg.Server):
         self.received_client_control_variates = None
         self._pending_control_variate = None
 
-    def _control_path(self) -> str:
-        """Locate the server correction for this checkpoint round."""
-        return checkpoint_path(
-            Config.params["checkpoint_path"],
-            checkpoint_name("scaffold_control", self.current_round, suffix=".pth"),
-        )
+    def save_extra(self, round_number: int) -> None:
+        """Save the server's correction."""
+        path = self.extra_path(round_number, "scaffold_control.safetensors")
+        path.write_bytes(serialize_tree(self._controls()))
 
-    def save_to_checkpoint(self) -> None:
-        """Save the correction before the base server marks this round complete."""
-        torch.save(self._controls(), self._control_path())
-        super().save_to_checkpoint()
-
-    def _resume_from_checkpoint(self) -> None:
+    def load_extra(self, round_number: int) -> None:
         """Restore the correction that belongs to the loaded model."""
-        super()._resume_from_checkpoint()
-        controls = torch.load(self._control_path(), weights_only=True)
-        self.server_control_variate = validate_control_variates(self._model(), controls)
+        path = self.extra_path(round_number, "scaffold_control.safetensors")
+        self.server_control_variate = validate_control_variates(
+            self._model(), deserialize_tree(path.read_bytes())
+        )
 
     def _model(self):
         if self.trainer is None or self.trainer.model is None:
