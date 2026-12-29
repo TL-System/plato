@@ -17,7 +17,6 @@ import torchvision
 from torch import nn
 
 from plato.config import Config
-from plato.datasources.registry import get_dataset_name
 from plato.models.lenet5 import Model as lenet5_model
 from plato.models.vgg import Model as vgg_model
 
@@ -97,6 +96,9 @@ class Model:
             encoder = resnets[resnet_key](weights=None, num_classes=num_classes)
 
             if datasource is None:
+                # Loading unrelated models should not import every data provider.
+                from plato.datasources.registry import get_dataset_name
+
                 params = getattr(Config(), "parameters", {}).get("encoder", {})
                 datasource = params.get("datasource") or get_dataset_name()
             if datasource.upper() in {"CIFAR10", "CIFAR100"}:

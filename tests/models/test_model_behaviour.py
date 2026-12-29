@@ -54,7 +54,12 @@ def test_shipped_classifier_matches_dataset(path, shape, classes):
 
 @pytest.mark.parametrize(
     "datasource, dataset_name",
-    [("CIFAR10", None), ("CIFAR100", "ImageNet"), ("Torchvision", "cifar100")],
+    [
+        ("CIFAR10", None),
+        ("CIFAR100", "ImageNet"),
+        ("Torchvision", "CIFAR10"),
+        ("Torchvision", "cifar100"),
+    ],
 )
 def test_cifar_encoder_preserves_image_size(temp_config, datasource, dataset_name):
     temp_config.data.datasource = datasource
@@ -76,6 +81,15 @@ def test_imagenet_encoder_keeps_standard_downsampling(temp_config):
     assert isinstance(encoder.maxpool, torch.nn.MaxPool2d)
     with torch.no_grad():
         assert encoder.eval()(torch.zeros(1, 3, 224, 224)).shape == (1, 2048)
+
+
+def test_encoder_override_precedence(temp_config):
+    temp_config.data.update(datasource="Torchvision", dataset_name="ImageNet")
+    temp_config.parameters.encoder = {"datasource": "CIFAR10"}
+    configured = cnn_encoder.Model.get("resnet_18")
+    explicit = cnn_encoder.Model.get("resnet_18", datasource="ImageNet")
+    assert isinstance(configured.maxpool, torch.nn.Identity)
+    assert isinstance(explicit.maxpool, torch.nn.MaxPool2d)
 
 
 def test_lenet5_forward_produces_log_probs():
