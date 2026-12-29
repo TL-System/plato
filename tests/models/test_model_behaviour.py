@@ -1,5 +1,6 @@
 """Behavioural tests for key model implementations."""
 
+import importlib
 from pathlib import Path
 
 import pytest
@@ -12,6 +13,23 @@ from tests.integration.utils import configure_environment
 
 ROOT = Path(__file__).resolve().parents[2]
 FEDPROX = ROOT / "examples/customized_client_training/fedprox"
+
+
+@pytest.mark.parametrize("name", ["lenet5", "resnet_18", "resnet_50", "vgg_16"])
+def test_moon_predicts_from_the_projection(temp_config, monkeypatch, name):
+    monkeypatch.syspath_prepend(str(ROOT / "examples/server_aggregation/moon"))
+    temp_config.trainer.model_name = name
+    factory = importlib.import_module("moon_model_factory")
+    torch.manual_seed(1)
+    model = factory.resolve_moon_model()(num_classes=7, projection_dim=16).eval()
+    shape = (1, 28, 28) if name == "lenet5" else (3, 32, 32)
+    batch = torch.randn(2, *shape)
+    _, projection, logits = model.forward_with_projection(batch)
+    assert projection.shape == (2, 16)
+    assert logits.shape == (2, 7)
+    torch.testing.assert_close(model(batch), logits)
+    gradient = torch.autograd.grad(logits.sum(), projection)[0]
+    assert torch.count_nonzero(gradient) > 0
 
 
 @pytest.mark.parametrize(

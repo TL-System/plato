@@ -17,11 +17,10 @@ Each command downloads its dataset on the first run. The log shows the selected 
 the server adds a line to the [results file](/configuration/results/) after each round. Some methods here are made for
 [asynchronous training](/methods/asynchronous/).
 
-Two things are the same for all four methods:
+All four methods use [`server.random_seed`](/configuration/server#random_seed) for their random draws. With the same seed,
+available clients and reports, they select the same clients. With asynchronous training, reports can arrive in a different order.
 
-- The scores are not in the checkpoints. After `--resume`, all clients count as new.
-- A part of the selection is random and does not follow [`server.random_seed`](/configuration/server#random_seed). Two runs with the same config file can
-  select different clients.
+`--resume` continues the sequence of random draws. The scores are not in the checkpoints, so all clients count as new.
 
 ## AFL
 
@@ -125,7 +124,8 @@ If the server needs $k$ clients by score, it draws them from all clients whose s
 
 <Setting name="server.blacklist_num" type="integer" default="10">
 
-A client that was selected more often than this is not selected again.
+The server sets aside clients selected more often than this. If too few clients remain to fill the round, the server
+draws on those it set aside, starting with the ones selected least often.
 
 </Setting>
 
@@ -137,9 +137,7 @@ A client that was selected more often than this is not selected again.
   reports.
 - The paper limits very high scores, so that a client with wrong data cannot win every round. Plato does not.
 
-**Limits.** Raise `server.blacklist_num` for a long run, or if `clients.per_round` is a large share of `clients.total_clients`.
-If too few clients remain for a round, the server stops with an error. With 10 clients, two in each round and the default of 10, this happens after about 55 rounds.
-The loss is always cross-entropy, whatever `trainer.loss_criterion` says.
+**Limits.** The loss is always cross-entropy, whatever `trainer.loss_criterion` says.
 
 ## Pisces
 
@@ -202,7 +200,8 @@ clients at once.
 
 <Setting name="server.robustness" type="true or false" default="false">
 
-Whether the server looks for clients with an unusual score and stops selecting them.
+Whether the server looks for clients with unusually high or low training losses and stops selecting them.
+The number of samples affects the selection score but does not enter this comparison.
 
 </Setting>
 
@@ -214,7 +213,7 @@ How often a client may be unusual before the server stops selecting it. Used wit
 
 <Setting name="server.augmented_factor" type="integer" default="5">
 
-The server compares the scores of clients that started from the last global models. This is the number of these models. Used with `robustness = true`.
+The server compares the losses of clients that started from the last global models. This is the number of these models. Used with `robustness = true`.
 
 </Setting>
 
@@ -229,10 +228,10 @@ step of the global model smaller.
 
 **Differences from the paper.** The paper adjusts how long the server waits between two aggregations, so that no update is too late. Plato does not: set
 `server.minimum_clients_aggregated` and `server.staleness_bound` instead. The training time lowers the score in Plato, as in the code of the authors; the formula in the paper has only the
-lateness. For `robustness`, the paper compares the losses of the clients, and Plato compares their scores, which also contain the number of samples.
+lateness.
 
-**Limits.** Leave `server.robustness` off. With it, the server also stops selecting clients with correct data, because it takes scores for unusual if they differ by more than
-0.5, and the scores of normal clients usually differ by more than that.
+**Limits.** With `server.robustness`, Pisces groups losses with DBSCAN. Two losses count as neighbors if they differ by at most
+0.5. The paper does not specify this distance. With `clients.per_round` below four, a single client forms a group, so Pisces finds no outliers.
 
 ## Polaris
 
@@ -251,8 +250,8 @@ uv run --package polaris examples/client_selection/polaris/polaris.py -c example
 
 </MethodInfo>
 
-The example trains LeNet-5 on FEMNIST for 150 rounds, with 20 of 200 clients at the same time. The option `--package polaris` installs the
-packages cvxopt and mosek. You do not need a license for Mosek: the package must be installed, but cvxopt solves the problem with its own solver.
+The example trains LeNet-5 on FEMNIST for 150 rounds, with 20 of 200 clients at the same time. The option `--package polaris`
+installs cvxopt to solve the optimization problem. The results are in `runtime/results/polaris/FEMNIST/verify/`.
 
 <Fold title="If uv has to build cvxopt on macOS">
 
@@ -293,11 +292,16 @@ A client that has not trained yet counts as if its update had this many times th
 
 </Setting>
 
-The server averages the updates by the number of samples, as in FedAvg.
+For client $i$, let $p_i$ be its share of the samples, $G_i$ the size of its last update and $\tau_i$ one plus the number of rounds
+it was late. Polaris chooses positive probabilities $q_i$ that add up to one and minimize the objective in P4 of the paper,
 
-**Differences from the paper.** For client $i$, let $q_i$ be the chance, $p_i$ its share of the samples, $G_i$ the size of its update and $\tau_i$ its lateness. The paper minimizes
-$\sum_i p_i^2 G_i^2 / q_i + A \sum_i p_i^2 q_i \tau_i G_i$. Plato uses $e^{-q_i}$ in place of $1/q_i$, $e^{q_i}$ in place of $q_i$, and $\tau_i^2$ in place of $\tau_i$. The chances therefore differ from those
-in the paper.
+$$
+\beta \sum_i \frac{p_i^2 G_i^2}{q_i} + w \sum_i p_i^2 q_i \tau_i G_i,
+$$
+
+where $\beta$ is `server.polaris_beta` and $w$ is `server.polaris_staleness_weight`.
+
+**Differences from the paper.** Algorithm 1 pairs Polaris with FedBuff. The example averages the updates by the number of samples, as in FedAvg.
 
 **Limits.** Only layers with `conv` in their name count for the size of an update. If the model has no such layer, all clients count as equally useful, and only their lateness and number of
 samples make a difference.

@@ -45,7 +45,8 @@ class MoonTrainingStrategy(DefaultTrainingStrategy):
             state.pop("moon_prev_models", None)
 
         if self.buffer_size > 0:
-            history.append(weights)
+            # Strict reload needs every name, including aliases omitted on the wire.
+            history.append(trainer.model.state_dict())
             path.write_bytes(serialize_tree(history[-self.buffer_size :]))
 
         return report, weights
