@@ -24,6 +24,8 @@ from plato.servers import fedavg
 class Server(fedavg.Server):
     """An AFL server configured with the strategy-based client selection API."""
 
+    client_selection_strategy: AFLSelectionStrategy
+
     def __init__(
         self, model=None, datasource=None, algorithm=None, trainer=None, callbacks=None
     ):

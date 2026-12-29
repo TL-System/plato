@@ -40,6 +40,9 @@ def _restore_client_ids(values: dict) -> dict:
 class Server(fedavg.Server):
     """Pisces server configured with aggregation and client selection strategies."""
 
+    aggregation_strategy: PiscesAggregationStrategy
+    client_selection_strategy: PiscesSelectionStrategy
+
     def __init__(
         self, model=None, datasource=None, algorithm=None, trainer=None, callbacks=None
     ):

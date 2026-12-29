@@ -21,6 +21,8 @@ from plato.servers import fedavg
 class Server(fedavg.Server):
     """Polaris server configured with aggregation and selection strategies."""
 
+    aggregation_strategy: PolarisAggregationStrategy
+
     def __init__(
         self, model=None, datasource=None, algorithm=None, trainer=None, callbacks=None
     ):
@@ -51,7 +53,7 @@ class Server(fedavg.Server):
             name: values.tolist()
             for name, values in self.context.state["polaris"].items()
         }
-        state["unexplored"] = sorted(self.aggregation_strategy.unexplored_clients)
+        state["unexplored"] = sorted(self.aggregation_strategy.unexplored_clients or ())
         path = self.extra_path(round_number, "polaris.json")
         path.write_text(json.dumps(state))
 

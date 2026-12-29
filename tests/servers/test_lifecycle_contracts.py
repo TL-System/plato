@@ -59,25 +59,19 @@ def test_selection_must_allow_round_to_finish(
     server._send_assignment.assert_not_awaited()
 
 
-class SelectingServer:
-    """Override the selection of a server, and record what its strategy learns."""
-
-    def choose_clients(self, clients_pool, clients_count):
-        self.offered = super().choose_clients(clients_pool, clients_count)
-        self.context_round = self.context.current_round
-        return self.change(self.offered)
-
-
 def _selecting_server(change):
+    """Return a server that changes what its strategy selects."""
     from plato.servers import fedavg
 
-    class Server(SelectingServer, fedavg.Server):
-        pass
+    class Server(fedavg.Server):
+        def choose_clients(self, clients_pool, clients_count):
+            self.offered = super().choose_clients(clients_pool, clients_count)
+            self.context_round = self.context.current_round
+            return change(self.offered)
 
     strategy = LimitedSelection(None)
     strategy.on_clients_selected = Mock()
     server = Server(client_selection_strategy=strategy)
-    server.change = change
     server.total_clients = 3
     server.clients = {"a": 1, "b": 2}
     server._send_assignment = AsyncMock()
