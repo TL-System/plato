@@ -129,7 +129,7 @@ def select_and_check_state(server):
     return selected
 
 
-def test_fresh_and_legacy_sessions_in_one_checkpoint_folder(tmp_path, caplog):
+def test_fresh_and_resumed_sessions_in_one_checkpoint_folder(tmp_path):
     with configure_environment(runtime_config(False, 17), runtime_root=tmp_path):
         first = make_server()
         first.configure()
@@ -141,21 +141,9 @@ def test_fresh_and_legacy_sessions_in_one_checkpoint_folder(tmp_path, caplog):
         fresh = make_server()
         fresh.configure()
         assert Config.params["session_id"] != original
-        marker.unlink()
 
-        restored = []
-        for _ in range(2):
-            resumed = make_server()
-            resumed.configure()
-            resumed._resume_from_checkpoint()
-            restored.append(Config.params["session_id"])
-        assert restored[0] == restored[1] == marker.read_text() != original
-        warnings = [
-            record
-            for record in caplog.records
-            if record.levelname == "WARNING" and "session" in record.message
-        ]
-        assert len(warnings) == 1
+        fresh._resume_from_checkpoint()
+        assert Config.params["session_id"] == marker.read_text() == original
 
 
 @pytest.mark.parametrize("central", [False, True], ids=["ordinary", "central"])
@@ -197,44 +185,6 @@ def test_actual_checkpoint_continues_selection_through_run(
         assert_launch_branch(launches, central)
         assert observed == expected
         assert server.prng_state == python_reference.getstate()
-
-
-@pytest.mark.parametrize("central", [False, True], ids=["ordinary", "central"])
-def test_legacy_global_rng_tuple_remains_readable(monkeypatch, tmp_path, central):
-    with configure_environment(runtime_config(central, 17), runtime_root=tmp_path):
-        weights, reference, numpy_reference, uninterrupted = save_committed_round()
-        # Legacy writers captured global Python state after unrelated draws.
-        # Its lost selection boundary cannot be reconstructed from this tuple.
-        reference.random()
-        legacy_state = reference.getstate()
-        path = Path(Config.params["checkpoint_path"]) / "prng_state_2.pkl"
-        with path.open("wb") as stream:
-            pickle.dump(legacy_state, stream, protocol=4)
-        expected = [reference.sample(POPULATION, 2) for _ in range(3)]
-        assert expected != uninterrupted
-        random.seed(99)
-        np.random.seed(98)
-        server = make_server()
-        launches = intercept_process_launches(monkeypatch)
-        Config.args.resume = True
-        observed = []
-
-        def capture_start():
-            assert server.current_round == 2
-            assert server.resumed_session
-            assert random.getstate() == server.prng_state == legacy_state
-            assert_numpy_state_equal(numpy_reference.get_state())
-            for name, value in server.trainer.model.state_dict().items():
-                assert torch.equal(value, weights[name])
-            for _ in range(3):
-                observed.append(select_and_check_state(server))
-                assert np.random.random() == numpy_reference.random_sample()
-
-        monkeypatch.setattr(server, "start", capture_start)
-        server.run()
-        assert_launch_branch(launches, central)
-        assert observed == expected
-        assert server.prng_state == random.getstate() == reference.getstate()
 
 
 @pytest.mark.parametrize("central", [False, True], ids=["ordinary", "central"])
@@ -317,6 +267,7 @@ def test_custom_resume_override_owns_selection_state_without_session_flag(
         ("numpy_prng_state_2.pkl", pickle.UnpicklingError),
         ("prng_state_2.pkl", pickle.UnpicklingError),
         ("checkpoint_lenet5_2.safetensors", SafetensorError),
+        ("session_id.txt", FileNotFoundError),
     ],
 )
 def test_malformed_resume_propagates_before_process_or_socket_start(
@@ -325,9 +276,9 @@ def test_malformed_resume_propagates_before_process_or_socket_start(
     with configure_environment(runtime_config(central, 17), runtime_root=tmp_path):
         save_committed_round()
         root = Path(Config.params["checkpoint_path"])
-        marker = root / "session_id.txt"
-        marker.unlink()  # A failed resume must leave the legacy checkpoint untouched.
         (root / filename).write_bytes(b"broken")
+        if error is FileNotFoundError:
+            (root / filename).unlink()
         server = make_server()
         launches = intercept_process_launches(monkeypatch)
         Config.args.resume = True
@@ -338,7 +289,6 @@ def test_malformed_resume_propagates_before_process_or_socket_start(
         )
         with pytest.raises(error):
             server.run()
-        assert not marker.exists()
         assert launches == []
         assert external_starts == []
 

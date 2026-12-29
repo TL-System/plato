@@ -45,14 +45,14 @@ def test_missing_public_context_does_not_create_keys():
     assert not Path(".ckks_context").exists()
 
 
-def test_key_setup_explains_how_to_replace_a_legacy_context():
-    legacy = Path(".ckks_context/context")
-    legacy.parent.mkdir()
-    legacy.write_bytes(b"legacy")
+def test_key_setup_keeps_an_existing_context():
+    existing = Path(".ckks_context/context")
+    existing.parent.mkdir()
+    existing.write_bytes(b"key")
     with pytest.raises(SystemExit, match=r"Remove .*\.ckks_context"):
         runpy.run_path(homo_enc.__file__, run_name="__main__")
-    assert legacy.read_bytes() == b"legacy"
-    assert list(legacy.parent.iterdir()) == [legacy]
+    assert existing.read_bytes() == b"key"
+    assert list(existing.parent.iterdir()) == [existing]
 
 
 def test_missing_client_key_does_not_create_a_different_key():

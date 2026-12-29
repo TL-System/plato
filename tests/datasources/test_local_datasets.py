@@ -62,7 +62,7 @@ def test_existing_raw_vector_data_is_processed_without_download(
 
 
 @pytest.mark.parametrize("module", [purchase, texas])
-def test_vector_splits_preserve_legacy_seed_order_without_global_mutation(
+def test_vector_splits_preserve_seed_order_without_global_mutation(
     temp_config, tmp_path, module
 ):
     Config.params["data_path"] = str(tmp_path)

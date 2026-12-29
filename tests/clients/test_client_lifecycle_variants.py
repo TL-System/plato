@@ -37,27 +37,11 @@ class DummyClient(base.Client):
         reporting_strategy,
         communication_strategy,
     ):
-        self.custom_model_factory = model_factory
-        self._custom_datasource_factory = getattr(
-            lifecycle_strategy, "_datasource_factory", None
-        )
-
         super().__init__(callbacks=None)
 
-        self.custom_model = (
-            model_factory() if callable(model_factory) else model_factory
-        )
-        self.model = self.custom_model
-        self.custom_datasource = self._custom_datasource_factory
-        self.custom_trainer = None
-        self.custom_algorithm = None
-        self.trainer_callbacks = None
-
-        self._context.custom_model = self.custom_model
-        self._context.custom_datasource = self.custom_datasource
-        self._context.custom_trainer = self.custom_trainer
-        self._context.custom_algorithm = self.custom_algorithm
-        self._context.trainer_callbacks = None
+        self.model = model_factory()
+        self._context.custom_model = self.model
+        self._context.custom_datasource = lifecycle_strategy._datasource_factory
         self._context.report_customizer = lambda report: report
         self._context.state.setdefault("event_log", [])
 
@@ -100,11 +84,6 @@ class DummyClient(base.Client):
         self._context.latest_report = report
         self.report = report
         return report, payload
-
-    async def _obtain_model_at_time(self, client_id, requested_time):
-        return await self.reporting_strategy.obtain_model_at_time(
-            self._context, client_id, requested_time
-        )
 
 
 class RecordingClientCallback(LogProgressCallback):
@@ -155,7 +134,7 @@ def test_simulated_server_payload_limit_precedes_deserialization(
     )
     with pytest.raises(ValueError, match="Simulated server payload exceeds byte limit"):
         asyncio.run(client._payload_to_arrive({
-            "id": client.client_id, "current_round": 1,
+            "id": client.client_id, "current_round": 1, "session_id": "test",
             "payload_filename": str(payload),
         }))
     assert client.server_payload is None
@@ -219,6 +198,7 @@ def test_composable_client_handles_payload_roundtrip(
     response = {
         "current_round": 3,
         "id": client.client_id,
+        "session_id": "test",
         "payload_filename": str(payload_path),
     }
 
@@ -323,7 +303,7 @@ def test_split_learning_client_state_management(temp_config):
     clients_dict = dict(original_clients._asdict())
     clients_dict["iteration"] = 5
     clients_dict["do_test"] = False
-    new_clients = Config.namedtuple_from_dict(clients_dict)
+    new_clients = Config.node_from_dict(clients_dict)
     Config.clients = new_clients
     instance = getattr(Config, "_instance", None)
     if instance is not None:

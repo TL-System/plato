@@ -151,45 +151,6 @@ def test_classification_permutation_preserves_full_objective_gradient(tmp_path):
         torch.testing.assert_close(gradients[0], gradients[1], rtol=0, atol=1e-12)
 
 
-def test_legacy_actual_writer_weight_bias_and_corruption_are_inspection_only(tmp_path):
-    import types
-    from pathlib import Path
-
-    from plato.trainers.strategies.algorithms.feddyn_strategy import (
-        FedDynUpdateStrategy,
-    )
-
-    fixture = Path(__file__).resolve().parents[1] / "fixtures/feddyn_accepted_b.py"
-    old = types.ModuleType("accepted_b_feddyn")
-    exec(compile(fixture.read_bytes(), str(fixture), "exec"), old.__dict__)
-    with configure_environment(build_minimal_config(), runtime_root=tmp_path):
-        model = torch.nn.Linear(1, 1).double()
-        model.weight.data.zero_()
-        model.bias.data.zero_()
-        context = TrainingContext()
-        context.model, context.client_id = model, 1
-        old_writer = old.FedDynUpdateStrategy()
-        old_writer.setup(context)
-        old_writer.on_train_start(context)
-        model.weight.data.fill_(7)
-        model.bias.data.fill_(8)
-        old_writer.on_train_end(context)
-        path = Path(old_writer.grad_vector_path)
-        original = path.read_bytes()
-        reader = FedDynUpdateStrategy()
-        reader.setup(context)
-        inspected = reader.read_legacy_history(context)
-        assert inspected["weight"].item() == 7
-        assert inspected["bias"].item() == 8
-        assert reader.cumulative_grad_vector is None
-        with pytest.raises(ValueError, match="versioned"):
-            reader.on_train_start(context)
-        assert path.read_bytes() == original
-        path.write_bytes(b"corrupt")
-        with pytest.raises(Exception):
-            reader.read_legacy_history(context)
-
-
 def scalar_context(w, x, h):
     model = torch.nn.Linear(1, 1, bias=False).double()
     model.weight.data.fill_(w)

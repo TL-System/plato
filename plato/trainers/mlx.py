@@ -239,7 +239,7 @@ def _seed_rngs(seed: int) -> None:
 
 @contextmanager
 def _rng_scope(seed: int | None):
-    """Seed scoped work in four RNG domains; unseeded work keeps legacy behavior."""
+    """Seed scoped work in four RNG domains; unseeded work is unchanged."""
     if seed is None:
         yield
         return
@@ -1308,7 +1308,6 @@ class ComposableMLXTrainer(base.Trainer):
         finally:
             for module, mode in modes:
                 module.train(mode)
-        self.accuracy = accuracy
         return accuracy
 
     def obtain_model_update(self, config, trainset, sampler):

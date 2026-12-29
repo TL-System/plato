@@ -69,7 +69,7 @@ class CalibreLRSchedulerStrategy(LRSchedulerStrategy):
 
         # Use framework's LR scheduler registry
         try:
-            return lr_schedulers.get(optimizer, train_loader_len)
+            return lr_schedulers.get(optimizer)
         except Exception:
             # If scheduler creation fails, return None
             return None
@@ -112,7 +112,6 @@ class CalibreLRSchedulerStrategy(LRSchedulerStrategy):
         try:
             return lr_schedulers.get(
                 optimizer,
-                train_loader_len,
                 lr_scheduler=lr_scheduler_name,
                 lr_params=lr_params,
             )

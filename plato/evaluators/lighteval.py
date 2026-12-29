@@ -132,7 +132,7 @@ def _to_float_metric(value: Any, *, metric_name: str) -> float:
 
 
 def _canonical_task_name(task_name: str) -> str:
-    """Remove current few-shot suffixes and historical version suffixes."""
+    """Remove the few-shot suffix, which Lighteval writes as '|0' or ':0'."""
     prefix, separator, suffix = task_name.rpartition("|")
     if separator and suffix.isdigit():
         return prefix

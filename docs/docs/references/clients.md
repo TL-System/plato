@@ -138,12 +138,8 @@ overriding legacy hooks. The following patterns provide practical templates:
 Copy one of these strategies, tailor the hook you need, then wire it into
 `_configure_composable(...)` on your client subclass.
 
-## Migration Notes
-
-The legacy adapter layer (`plato/clients/strategies/legacy.py`) has been
-removed. Client subclasses must configure strategies explicitly via
-`_configure_composable(...)`; overriding legacy hooks such as `_train` or
-`_load_payload` no longer affects the runtime.
+Client subclasses must configure strategies via `_configure_composable(...)`.
+Overriding `_train` or `_load_payload` does not affect the runtime.
 
 ## Client Callbacks
 

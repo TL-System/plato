@@ -41,21 +41,3 @@ class Trainer(ComposableTrainer):
             callbacks=callbacks,
             model_update_strategy=SCAFFOLDUpdateStrategy(),
         )
-
-        # Store additional_data for server control variate
-        # This maintains compatibility with the server-side code
-        self.additional_data = None
-
-    @property
-    def client_control_variate_delta(self):
-        """
-        Property to expose the client control variate delta.
-
-        This provides backward compatibility with the SendControlVariateProcessor
-        which expects trainer.client_control_variate_delta to be accessible.
-
-        Returns:
-            The client control variate delta from the training context,
-            or None if not available.
-        """
-        return self.context.state.get("client_control_variate_delta")

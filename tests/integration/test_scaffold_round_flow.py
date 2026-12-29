@@ -616,7 +616,6 @@ def test_reused_processors_rebind_and_missing_inbound_c_clears_previous_round(tm
             with pytest.raises(ValueError, match="SCAFFOLD"):
                 inbound.process(bad)
             assert second.trainer.context.state.get("server_control_variate") is None
-            assert second.trainer.additional_data is None
             with pytest.raises(RuntimeError, match="successful"):
                 outbound.process(scalar_controls(1.0))
 

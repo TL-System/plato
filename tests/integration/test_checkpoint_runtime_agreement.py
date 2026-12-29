@@ -144,15 +144,21 @@ def test_edge_forwards_central_session_to_its_clients(tmp_path):
         assert assignment(local, 1)["session_id"] == session_id
 
 
-def test_older_server_clears_previous_client_session(tmp_path):
-    config = build_minimal_config()
-    config["server"]["disable_clients"] = True
+def test_edge_builds_a_private_trainer_before_it_has_a_session(tmp_path):
+    from plato.servers import fedavg_cs
+
+    config = build_minimal_config(trainer_type="diff_privacy")
+    config["server"].update(disable_clients=True, edge_do_test=False)
+    config["trainer"].update(dp_epsilon=8.0, dp_delta=1e-5, dp_max_grad_norm=1.0)
+    config["algorithm"].update(cross_silo=True, total_silos=1, local_rounds=1)
     with configure_environment(config, runtime_root=tmp_path):
-        Config.args.id = 1
-        client = simple.Client(datasource=FakeDatasource)
-        Config.params["session_id"] = "previous"
-        asyncio.run(client._payload_to_arrive({"id": 1, "current_round": 1}))
-        assert Config.params.get("session_id") is None
+        Config.args.id, Config.args.port = 3, 8003
+        local = fedavg_cs.Server(
+            model=lambda: torch.nn.Linear(2, 2), datasource=FakeDatasource
+        )
+        assert "session_id" not in Config.params
+        local.configure()
+        assert local.trainer is not None
 
 
 @pytest.mark.parametrize(
@@ -220,10 +226,7 @@ def test_running_device_forgets_its_state_only_for_a_new_run(
         assert second.model_update_strategy is not first.model_update_strategy
         assert "/first/" in getattr(first.model_update_strategy, path_name)
         assert "/second/" in getattr(second.model_update_strategy, path_name)
-        # Older servers send no session ID, so every assignment looks the same.
-        unnamed = assign(None)
-        assert assign(None) is unnamed
-        assert built == [first, second, unnamed]
+        assert built == [first, second]
         assert client.datasource is datasource
 
 
@@ -525,9 +528,6 @@ def test_urgent_snapshot_numeric_selection_and_owned_cleanup_agree(tmp_path):
             trainer.model.weight.data.fill_(weight)
             trainer.save_model(checkpoint_name(7, epoch, time, suffix=".safetensors"))
         assert trainer.obtain_model_at_time(7, 11e-06).weight.item() == 10
-        legacy = root / "7_11_0.25.pth"
-        torch.save(trainer.model.state_dict(), legacy)
-        (root / (legacy.name + ".pkl")).write_bytes(b"history")
         other = root / "8_10_1e-05.safetensors"
         other.write_bytes(b"other client")
         client = BoundaryClient()

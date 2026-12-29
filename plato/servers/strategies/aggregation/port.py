@@ -118,29 +118,19 @@ class PortAggregationStrategy(AggregationStrategy):
         similarity = 1.0
         current_round = getattr(context, "current_round", 0)
         model_path = Config().params["model_path"]
-        historical_path = checkpoint_path(
+        previous_path = checkpoint_path(
             model_path,
             checkpoint_name("model", current_round - 2, suffix=".safetensors"),
         )
-        legacy_path = checkpoint_path(
-            model_path, checkpoint_name("model", current_round - 2, suffix=".pth")
-        )
-        if not os.path.exists(historical_path):
-            historical_path = legacy_path
 
-        if staleness > 1 and os.path.exists(historical_path):
+        if staleness > 1 and os.path.exists(previous_path):
             trainer = getattr(context, "trainer", None)
             if trainer is None:
                 raise RuntimeError("Port aggregation requires an attached trainer.")
 
             current_model = trainer.require_model()
-            if historical_path.endswith(".safetensors"):
-                with open(historical_path, "rb") as checkpoint_file:
-                    previous_weights = deserialize_tree(checkpoint_file.read())
-            else:
-                previous_weights = torch.load(
-                    historical_path, map_location="cpu", weights_only=True
-                )
+            with open(previous_path, "rb") as checkpoint_file:
+                previous_weights = deserialize_tree(checkpoint_file.read())
             current_weights = current_model.state_dict()
             # Updates omit private layers and repeated names of a shared tensor.
             names = [name for name in current_weights if name in update_delta]

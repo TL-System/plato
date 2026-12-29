@@ -30,7 +30,6 @@ def test_step_lr_scheduler_decays_at_step():
     optimizer = _build_optimizer(lr=0.1)
     scheduler = lr_schedulers.get(
         optimizer,
-        iterations_per_epoch=10,
         lr_scheduler="StepLR",
         lr_params={"step_size": 5, "gamma": 0.5},
     )
@@ -53,7 +52,6 @@ def test_multi_step_scheduler_applies_milestones():
     optimizer = _build_optimizer(lr=0.2)
     scheduler = lr_schedulers.get(
         optimizer,
-        iterations_per_epoch=5,
         lr_scheduler="MultiStepLR",
         lr_params={"gamma": 0.1, "milestone_steps": "2ep,4ep"},
     )
@@ -72,7 +70,6 @@ def test_lambda_scheduler_supports_linear_warmup():
     optimizer = _build_optimizer(lr=0.08)
     scheduler = lr_schedulers.get(
         optimizer,
-        iterations_per_epoch=10,
         lr_scheduler="LambdaLR",
         lr_params={"gamma": 1.0, "warmup_steps": "3ep"},
     )

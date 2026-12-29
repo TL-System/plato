@@ -1,8 +1,6 @@
 """
 A federated learning server using FedNova with strategy pattern.
 
-This is the updated version using the strategy-based API instead of inheritance.
-
 Reference:
 
 Wang et al., "Tackling the Objective Inconsistency Problem in Heterogeneous Federated

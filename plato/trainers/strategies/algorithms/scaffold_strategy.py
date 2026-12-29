@@ -29,7 +29,7 @@ from plato.trainers.strategies.base import ModelUpdateStrategy, TrainingContext
 def validate_control_variates(
     model: nn.Module, controls: Any
 ) -> OrderedDict[str, torch.Tensor]:
-    """Copy finite trainable controls, projecting known historical state extras."""
+    """Copy finite controls that match the trainable parameters."""
     if not isinstance(controls, Mapping):
         raise ValueError("SCAFFOLD controls must be a parameter mapping.")
     parameters = OrderedDict(
@@ -37,7 +37,7 @@ def validate_control_variates(
         for name, parameter in model.named_parameters()
         if parameter.requires_grad
     )
-    unknown = set(controls) - set(model.state_dict())
+    unknown = set(controls) - set(parameters)
     missing = set(parameters) - set(controls)
     if unknown or missing:
         raise ValueError(
@@ -384,12 +384,3 @@ class SCAFFOLDUpdateStrategy(ModelUpdateStrategy):
     def teardown(self, context: TrainingContext) -> None:
         self.on_train_cleanup(context, successful=False)
         self.server_control_variate = self.global_model_weights = None
-
-
-class SCAFFOLDUpdateStrategyV2(SCAFFOLDUpdateStrategy):
-    """Compatibility name for corrected Option II, not paper Option I.
-
-    The historical raw-displacement accumulator did not evaluate the extra
-    gradient pass required by Option I. This subclass shares Option II's
-    executed-step, fixed-rate and persistence contracts.
-    """

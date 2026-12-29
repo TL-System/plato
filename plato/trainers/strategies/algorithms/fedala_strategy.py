@@ -570,32 +570,13 @@ class FedALAUpdateStrategyFromConfig(FedALAUpdateStrategy):
         config = Config()
         algo = getattr(config, "algorithm", None)
 
-        eta = self._get_config_value(algo, ["eta", "fedala_eta", "ala_eta"], 1.0)
-        rand_percent = self._get_config_value(
-            algo, ["rand_percent", "fedala_rand_percent", "ala_rand_percent"], 80
-        )
-        layer_idx = self._get_config_value(
-            algo, ["layer_idx", "fedala_layer_idx", "ala_layer_idx"], 0
-        )
-        threshold = self._get_config_value(
-            algo, ["threshold", "fedala_threshold", "ala_threshold"], 0.1
-        )
-        num_pre_loss = self._get_config_value(
-            algo, ["num_pre_loss", "fedala_num_pre_loss", "ala_num_pre_loss"], 10
-        )
-        max_ala_epochs = self._get_config_value(
-            algo,
-            [
-                "max_ala_epochs",
-                "fedala_max_ala_epochs",
-                "ala_max_epochs",
-                "fedala_max_epochs",
-            ],
-            20,
-        )
-        batch_size = self._get_config_value(
-            algo, ["ala_batch_size", "fedala_batch_size"], None
-        )
+        eta = getattr(algo, "eta", 1.0)
+        rand_percent = getattr(algo, "rand_percent", 80)
+        layer_idx = getattr(algo, "layer_idx", 0)
+        threshold = getattr(algo, "threshold", 0.1)
+        num_pre_loss = getattr(algo, "num_pre_loss", 10)
+        max_ala_epochs = getattr(algo, "max_ala_epochs", 20)
+        batch_size = getattr(algo, "ala_batch_size", None)
 
         if batch_size is None and hasattr(config, "trainer"):
             batch_size = getattr(config.trainer, "batch_size", None)
@@ -609,12 +590,3 @@ class FedALAUpdateStrategyFromConfig(FedALAUpdateStrategy):
             num_pre_loss=int(num_pre_loss),
             max_ala_epochs=None if max_ala_epochs is None else int(max_ala_epochs),
         )
-
-    @staticmethod
-    def _get_config_value(section: Any, keys: Iterable[str], default: Any) -> Any:
-        if section is None:
-            return default
-        for key in keys:
-            if hasattr(section, key):
-                return getattr(section, key)
-        return default

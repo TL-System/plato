@@ -102,7 +102,7 @@ def test_only_the_same_run_reads_a_clients_file(
             save, load_in_training, load_in_client = client(client_id)
             if load_in_training is not None:
                 # A training process does not know the session ID.
-                run.params["session_id"] = None
+                run.params.pop("session_id")
             if save_first:
                 save()
             trained = load_in_training() if load_in_training else None

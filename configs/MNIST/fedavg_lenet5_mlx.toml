@@ -22,7 +22,7 @@ include = "mnist_iid.toml"
 
 [trainer]
 type = "mlx"
-framework = "mlx"
+model_framework = "mlx"
 rounds = 5
 max_concurrency = 1
 target_accuracy = 0.97

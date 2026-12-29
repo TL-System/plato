@@ -89,7 +89,7 @@ def rejected_without_arithmetic(server, baseline, clients, match):
     assert (mx.default_stream(mx.cpu), mx.default_stream(mx.gpu)) == streams
 
 
-@pytest.mark.parametrize("kind", ["direct", "delta", "legacy"])
+@pytest.mark.parametrize("kind", ["direct", "delta", "weights"])
 @pytest.mark.parametrize(
     "reverse", [False, True], ids=["client1-first", "client2-first"]
 )
@@ -117,7 +117,7 @@ def test_late_selector_rejects_malformed_tree_before_arithmetic(
         assert server.context.state["selector_called"]
 
 
-@pytest.mark.parametrize("kind", ["direct", "delta", "legacy"])
+@pytest.mark.parametrize("kind", ["direct", "delta", "weights"])
 @pytest.mark.parametrize(
     "reverse", [False, True], ids=["client1-first", "client2-first"]
 )
@@ -148,7 +148,7 @@ def test_late_selector_rejects_observable_report_reassociation(
         assert server.context.state["selector_called"]
 
 
-@pytest.mark.parametrize("kind", ["direct", "delta", "legacy"])
+@pytest.mark.parametrize("kind", ["direct", "delta", "weights"])
 @pytest.mark.parametrize(
     "reverse", [False, True], ids=["client1-first", "client2-first"]
 )
@@ -181,7 +181,7 @@ def test_late_selector_revalidates_report_counts_before_arithmetic(
         assert server.context.state["selector_called"]
 
 
-@pytest.mark.parametrize("kind", ["direct", "delta", "legacy"])
+@pytest.mark.parametrize("kind", ["direct", "delta", "weights"])
 @pytest.mark.parametrize(
     "reverse", [False, True], ids=["client1-first", "client2-first"]
 )

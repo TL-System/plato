@@ -137,11 +137,11 @@ def test_reconnect_announces_device_again(temp_config, monkeypatch):
     events = ComposableClientEvents("/", client._require_composable())
     disconnect = events.on_disconnect
 
-    # The shipped customized client overrides disconnect without a reason.
-    async def legacy_disconnect():
-        await disconnect()
+    # The shipped customized client wraps this handler.
+    async def wrapped_disconnect(reason=None):
+        await disconnect(reason)
 
-    monkeypatch.setattr(events, "on_disconnect", legacy_disconnect)
+    monkeypatch.setattr(events, "on_disconnect", wrapped_disconnect)
 
     async def scenario():
         await events.trigger_event("connect")
@@ -178,7 +178,9 @@ def test_loading_data_and_model_leaves_loop_responsive(temp_config):
         client.training_strategy.load_payload = load
         client.training_strategy.train = AsyncMock(return_value=(Mock(), {}))
         client.communication_strategy.send_report_and_payload = AsyncMock()
-        await client._payload_to_arrive({"id": 1, "current_round": 1})
+        await client._payload_to_arrive(
+            {"id": 1, "current_round": 1, "session_id": "test"}
+        )
         await client._handle_payload({})
         assert len(completed) == 4
 

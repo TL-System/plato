@@ -110,7 +110,7 @@ def test_seeded_factory_and_training_restore_all_caller_rngs(tmp_path, failure):
         )
 
 
-def test_initialization_seed_replays_and_unseeded_initialization_remains_legacy(
+def test_initialization_seed_replays_and_unseeded_initialization_is_unchanged(
     tmp_path,
 ):
     with native_config(tmp_path / "seeded", model_seed=17):

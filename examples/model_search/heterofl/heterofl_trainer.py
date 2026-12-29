@@ -58,7 +58,6 @@ class ServerTrainer(Trainer):
         # Initialize parent trainer
         super().__init__(model=model, callbacks=all_callbacks)
 
-        # Reinitialize model with config parameters
-        # Note: This maintains backward compatibility with the old behavior
+        # Build the model again with the arguments of the configuration
         if model is not None:
             self.model = model(**Config().parameters.model._asdict())

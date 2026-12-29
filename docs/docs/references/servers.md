@@ -144,13 +144,12 @@ Client selection strategies can implement `on_clients_selected()` and
 
 Refer to the source docstrings for the complete interface.
 
-### Migrating from Hook Overrides
+### Custom Aggregation
 
-Defining `aggregate_deltas` or `aggregate_weights` on a FedAvg server subclass
-raises `TypeError` at startup. Move the method to a `FedAvgAggregationStrategy`
-subclass and pass an instance as `aggregation_strategy` to the server constructor.
-Use the new `context` argument to access the trainer, algorithm or server.
-Overrides of `_should_prefer_weight_aggregation` no longer have any effect.
+Subclass `FedAvgAggregationStrategy` and pass an instance as
+`aggregation_strategy` to the server constructor. The server does not call an
+`aggregate_deltas` or `aggregate_weights` method of its own class. Use the
+`context` argument to access the trainer, algorithm or server.
 
 - Implement `async def aggregate_deltas(self, updates, deltas_received, context)`
   to combine differences from the current model. The server applies the result

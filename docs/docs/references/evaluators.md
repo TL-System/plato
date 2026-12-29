@@ -76,7 +76,7 @@ def evaluate(self, request: EvaluationInput) -> EvaluationResult:
 - `register(name, factory)`
 - `unregister(name)`
 - `registered_names()`
-- `get(config=None, allow_missing=False)`
+- `get(config=None)`
 
 Factories receive the evaluator config node and return an evaluator instance.
 

@@ -32,7 +32,7 @@ def isolated_config_state() -> Generator[None]:
     try:
         for name in previous:
             delattr(Config, name)
-        Config._instance = None
+        Config.reset()
         Config._cli_overrides = {}
         Config.client_sleep_times = None
         yield

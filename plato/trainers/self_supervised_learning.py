@@ -259,41 +259,6 @@ class SSLLRSchedulerStrategy(LRSchedulerStrategy):
     LR scheduler strategy for SSL with dual-phase support.
     """
 
-    def __init__(self):
-        """Initialize the SSL LR scheduler strategy."""
-        pass
-
-    def _get_train_loader_length(self, train_loader):
-        """
-        Safely calculate the length of the train loader.
-
-        Args:
-            train_loader: PyTorch DataLoader instance
-
-        Returns:
-            int: Number of batches in the loader, or 0 if cannot be determined
-        """
-        if train_loader is None:
-            return 0
-
-        try:
-            # Try direct length calculation
-            return len(train_loader)
-        except TypeError:
-            # If sampler doesn't implement __len__, calculate from dataset
-            try:
-                dataset = train_loader.dataset
-                batch_size = train_loader.batch_size
-                if hasattr(dataset, "__len__") and batch_size:
-                    dataset_size = len(dataset)
-                    # Calculate number of batches (ceiling division)
-                    return (dataset_size + batch_size - 1) // batch_size
-            except (AttributeError, TypeError):
-                pass
-
-        # If all else fails, return 0
-        return 0
-
     def create_scheduler(self, optimizer, context: TrainingContext):
         """Create LR scheduler based on current training phase."""
         current_round = context.current_round
@@ -302,12 +267,8 @@ class SSLLRSchedulerStrategy(LRSchedulerStrategy):
         if current_round > Config().trainer.rounds:
             lr_scheduler_name = Config().algorithm.personalization.lr_scheduler
             lr_params = Config().parameters.personalization.learning_rate._asdict()
-            train_loader = context.state.get("train_loader")
-            num_batches = self._get_train_loader_length(train_loader)
-
             return lr_schedulers.get(
                 optimizer,
-                num_batches,
                 lr_scheduler=lr_scheduler_name,
                 lr_params=lr_params,
             )
@@ -316,16 +277,14 @@ class SSLLRSchedulerStrategy(LRSchedulerStrategy):
             config = Config().trainer._asdict()
             # Remove 'optimizer' from config to avoid conflict with positional argument
             config.pop("optimizer", None)
-            train_loader = context.state.get("train_loader")
-            num_batches = self._get_train_loader_length(train_loader)
-            return lr_schedulers.get(optimizer, num_batches, **config)
+            return lr_schedulers.get(optimizer, **config)
 
 
 class SSLLocalStateStrategy(ModelUpdateStrategy):
     """Own each logical client's private head and return successful worker state.
 
     The encoder remains the exchanged model. Private heads use separate tree
-    checkpoints under the model root, with no historical head format to infer.
+    checkpoints under the model root.
     New clients start from the construction template; same-client rounds retain
     their trained head. Optimizers are recreated each run as before.
     """

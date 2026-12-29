@@ -75,8 +75,7 @@ In sample mode it checks the configured count for that client. In uniform
 mode the server records each accepted client's count and requires it to remain
 the same on later participation.
 
-`algorithm.alpha_coef` takes precedence over `algorithm.feddyn_alpha`; the
-default is `0.01`. The full example requires finite, positive alpha.
+`algorithm.alpha_coef` defaults to `0.01`. The full example requires finite, positive alpha.
 The reusable `FedDynLossStrategy(alpha=0)` separately reduces to task loss;
 it does not make the full example a FedAvg mode.
 
@@ -150,21 +149,10 @@ not a durable restart point. This is committed-round continuation, not replay
 of an unfinished round or recovery of optimizer, GPU RNG, arbitrary datasource,
 or external callback state.
 
-Older per-client histories are available only through the explicit read-only
-`FedDynUpdateStrategy.read_legacy_history(context)` API. `save_path` supplies an
-inspection root and is rejected for live training. For a positive logical
-client ID, inspection prefers `<root>/feddyn_grad_<client_id>.pth`, then the
-exact old concatenated `<root>_feddyn_grad_<client_id>.pth`. Client 0 supplies
-no history for another client. The loader validates finite tensors against
-trainable shapes and dtypes, permits validated frozen-parameter extras, and
-rejects unknown keys. Inspection does not adopt, rewrite, or migrate the file.
-
 For a model-only warm start, explicitly call the dedicated server's
 `warm_start_model(weights)` after model initialization and before dispatch.
 This starts a new run at round zero with zero histories and cleared count/token
-records. There is no CLI warm-start flag. Old runs used different loss and
-aggregation rules; their histories do not implicitly continue the corrected
-trajectory. Use a consistent fresh run for comparisons.
+records. There is no CLI warm-start flag.
 
 [paper]: https://arxiv.org/pdf/2111.04263v1
 [reference]: https://github.com/alpemreacar/FedDyn/blob/48a19fac440ef079ce563da8e0c2896f8256fef9/utils_methods.py#L286-L402

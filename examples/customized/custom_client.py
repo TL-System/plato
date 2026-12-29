@@ -206,9 +206,9 @@ def _graceful_socketio_session():
             kwargs["reconnection"] = False
             super().__init__(*args, **kwargs)
 
-    async def _on_disconnect_no_exit(self):
+    async def _on_disconnect_no_exit(self, reason=None):
         try:
-            await original_on_disconnect(self)
+            await original_on_disconnect(self, reason)
         except SystemExit as exc:
             if exc.code not in (0, None):
                 raise
@@ -244,9 +244,6 @@ def main():
     trainer = Trainer
 
     client = simple.Client()
-    client.custom_model = model
-    client.custom_datasource = datasource
-    client.custom_trainer = trainer
     client._configure_composable(
         lifecycle_strategy=CustomLifecycleStrategy(
             model_factory=model,

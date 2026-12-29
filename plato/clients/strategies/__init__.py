@@ -2,7 +2,7 @@
 Client strategies for the composable client architecture.
 
 This package exposes the shared context, base strategy interfaces, and the
-default implementations that mirror the behaviour of the legacy client stack.
+default implementations.
 """
 
 from plato.clients.strategies.base import (

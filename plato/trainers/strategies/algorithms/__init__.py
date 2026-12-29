@@ -12,7 +12,6 @@ Available Strategies:
 
     SCAFFOLD:
         - SCAFFOLDUpdateStrategy: Control variate management
-        - SCAFFOLDUpdateStrategyV2: Compatibility subclass using Option II
 
     FedDyn:
         - FedDynLossStrategy: Dynamic regularization loss
@@ -145,7 +144,6 @@ from plato.trainers.strategies.algorithms.pfedgraph_strategy import (
 # SCAFFOLD strategies
 from plato.trainers.strategies.algorithms.scaffold_strategy import (
     SCAFFOLDUpdateStrategy,
-    SCAFFOLDUpdateStrategyV2,
 )
 
 __all__ = [
@@ -154,7 +152,6 @@ __all__ = [
     "FedProxLossStrategyFromConfig",
     # SCAFFOLD
     "SCAFFOLDUpdateStrategy",
-    "SCAFFOLDUpdateStrategyV2",
     # FedDyn
     "FedDynLossStrategy",
     "FedDynLossStrategyFromConfig",

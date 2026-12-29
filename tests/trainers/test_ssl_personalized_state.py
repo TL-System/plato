@@ -124,7 +124,7 @@ def test_a_new_run_starts_from_an_untrained_head(tmp_path):
     with configure_environment(config, runtime_root=tmp_path) as run:
         trainer, untrained = client(run, "first")
         # A training process does not know the session ID.
-        run.params["session_id"] = None
+        run.params.pop("session_id")
         trainer.current_round = 2
         data = TensorDataset(torch.ones(4, 2), torch.zeros(4, dtype=torch.int64))
         trainer.train_model({**config["trainer"], "run_id": "a"}, data, [0, 1, 2, 3])

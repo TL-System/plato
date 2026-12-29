@@ -1,8 +1,6 @@
 """
 A federated learning training session using FedAsync with strategy pattern.
 
-This is the updated version using the strategy-based API instead of inheritance.
-
 Reference:
 
 Xie, C., Koyejo, S., Gupta, I. "Asynchronous federated optimization,"

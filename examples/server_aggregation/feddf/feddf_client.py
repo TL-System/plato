@@ -102,6 +102,3 @@ def create_client(
     )
 
     return client
-
-
-Client = create_client

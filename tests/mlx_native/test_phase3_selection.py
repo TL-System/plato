@@ -4,7 +4,6 @@ import pytest
 
 from plato.algorithms import registry as algorithms
 from plato.models import registry as models
-from plato.trainers import registry as trainers
 from tests.integration.utils import configure_environment
 from tests.mlx_native.helpers import configuration
 
@@ -13,12 +12,10 @@ from tests.mlx_native.helpers import configuration
     "registry,section,value",
     [
         (models, "model", "resnet18"),
-        (trainers, "trainer", "basic"),
         (algorithms, "algorithm", "fedavg"),
     ],
     ids=[
         "unsupported-native-model",
-        "torch-trainer-with-mlx",
         "torch-algorithm-with-mlx",
     ],
 )
@@ -65,7 +62,7 @@ def test_native_model_name_shortcut_scopes_factory_to_cpu(tmp_path, monkeypatch)
     from plato.models.mlx.lenet5 import LeNet5
 
     config = configuration()
-    config["trainer"].pop("framework")
+    config["trainer"].pop("model_framework")
     config["parameters"]["model"].pop("framework")
     observed = []
 

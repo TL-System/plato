@@ -34,8 +34,6 @@ class Server(fedavg.Server):
             if hasattr(Config(), "algorithm"):
                 if hasattr(Config().algorithm, "pfedgraph_similarity_metric"):
                     similarity_metric = Config().algorithm.pfedgraph_similarity_metric
-                elif hasattr(Config().algorithm, "pfedgraph_similarity"):
-                    similarity_metric = Config().algorithm.pfedgraph_similarity
 
                 if hasattr(Config().algorithm, "pfedgraph_similarity_layers"):
                     similarity_layers = Config().algorithm.pfedgraph_similarity_layers

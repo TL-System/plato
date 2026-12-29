@@ -61,7 +61,3 @@ def create_client(
     )
 
     return client
-
-
-# Maintain compatibility for imports expecting a Client callable/class.
-Client = create_client

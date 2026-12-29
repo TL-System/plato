@@ -1,8 +1,6 @@
 """
 A federated learning training session using Oort with strategy pattern.
 
-This is the updated version using the strategy-based API instead of inheritance.
-
 Reference:
 
 F. Lai, X. Zhu, H. V. Madhyastha and M. Chowdhury, "Oort: Efficient Federated Learning via
