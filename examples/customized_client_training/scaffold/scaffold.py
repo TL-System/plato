@@ -9,18 +9,17 @@ in Proceedings of the 37th International Conference on Machine Learning (ICML), 
 https://arxiv.org/pdf/1910.06378.pdf
 """
 
-import scaffold_client
 import scaffold_server
 import scaffold_trainer
 from scaffold_callback import ScaffoldCallback
+
+from plato.clients import simple
 
 
 def main():
     """A Plato federated learning training session using the SCAFFOLD algorithm."""
     trainer = scaffold_trainer.Trainer
-    client = scaffold_client.create_client(
-        trainer=trainer, callbacks=[ScaffoldCallback]
-    )
+    client = simple.Client(trainer=trainer, callbacks=[ScaffoldCallback])
     server = scaffold_server.Server(trainer=trainer)
 
     server.run(client)

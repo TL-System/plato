@@ -179,6 +179,16 @@ def test_lenet_fits_the_torchvision_dataset(algorithm, dataset, shape):
     assert model(torch.zeros(2, *shape)).shape == (2, 10)
 
 
+def test_lenet_reads_the_class_count_at_construction(algorithm):
+    model = importlib.import_module("dlg_model").get()
+    batch = torch.zeros(2, 1, 28, 28)
+    assert model()(batch).shape == (2, 10)
+    Config().data.datasource = "EMNIST"
+    Config().parameters.model.num_classes = 47
+    assert model()(batch).shape == (2, 47)
+    assert model(num_classes=3)(batch).shape == (2, 3)
+
+
 @pytest.mark.parametrize("defense", ["Outpost", "GradDefense", "GC", "DP"])
 def test_a_defended_model_keeps_its_batch_statistics(algorithm, defense):
     algorithm.defense, algorithm.target_eval, algorithm.clip = defense, True, True

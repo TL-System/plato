@@ -14,7 +14,6 @@ import logging
 
 import numpy as np
 
-from plato.clients import simple
 from plato.clients.strategies.defaults import (
     DefaultLifecycleStrategy,
     DefaultTrainingStrategy,
@@ -60,33 +59,3 @@ class FedNovaTrainingStrategy(DefaultTrainingStrategy):
         report.epochs = int(local_epochs)
 
         return report, weights
-
-
-def create_client(
-    *,
-    model=None,
-    datasource=None,
-    algorithm=None,
-    trainer=None,
-    callbacks=None,
-    trainer_callbacks=None,
-):
-    """Build a FedNova client configured with custom lifecycle/training strategies."""
-    client = simple.Client(
-        model=model,
-        datasource=datasource,
-        algorithm=algorithm,
-        trainer=trainer,
-        callbacks=callbacks,
-        trainer_callbacks=trainer_callbacks,
-    )
-
-    client._configure_composable(
-        lifecycle_strategy=FedNovaLifecycleStrategy(),
-        payload_strategy=client.payload_strategy,
-        training_strategy=FedNovaTrainingStrategy(),
-        reporting_strategy=client.reporting_strategy,
-        communication_strategy=client.communication_strategy,
-    )
-
-    return client

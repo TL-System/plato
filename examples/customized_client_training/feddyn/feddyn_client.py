@@ -80,18 +80,12 @@ def create_client(
         from feddyn_trainer import Trainer
 
         trainer = Trainer
-    client = simple.Client(
+    return simple.Client(
         model=model,
         datasource=datasource,
         algorithm=algorithm,
         trainer=trainer,
         callbacks=callbacks,
-    )
-    client._configure_composable(
         lifecycle_strategy=FedDynLifecycle(),
-        payload_strategy=client.payload_strategy,
         training_strategy=FedDynTraining(),
-        reporting_strategy=client.reporting_strategy,
-        communication_strategy=client.communication_strategy,
     )
-    return client

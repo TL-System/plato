@@ -13,9 +13,19 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
 - [Simulated delays](/configuration/clients#max_sleep_time) never fall below zero. A negative `avg_training_time` stops the run at startup.
 - Each [S3 transfer](/configuration/server#s3_endpoint_url) has its own key. Upgrade the server and clients together.
 - Built-in servers reject mismatched [cross-silo settings](/configuration/algorithm#cross_silo) at startup.
-- Clients can use the [default type](/configuration/clients#type). A resumed run stops if a worker dies before registering.
+- Clients can use the [default type](/configuration/clients#type), and split learning runs without `clients.do_test`. A resumed run stops if a worker dies before registering.
 - FedAvg gives clients with no training samples zero weight in the model, loss and accuracy.
 - After `Config.reset()`, the server follows the new config. You can retry a failed load after correcting the file.
+- You can pass one or more [client strategies](/extend/clients#put-a-strategy-into-a-client) directly to `simple.Client`.
+- `ImageFolder` uses the training class numbers for test and unlabeled images, and
+  stops at a class that the training folder does not have.
+- Torchvision accepts a positional `root` in `dataset_args` even with downloads on.
+- `corpus_lm` ignores extra columns and reports when no training blocks remain.
+- Pruning uses the weights in the payload and leaves the live model unchanged.
+- [MaskCrypt](/methods/homomorphic-encryption#maskcrypt) stops only after an upload and
+  needs an even `trainer.rounds`. The CIFAR-10 example runs for up to 12 pairs of rounds.
+- LeNet in the gradient leakage example reads the class count at construction.
+- `count_parameters` prints trainable parameter counts without `prettytable`.
 
 ## 2.1.0
 

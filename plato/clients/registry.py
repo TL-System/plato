@@ -3,8 +3,7 @@ Client registry for instantiating configured clients.
 
 The registry coordinates known client implementations and validates that each
 instance configures its composable strategy stack during initialisation. Custom
-subclasses must call `_configure_composable(...)`; otherwise, instantiation
-fails with an error that says so.
+subclasses of base.Client call `configure_strategies()` in their constructor.
 """
 
 from __future__ import annotations
@@ -46,13 +45,13 @@ def _instantiate_with_signature(cls: type[Client], **kwargs) -> Client:
 
 def _verify_strategy_configuration(instance: Client) -> Client:
     """Ensure the client has configured composable strategies."""
-    if getattr(instance, "_composable_configured", False):
+    if getattr(instance, "_composable", None) is not None:
         return instance
 
     raise RuntimeError(
         f"{instance.__class__.__name__} did not configure client strategies. "
-        "Override its constructor to call `_configure_composable(...)` with the "
-        "desired strategy instances."
+        "Call `self.configure_strategies()` after `super().__init__()` in its "
+        "constructor or subclass `simple.Client`."
     )
 
 

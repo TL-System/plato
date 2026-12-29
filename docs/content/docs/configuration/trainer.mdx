@@ -150,6 +150,10 @@ The optimizer. With MLX, you can leave it out. Its arguments, such as the learni
 - timm: `LARS`.
 - MLX: `adam` (the default there), `adamw`, `sgd`, `momentum` (it needs the argument `momentum`), `rmsprop`, `lion`.
 
+`LBFGS` needs a [custom training step](/extend/trainers#training-step). The standard
+step calls `optimizer.step()` without the closure that `LBFGS` uses to recompute the
+loss and gradients.
+
 </Setting>
 
 <Setting name="loss_criterion" type="text" default="CrossEntropyLoss">
@@ -158,6 +162,11 @@ The loss. Its arguments are in [`[parameters.loss_criterion]`](/configuration/pa
 
 - PyTorch: `CrossEntropyLoss`, `L1Loss`, `MSELoss`, `BCELoss`, `BCEWithLogitsLoss`, `NLLLoss`, `PoissonNLLLoss`, `HingeEmbeddingLoss`, `MarginRankingLoss`, `TripletMarginLoss`, `KLDivLoss`.
 - Lightly, for self-supervised learning with the extra `ssl`: `NTXentLoss`, `NegativeCosineSimilarity`, `BarlowTwinsLoss`, `DCLLoss`, `DCLWLoss`, `DINOLoss`, `PMSNCustomLoss`, `PMSNLoss`, `TiCoLoss`, `VICRegLoss`, `VICRegLLoss`, `MSNLoss`.
+
+`MarginRankingLoss` and `TripletMarginLoss` need a
+[custom training step](/extend/trainers#training-step). The standard step passes only
+the model outputs and labels. The first loss needs two scores and a target, and the
+second needs an anchor, a positive example and a negative example.
 
 Two notes on the losses of Lightly:
 

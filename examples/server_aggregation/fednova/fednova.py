@@ -9,13 +9,18 @@ Optimization", in the Proceedings of NeurIPS 2020.
 https://proceedings.neurips.cc/paper/2020/hash/564127c03caab942e503ee6f810f54fd-Abstract.html
 """
 
-import fednova_client
 import fednova_server
+from fednova_client import FedNovaLifecycleStrategy, FedNovaTrainingStrategy
+
+from plato.clients import simple
 
 
 def main():
     """A federated learning training session using FedNova."""
-    client = fednova_client.create_client()
+    client = simple.Client(
+        lifecycle_strategy=FedNovaLifecycleStrategy(),
+        training_strategy=FedNovaTrainingStrategy(),
+    )
     server = fednova_server.Server()
     server.run(client)
 

@@ -10,7 +10,6 @@ Guided Participant Selection," in USENIX Symposium on Operating Systems Design a
 
 import numpy as np
 
-from plato.clients import simple
 from plato.clients.strategies.base import ClientContext
 from plato.clients.strategies.defaults import DefaultReportingStrategy
 
@@ -37,33 +36,3 @@ class OortReportingStrategy(DefaultReportingStrategy):
             report.statistical_utility = 0.0
 
         return report
-
-
-def create_client(
-    *,
-    model=None,
-    datasource=None,
-    algorithm=None,
-    trainer=None,
-    callbacks=None,
-    trainer_callbacks=None,
-):
-    """Build an Oort client configured with statistical utility reporting."""
-    client = simple.Client(
-        model=model,
-        datasource=datasource,
-        algorithm=algorithm,
-        trainer=trainer,
-        callbacks=callbacks,
-        trainer_callbacks=trainer_callbacks,
-    )
-
-    client._configure_composable(
-        lifecycle_strategy=client.lifecycle_strategy,
-        payload_strategy=client.payload_strategy,
-        training_strategy=client.training_strategy,
-        reporting_strategy=OortReportingStrategy(),
-        communication_strategy=client.communication_strategy,
-    )
-
-    return client

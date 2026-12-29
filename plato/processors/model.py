@@ -6,8 +6,7 @@ import logging
 import pickle
 import sys
 from collections import OrderedDict
-from collections.abc import Mapping, MutableMapping
-from typing import Any
+from collections.abc import Iterable, Mapping, MutableMapping
 
 import torch
 
@@ -54,16 +53,31 @@ class Processor(base.Processor):
 
         return new_data
 
-    @staticmethod
-    def _payload_names(
-        model: torch.nn.Module, data: Mapping[str, Any]
-    ) -> dict[torch.Tensor, str]:
-        """Map each model tensor to its name in the payload.
+    def _pruning_weights(
+        self,
+        data: Mapping[str, torch.Tensor],
+        candidates: Iterable[tuple[torch.nn.Module, str]] | None = None,
+    ) -> dict[str, torch.Tensor]:
+        """Select payload tensors in model order, even for shared weights."""
+        model = getattr(self.trainer, "model", None)
+        if model is None:
+            raise RuntimeError("Pruning requires an attached trainer with a model.")
+        if candidates is None:
+            candidates = (
+                (module, "weight")
+                for module in model.modules()
+                if isinstance(module, (torch.nn.Conv2d, torch.nn.Linear))
+            )
 
-        A tensor that several layers share travels under only one of their names.
-        """
+        # A shared parameter may travel under any of its names.
         state = model.state_dict(keep_vars=True)
-        return {state[name]: name for name in data if name in state}
+        names = {state[name]: name for name in data if name in state}
+        weights = {}
+        for module, name in candidates:
+            key = names.get(getattr(module, name))
+            if key is not None:
+                weights[key] = data[key].detach()
+        return weights
 
     def _warn_nothing_pruned(self) -> None:
         """Tell the user that no layer of the payload can be pruned."""

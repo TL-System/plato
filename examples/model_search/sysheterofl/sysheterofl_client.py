@@ -5,7 +5,6 @@ Reference: D. Yao, "Exploring System-Heterogeneous Federated Learning with Dynam
 https://arxiv.org/abs/2409.08858.
 """
 
-from plato.clients import simple
 from plato.clients.strategies import DefaultLifecycleStrategy
 from plato.config import Config
 
@@ -55,33 +54,3 @@ class SysHeteroFLLifecycleStrategy(DefaultLifecycleStrategy):
                 owner.algorithm.model = model
             if owner.trainer is not None:
                 owner.trainer.model = model
-
-
-def create_client(
-    *,
-    model=None,
-    datasource=None,
-    algorithm=None,
-    trainer=None,
-    callbacks=None,
-    trainer_callbacks=None,
-):
-    """Build a SysHeteroFL client configured with dynamic model adaptation."""
-    client = simple.Client(
-        model=model,
-        datasource=datasource,
-        algorithm=algorithm,
-        trainer=trainer,
-        callbacks=callbacks,
-        trainer_callbacks=trainer_callbacks,
-    )
-
-    client._configure_composable(
-        lifecycle_strategy=SysHeteroFLLifecycleStrategy(),
-        payload_strategy=client.payload_strategy,
-        training_strategy=client.training_strategy,
-        reporting_strategy=client.reporting_strategy,
-        communication_strategy=client.communication_strategy,
-    )
-
-    return client
