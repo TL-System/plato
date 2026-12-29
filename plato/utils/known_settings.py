@@ -45,13 +45,14 @@ SETTINGS = {
         download_url institution_class_ids keep_anchor_classes_size
         label_concentration label_distribution label_strategy load_test
         load_train max_length max_seq_length messages_field min_partition_size
-        non_iid_clients num_classes pack_sequences partition_distribution
+        modalities_per_client non_iid_clients num_classes pack_sequences
+        partition_distribution
         partition_size per_client_classes_size preprocessing_mode
         preprocessing_num_proc random_seed reload_data sampler shuffle_seed
         split_parameter test_args test_kwargs test_split test_subset
         testset_sampler testset_size text_field train_args train_kwargs
         train_split train_subset unlabeled_args unlabeled_kwargs unlabeled_split
-        unlabeled_subset validation_split
+        unlabeled_subset validation_share validation_split
     """.split(),
     "trainer": """
         amp batch_size clip_grad_norm create_graph differential_privacy dp_delta
@@ -70,9 +71,9 @@ SETTINGS = {
     "algorithm": """
         a adaptive_alpha adaptive_divergence_scale ala_batch_size alpha alpha1
         alpha2 alpha3 alpha_coef attack_method auxiliary_loss_criterions
-        auxiliary_loss_criterions_param beta bias_multiplier boxed
-        class_multiplier clip cost_fn cost_weights cross_silo data_transforms
-        default_divergence_scale defense distillation_batch_size
+        auxiliary_loss_criterions_param beta bias_multiplier blend_clients
+        blend_modalities boxed class_multiplier clip cost_fn cost_weights cross_silo
+        data_transforms default_divergence_scale defense distillation_batch_size
         distillation_epochs distillation_optimizer_name ditto_lambda
         divergence_scale_tau dummy_eval encoder_layer_names epsilon eta
         feat_multiplier feat_threshold feddyn_sample_counts feddyn_weighting
@@ -80,7 +81,8 @@ SETTINGS = {
         inflation_level init_data init_params layer_idx learning_rate
         local_epochs local_layer_names local_rounds log_interval losses_weight
         low_momentum lr_decay magnitude map_path match_weights max_ala_epochs
-        max_local_epochs mu noise_base noise_random_seed num_iters num_pre_loss
+        max_local_epochs measured_share mu noise_base noise_random_seed num_iters
+        num_pre_loss
         pattern personalization personalization_epochs perturb_slices_num
         pfedgraph_alpha pfedgraph_lambda pfedgraph_similarity_layers
         pfedgraph_similarity_metric phi proxy_batch_size proxy_seed
