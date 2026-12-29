@@ -342,6 +342,18 @@ def test_config_reload_discards_optional_sections_in_both_orders(tmp_path, monke
         assert Config.args.port is None
 
 
+def test_speed_simulation_rejects_unknown_distribution(temp_config):
+    Config.clients.simulation_distribution = ConfigNode(distribution="paroto")
+    with pytest.raises(ValueError, match="paroto.*pareto.*normal.*zipf.*uniform"):
+        Config.simulate_client_speed()
+
+
+def test_speed_simulation_defaults_to_pareto(temp_config):
+    delays = Config.simulate_client_speed()
+    Config.clients.simulation_distribution = ConfigNode(distribution="Pareto")
+    assert (Config.simulate_client_speed() == delays).all()
+
+
 def test_speed_simulation_preserves_rng_and_seeded_values(temp_config):
     import numpy as np
 
@@ -426,14 +438,25 @@ def test_environment_config_and_client_cli_overrides(temp_config, monkeypatch):
     assert config.server.address == "127.0.0.2"
 
 
-def test_missing_configuration_file_is_named(tmp_path, monkeypatch):
+@pytest.mark.parametrize("from_environment", [False, True])
+def test_missing_configuration_file_is_named(tmp_path, monkeypatch, from_environment):
     target = tmp_path / "missing.toml"
-    monkeypatch.delenv("config_file", raising=False)
-    monkeypatch.setattr(sys, "argv", ["plato", "--config", str(target)])
+    if from_environment:
+        monkeypatch.setenv("config_file", str(target))
+        monkeypatch.setattr(sys, "argv", ["plato", "-c", "tests/config.toml"])
+    else:
+        monkeypatch.delenv("config_file", raising=False)
+        monkeypatch.setattr(sys, "argv", ["plato", "--config", str(target)])
     with pytest.raises(SystemExit) as error:
         Config()
-    assert f"No such configuration file: {target}." in str(error.value)
-    assert "usage:" in str(error.value)
+    message = str(error.value)
+    prefix = f"No such configuration file: {target}."
+    assert message.startswith(prefix)
+    hint = message.removeprefix(prefix)
+    if from_environment:
+        assert "config_file" in hint and "-c" not in hint
+    else:
+        assert "usage:" in hint and "'-c' option" in hint
 
 
 def test_settings_that_nothing_reads_still_load(tmp_path, monkeypatch):

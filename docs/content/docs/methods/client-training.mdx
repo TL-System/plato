@@ -94,9 +94,8 @@ The example trains LeNet-5 on MNIST for at most 20 rounds, with 10 of 1,000 clie
 
 <Setting name="clients.proximal_term_penalty_constant" type="number" default="0.01">
 
-The strength $\mu$ of the penalty. It must be 0 or larger; with 0, the clients train as in
-FedAvg. The MNIST example uses 1. If this setting is missing, Plato reads
-`algorithm.fedprox_mu`.
+The strength $\mu$ of the penalty. It must be 0 or larger. With 0, the clients train as in
+FedAvg. The MNIST example uses 1.
 
 </Setting>
 

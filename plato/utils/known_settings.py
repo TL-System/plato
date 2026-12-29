@@ -76,7 +76,7 @@ SETTINGS = {
         distillation_epochs distillation_optimizer_name ditto_lambda
         divergence_scale_tau dummy_eval encoder_layer_names epsilon eta
         feat_multiplier feat_threshold feddyn_sample_counts feddyn_weighting
-        fedprox_mu fishing framework global_layer_names grad_idx history_size
+        fishing framework global_layer_names grad_idx history_size
         inflation_level init_data init_params layer_idx learning_rate
         local_epochs local_layer_names local_rounds log_interval losses_weight
         low_momentum lr_decay magnitude map_path match_weights max_ala_epochs

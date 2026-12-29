@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import runpy
 import threading
 import time
 import types
@@ -399,6 +400,18 @@ def test_clients_can_download_the_same_dataset_at_once(monkeypatch, tmp_path, li
         clients = [pool.submit(torchvision_ds.DataSource) for _ in range(2)]
     for client in clients:
         assert client.result().trainset is not None
+
+
+@pytest.mark.parametrize(
+    "script", ["examples/basic/basic.py", "examples/customized/custom_client.py"]
+)
+def test_example_clients_share_the_mnist_download(temp_config, monkeypatch, script):
+    monkeypatch.setattr(torchvision_ds.datasets, "MNIST", _SlowDownload)
+    source = runpy.run_path(str(Path(__file__).parents[2] / script))["DataSource"]
+    with ThreadPoolExecutor(2) as pool:
+        clients = [pool.submit(source) for _ in range(2)]
+    for client in clients:
+        assert client.result().get_test_set() is not None
 
 
 def test_clients_load_complete_files_together(monkeypatch, tmp_path):

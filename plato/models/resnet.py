@@ -12,6 +12,8 @@ from typing import Any, cast
 import torch.nn as nn
 import torch.nn.functional as F
 
+_MODEL_NAMES = ("resnet_18", "resnet_34", "resnet_50", "resnet_101", "resnet_152")
+
 
 class BasicBlock(nn.Module):
     expansion = 1
@@ -156,11 +158,7 @@ class Model(nn.Module):
 
     @staticmethod
     def is_valid_model_type(model_type):
-        return (
-            model_type.startswith("resnet_")
-            and len(model_type.split("_")) == 2
-            and int(model_type.split("_")[1]) in [18, 34, 50, 101, 152]
-        )
+        return model_type in _MODEL_NAMES
 
     @staticmethod
     def get(model_name=None, num_classes=None, cut_layer=None, **kwargs):
@@ -169,7 +167,10 @@ class Model(nn.Module):
             raise ValueError("A valid ResNet model name must be provided.")
 
         if not Model.is_valid_model_type(model_name):
-            raise ValueError(f"Invalid Resnet model name: {model_name}")
+            raise ValueError(
+                f"No such ResNet model: {model_name}. "
+                f"Supported: {', '.join(_MODEL_NAMES)}."
+            )
 
         resnet_type = int(model_name.split("_")[1])
 

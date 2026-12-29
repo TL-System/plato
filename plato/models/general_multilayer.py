@@ -121,8 +121,6 @@ class Model:
     The implemented mlp networks are:
     - linear_mlp, The mlp with one hidden layer.
     - simclr_projection_mlp, The projection layer of SimCLR method.
-    - simsiam_projection_mlp, The projection layer of SimSiam method.
-    - simsiam_prediction_mlp, The prediction layer of SimSiam method.
     - byol_projection_mlp, The projection layer of BYOL method.
     - byol_prediction_mlp, The prediction layer of BYOL method.
     - moco_final_mlp, The final layer of MoCo method.
@@ -161,39 +159,6 @@ class Model:
                     input_dim=input_dim,
                     hidden_layers_dim=[projection_hidden_dim],
                     batch_norms=[None, None],
-                    activations=["relu", None],
-                    dropout_ratios=[0.0, 0.0],
-                )
-            )
-
-        if model_name == "simsiam_projection_mlp":
-            projection_hidden_dim = kwargs["projection_hidden_dim"]
-            return build_mlp_from_config(
-                dict(
-                    output_dim=output_dim,
-                    input_dim=input_dim,
-                    hidden_layers_dim=[
-                        projection_hidden_dim,
-                        projection_hidden_dim,
-                    ],
-                    batch_norms=[
-                        dict(momentum=0.1, eps=1e-5),
-                        dict(momentum=0.1, eps=1e-5),
-                        dict(momentum=0.1, eps=1e-5),
-                    ],
-                    activations=["relu", "relu", None],
-                    dropout_ratios=[0.0, 0.0, 0.0],
-                )
-            )
-
-        if model_name == "simsiam_prediction_mlp":
-            prediction_hidden_dim = kwargs["prediction_hidden_dim"]
-            return build_mlp_from_config(
-                dict(
-                    output_dim=output_dim,
-                    input_dim=input_dim,
-                    hidden_layers_dim=[prediction_hidden_dim],
-                    batch_norms=[dict(momentum=0.1, eps=1e-5), None],
                     activations=["relu", None],
                     dropout_ratios=[0.0, 0.0],
                 )

@@ -606,12 +606,6 @@ class Trainer(ComposableTrainer):
             # LR scheduler step
             self.lr_scheduler_strategy.step(self.lr_scheduler, self.context)
 
-            # Handle optimizer params state update if needed
-            if hasattr(self.optimizer, "params_state_update"):
-                update_fn = getattr(self.optimizer, "params_state_update")
-                if callable(update_fn):
-                    update_fn()
-
             # Simulate client's speed
             if (
                 self.client_id != 0

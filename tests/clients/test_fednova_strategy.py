@@ -7,6 +7,8 @@ from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import AsyncMock, patch
 
+import pytest
+
 from plato.config import Config
 
 _TESTS_ROOT = Path(__file__).resolve().parent
@@ -52,6 +54,15 @@ def test_report_contains_epochs_for_constant_pattern(temp_config):
     assert weights is mock_weights
     assert hasattr(report, "epochs")
     assert report.epochs == 2
+
+
+@pytest.mark.parametrize("maximum", [None, 1])
+def test_uniform_random_requires_at_least_two_epochs(temp_config, maximum):
+    Config().algorithm.pattern = "uniform_random"
+    if maximum is not None:
+        Config().algorithm.max_local_epochs = maximum
+    with pytest.raises(ValueError, match="uniform_random.*max_local_epochs.*2"):
+        asyncio.run(fednova_client.FedNovaTrainingStrategy().train(SimpleNamespace()))
 
 
 def test_uniform_random_assigns_epochs_and_updates_config(temp_config):

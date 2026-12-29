@@ -1772,8 +1772,7 @@ class Server:
         """
 
     def clients_selected(self, selected_clients) -> None:
-        """
-        Method called after clients have been selected in each round."""
+        """Called after sending each batch, with all IDs selected for the round."""
 
     def clients_processed(self) -> None:
         """Additional work to be performed after client reports have been processed."""

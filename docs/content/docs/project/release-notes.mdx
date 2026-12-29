@@ -16,6 +16,26 @@ These changes are in the branch `main` and not in a release yet.
 - [SysHeteroFL](/methods/model-search#sysheterofl) distillation updates the global weights before testing and keeps the batch normalization statistics from training.
 - SysHeteroFL uses the largest model it found that fits the budget and reports the cost of the smallest model if none fits.
 - The model search trainers build the server model with `parameters.model` and accept user callbacks directly.
+- [Cross-silo training](/methods/cross-silo) stops at startup if there are fewer clients per round than edge servers.
+- An unknown [distribution of client delays](/configuration/clients#simulation_distribution) stops the run and the error lists the valid names.
+- The [FedAsync strategy](/extend/servers) warns at startup if the algorithm will average updates like FedAvg.
+- [FedNova](/methods/server-aggregation#fednova) requires `algorithm.max_local_epochs` of at least 2 with `uniform_random`.
+- When a worker trains the model, the [trainer](/extend/trainers) keeps the round number in `context.current_round` in the client process too.
+- To clean up a server strategy, use the server's [`server_will_close`](/extend/servers#server_will_close) hook.
+- The [FedSCR example](/methods/pruning#fedscr) measures accuracy only on the server, after it applies the pruned updates.
+- The [custom client](/guides/separate-machines#your-own-server-and-client-program) keeps the device ID you give it with `-i`.
+- The basic and custom clients share Plato's download lock when they fetch MNIST.
+- The model factory rejects the two SimSiam heads, `simsiam_projection_mlp` and `simsiam_prediction_mlp`.
+- [FedProx](/methods/client-training#fedprox) reads its penalty only from `clients.proximal_term_penalty_constant`.
+- The basic and private trainers use [`on_optimizer_step`](/extend/trainers#optimizer) as their only optimizer hook after a step.
+- The [server hook descriptions](/extend/servers) place `on_reports_received` before aggregation and `clients_selected` after the server sends the model to each batch.
+- If the environment variable `config_file` points to a missing file, the error tells you to correct or unset it.
+- For an unknown ResNet name, Plato and the gradient leakage example each list the models they support.
+- Git ignores the `cross_silo/` folder where the MNIST cross-silo example writes its files.
+- The PyPI workflow runs when you publish a GitHub release, including one you saved as a draft.
+- The Python module and package metadata report the development version `2.1.0.dev0`.
+- FedRolex and AnyCostFL measure the cost of their ResNets with 32×32 RGB images.
+- The SysHeteroFL server trainer builds its model without keeping a separate copy of the model factory.
 - If a [selection strategy](/extend/servers#client-selection) chooses too few clients to finish a round, the server stops and reports the strategy name and the client counts.
 - [SCAFFOLD](/methods/client-training#scaffold) restores the server's correction from the checkpoint when you use `--resume`.
 - With [`diff_privacy`](/configuration/trainer#differential-privacy), the training loss stays on the client and the `train_loss` column stays empty.

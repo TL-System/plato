@@ -189,6 +189,24 @@ def test_fedasync_keeps_omitted_private_weights(temp_config):
     assert baseline["body"].item() == 10.0
 
 
+@pytest.mark.parametrize("mixing", [None, 0.75])
+def test_fedasync_warns_once_when_the_algorithm_cannot_mix(temp_config, caplog, mixing):
+    from plato.servers import fedavg
+
+    Config().server.do_test = False
+    if mixing is not None:
+        Config().server.mixing_hyperparameter = mixing
+    server = fedavg.Server(
+        model=lambda: torch.nn.Linear(1, 1),
+        aggregation_strategy=FedAsyncAggregationStrategy(),
+    )
+    with caplog.at_level("WARNING"):
+        server.configure()
+    warnings = [m for m in caplog.messages if "FedAsync" in m]
+    assert len(warnings) == 1
+    assert "FedAvg" in warnings[0] and "aggregate_weights" in warnings[0]
+
+
 def test_fedasync_actual_example_preserves_staleness_mixing(temp_config):
     context = ServerContext()
     context.algorithm = _fedasync_algorithm()
@@ -220,7 +238,7 @@ def test_fedasync_actual_example_preserves_staleness_mixing(temp_config):
     ],
 )
 def test_fedasync_mixes_in_every_report_of_a_round(
-    temp_config, monkeypatch, module, reports, expected
+    temp_config, monkeypatch, module, reports, expected, caplog
 ):
     example = Path(__file__).resolve().parents[2] / "examples/async/fedasync"
     monkeypatch.syspath_prepend(str(example))
@@ -239,6 +257,7 @@ def test_fedasync_mixes_in_every_report_of_a_round(
         algorithm=importlib.import_module("fedasync_algorithm").Algorithm,
     )
     server.configure()
+    assert not any("FedAsync" in m and "FedAvg" in m for m in caplog.messages)
     server.require_algorithm().load_weights({"weight": torch.tensor([[10.0]])})
     server.updates = [
         SimpleNamespace(
@@ -397,6 +416,21 @@ def test_server_refuses_more_clients_per_round_than_there_are(temp_config, per_r
     message = rf"clients\.per_round \({per_round}\).*clients\.total_clients \(2\)"
     with pytest.raises(ValueError, match=message):
         registry.get()
+
+
+def test_cross_silo_requires_a_client_for_each_edge_server(temp_config):
+    from plato.servers import fedavg_cs
+
+    Config().clients.update(total_clients=6, per_round=2)
+    Config().algorithm.update(cross_silo=True, total_silos=3)
+    message = r"clients\.per_round \(2\).*algorithm\.total_silos \(3\)"
+    server = fedavg_cs.Server()
+    with pytest.raises(ValueError, match=message):
+        server.configure()
+
+    Config().clients.per_round = 3
+    Config().server.do_test = False
+    fedavg_cs.Server(model=lambda: torch.nn.Linear(1, 1)).configure()
 
 
 def test_unknown_server_is_named(temp_config):

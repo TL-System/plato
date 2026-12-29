@@ -38,9 +38,7 @@ class ServerCallback(ABC):
         """
 
     def on_clients_selected(self, server, selected_clients, **kwargs):
-        """
-        Event called after a new client arrived.
-        """
+        """Called after sending each batch, with all IDs selected for the round."""
 
     def on_clients_processed(self, server, **kwargs):
         """Additional work to be performed after client reports have been processed."""
@@ -124,11 +122,6 @@ class LogProgressCallback(ServerCallback):
         Event called after the updated weights have been aggregated.
         """
         logging.info("[%s] Finished aggregating updated weights.", server)
-
-    def on_clients_selected(self, server, selected_clients, **kwargs):
-        """
-        Event called after clients have been selected in each round.
-        """
 
     def on_clients_processed(self, server, **kwargs):
         """Additional work to be performed after client reports have been processed."""

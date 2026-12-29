@@ -6,16 +6,13 @@ be customized in Plato.
 
 from collections.abc import Callable
 from functools import partial
-from pathlib import Path
 
 import torch
 from torch import nn
-from torchvision.datasets import MNIST
 from torchvision.transforms import ToTensor
 
 from plato.clients import simple
-from plato.config import Config
-from plato.datasources import base
+from plato.datasources import torchvision
 from plato.servers import fedavg
 from plato.trainers.composable import ComposableTrainer
 from plato.trainers.strategies.base import (
@@ -27,22 +24,12 @@ from plato.trainers.strategies.loss_criterion import CrossEntropyLossStrategy
 from plato.trainers.strategies.optimizer import AdamOptimizerStrategy
 
 
-class DataSource(base.DataSource):
-    """
-    A custom datasource with custom training and validation datasets.
-    """
+class DataSource(torchvision.DataSource):
+    """Load MNIST without the default normalization."""
 
     def __init__(self):
-        super().__init__()
-
-        Config()
-        base_path = Path(Config.params.get("base_path", "./runtime"))
-        data_dir = Path(Config.params.get("data_path", base_path / "data"))
-        self.trainset = MNIST(
-            str(data_dir), train=True, download=True, transform=ToTensor()
-        )
-        self.testset = MNIST(
-            str(data_dir), train=False, download=True, transform=ToTensor()
+        super().__init__(
+            dataset_name="MNIST", train_transform=ToTensor(), test_transform=ToTensor()
         )
 
 

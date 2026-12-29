@@ -134,6 +134,13 @@ def make_trainer():
     return importlib.import_module("dlg_trainer").Trainer(model=model)
 
 
+@pytest.mark.parametrize("name", ["resnet_20", "resnet_x"])
+def test_unknown_resnet_lists_the_examples_models(algorithm, name):
+    model = importlib.import_module("dlg_model")
+    with pytest.raises(ValueError, match=rf"{name}.*resnet_18.*resnet_32.*resnet_152"):
+        model.get(name)
+
+
 def test_an_unknown_defense_stops_the_run(algorithm):
     algorithm.defense = "Outposts"
     with pytest.raises(ValueError, match="one of no, Outpost, .* not 'Outposts'"):

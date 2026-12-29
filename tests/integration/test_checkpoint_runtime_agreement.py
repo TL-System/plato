@@ -25,7 +25,7 @@ from plato.clients.strategies.defaults import (
 from plato.clients.strategies.fedavg_personalized import (
     FedAvgPersonalizedPayloadStrategy,
 )
-from plato.config import Config
+from plato.config import Config, TomlConfigLoader
 from plato.servers.strategies.aggregation.fedavg import FedAvgAggregationStrategy
 from plato.servers.strategies.base import ServerContext
 from plato.trainers.composable import ComposableTrainer
@@ -105,17 +105,19 @@ def test_devices_get_the_server_session_before_initialization(tmp_path):
 
 
 def test_standalone_custom_client_waits_for_its_assignment(tmp_path, monkeypatch):
-    monkeypatch.syspath_prepend(str(Path(__file__).parents[2] / "examples/customized"))
+    example = Path(__file__).parents[2] / "examples/customized"
+    monkeypatch.syspath_prepend(str(example))
     custom_client = importlib.import_module("custom_client")
 
-    config = build_minimal_config()
-    config["server"]["disable_clients"] = True
+    config = TomlConfigLoader(example / "client.toml").load()
     with configure_environment(config, runtime_root=tmp_path):
         Config.args.id = 1
 
         def connect(client):
             assert client.trainer is None
             response = {"id": 1, "current_round": 1, "session_id": "assigned"}
+            with pytest.raises(ValueError, match="device identity"):
+                asyncio.run(client._payload_to_arrive({**response, "id": 2}))
             asyncio.run(client._payload_to_arrive(response))
             assert Config.params["session_id"] == "assigned"
             assert isinstance(client.trainer, custom_client.Trainer)

@@ -148,7 +148,8 @@ All strategies of a trainer share one `context`:
 | `model` | the model |
 | `device` | the device for the training |
 | `client_id` | the client; 0 on the server |
-| `current_round`, `current_epoch` | both from 1, during a training. In methods that run in the client's process, they stay 0 if the training has its own |
+| `current_round` | the round, from 1, also when the client accepts the result of a separate training process |
+| `current_epoch` | the epoch, from 1 during training. It stays 0 in the client's process when training has its own process |
 | `config` | the section `[trainer]` as a dictionary |
 | `state` | a dictionary for your own values |
 

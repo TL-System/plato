@@ -11,6 +11,7 @@ import logging
 from types import SimpleNamespace
 from typing import Any, cast
 
+from plato.algorithms.base import Algorithm
 from plato.config import Config
 from plato.servers.strategies.base import AggregationStrategy, ServerContext
 
@@ -32,6 +33,14 @@ class FedAsyncAggregationStrategy(AggregationStrategy):
         self.staleness_func_params = staleness_func_params or {}
 
     def setup(self, context: ServerContext) -> None:
+        aggregate = getattr(type(context.algorithm), "aggregate_weights", None)
+        if aggregate is Algorithm.aggregate_weights:
+            logging.warning(
+                "FedAsync needs an algorithm that overrides aggregate_weights. "
+                "The server will average updates like FedAvg."
+            )
+            return
+
         server_config = getattr(Config(), "server", None)
 
         if server_config is None:

@@ -68,8 +68,7 @@ class ServerStrategy(ABC):
     """
     Base class for all server strategies.
 
-    All strategies inherit from this base class and can implement
-    setup/teardown lifecycle methods for initialization and cleanup.
+    Strategies can implement setup to initialize their state.
 
     The strategy pattern allows algorithms to be swapped at runtime
     without changing the server implementation.
@@ -87,20 +86,6 @@ class ServerStrategy(ABC):
 
         Args:
             context: Server context with references to server, trainer, etc.
-        """
-        pass
-
-    def teardown(self, context: ServerContext) -> None:
-        """
-        Called when server closes.
-
-        Use this method to:
-        - Clean up resources
-        - Save final state to disk
-        - Release memory
-
-        Args:
-            context: Server context
         """
         pass
 
@@ -284,7 +269,7 @@ class ClientSelectionStrategy(ServerStrategy):
         self, updates: list[SimpleNamespace], context: ServerContext
     ) -> None:
         """
-        Hook called after client reports are received and aggregated.
+        Hook called after receiving client reports, before aggregation.
 
         Use this to:
         - Update client utilities/valuations

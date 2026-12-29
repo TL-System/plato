@@ -131,6 +131,7 @@ dmypy.json
 
 # Data files
 runtime/
+/cross_silo/
 data/
 tests/data/
 

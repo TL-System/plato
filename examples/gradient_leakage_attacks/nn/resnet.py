@@ -220,12 +220,7 @@ class Model(nn.Module):
 
     @staticmethod
     def is_valid_model_type(model_type: str | None) -> bool:
-        return (
-            isinstance(model_type, str)
-            and model_type.startswith("resnet_")
-            and len(model_type.split("_")) == 2
-            and int(model_type.split("_")[1]) in [18, 34, 50, 101, 152, 32]
-        )
+        return model_type in MODELS
 
     @staticmethod
     def resnet18() -> "Model":
@@ -282,26 +277,24 @@ class Model(nn.Module):
         )
 
 
-def get(model_name: str | None = None) -> Callable[[], Model] | None:
+MODELS = {
+    "resnet_18": Model.resnet18,
+    "resnet_32": Model.resnet32,
+    "resnet_34": Model.resnet34,
+    "resnet_50": Model.resnet50,
+    "resnet_101": Model.resnet101,
+    "resnet_152": Model.resnet152,
+}
+
+
+def get(model_name: str | None = None) -> Callable[[], Model]:
     """Returns a suitable ResNet model according to its type."""
     set_random_seed(1)
 
     if not Model.is_valid_model_type(model_name):
-        raise ValueError(f"Invalid Resnet model name: {model_name}")
+        raise ValueError(
+            f"No such ResNet model: {model_name}. Supported: {', '.join(MODELS)}."
+        )
 
     assert model_name is not None
-    resnet_type = int(model_name.split("_")[1])
-
-    if resnet_type == 18:
-        return Model.resnet18
-    if resnet_type == 32:
-        return Model.resnet32
-    if resnet_type == 34:
-        return Model.resnet34
-    if resnet_type == 50:
-        return Model.resnet50
-    if resnet_type == 101:
-        return Model.resnet101
-    if resnet_type == 152:
-        return Model.resnet152
-    return None
+    return MODELS[model_name]

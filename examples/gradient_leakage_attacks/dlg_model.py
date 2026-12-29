@@ -26,6 +26,5 @@ def get(model_name: str | None = None) -> Optional[Callable[[], nn.Module]]:
         return resnet.get(model_name=resolved_name)
 
     raise ValueError(
-        f"No such model: {resolved_name}. Supported: lenet, resnet_18, resnet_32, "
-        "resnet_34, resnet_50, resnet_101, resnet_152."
+        f"No such model: {resolved_name}. Supported: lenet, {', '.join(resnet.MODELS)}."
     )

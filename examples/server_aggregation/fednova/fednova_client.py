@@ -36,11 +36,14 @@ class FedNovaTrainingStrategy(DefaultTrainingStrategy):
     async def train(self, context):
         client_id = getattr(context, "client_id", "unknown")
 
-        if (
-            hasattr(Config().algorithm, "pattern")
-            and Config().algorithm.pattern == "uniform_random"
-        ):
-            max_local_epochs = getattr(Config().algorithm, "max_local_epochs", 1)
+        algorithm = Config().algorithm
+        if getattr(algorithm, "pattern", None) == "uniform_random":
+            max_local_epochs = getattr(algorithm, "max_local_epochs", None)
+            if not isinstance(max_local_epochs, int) or max_local_epochs < 2:
+                raise ValueError(
+                    "FedNova's uniform_random pattern requires "
+                    "algorithm.max_local_epochs to be an integer of at least 2."
+                )
             local_epochs = int(np.random.randint(2, max_local_epochs + 1))
             Config().trainer = Config().trainer._replace(epochs=local_epochs)
 

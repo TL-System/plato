@@ -110,7 +110,7 @@ These classes are in `plato.servers.strategies.aggregation`. Most of them belong
 | `FedAvgAggregationStrategy()` | averages, weighted by the number of samples; the default |
 | `FedAvgDeltaPayloadStrategy()` | the same for clients that send changes instead of weights |
 | `FedNovaAggregationStrategy()` | corrects for different numbers of local epochs, which each client reports as `report.epochs` |
-| `FedAsyncAggregationStrategy(mixing_hyperparameter=0.9, adaptive_mixing=False, staleness_func_type="constant", staleness_func_params=None)` | mixes each update into the global model by itself. It needs an algorithm with its own `aggregate_weights`, as in the example of [FedAsync](/methods/asynchronous#fedasync), and calls it once for each report, with a list of one model. With Plato's own algorithm, it averages like FedAvg |
+| `FedAsyncAggregationStrategy(mixing_hyperparameter=0.9, adaptive_mixing=False, staleness_func_type="constant", staleness_func_params=None)` | mixes each update into the global model by itself. It needs an algorithm with its own `aggregate_weights`, as in the example of [FedAsync](/methods/asynchronous#fedasync), and calls it once for each report, with a list of one model. With the default algorithm, it warns at startup and averages like FedAvg |
 | `FedBuffAggregationStrategy()` | averages a buffer of asynchronous updates with equal weights |
 | `PortAggregationStrategy()` | weights asynchronous updates by age and similarity |
 | `DiLoCoAggregationStrategy(outer_optimizer="nesterov", outer_learning_rate=0.7, outer_momentum=0.9, aggregation_weighting="uniform", apply_outer_optimizer_to="parameters")` | uses the average change as a gradient for a second optimizer |
@@ -251,8 +251,8 @@ The server holds the global model and tests it, so give it the same `model`, `tr
 
 Every server strategy can have a method `setup(context)`, which is called once before the
 training. For an aggregation strategy, the trainer and the algorithm exist at that time. For a
-selection strategy, they do not. The method `teardown(context)` is not called on server strategies: to save something at the
-end, use [`server_will_close`](#server_will_close).
+selection strategy, they do not. To save something at the end, use
+[`server_will_close`](#server_will_close).
 
 ### The context
 

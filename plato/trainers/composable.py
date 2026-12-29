@@ -869,12 +869,6 @@ class ComposableTrainer(base.Trainer):
             elif steps == local_steps:
                 training_stop_requested = True
 
-            # Handle optimizer params state update if needed
-            if hasattr(self.optimizer, "params_state_update"):
-                update_fn = getattr(self.optimizer, "params_state_update")
-                if callable(update_fn):
-                    update_fn()
-
             # Simulate client's speed
             if (
                 self.client_id != 0
@@ -942,6 +936,7 @@ class ComposableTrainer(base.Trainer):
 
         if "max_concurrency" in config:
             tic = time.perf_counter()
+            self.context.current_round = self.current_round
             self.model_update_strategy.on_train_cleanup(self.context, successful=False)
             config["worker_state_token"] = uuid.uuid4().hex
             state_path = self._training_state_path(config["run_id"])
