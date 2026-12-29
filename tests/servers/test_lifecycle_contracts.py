@@ -551,11 +551,15 @@ def test_central_server_does_not_launch_edges_in_device_mode(temp_config, monkey
     server.start.assert_called_once_with()
 
 
-def test_worker_exit_before_registration_fails_the_run(temp_config):
+@pytest.mark.parametrize("resumed", [False, True])
+def test_worker_exit_before_registration_fails_the_run(temp_config, resumed):
     from plato.servers import fedavg
 
     async def scenario():
+        Config.general = SimpleNamespace(debug=False)
         server = fedavg.Server()
+        server.current_round = 2 if resumed else 0
+        server.resumed_session = resumed
         server._workers = [Mock(pid=17, exitcode=19)]
         with pytest.raises(RuntimeError, match="19"):
             await server._periodic_task()

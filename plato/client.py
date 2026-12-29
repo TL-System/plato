@@ -267,10 +267,6 @@ def run(
         else:
             if client is None:
                 client = client_registry.get()
-
-                logging.info(
-                    "Starting a %s client #%d.", Config().clients.type, client_id
-                )
             else:
                 client.client_id = client_id
 

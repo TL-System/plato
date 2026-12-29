@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
+from plato import client as launcher
+from plato.clients import base, simple
 from plato.clients import registry as clients_registry
-from plato.clients import simple
 from plato.config import Config
 
 
@@ -31,6 +34,46 @@ class ClientAcceptingKwargs(simple.Client):
             callbacks=callbacks,
             trainer_callbacks=trainer_callbacks,
         )
+
+
+@pytest.mark.parametrize(
+    "client_type",
+    [
+        "simple",
+        "fedavg_personalized",
+        "pfedgraph",
+        "self_supervised_learning",
+        "split_learning",
+        "edge",
+    ],
+)
+def test_launcher_starts_builtin_without_clients_type(
+    temp_config, monkeypatch, client_type
+):
+    del temp_config.clients["type"]
+    started = []
+
+    async def start(client):
+        started.append((type(client).__module__, client.client_id))
+
+    monkeypatch.setattr(base.Client, "start_client", start)
+    if client_type == "edge":
+        from plato.servers import fedavg_cs
+
+        def run_edge_loop(self, port):
+            loop = asyncio.get_event_loop()
+            loop.call_soon(loop.stop)
+            loop.run_forever()
+
+        temp_config.algorithm.update(cross_silo=True, total_silos=1, local_rounds=1)
+        monkeypatch.setattr(fedavg_cs.Server, "configure", lambda self: None)
+        monkeypatch.setattr(fedavg_cs.Server, "start", run_edge_loop)
+        launcher.run(3, 8223)
+        assert started == [("plato.clients.edge", 3)]
+    else:
+        temp_config.algorithm.type = client_type
+        launcher.run(2, None)
+        assert started == [(f"plato.clients.{client_type}", 2)]
 
 
 def test_registry_preserves_kwargs_for_external_clients(temp_config):

@@ -879,7 +879,12 @@ class Server:
         """A periodic task that is executed from time to time, determined by
         'server:periodic_interval' with a default value of 5 seconds, in the configuration.
         """
-        if self._debug or not self.current_round or Config().is_central_server():
+        if (
+            self._debug
+            or not self.current_round
+            or self.resumed_session
+            or Config().is_central_server()
+        ):
             for worker in self._workers:
                 if worker.exitcode is not None:
                     raise RuntimeError(
