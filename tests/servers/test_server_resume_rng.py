@@ -201,8 +201,15 @@ def test_fresh_run_keeps_configured_seed_or_initial_selection_state(
         def capture_start():
             assert server.current_round == 0
             assert not server.resumed_session
+            if seed is not None:
+                # Other draws repeat with the seed, but are not those of the selection.
+                others = random.random()
+                assert others == random.Random(f"server {seed}").random()
+                assert others != random.Random(seed).random()
             for _ in range(3):
+                before = random.getstate()
                 observed.append(select(server))
+                assert random.getstate() == before
                 assert np.random.random() == numpy_reference.random_sample()
 
         monkeypatch.setattr(server, "start", capture_start)
@@ -371,7 +378,8 @@ def test_each_edge_server_selects_clients_from_the_configured_seed(
 
     async def select(server, for_next_batch=False):
         server.current_round += 1
-        selections.append(server.choose_clients(range(20), 4))
+        # Other draws of the server repeat, too.
+        selections.append([*server.choose_clients(range(20), 4), random.random()])
 
     def selected(edge, *global_rounds, seed=1):
         """Return the positions in the silo's pool that one process selects."""

@@ -421,6 +421,10 @@ class Server:
                     self._start_clients()
 
                 with _startup_task(loop, self._periodic(self.periodic_interval)):
+                    seed = getattr(Config().server, "random_seed", None)
+                    if seed is not None and not Config().args.resume:
+                        # Other draws, such as model rates, do not repeat the selection's.
+                        random.seed(f"server {seed}")
                     self.start()
             except BaseException:
                 for worker in self._workers:
@@ -660,8 +664,6 @@ class Server:
             selected = []
             if count > 0:
                 selected = self.choose_clients(pool, count)
-                # Other draws on the server still go on from the state of the selection.
-                random.setstate(self.context.rng.getstate())
                 self._check_selection(selected, pool, count)
                 self.client_selection_strategy.on_clients_selected(
                     selected, self.context
