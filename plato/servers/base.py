@@ -3,7 +3,6 @@ The base class for federated learning servers.
 """
 
 import asyncio
-import heapq
 import json
 import logging
 import math
@@ -223,7 +222,7 @@ class Server:
 
         # States that need to be maintained for asynchronous FL
 
-        # Clients whose new reports were received but not yet processed
+        # Replies that wait for the simulated clock: (finish time, client ID, reply)
         self.reported_clients = []
 
         # Clients who are still training since the last round of aggregation
@@ -237,10 +236,8 @@ class Server:
         # The wall clock time when a communication round starts
         self.round_start_wall_time = self.wall_time
 
-        # When simulating the wall clock time, the server needs to remember the
-        # set of reporting clients received since the previous round of aggregation
+        # Clients that replied since the last selection. Batches wait for them.
         self.current_reported_clients = {}
-        self.current_processed_clients = {}
         self.prng_state = random.getstate()
 
         self.ping_interval = getattr(Config().server, "ping_interval", 25)
@@ -659,9 +656,8 @@ class Server:
                     else list(range(1, 1 + self.total_clients))
                 )
 
-            busy = set(self.training_clients)
-            if self.asynchronous_mode and self.simulate_wall_time:
-                busy.update(info[1] for info in self.reported_clients)
+            # A client holds its place until the server takes its reply.
+            busy = {*self.training_clients, *(info[1] for info in self.reported_clients)}
             pool = [client for client in self.clients_pool if client not in busy]
             count = self.clients_per_round - len(busy)
             if self._fixed_ids:
@@ -673,9 +669,6 @@ class Server:
                 self.choose_clients(pool, count) if count > 0 else []
             )
             self.current_reported_clients = {}
-            self.current_processed_clients = {}
-            if not self.simulate_wall_time:
-                self.reported_clients = []
 
         if not self.selected_clients:
             if self.disable_clients and not self.training_clients:
@@ -1270,7 +1263,7 @@ class Server:
         )
 
         if self.asynchronous_mode and self.simulate_wall_time:
-            heapq.heappush(self.reported_clients, client_info)
+            self.reported_clients.append(client_info)
         self.current_reported_clients[client_id] = True
         del self.training_clients[client_id]
 
@@ -1289,6 +1282,29 @@ class Server:
         """Determines if an explicit request for model update should be sent to the client."""
         return client_staleness > self.staleness_bound and finish_time > self.wall_time
 
+    def _add_update(self, client_info) -> None:
+        """Turn a reply into an update of this round and move the clock to it."""
+        finish_time, client_id, reply = client_info
+        self.updates.append(
+            SimpleNamespace(
+                client_id=client_id,
+                report=reply["report"],
+                payload=reply["payload"],
+                transfer_id=reply.get("transfer_id"),
+                staleness=self.current_round - reply["starting_round"],
+            )
+        )
+        if self.simulate_wall_time:
+            # A reply can be older than the clock, which never goes back.
+            self.wall_time = max(self.wall_time, finish_time)
+        else:
+            self.wall_time = time.time()
+        logging.info(
+            "[%s] Adding client #%s to the list of clients for aggregation.",
+            self,
+            client_id,
+        )
+
     async def _process_clients(self, client_info):
         """Determines whether it is time to process the client reports and
         proceed with the aggregation process.
@@ -1305,6 +1321,8 @@ class Server:
             and self.simulate_wall_time
             and len(self.current_reported_clients) >= len(self.selected_clients)
         ):
+            self.reported_clients.sort(key=lambda info: info[:2])
+
             # Step 1: Sanity checks to see if there are any stale clients; if so, send them
             # an urgent request for model updates at the current simulated wall clock time
             if self.request_update:
@@ -1350,7 +1368,6 @@ class Server:
                         # this client will report again soon with another model update upon
                         # receiving the request from the server
                         self.reported_clients.remove(client_info)
-                        heapq.heapify(self.reported_clients)
                         self._queued_payload_bytes.pop(client.get("transfer_id"), None)
 
                         self.training_clients[client_id] = {
@@ -1365,7 +1382,7 @@ class Server:
                         requests.append((sid, client_id, client["start_time"]))
 
                 # Establish all distinct-worker assignments before yielding to any
-                # response. Each deferred same-worker report stays in the valid heap.
+                # response. Each deferred same-worker report stays in the queue.
                 for sid, client_id, start_time in requests:
                     await self._require_sio().emit(
                         "request_update",
@@ -1381,87 +1398,23 @@ class Server:
                 if requests:
                     return
 
-            # Step 2: Processing clients in chronological order of finish times in wall clock time
+            # Step 2: Take the first replies by finish time. If a later one is overdue,
+            # take all up to the last such reply, as the clock has to pass them too.
             available = (
                 len(self.reported_clients)
                 if self.disable_clients
                 else len(self.current_reported_clients)
             )
-            for __ in range(min(available, self.minimum_clients)):
-                # Extract a client with the earliest finish time in wall clock time
-                client_info = heapq.heappop(self.reported_clients)
-                client = client_info[2]
+            count = min(available, self.minimum_clients)
+            oldest_round = self.current_round - self.staleness_bound
+            for position, (_, _, reply) in enumerate(self.reported_clients, 1):
+                if reply["starting_round"] < oldest_round:
+                    count = max(count, position)
+            taken = self.reported_clients[:count]
+            self.reported_clients = self.reported_clients[count:]
+            for client_info in taken:
+                self._add_update(client_info)
 
-                # Removing from the list of current reporting clients as well, if needed
-                self.current_processed_clients[client["client_id"]] = True
-
-                # Update the simulated wall clock time to be the finish time of this client
-                self.wall_time = max(self.wall_time, client_info[0])
-
-                # Add the report and payload of the extracted reporting client into updates
-                logging.info(
-                    "[Server #%s] Adding client #%s to the list of clients for aggregation.",
-                    os.getpid(),
-                    client["client_id"],
-                )
-
-                client_staleness = self.current_round - client["starting_round"]
-                self.updates.append(
-                    SimpleNamespace(
-                        client_id=client["client_id"],
-                        report=client["report"],
-                        payload=client["payload"],
-                        transfer_id=client.get("transfer_id"),
-                        staleness=client_staleness,
-                    )
-                )
-
-            # Step 3: Processing stale clients that exceed a staleness threshold
-
-            # If there are more clients in the list of reporting clients that violate the
-            # staleness bound, the server needs to wait for these clients even when the minimum
-            # number of clients has been reached, by simply advancing its simulated wall clock
-            # time ahead to include the remaining clients, until no stale clients exist
-            possibly_stale_clients = []
-
-            # Is there any reporting clients who are currently training on models that are too
-            # `stale,` as defined by the staleness threshold? If so, we need to advance the wall
-            # clock time until no stale clients exist in the future
-            for __ in range(0, len(self.reported_clients)):
-                # Extract a client with the earliest finish time in wall clock time
-                client_info = heapq.heappop(self.reported_clients)
-                heapq.heappush(possibly_stale_clients, client_info)
-
-                if (
-                    client_info[2]["starting_round"]
-                    < self.current_round - self.staleness_bound
-                ):
-                    for __ in range(0, len(possibly_stale_clients)):
-                        stale_client_info = heapq.heappop(possibly_stale_clients)
-                        # Update the simulated wall clock time to be the finish time of this client
-                        self.wall_time = max(self.wall_time, stale_client_info[0])
-                        client = stale_client_info[2]
-
-                        # Add the report and payload of the extracted reporting client into updates
-                        logging.info(
-                            "[Server #%s] Adding client #%s to the list of clients for "
-                            "aggregation.",
-                            os.getpid(),
-                            client["client_id"],
-                        )
-
-                        client_staleness = self.current_round - client["starting_round"]
-                        self.updates.append(
-                            SimpleNamespace(
-                                client_id=client["client_id"],
-                                report=client["report"],
-                                payload=client["payload"],
-                                transfer_id=client.get("transfer_id"),
-                                staleness=client_staleness,
-                            )
-                        )
-
-            self.reported_clients = possibly_stale_clients
             logging.info(
                 "[Server #%s] Aggregating %s clients in total.",
                 os.getpid(),
@@ -1471,40 +1424,8 @@ class Server:
             await self._finish_round()
             return
 
-        if not self.simulate_wall_time or not self.asynchronous_mode:
-            # In both synchronous and asynchronous modes, if we are not simulating the wall clock
-            # time, we need to add the client report to the list of updates so far;
-            # the same applies when we are running in synchronous mode.
-            client = client_info[2]
-            client_staleness = self.current_round - client["starting_round"]
-
-            self.updates.append(
-                SimpleNamespace(
-                    client_id=client["client_id"],
-                    report=client["report"],
-                    payload=client["payload"],
-                    transfer_id=client.get("transfer_id"),
-                    staleness=client_staleness,
-                )
-            )
-
-        if not self.simulate_wall_time:
-            # In both synchronous and asynchronous modes, if we are not simulating the wall clock
-            # time, it will need to be updated to the real wall clock time
-            self.wall_time = time.time()
-
-        if not self.asynchronous_mode and self.simulate_wall_time:
-            # In synchronous mode with the wall clock time simulated, in addition to adding
-            # the client report to the list of updates, we will also need to advance the wall
-            # clock time to the finish time of the reporting client
-            client_finish_time = client_info[0]
-            self.wall_time = max(client_finish_time, self.wall_time)
-
-            logging.info(
-                "[%s] Advancing the wall clock time to %.2f.",
-                self,
-                self.wall_time,
-            )
+        if not (self.simulate_wall_time and self.asynchronous_mode):
+            self._add_update(client_info)
 
         # If all updates have been received from selected clients, the aggregation process
         # proceeds regardless of synchronous or asynchronous modes. This guarantees that

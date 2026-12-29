@@ -412,7 +412,7 @@ def test_all_buffered_stale_clients_receive_urgent_requests(temp_config):
         requested = [
             call.args[1]["client_id"] for call in server.sio.emit.await_args_list
         ]
-        assert requested == [7, 2]
+        assert requested == [2, 7]
         assert server.reported_clients == []
 
     asyncio.run(scenario())
