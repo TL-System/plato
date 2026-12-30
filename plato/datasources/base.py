@@ -29,6 +29,13 @@ class DataSource:
     already accommodated.
     """
 
+    # The registry sets it for a source that holds the data of one client.
+    client_id: int | None = None
+
+    # What to say when the training or the test set is asked for and missing
+    missing_trainset = "Training dataset has not been loaded yet."
+    missing_testset = "Test dataset has not been loaded yet."
+
     def __init__(self):
         self.trainset: Any | None = None
         self.testset: Any | None = None
@@ -234,11 +241,11 @@ class DataSource:
     def require_trainset(self):
         """Return the training dataset, ensuring it is available."""
         if self.trainset is None:
-            raise RuntimeError("Training dataset has not been loaded yet.")
+            raise RuntimeError(self.missing_trainset)
         return self.trainset
 
     def require_testset(self):
         """Return the test dataset, ensuring it is available."""
         if self.testset is None:
-            raise RuntimeError("Test dataset has not been loaded yet.")
+            raise RuntimeError(self.missing_testset)
         return self.testset

@@ -94,7 +94,7 @@ class PairTrainer(ComposableTrainer):
 def test_two_rounds_of_training_on_pairs(tmp_path):
     config = build_minimal_config(rounds=2, model_name="scorer")
     config["server"].update(port=available_port(), random_seed=4, do_test=False)
-    config["data"].update(datasource="pairs", sampler="all_inclusive", reload_data=True)
+    config["data"].update(datasource="pairs", sampler="all_inclusive")
     config["parameters"]["optimizer"]["lr"] = 0.1
     toml_writer.dump(config, tmp_path / "pairs.toml")
     run = subprocess.run(
