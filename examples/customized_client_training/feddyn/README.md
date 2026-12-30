@@ -137,12 +137,12 @@ The server writes one for each completed round and then removes the one before.
 It contains
 the full model, all population histories, observed counts, algorithm settings,
 model schema, run identity, committed round, accepted dispatch tokens, and
-random-number states. The latter include separate Python global and
-client-selection states, NumPy global state, and Torch's default CPU state.
+Torch's default CPU random state. The file `random_state_<round>.json` beside it
+has the states of Python, NumPy and the client selection.
 
-`--resume` requires this complete versioned bundle and validates its settings
-and schema. It restores the saved committed round and installs the pending RNG
-states once before server registration and selection resume. Keep the same
+`--resume` requires both files and validates the settings and the schema in the
+bundle. It restores the saved committed round and the random states before
+clients register and selection resumes. Keep the same
 population, partitions, and compatible algorithm/model settings; when extending
 a completed run, set `trainer.rounds` to the desired total round count.
 A model file alone is insufficient. A commit that has not yet been saved is

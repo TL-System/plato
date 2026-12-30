@@ -65,7 +65,7 @@ target_accuracy = 0.95
 # The machine learning model
 model_name = "lenet5"
 
-# Number of epoches for local training in each communication round
+# Number of epochs for local training in each communication round
 epochs = 5
 batch_size = 32
 optimizer = "SGD"

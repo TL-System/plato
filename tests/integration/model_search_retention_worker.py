@@ -154,9 +154,6 @@ class LossObserver:
         assert math.isfinite(scalar)
         emit("training_loss", client_id=trainer.client_id, loss=scalar)
 
-    def on_test_outputs(self, trainer: Any, outputs: Any, **kwargs: Any) -> Any:
-        return outputs
-
 
 def aggregate_reference(baseline: Any, payloads: Any) -> dict[str, Any]:
     """Independently index every shared channel with the family's uniform average."""

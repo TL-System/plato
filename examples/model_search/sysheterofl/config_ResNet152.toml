@@ -34,8 +34,7 @@ partition_size = 1000
 sampler = "iid"
 testset_sampler = "iid"
 
-# #
-# #    # The random seed for sampling data
+# The random seed for sampling data
 random_seed = 1234
 
 [trainer]
@@ -64,7 +63,7 @@ model_name = "resnet152"
 
 [algorithm]
 
-# A aggregation algorithm
+# Aggregation algorithm
 type = "fedavg"
 
 [results]

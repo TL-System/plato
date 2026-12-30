@@ -48,7 +48,7 @@ target_accuracy = 0.6
 # The machine learning model
 model_name = "resnet_152"
 
-# Number of epoches for local training in each communication round
+# Number of epochs for local training in each communication round
 epochs = 5
 batch_size = 32
 optimizer = "SGD"

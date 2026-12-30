@@ -123,8 +123,5 @@ The example trains all weights, so it needs more than [LoRA](/guides/lora):
 - **Disk.** For each evaluation, the server saves the model to a temporary folder and deletes it
   afterwards. The downloads stay in the cache of Hugging Face.
 
-The model and the trainer's `tokenizer` need `save_pretrained()`; without it the run stops with an error. The
-trainer `HuggingFace` has both.
-
 With [LoRA](/guides/lora), the server adds the adapter to a copy of the model and evaluates that. This needs
 memory for a second copy of the model while it is saved.

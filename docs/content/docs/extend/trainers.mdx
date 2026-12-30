@@ -149,13 +149,14 @@ version of this loss, `FedProxLossStrategy`.
 
 The trainer calls the strategies in this order:
 
-1. `on_train_start` of the training step, the model update and the loss.
+1. `load_private_state` of the model update, then `on_train_start` of the training step, the model update and the loss.
 2. `create_train_loader`, `create_optimizer` and `create_scheduler`.
 3. For each batch: `before_step`, then `training_step`, which calls `compute_loss`.
 4. After each optimizer step: `on_optimizer_step` and `after_step`, then the callbacks for the end of a step.
 5. After each epoch: `step` of the learning rate, then the callbacks for the end of an epoch. With
    [`trainer.local_steps_per_round`](/configuration/trainer#local_steps_per_round), `step` comes at the end of 4 instead.
-6. After the last epoch: `on_train_end` of the model update, then of the training step.
+6. After the last epoch: `on_train_end` of the model update, the callbacks for the end of the training, then
+   `on_train_end` of the training step.
 
 The model moves to the training device after `create_scheduler`. A copy that you make in `on_train_start` is therefore on
 the device that the model had before. Use `.to(...)` when you compare the two, as `ProximalLoss` does.
@@ -330,6 +331,9 @@ If a step covers several batches, put its loss in `context.state["step_loss"]`. 
 schedules see it instead of the loss of the last batch. A call that does not step the optimizer
 can return `None` if its batch has no loss.
 
+If a call steps the optimizer more than once, call `context.state["complete_optimizer_step"](loss)` after each
+step. Plato then counts every one and runs the hooks for it.
+
 </Method>
 
 <Method name="finalize(model, optimizer, context)">
@@ -375,6 +379,7 @@ Choose a distinct `private_state_name` for your method. Before each training, Pl
 `load_private_state` with the last value from an earlier round, or `None` for a first visit.
 The client saves the value from `get_private_state` after it accepts the result. Repeating a
 round starts from the same earlier value. A failed training or save stops the update.
+To keep the state of the optimizer with it, set the class attribute `preserve_optimizer_state = True`.
 
 Use tensors, arrays, numbers, strings, bytes and `None`, or lists, tuples and dictionaries
 of them. The keys of a dictionary come back as strings. Plato uses the same format for
@@ -568,12 +573,23 @@ these weights, and `CompositeUpdateStrategy([first, second])` calls both.
 The trainer `HuggingFace` takes your own `data_loader_strategy`, `training_step_strategy` and `testing_strategy`:
 
 ```py
+import math
+
 from plato.trainers import huggingface
+
+
+class MeanLoss(huggingface.HuggingFaceTestingStrategy):
+    """The mean loss, not the perplexity."""
+
+    metric = "loss"
+
+    def test_model(self, model, config, testset, sampler, context):
+        return math.log(super().test_model(model, config, testset, sampler, context))
 
 
 class Trainer(huggingface.Trainer):
     def __init__(self, model=None, callbacks=None):
-        super().__init__(model, callbacks, testing_strategy=MyTest())
+        super().__init__(model, callbacks, testing_strategy=MeanLoss())
 ```
 
 ## Callbacks
@@ -591,7 +607,8 @@ class CountBatches(TrainerCallback):
         trainer.run_history.update_metric("batches", len(trainer.train_loader))
 
 
-client = simple.Client(trainer_callbacks=[CountBatches])
+if __name__ == "__main__":
+    client = simple.Client(trainer_callbacks=[CountBatches])
 ```
 
 | Method | When it is called |
@@ -645,8 +662,21 @@ it was given.
 <Method name="train_model(config, trainset, sampler, **kwargs)">
 
 The complete training of one round. It changes `self.model`. Your version must read `epochs`
-and `batch_size` from `config`, move the data to `self.device`, and give `torch_sampler(sampler)` to your loader. The strategies and callbacks above are
-called by the default version only. Raise an error if the training fails.
+and `batch_size` from `config`, move the data to `self.device`, and give `torch_sampler(sampler)` to your loader.
+
+Only the default version calls the strategies and callbacks above, fills the [run history](#the-run-history) and saves the
+models that [`server.request_update`](/configuration/server#request_update) needs. In your version, add at least the loss
+with `self.run_history.update_metric("train_loss", loss)`, because the client puts it into its report. If your version does not follow
+[`trainer.local_steps_per_round`](/configuration/trainer#local_steps_per_round) and
+[`trainer.preserve_optimizer_state`](/configuration/trainer#preserve_optimizer_state), set the class attribute
+`supports_local_steps = False`; Plato then refuses both settings. Raise an error if the training fails.
+
+</Method>
+
+<Method name="partition(sampler)">
+
+Returns the sampler to train with, by default the one of the client. The client calls it before the training and
+reports the number of rows of the result. Override it if your trainer leaves out some samples.
 
 </Method>
 

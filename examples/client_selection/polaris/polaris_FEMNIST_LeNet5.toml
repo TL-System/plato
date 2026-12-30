@@ -24,7 +24,7 @@ random_seed = 1
 [clients.simulation_distribution]
 distribution = "zipf"
 
-# zipf is used.
+# The parameter of the zipf distribution
 s = 1.2
 
 [server]
@@ -51,13 +51,9 @@ model_path = "results/FEMNIST/test/model"
 # The training and testing dataset
 datasource = "FEMNIST"
 
-# Number of samples in each partition
-# partition_size: 1000
 # IID or non-IID?
 sampler = "all_inclusive"
 
-# concentration: 1
-# testset_size: 1000
 # The random seed for sampling data
 random_seed = 4
 
@@ -75,7 +71,7 @@ max_concurrency = 6
 # The target accuracy
 target_accuracy = 1.0
 
-# Number of epoches for local training in each communication round
+# Number of epochs for local training in each communication round
 epochs = 5
 batch_size = 32
 optimizer = "SGD"

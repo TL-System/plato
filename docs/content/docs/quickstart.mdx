@@ -22,9 +22,9 @@ MNIST is downloaded when you run it for the first time.
 The log shows the steps of a round. Shortened, it looks like this:
 
 ```text
-[Server #3415518] Logging runtime results to: ./runtime/results/3415518.csv.
-[Server #3415518] Started training on 10 clients with 2 per round.
-Training: 5 rounds or accuracy above 99.0%
+[3415518] Logging runtime results to: ./runtime/results/3415518.csv.
+[Server #3415518] Training with 10 clients, 2 per round.
+Training: 5 rounds or accuracy >= 99.00%
 Starting client #1.
 [Server #3415518] Starting round 1/5.
 [Server] Selected clients: [3, 2]
@@ -45,8 +45,8 @@ The number after `Server` is the process ID of the server. `Client #3` is the th
 clients, whichever process trains it.
 
 The run ends after five rounds, or earlier if the accuracy reaches 99%, because the config sets
-`target_accuracy = 0.99`. This run reached it in round 5. Two others did not, and ended with
-98.77% and 98.99%.
+`target_accuracy = 0.99`. This run reached it in round 5. Of three others, one reached it in round 3, and
+two ended with 98.77% and 98.99%.
 
 ## Read the results file
 
@@ -160,8 +160,8 @@ uv run plato.py -c configs/MNIST/my_run.toml --cpu --resume
 ```
 
 The server loads the global model, its random state and the state of the method from the last
-finished round and goes on with the next one. If no round is finished, it stops with an error. If the run has already finished or reached its target, the server says so and
-stops without training. To go on, raise `trainer.rounds` or change the target.
+finished round and goes on with the next one. If no round is finished, it stops with an error. If the
+run has already finished or reached its target, the server says so and stops without training. To go on, raise `trainer.rounds` or change the target.
 
 - Resume synchronous runs only. An asynchronous run does not save the updates that are still on
   their way.

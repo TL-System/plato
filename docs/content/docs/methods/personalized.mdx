@@ -45,7 +45,8 @@ with `server.do_test = true`. `trainer.target_accuracy` does not end the regular
 - With asynchronous training, the server first waits for the clients that are still training,
   and drops their updates.
 - The server holds the updates of all clients in memory until the round ends. One update of
-  ResNet-18 has 43 MB, so 100 clients need at least 4.3 GB.
+  ResNet-18 has 45 MB, so 100 clients need at least 4.5 GB.
+- The final round does not work with [private training](/configuration/trainer#differential-privacy).
 
 To keep some clients out of the regular rounds and see how new clients do, set
 [`algorithm.personalization.participating_client_ratio`](/configuration/algorithm#personalization.participating_client_ratio).
@@ -174,7 +175,7 @@ uv run examples/personalized_fl/fedrep/fedrep.py -c examples/personalized_fl/con
 
 </MethodInfo>
 
-<Setting name="algorithm.local_epochs" type="integer" default="1">
+<Setting name="algorithm.local_epochs" type="integer, 1 or larger" default="1">
 
 The number of epochs at the start of a regular round that train only the private layers. The
 remaining epochs of `trainer.epochs` train only the shared layers, so `trainer.epochs` must be
@@ -360,7 +361,8 @@ layer, as in the paper.
 
 <Setting name="algorithm.rand_percent" type="number, percent" default="80">
 
-The share of the client's samples that it uses to learn the mixing weights.
+The share of the client's samples that it uses to learn the mixing weights. With 0, the clients
+do not mix.
 
 </Setting>
 
@@ -404,7 +406,7 @@ of batch normalization come from the client's own last model.
 
 The server compares the clients by how their models moved, and builds a graph of who should learn
 from whom. Each client gets its own average, in which similar clients and clients with many samples
-count more. Use it when you expect groups of similar clients.
+count more. A similarity above 0.9 counts as 1. Use it when you expect groups of similar clients.
 
 pFedGraph is part of Plato itself and has no example folder. Copy a FedAvg config file and change
 three lines in the copy.

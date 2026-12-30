@@ -27,7 +27,7 @@ sd = 3
 address = "127.0.0.1"
 port = 8000
 
-# Should we operate in sychronous mode?
+# Should we operate in synchronous mode?
 synchronous = false
 
 # Should we simulate the wall-clock time on the server? Useful if max_concurrency is specified
@@ -80,7 +80,7 @@ target_accuracy = 0.7
 # The machine learning model
 model_name = "lenet5"
 
-# Number of epoches for local training in each communication round
+# Number of epochs for local training in each communication round
 epochs = 10
 batch_size = 32
 optimizer = "SGD"

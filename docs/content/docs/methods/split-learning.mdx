@@ -52,10 +52,10 @@ uv run plato.py -c configs/CIFAR10/split_learning_resnet18.toml
 
 The example trains ResNet-18 on CIFAR-10 with five clients. The first run downloads the dataset. At the end of each client's turn, the log shows the
 `Global model accuracy`. The server adds a line to the [results file](/configuration/results/) after every round, so also after every batch.
-Its accuracy is that of the last turn, and `nan` until the first turn has ended.
+Its accuracy is that of the last turn, and `nan` until the first turn has ended. With `server.do_test = false`, it is always `nan`, and a target accuracy has no effect.
 
-To use split learning in your own config file, set `type = "split_learning"` in `[clients]`, `[server]`, `[trainer]` and `[algorithm]`, and in `[clients]`
-also `per_round = 1` and `do_test = false`. Both are required.
+To use split learning in your own config file, set `type = "split_learning"` in `[clients]`, `[server]`, `[trainer]` and `[algorithm]`, and `per_round = 1`
+in `[clients]`. The clients cannot test: leave `clients.do_test` out or set it to `false`.
 
 <Setting name="clients.iteration" type="integer" default="1">
 
@@ -74,7 +74,7 @@ The last layer that runs on the client. The server trains all layers after it. T
 </Setting>
 
 **Rounds and turns.** Each batch is one round, and sending the weights is another one, so a turn takes `clients.iteration + 1` rounds. The example runs for at most
-50,000 rounds, about 495 turns, and stops earlier if the accuracy is 90%. The accuracy, and so a target accuracy, needs `server.do_test = true`, the default. Every client has one turn before the first client has its second one. The server combines the layers of the client with its own layers and
+50,000 rounds, about 495 turns, and stops earlier if the accuracy is 90%. Every client has one turn before the first client has its second one. The server combines the layers of the client with its own layers and
 tests this model. The clients never receive layers from the server or from other clients: each client starts with untrained layers and trains
 them only in its own turns.
 

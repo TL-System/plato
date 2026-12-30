@@ -47,7 +47,7 @@ target_accuracy = 0.8
 model_type = "torchvision"
 model_name = "resnet18"
 
-# Number of epoches for local training in each communication round
+# Number of epochs for local training in each communication round
 epochs = 5
 batch_size = 10
 optimizer = "SGD"

@@ -6,65 +6,78 @@ description: "What each version of Plato offers, and which problems are known."
 You find all versions under [Releases](https://github.com/TL-System/plato/releases) on GitHub.
 
 ## After 2.1.0
-- [`--resume`](/configuration/server#checkpoint_path) continues after the last complete round in the model’s `run.json`. Start fresh after upgrading or changing LoRA settings. Encrypted runs cannot resume.
-- Raise `trainer.rounds` to extend a run, even after personalization. Each start gets new results files. Keep round checkpoints for [Port](/methods/asynchronous#port).
-- [DP-SGD](/configuration/trainer#differential-privacy) stops before a round would exceed a client’s budget. Retries count again. Batch loss stays out of shared logs.
-- `trainer.type = "diff_privacy"` or any `trainer.dp_*` requires a [private trainer](/extend/trainers#combine-strategies) with `is_private = True`. Private training rules out AFL, `fedavg_personalized`, `ReduceLROnPlateau` and timm’s `plateau`.
-- [FedUnlearning](/methods/unlearning#fedunlearning) sends sample indices only with `server.mia_eval = true`.
-- [Hierarchical Gradient Blending](/methods/multi-modal) learns weights for each input and each client. Try the two-sensor example.
-- Workers load packages on demand. Quoted booleans, invalid times, unknown evaluators and inconsistent cross-silo settings now stop the run early.
-- Set [processors](/configuration/clients#outbound_processors) on the sender. Inverses must match. Keep a receiving list for custom steps and both client steps for encrypted FedAvg.
-- [Training steps](/extend/trainers#training-step) can take tensor dictionaries and `labels=None`. Record local measures in [`context.run_history`](/extend/trainers#the-run-history). Hugging Face accepts custom strategies.
-### Results that change
-- [APFL](/methods/personalized#apfl) keeps both optimizers, including momentum, for each returning client.
-- [Ditto](/methods/personalized#ditto) applies the penalty before each private step. With `algorithm.ditto_lambda` above zero, personal weights and final accuracy can change.
-- [FedALA](/methods/personalized#fedala) learns the mix on every return, even if changes to the first tensor sum to zero.
-- FedPer, FedRep, LG-FedAvg and FedBABU freeze [tied weights](/configuration/algorithm#local_layer_names) by either name. If one name is private, neither is sent. Remove both from `global_layer_names` or the run stops.
-- A retry restores [client state from before the round](/methods/personalized#what-the-client-keeps), including local layers, SCAFFOLD corrections, Hermes masks, FedSCR residuals and optimizer state (`trainer.preserve_optimizer_state`, as in DiLoCo).
-- GAN clients sharing a worker retain the networks omitted by [`server.network_to_sync`](/configuration/server#network_to_sync). The payload limit also applies when sending one network.
-- [SimCLR, BYOL, FedEMA and Calibre](/methods/self-supervised) use small-image transforms and CIFAR ResNet-18. `cnn_encoder` adapts ResNet-18 and ResNet-50 to CIFAR-10/100. `parameters.encoder.datasource` overrides the dataset choice.
-- BYOL and FedEMA update their target after each optimizer step. FedEMA restores each client’s model. Calibre keeps each client’s classifier and returns divergence with the update.
-- `NTXentLoss` starts each training with a fresh memory bank. SimCLR, BYOL and FedEMA schedule the classifier separately. Its cosine schedule uses its own epoch count if `T_max` is absent.
-- [Oort and Pisces](/methods/client-selection) get each client’s utility on reused workers. `--resume` restores their scores, AFL and Polaris scores, pFedGraph models and the turn order in split learning.
-- Set [`server.random_seed`](/configuration/server#random_seed) for selection. `random.seed()` alone no longer fixes the order. SysHeteroFL’s model search and `model_quantize_qsgd` rounding on the server draw independently of selection.
-- [HeteroFL, FedRolex and AnyCostFL](/methods/model-search#budget) draw widths independently of selection. With `parameters.limitation.activated = true`, they resume the same budget sequence. HeteroFL updates batch statistics even with tests off.
-- [Asynchronous runs](/methods/asynchronous/) with simulated time refill every slot freed by late replies. Held-out clients wait for personalization. With the default algorithm, `FedAsyncAggregationStrategy` mixes each report into the model in turn.
-- With optimized clustering, [Knot](/methods/unlearning#knot) trains everyone for two rounds before returning to `clients.per_round`. It compares clusters without a target and counts equality at the target.
-- [Cross-silo](/methods/cross-silo) edges finish every local round even with an asynchronous center. Rows show local rounds from 1 and the correct global round. Edge times include transfers within the silo.
-- [`clients.compute_comm_time`](/configuration/clients#compute_comm_time) uses serialized bytes and link rates on all transports. Measured times count both directions. Delays cannot fall below zero. Reply order and speed-based selection can change.
-- Real [`elapsed_time`](/configuration/results#reading-the-times) runs from training start through evaluation and restarts on resume. Client times exclude HGB’s extra measurements and FedDF’s proxy logits. FedDF times logits and distillation separately.
-- [Split learning](/methods/split-learning) uploads only weights and buffers through the cut. Compression packs Safetensors first. Both change transfer sizes and simulated times. Unique S3 keys prevent overwrites. Upgrade both ends together.
-- With [`server.request_update`](/configuration/server#request_update), FedBuff and other methods subtract download and processing time before choosing a snapshot. `clients.sleep_simulation` uses simulated epoch times. Early replies use the client’s round and processors, report `nan` accuracy and omit loss. FedDF includes logits.
-- Clients count samples before training, even with `trainer.max_concurrency`. Private counts exclude duplicates. FedAvg gives empty clients zero weight in models, losses and scores, including after deletions in FedUnlearning.
-- FEMNIST and other per-client data follow the client without [`data.reload_data`](/configuration/data#reload_data). `ImageFolder` keeps training class IDs for test and unlabeled images. Bare index lists and ranges now shuffle in split learning, Calibre, GAN and Knot.
-- Hugging Face [`assistant_only`](/configuration/data#label_strategy) drops chats without assistant messages before partitioning. Batches without targets add no loss. An accumulation window without targets skips the step, even for one batch. Callbacks test and save per client and honor epoch-end requests immediately.
-- `ReduceLROnPlateau` and timm `plateau` use mean epoch loss, or step loss with `local_steps_per_round`. PyTorch step callbacks see the updated `local_optimizer_steps`. MLX callbacks now see the finalized `last_loss`.
-- DP-SGD adds more noise when Opacus rounds down the batch count. Empty draws spend privacy without adding loss. Clients without samples skip training.
-- Evaluators see the current round. `-1` is a score. Zero and negative [targets](/configuration/trainer#when-to-stop) count. Lower FID or perplexity wins. [MaskCrypt](/methods/homomorphic-encryption#maskcrypt) checks after uploads and needs even `trainer.rounds` (24 on CIFAR-10). Split learning reports `nan` with `server.do_test = false`.
-- Structured and unstructured pruning change only the payload. Plato trains, saves and sends the current `trainer.model`. Workers see Python changes made before launch, including local epochs. FedMoS reads optimizer settings on every visit.
-### Change in your own code
-- Use [`Config.load(path, base=folder)`](/configuration/#load-a-run-in-python). Read `Config().my_method` in place of `Config().config.my_method`. Declare extra attributes so type checkers catch typos.
-- [Servers](/extend/servers#methods-to-override) call `training_will_start` once per start. Replace `customize_server_payload` with `server_payload(client_id)` and call `super().server_payload(client_id)` for weights. Replace `save_to_checkpoint` overrides with `save_extra(round_number)` and `load_extra(round_number)`.
-- Replace `_select_clients_with_strategy` with `super().choose_clients(pool, count)`. [Selectors](/extend/servers#client-selection) use `context.rng` in place of `context.state["prng_state"]` and return up to `count` distinct available IDs.
-- Move mixing from the algorithm to [`aggregate_weights` or `aggregate_deltas`](/extend/servers#aggregation-strategies) on the strategy. Keep each report with its weights in order. Put [edge setup](/methods/cross-silo) on the server. Set test flags before construction.
-- A model supplied in Python defaults to the name `custom`. Set [`trainer.model`](/extend/servers#change-what-the-weights-are) to replace a model. Assign layers directly on it. In `extract_weights(model)`, read the supplied model without keeping it. Override `_weight_names` to send a subset.
-- [Register client classes](/extend#choose-your-class-in-a-config-file) in `registered_clients` without `_simple_like_factory`. Pass strategies to [`simple.Client`](/extend/clients#put-a-strategy-into-a-client) in place of `_configure_composable`.
-- Use [`context`](/extend/clients#the-context) in place of `context.owner` and reserve its fields. `context.custom_model` is the constructor argument. `context.trainer.model` is the live model. Build processors in [`configure_processors`](/extend/clients#lifecycle). Let [`send`](/extend/clients#payload) set `comm_time`.
-- Move payload creation from `train` to [`payload(context, model, report)`](/extend/clients#training). Replace `obtain_model_at_time` with the synchronous [`early_report(context, requested_time)`](/extend/clients#reporting). For [early replies](/extend/clients#answer-before-the-training-ends), set `answers_early = True` on compatible `train` and `build_report` strategies.
-- [Model update strategies](/extend/trainers#model-update) replace file writes in hooks with `private_state_name`, `get_private_state` and `load_private_state`. Return Safetensors-compatible values. Call `get_update_payload` for extra uploads.
-- For [steps](/extend/trainers#training-step) spanning batches set `context.state["step_loss"]`. Write a step for LBFGS, MarginRankingLoss or TripletMarginLoss. [Testing strategies](/extend/trainers#testing) set `metric` and `higher_is_better` and raise on failure.
-- [Samplers](/extend/data-and-models#samplers) implement `num_samples` and return a selection from `get`. Pass [`torch_sampler(sampler)`](/extend/trainers#data-loader) to loaders. Use `DefaultDataLoaderStrategy` for `prefetch_factor` or `shuffle` and `create_train_loader` for dynamic batches.
-- Replace MSE, BCEWithLogits and NLL strategies with [`DefaultLossCriterionStrategy(loss)`](/extend/trainers#use-a-pytorch-loss-optimizer-or-schedule). When using `FedProxLossStrategy` or `PFedGraphLossStrategy` directly, call [`on_train_start(context)`](/extend/trainers#loss) after loading weights.
-- For SGD, AdamW and RMSprop use [`DefaultOptimizerStrategy(make_optimizer)`](/extend/trainers#use-a-pytorch-loss-optimizer-or-schedule). For Step, MultiStep, Exponential, CosineAnnealingWarmRestarts, Linear and Polynomial use `DefaultLRSchedulerStrategy(make_schedule)`.
 
-| Previous setting | What to use now |
+### New
+
+- **[Resume](/configuration/server#checkpoint_path) restores everything.** `--resume` continues after the last finished round. Each client gets back what its method keeps between rounds, such as its own layers or corrections, and the server gets back the scores of its selection method. Raise `trainer.rounds` to extend a finished run. Encrypted runs, FedUnlearning and runs that an earlier version saved cannot be resumed.
+- **[Private training](/configuration/trainer#differential-privacy) keeps to its budget.** The run stops before a client would spend more than `trainer.dp_epsilon`, also after `--resume`. Combinations that would reveal a loss outside the budget stop at startup, for example private training with AFL or with `ReduceLROnPlateau`. With FedUnlearning, a client tells the server which samples it used only if `server.mia_eval = true`.
+- **[Hierarchical Gradient Blending](/methods/multi-modal)** trains one model on several kinds of input. The example uses two motion sensors.
+- **[Runs from Python](/configuration/#load-a-run-in-python).** `Config.load("file.toml", base="folder")` works in notebooks and tests. If you pass your own model, `trainer.model_name` is optional.
+- **Mistakes stop the run at startup.** A quoted boolean, an interval of zero, an unknown evaluator or cross-silo settings that do not fit together give an error that names the problem.
+- **[Client strategies](/extend/clients#put-a-strategy-into-a-client)** are arguments of `simple.Client`, like the strategies of a server.
+- **[Processors](/configuration/clients#outbound_processors) only on the sender.** The receiver undoes them without a list of its own. Encryption and your own processors still need both lists.
+- **[One clock](/configuration/results#reading-the-times).** With `clients.compute_comm_time = true`, files, sockets and S3 count transfers in the same way, in both directions.
+- **Lighter workers.** A process loads only the packages that its run needs.
+- **[More kinds of batches](/extend/trainers#training-step).** A training step can get a dictionary of tensors, and data without labels.
+
+### Results that change
+
+Do not compare new numbers with those of 2.1.0 in these cases.
+
+- **[Ditto](/methods/personalized#ditto)** applies its penalty before each step of the personal model. **[APFL](/methods/personalized#apfl)** keeps the momentum of both optimizers for each client. **[FedALA](/methods/personalized#fedala)** learns its mix each time a client returns.
+- **FedRep, LG-FedAvg and FedBABU** freeze a [weight that two layers share](/configuration/algorithm#local_layer_names) if you name either of the two layers. FedPer does the same with its global layers in the final round. FedBABU leaves layers frozen that you froze yourself.
+- **[SimCLR, BYOL, FedEMA and Calibre](/methods/self-supervised)** use the CIFAR-10 version of ResNet-18 and augmentations for small images. Your own runs with `cnn_encoder` on CIFAR-10 or CIFAR-100 also get this version of ResNet-18 or ResNet-50. BYOL and FedEMA update the target network after each optimizer step, and Calibre keeps a classifier for each client.
+- **[FedEMA](/methods/self-supervised#fedema)** measures the distance between the weights of the encoders only. The counters and statistics of batch normalization no longer count, so a returning client can take more from the global model.
+- **The [classifier of a self-supervised run](/configuration/algorithm#personalization)** has a learning rate schedule of its own. In SimCLR, BYOL and FedEMA, a cosine schedule without `T_max` follows the epochs of the classifier.
+- **[Oort and Pisces](/methods/client-selection)** use the utility of the right client when several clients share a process.
+- **[HeteroFL, FedRolex, AnyCostFL and SysHeteroFL](/methods/model-search)** draw the sizes of the models independently of the client selection, so a seeded run draws other sizes than before. The same holds for the rounding of `model_quantize_qsgd` on the server.
+- **[Knot](/methods/unlearning#knot)** with optimized clustering trains all clients for two rounds and then returns to `clients.per_round`. It compares clusters also without a target.
+- **[Asynchronous runs](/methods/asynchronous)** with a simulated clock fill every place that late replies leave. `FedAsyncAggregationStrategy` mixes one update after the other into the model with the default algorithm too, where it used to average them. Clients that a personalized method holds out until its final round stay out, even if others are busy.
+- **[`server.request_update`](/configuration/server#request_update):** an early answer holds the model of the epoch that had ended at the simulated time. It often held the last epoch.
+- **[Cross-silo training](/methods/cross-silo):** an edge server finishes all its local rounds, also with an asynchronous center. The edge results number the local rounds from 1.
+- **[`clients.compute_comm_time`](/configuration/clients#compute_comm_time)** uses the size of the packed message. The replies of simulated clients can arrive in another order, and methods that select clients by speed can choose others.
+- **[`elapsed_time`](/configuration/results#reading-the-times)** starts with the training. On the real clock, it includes the tests on the server. The times of FedDF clients do not include the predictions for its distillation.
+- **[Split learning](/methods/split-learning)** sends only the layers up to the cut, so the traffic is smaller. With `server.do_test = false` its accuracy is `nan`.
+- **Number of samples:** a client without samples has no weight in the averages of FedAvg. In private training, a sample that a client draws twice counts once.
+- **Data for each client,** as in [FEMNIST](/configuration/data#femnist), follow the client when clients share a process. Before, this needed [`data.reload_data`](/configuration/data#reload_data).
+- **`ImageFolder`** uses the class numbers of the training folder for the test images and the unlabeled images.
+- **[Conversations](/configuration/data#label_strategy)** without an answer are left out before the data are divided, if `label_strategy` is `"assistant_only"`. Batches without a target token change neither the weights nor the loss.
+- **[Schedules that follow the loss](/configuration/trainer#global_lr_scheduler)** use the mean loss of an epoch, not the loss of its last batch.
+- **[Private training](/configuration/trainer#differential-privacy)** adds slightly more noise where Opacus rounds the number of batches down, so that the planned run fits the budget.
+- **[Targets](/configuration/trainer#when-to-stop):** a target of zero can end a run, and a score of `-1` counts as a score.
+- **[GAN](/configuration/server#network_to_sync)** clients that share a process keep their own copies of the networks that the server does not send.
+- **`NTXentLoss`** starts each training with an empty memory bank.
+- **[MaskCrypt](/methods/homomorphic-encryption#maskcrypt)** stops only after an upload and needs an even number of rounds. The CIFAR-10 example runs for 24.
+- **[Pruning](/methods/pruning)** changes only the message. The client keeps its whole model.
+- **Your own samplers:** a list or a range of indices gets a random order in split learning, Calibre, GAN and Knot too.
+
+### Change in your own code
+
+- **Configuration:** read your own section as [`Config().my_method`](/extend), not as `Config().config.my_method`. Write `Config().params` and `Config().device()` in place of `Config.params` and `Config.device()`.
+- **Attributes:** declare the attributes that you add to a server, client, trainer or algorithm. Reading a misspelled name raises an `AttributeError`, and type checkers find it.
+- **[Servers](/extend/servers#methods-to-override):** replace `customize_server_payload(payload)` with `server_payload(client_id)`, overrides of `save_to_checkpoint` with `save_extra` and `load_extra`, and `_select_clients_with_strategy` with `super().choose_clients(clients_pool, clients_count)`.
+- **[Selection strategies](/extend/servers#client-selection)** draw from `context.rng` in place of `context.state["prng_state"]`. `random.seed()` in your script no longer fixes the choice; set `server.random_seed`.
+- **[Aggregation strategies](/extend/servers#aggregation-strategies)** hold the averaging, in `aggregate_weights` or `aggregate_deltas`. The algorithm has no `aggregate_weights` any more.
+- **[Models](/extend/servers#change-what-the-weights-are):** set `trainer.model` to replace the model; the algorithm reads it from there. To send a part of the weights, override `_weight_names`.
+- **[Clients](/extend/clients#the-context):** `context` is the client itself. Write `context` for `context.owner`, and `context.trainer.model` for the model in use. Assign your class directly to `registered_clients`, without `_simple_like_factory`. An edge client calls `customize_report` once in each round, not twice.
+- **[Client strategies](/extend/clients#lifecycle):** build the message in `payload(context, model, report)` and not in `train`, create processors in `configure_processors`, and let `send` set `comm_time`. For early answers, write `early_report` in place of `obtain_model_at_time` and set [`answers_early = True`](/extend/clients#answer-before-the-training-ends).
+- **[State of a client](/extend/trainers#model-update):** give your strategy a `private_state_name` with `get_private_state` and `load_private_state`. Do not write files in the hooks of the training.
+- **[Training steps](/extend/trainers#training-step)** that cover several batches put their loss in `context.state["step_loss"]`. `LBFGS`, `MarginRankingLoss` and `TripletMarginLoss` need a step of your own.
+- **[Private trainers](/extend/trainers#combine-strategies)** declare `is_private = True`. With `trainer.type = "diff_privacy"` or any `trainer.dp_*`, another trainer stops the run.
+- **[Testing strategies](/extend/trainers#testing)** name their `metric` and set `higher_is_better`. Raise an exception if a test fails.
+- **[Samplers](/extend/data-and-models#samplers)** need `get` and `num_samples`. In your own loader, use [`torch_sampler(sampler)`](/extend/trainers#data-loader) in place of `sampler.get()`.
+- **[Fifteen trainer strategies](/extend/trainers#use-a-pytorch-loss-optimizer-or-schedule)** for single losses, optimizers, schedules and loaders are gone. Pass the loss to `DefaultLossCriterionStrategy`. Pass a function that builds the optimizer or the schedule to `DefaultOptimizerStrategy` or `DefaultLRSchedulerStrategy`. `DefaultDataLoaderStrategy` has `prefetch_factor` and `shuffle`.
+- **FedProx and pFedGraph:** if you use `FedProxLossStrategy` or `PFedGraphLossStrategy` in your own trainer, call its [`on_train_start(context)`](/extend/trainers#loss) after the model is loaded.
+
+| Setting of 2.1.0 | Now |
 | --- | --- |
-| `trainer.lr`, unused `trainer.input_dim` and `trainer.num_classes` | Put `lr` under [`parameters.optimizer`](/configuration/parameters#optimizer) and the dimensions of `multilayer` under [`parameters.model`](/configuration/parameters#model). |
-| `compress` and `decompress` | Set `outbound_processors = ["model_compress"]` on the sender. Plato infers `model_decompress`. In Python, encode before compression and decode after decompression. |
-| `trainer.target_*` for another metric | Keep only the matching target, such as `target_fid` for GAN, or omit it to run all rounds. |
-| [PEFT](/guides/lora#adapter) with plain FedAvg | `algorithm.type = "fedavg_lora"` and `[parameters.lora]` |
-| `[evaluation]` on MLX, `server.request_update` on MLX or across silos | Remove the unsupported setting. |
-| Unused `server.defence_type` | Choose a [filter](/methods/poisoning-detection) with `server.detector_type` or an [averaging rule](/methods/poisoning-detection#robust-averaging) with `server.secure_aggregation_type`. |
+| `trainer.lr` | `lr` in [`[parameters.optimizer]`](/configuration/parameters#optimizer) |
+| Processors `compress` and `decompress` | [`model_compress`](/configuration/clients#outbound_processors) on the sender |
+| [LoRA](/guides/lora#adapter) with `algorithm.type = "fedavg"` | `algorithm.type = "fedavg_lora"` and `[parameters.lora]` |
+| A [target](/configuration/trainer#when-to-stop) for another score than the trainer measures | The target of its own score, for example `target_fid` for `gan` |
+| `[evaluation]` or `server.request_update` with MLX, `server.request_update` in cross-silo training | Not supported: leave them out |
+| `trainer.num_classes`, `trainer.input_dim`, `server.defence_type` | Had no effect: leave them out |
+
 ## 2.1.0
 
 - If a [selection strategy](/extend/servers#client-selection) chooses too few clients to finish a round, the run stops with an error that names the strategy.
