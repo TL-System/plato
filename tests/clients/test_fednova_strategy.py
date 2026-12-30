@@ -73,28 +73,16 @@ def test_uniform_random_assigns_epochs_and_updates_config(temp_config):
     mock_report = SimpleNamespace(num_samples=25)
     async_mock = AsyncMock(return_value=(mock_report, None))
 
-    original_algorithm = Config.algorithm
-    original_trainer = Config().trainer
-    Config.algorithm = SimpleNamespace(pattern="uniform_random", max_local_epochs=6)
-
-    try:
-        with (
-            patch.object(
-                fednova_client.DefaultTrainingStrategy,
-                "train",
-                new=async_mock,
-            ) as mock_train,
-            patch.object(
-                fednova_client.np.random,
-                "randint",
-                return_value=5,
-            ) as mock_randint,
-        ):
-            report, _ = asyncio.run(strategy.train(context))
-
-    finally:
-        Config.algorithm = original_algorithm
-        Config.trainer = original_trainer
+    temp_config.algorithm.update(pattern="uniform_random", max_local_epochs=6)
+    with (
+        patch.object(
+            fednova_client.DefaultTrainingStrategy, "train", new=async_mock
+        ) as mock_train,
+        patch.object(
+            fednova_client.np.random, "randint", return_value=5
+        ) as mock_randint,
+    ):
+        report, _ = asyncio.run(strategy.train(context))
 
     mock_train.assert_awaited_once()
     mock_randint.assert_called_once_with(2, 7)

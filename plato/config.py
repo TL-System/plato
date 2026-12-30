@@ -1,7 +1,4 @@
-"""
-Reading runtime parameters from a standard configuration file (which is easier
-to work on than JSON).
-"""
+"""Load a run's TOML settings and command-line options."""
 
 from __future__ import annotations
 
@@ -10,16 +7,16 @@ import logging
 import multiprocessing
 import os
 import tomllib
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path
-from typing import Any, Optional
-
-from plato.utils.checkpoint_paths import checkpoint_name
-from plato.utils.known_settings import warn_about_misspelled_settings
-
-_CLI_ARG_NOT_SUPPLIED = object()
+from typing import Any, ClassVar
 
 import numpy as np
 from munch import Munch
+
+from plato.utils.checkpoint_paths import checkpoint_name
+from plato.utils.known_settings import validate_settings, warn_about_misspelled_settings
 
 
 class ConfigNode(Munch):
@@ -36,10 +33,7 @@ class ConfigNode(Munch):
 
     def _replace(self, **updates: Any) -> ConfigNode:
         """Return a new instance with the provided fields updated."""
-        data = dict(self)
-        for key, value in updates.items():
-            data[key] = self.from_object(value)
-        return type(self).from_object(data)
+        return type(self).from_object({**self, **updates})
 
     def _asdict(self) -> dict[str, Any]:
         """Return a plain dictionary representation of the node."""
@@ -146,17 +140,71 @@ class TomlConfigLoader:
         return path
 
 
-class Config:
-    """
-    Retrieving configuration parameters by parsing a configuration file
-    using the TOML configuration file parser.
-    """
+def _arguments(
+    path: str | Path = "./config.toml", base: str | Path | None = None
+) -> argparse.Namespace:
+    return argparse.Namespace(
+        config=os.fspath(path),
+        base=os.fspath(base) if base is not None else None,
+        id=None,
+        port=None,
+        server=None,
+        cpu=False,
+        mps=False,
+        resume=False,
+        log="info",
+    )
 
-    _instance = None
-    _cli_overrides: dict[str, bool] = {}
+
+def _configure_logging(level: str) -> None:
+    numeric_level = getattr(logging, level.upper(), None)
+    if not isinstance(numeric_level, int):
+        raise ValueError(f"Invalid log level: {level}")
+    logging.basicConfig(
+        format="[%(levelname)s][%(asctime)s]: %(message)s", datefmt="%H:%M:%S"
+    )
+    logging.getLogger().setLevel(numeric_level)
+
+
+def _command_line() -> tuple[Path, argparse.Namespace]:
+    parser = argparse.ArgumentParser()
+    if not parser.prog.startswith("uv run "):
+        parser.prog = f"uv run {parser.prog}"
+    parser.add_argument("-i", "--id", type=int, help="Unique client ID.")
+    parser.add_argument("-p", "--port", type=int, help="Server port number.")
+    parser.add_argument("-c", "--config", help="Federated learning configuration file.")
+    parser.add_argument(
+        "-b", "--base", help="Base path for datasets, models, checkpoints and results."
+    )
+    parser.add_argument("-s", "--server", help="Server hostname and port number.")
+    parser.add_argument("-u", "--cpu", action="store_true", help="Use CPU.")
+    parser.add_argument("-m", "--mps", action="store_true", help="Use MPS.")
+    parser.add_argument(
+        "-r", "--resume", action="store_true", help="Resume an interrupted session."
+    )
+    parser.add_argument("-l", "--log", help="Log level.")
+    args = parser.parse_args(namespace=_arguments())
+    _configure_logging(args.log)
+    filename = os.environ.get("config_file", args.config)
+    path = Path(filename)
+    if not path.is_file():
+        if "config_file" in os.environ:
+            hint = "Correct or unset the config_file environment variable."
+        else:
+            hint = (
+                "Please provide one using the '-c' option.\n"
+                f"{parser.format_usage().strip()}"
+            )
+        raise SystemExit(f"No such configuration file: {filename}. {hint}")
+    return path, args
+
+
+class Config:
+    """The active run. Only first use without an explicit load reads the CLI."""
+
+    _instance: ClassVar[Config | None] = None
     args: argparse.Namespace
     config_path: Path
-    config: ConfigNode
     clients: Any
     server: Any
     data: Any
@@ -167,378 +215,165 @@ class Config:
     general: Any
     parameters: Any
     params: dict[str, Any]
-    client_sleep_times: np.ndarray | None = None
+    client_sleep_times: np.ndarray | None
+
+    def __new__(cls) -> Config:
+        if cls._instance is None:
+            return cls._load(*_command_line())
+        return cls._instance
+
+    @classmethod
+    def load(cls, path: str | Path, *, base: str | Path | None = None) -> Config:
+        """Start a run from TOML without reading arguments or configuring logging."""
+        return cls._load(Path(path), _arguments(path, base))
 
     @classmethod
     def reset(cls) -> None:
-        """Discard loaded configuration, CLI state and simulated client speeds."""
-        for name in cls.__annotations__:
-            if name in vars(cls) and name not in {
-                "_cli_overrides", "client_sleep_times"
-            }:
-                delattr(cls, name)
+        """Discard the active run so the next Config() reads the command line."""
         cls._instance = None
-        cls._cli_overrides = {}
-        cls.client_sleep_times = None
 
-    def __new__(cls):
-        if cls._instance is not None:
-            return cls._instance
-
-        try:
-            parser = argparse.ArgumentParser()
-            if not parser.prog.startswith("uv run "):
-                parser.prog = f"uv run {parser.prog}"
-            parser.add_argument(
-                "-i",
-                "--id",
-                type=int,
-                default=_CLI_ARG_NOT_SUPPLIED,
-                help="Unique client ID.",
-            )
-            parser.add_argument(
-                "-p",
-                "--port",
-                type=int,
-                default=_CLI_ARG_NOT_SUPPLIED,
-                help="The port number for running a server.",
-            )
-            parser.add_argument(
-                "-c",
-                "--config",
-                type=str,
-                default=_CLI_ARG_NOT_SUPPLIED,
-                help="Federated learning configuration file.",
-            )
-            parser.add_argument(
-                "-b",
-                "--base",
-                type=str,
-                default=_CLI_ARG_NOT_SUPPLIED,
-                help="The base path for datasets, models, checkpoints, and results.",
-            )
-            parser.add_argument(
-                "-s",
-                "--server",
-                type=str,
-                default=_CLI_ARG_NOT_SUPPLIED,
-                help="The server hostname and port number.",
-            )
-            parser.add_argument(
-                "-u", "--cpu", action="store_true", help="Use CPU as the device."
-            )
-            parser.add_argument(
-                "-m", "--mps", action="store_true", help="Use MPS as the device."
-            )
-            parser.add_argument(
-                "-r",
-                "--resume",
-                action="store_true",
-                help="Resume a previously interrupted training session.",
-            )
-            parser.add_argument(
-                "-l",
-                "--log",
-                type=str,
-                default=_CLI_ARG_NOT_SUPPLIED,
-                help="Log messages level.",
-            )
-
-            args = parser.parse_args()
-            cli_overrides: dict[str, bool] = {}
-
-            cli_overrides["id"] = args.id is not _CLI_ARG_NOT_SUPPLIED
-            if not cli_overrides["id"]:
-                args.id = None
-
-            cli_overrides["port"] = args.port is not _CLI_ARG_NOT_SUPPLIED
-            if not cli_overrides["port"]:
+    @classmethod
+    def _load(cls, path: Path, args: argparse.Namespace) -> Config:
+        settings = ConfigNode.from_object(TomlConfigLoader(path).load())
+        if args.port is not None:
+            settings.server.port = args.port
+            if args.id is None:
                 args.port = None
+        if args.server is not None:
+            if ":" not in args.server:
+                raise ValueError("Server specification must be in 'host:port' format.")
+            address, port = args.server.split(":", 1)
+            settings.server.address = address
+            settings.server.port = int(port)
 
-            cli_overrides["config"] = args.config is not _CLI_ARG_NOT_SUPPLIED
-            if not cli_overrides["config"]:
-                args.config = "./config.toml"
+        if args.id is None and multiprocessing.current_process().name == "MainProcess":
+            warn_about_misspelled_settings(settings)
+        validate_settings(settings)
 
-            cli_overrides["base"] = args.base is not _CLI_ARG_NOT_SUPPLIED
-            if not cli_overrides["base"]:
-                args.base = "./runtime"
+        config = super().__new__(cls)
+        config.args = args
+        config.config_path = path
+        config.clients = settings.clients
+        config.server = settings.server
+        config.data = settings.data
+        config.trainer = settings.trainer
+        config.algorithm = settings.algorithm
+        # Sections that a run may leave out, and those of your own method.
+        for section in settings.keys() - vars(config).keys():
+            setattr(config, section, settings[section])
 
-            cli_overrides["server"] = args.server is not _CLI_ARG_NOT_SUPPLIED
-            if not cli_overrides["server"]:
-                args.server = None
+        config.client_sleep_times = None
+        if config.clients.get("speed_simulation"):
+            config.simulate_client_speed()
+        config._prepare_paths()
+        # Failed reads, validation and directory creation leave the old run intact.
+        cls._instance = config
+        return config
 
-            cli_overrides["log"] = args.log is not _CLI_ARG_NOT_SUPPLIED
-            if not cli_overrides["log"]:
-                args.log = "info"
+    def _prepare_paths(self) -> None:
+        base = self.args.base
+        if base is None:
+            self.args.base = "./runtime"
+            base = getattr(self, "general", {}).get("base_path", self.args.base)
+        results = getattr(self, "results", {})
+        self.params = {
+            "run_id": os.getpid(),
+            "base_path": base,
+            "data_path": os.path.join(base, self.data.get("data_path", "data")),
+            "model_path": os.path.join(
+                base, self.server.get("model_path", "models/pretrained")
+            ),
+            "checkpoint_path": os.path.join(
+                base,
+                self.server.get("checkpoint_path", "checkpoints"),
+                checkpoint_name(self.trainer.get("model_name", "custom")),
+            ),
+            "result_path": os.path.join(base, results.get("result_path", "results")),
+            "result_types": results.get("types", "round, accuracy, elapsed_time"),
+        }
+        for name in ("base_path", "model_path", "checkpoint_path", "result_path"):
+            os.makedirs(self.params[name], exist_ok=True)
 
-            Config.args = args
-            Config._cli_overrides = cli_overrides
-
-            numeric_level = getattr(logging, args.log.upper(), None)
-
-            if not isinstance(numeric_level, int):
-                raise ValueError(f"Invalid log level: {args.log}")
-
-            logging.basicConfig(
-                format="[%(levelname)s][%(asctime)s]: %(message)s", datefmt="%H:%M:%S"
-            )
-
-            root_logger = logging.getLogger()
-            root_logger.setLevel(numeric_level)
-
-            filename = os.environ.get("config_file", args.config)
-            config_path = Path(filename)
-            if config_path.is_file():
-                loader = TomlConfigLoader(config_path)
-                raw_config = loader.load()
-                config = ConfigNode.from_object(raw_config)
-            else:
-                if "config_file" in os.environ:
-                    hint = "Correct or unset the config_file environment variable."
-                else:
-                    hint = (
-                        "Please provide one using the '-c' option.\n"
-                        f"{parser.format_usage().strip()}"
-                    )
-                raise SystemExit(f"No such configuration file: {filename}. {hint}")
-
-            # Client processes load the same file. Only the server warns. A spawned
-            # process imports this before parent_process() knows its parent.
-            main = multiprocessing.current_process().name == "MainProcess"
-            if args.id is None and main:
-                warn_about_misspelled_settings(config)
-
-            if (
-                config.data.get("datasource") == "FEMNIST"
-                and config.clients.get("do_test")
-            ):
-                raise ValueError(
-                    "FEMNIST clients have no test set. Set clients.do_test = false "
-                    "and server.do_test = true."
-                )
-
-            if config.clients.get("avg_training_time", 0) < 0:
-                raise ValueError("clients.avg_training_time must be nonnegative.")
-
-            Config.config_path = config_path
-            Config.config = config
-            Config.clients = config.clients
-            Config.server = config.server
-            Config.data = config.data
-            Config.trainer = config.trainer
-            Config.algorithm = config.algorithm
-
-            if Config._cli_overrides.get("port") and Config.args.port is not None:
-                Config.server.port = Config.args.port
-                if not Config._cli_overrides.get("id", False):
-                    Config.args.port = None
-
-            if Config.args.server is not None:
-                server_spec = Config.args.server
-                if not isinstance(server_spec, str):
-                    raise ValueError("Server specification must be a string.")
-                if ":" not in server_spec:
-                    raise ValueError(
-                        "Server specification must be in 'host:port' format."
-                    )
-                address, port = server_spec.split(":", 1)
-                Config.server.address = address
-                Config.server.port = int(port)
-
-            if (
-                hasattr(Config.clients, "speed_simulation")
-                and Config.clients.speed_simulation
-            ):
-                Config.simulate_client_speed()
-
-            # Customizable dictionary of global parameters
-            Config.params = {}
-
-            # A run ID is unique to each client in an experiment
-            Config.params["run_id"] = os.getpid()
-
-            # The base path used for all datasets, models, checkpoints, and results
-            Config.params["base_path"] = Config.args.base
-
-            if hasattr(config, "general"):
-                Config.general = config.general
-
-                if hasattr(
-                    Config.general, "base_path"
-                ) and not Config._cli_overrides.get("base", False):
-                    Config.params["base_path"] = Config.general.base_path
-
-            os.makedirs(Config.params["base_path"], exist_ok=True)
-
-            # Directory of dataset
-            if hasattr(config.data, "data_path"):
-                Config.params["data_path"] = os.path.join(
-                    Config.params["base_path"], config.data.data_path
-                )
-            else:
-                Config.params["data_path"] = os.path.join(
-                    Config.params["base_path"], "data"
-                )
-
-            # User-defined evaluation configuration
-            if hasattr(config, "evaluation"):
-                Config.evaluation = config.evaluation
-
-            # Pretrained models
-            if hasattr(config.server, "model_path"):
-                Config.params["model_path"] = os.path.join(
-                    Config.params["base_path"], config.server.model_path
-                )
-            else:
-                Config.params["model_path"] = os.path.join(
-                    Config.params["base_path"], "models/pretrained"
-                )
-            os.makedirs(Config.params["model_path"], exist_ok=True)
-
-            # Runs with different models in one folder must not share any file
-            Config.params["checkpoint_path"] = os.path.join(
-                Config.params["base_path"],
-                config.server.get("checkpoint_path", "checkpoints"),
-                checkpoint_name(config.trainer.get("model_name", "custom")),
-            )
-            os.makedirs(Config.params["checkpoint_path"], exist_ok=True)
-
-            if hasattr(config, "results"):
-                Config.results = config.results
-
-            # Directory of the .csv file containing results
-            if hasattr(Config, "results") and hasattr(Config.results, "result_path"):
-                Config.params["result_path"] = os.path.join(
-                    Config.params["base_path"], Config.results.result_path
-                )
-            else:
-                Config.params["result_path"] = os.path.join(
-                    Config.params["base_path"], "results"
-                )
-            os.makedirs(Config.params["result_path"], exist_ok=True)
-
-            # The set of columns in the .csv file
-            if hasattr(Config, "results") and hasattr(Config.results, "types"):
-                Config.params["result_types"] = Config.results.types
-            else:
-                Config.params["result_types"] = "round, accuracy, elapsed_time"
-
-            if hasattr(config, "parameters"):
-                Config.parameters = config.parameters
-        except BaseException:
-            cls.reset()
-            raise
-
-        cls._instance = super().__new__(cls)
-        return cls._instance
-
-    def __getattr__(self, name: str) -> Any:
-        """Expose dynamically assigned class attributes via instances."""
-        try:
-            return getattr(type(self), name)
-        except AttributeError as exc:
-            raise AttributeError(
-                f"{type(self).__name__!s} has no attribute {name!r}"
-            ) from exc
+    def worker(self, target: Callable[..., None]) -> Callable[..., None]:
+        """Pass the resolved settings with a spawned process's existing arguments."""
+        return partial(_run_worker, vars(self), target)
 
     @staticmethod
     def node_from_dict(obj: Any) -> Any:
-        """Construct a ``ConfigNode`` (recursively) from a plain mapping."""
+        """Construct a ConfigNode recursively from a plain mapping."""
         return ConfigNode.from_object(obj)
 
-    @staticmethod
-    def simulate_client_speed() -> np.ndarray:
-        """Randomly generate a sleep time (in seconds per epoch) for each of the clients."""
-        # a random seed must be supplied to make sure that all the clients generate
-        # the same set of sleep times per epoch across the board
-        if hasattr(Config.clients, "random_seed"):
-            rng = np.random.RandomState(Config.clients.random_seed)
-        else:
-            rng = np.random.RandomState(1)
-
-        # Limit the simulated sleep time by the threshold 'max_sleep_time'
-        max_sleep_time = 60
-        if hasattr(Config.clients, "max_sleep_time"):
-            max_sleep_time = Config.clients.max_sleep_time
-
-        total_clients = int(getattr(Config.clients, "total_clients", 0))
-        if total_clients <= 0:
+    def simulate_client_speed(self) -> np.ndarray:
+        """Draw a repeatable delay per client without changing the global RNG."""
+        rng = np.random.RandomState(self.clients.get("random_seed", 1))
+        limit = self.clients.get("max_sleep_time", 60)
+        count = int(self.clients.get("total_clients", 0))
+        if count <= 0:
             raise ValueError(
                 "total_clients must be a positive integer for speed simulation."
             )
 
-        distribution = getattr(Config.clients, "simulation_distribution", None)
-        name = getattr(distribution, "distribution", "pareto")
-        dist_name = str(name).lower()
-        if dist_name == "normal":
-            mean = getattr(distribution, "mean", 0.0)
-            sd = getattr(distribution, "sd", 1.0)
-            sleep_times = rng.normal(mean, sd, size=total_clients)
-        elif dist_name == "pareto":
-            alpha = getattr(distribution, "alpha", 1.0)
-            sleep_times = rng.pareto(alpha, size=total_clients)
-        elif dist_name == "zipf":
-            exponent = getattr(distribution, "s", 2.0)
-            sleep_times = rng.zipf(exponent, size=total_clients)
-        elif dist_name == "uniform":
-            low = getattr(distribution, "low", 0.0)
-            high = getattr(distribution, "high", max_sleep_time)
-            sleep_times = rng.uniform(low, high, size=total_clients)
+        dist = self.clients.get("simulation_distribution", {})
+        name = dist.get("distribution", "pareto").lower()
+        if name == "normal":
+            times = rng.normal(dist.get("mean", 0.0), dist.get("sd", 1.0), count)
+        elif name == "pareto":
+            times = rng.pareto(dist.get("alpha", 1.0), count)
+        elif name == "zipf":
+            times = rng.zipf(dist.get("s", 2.0), count)
+        elif name == "uniform":
+            times = rng.uniform(dist.get("low", 0.0), dist.get("high", limit), count)
         else:
             raise ValueError(
                 f"Unknown clients.simulation_distribution.distribution {name!r}. "
                 "Choose pareto, normal, zipf or uniform."
             )
+        self.client_sleep_times = np.clip(times, 0, limit)
+        return self.client_sleep_times
 
-        Config.client_sleep_times = np.clip(sleep_times, 0, max(0, max_sleep_time))
-        return Config.client_sleep_times
-
-    @staticmethod
-    def is_edge_server() -> bool:
-        """Returns whether the current instance is an edge server in cross-silo FL."""
-        return Config().args.port is not None and bool(
-            getattr(Config().algorithm, "cross_silo", False)
+    def is_edge_server(self) -> bool:
+        """Whether this is an edge server in cross-silo FL."""
+        return self.args.port is not None and bool(
+            getattr(self.algorithm, "cross_silo", False)
         )
 
-    @staticmethod
-    def is_central_server() -> bool:
-        """Returns whether the current instance is a central server in cross-silo FL."""
-        return Config().args.port is None and bool(
-            getattr(Config().algorithm, "cross_silo", False)
+    def is_central_server(self) -> bool:
+        """Whether this is the central server in cross-silo FL."""
+        return self.args.port is None and bool(
+            getattr(self.algorithm, "cross_silo", False)
         )
 
-    @staticmethod
-    def gpu_count() -> int:
-        """Returns the number of GPUs available for training."""
-
+    def gpu_count(self) -> int:
+        """Return the number of GPUs available for training."""
         import torch
 
         if torch.cuda.is_available():
             return torch.cuda.device_count()
-        elif Config.args.mps and torch.backends.mps.is_built():
+        if self.args.mps and torch.backends.mps.is_built():
             return 1
-        else:
-            return 0
+        return 0
 
-    @staticmethod
-    def device() -> str:
-        """Returns the device to be used for training."""
-        device = "cpu"
-
-        if Config.args.cpu:
-            return device
+    def device(self) -> str:
+        """Choose the training device, keeping a client on the same GPU."""
+        if self.args.cpu:
+            return "cpu"
 
         import torch
 
+        if self.args.mps and torch.backends.mps.is_built():
+            return "mps"
         if torch.cuda.is_available() and torch.cuda.device_count() > 0:
-            if Config.gpu_count() > 1 and isinstance(Config.args.id, int):
-                # A client will always run on the same GPU
-                gpu_id = Config.args.id % torch.cuda.device_count()
-                device = f"cuda:{gpu_id}"
-            else:
-                device = "cuda:0"
+            if self.gpu_count() > 1 and isinstance(self.args.id, int):
+                return f"cuda:{self.args.id % torch.cuda.device_count()}"
+            return "cuda:0"
+        return "cpu"
 
-        if Config.args.mps and torch.backends.mps.is_built():
-            device = "mps"
 
-        return device
+def _run_worker(state, target, *args, **kwargs):
+    """Install the parent's run before calling the client, train or test entrypoint."""
+    config = object.__new__(Config)
+    vars(config).update(state)
+    config.params["run_id"] = os.getpid()
+    Config._instance = config
+    _configure_logging(config.args.log)
+    target(*args, **kwargs)

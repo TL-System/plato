@@ -324,7 +324,7 @@ def test_split_server_saves_a_checkpoint_after_each_turn(
             assert restored == last
             assert torch.equal(bias, trained[last])
 
-    root = Path(Config.params["checkpoint_path"])
+    root = Path(Config().params["checkpoint_path"])
     assert len(list(root.glob("checkpoint_*.safetensors"))) == 3
 
 

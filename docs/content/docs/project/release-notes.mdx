@@ -173,9 +173,9 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
     `shuffle` on `DefaultDataLoaderStrategy`. A sampler takes precedence over shuffling.
   - `DynamicBatchSizeDataLoaderStrategy` →
     [your own loader](/extend/trainers#data-loader).
-- Adam and parameter groups can now use `parameters.optimizer.lr` when `trainer.lr`
-  is absent. The configured optimizer also accepts `trainer.lr` if its own rate
-  is missing. Set `parameters.optimizer.lr` to keep a specific rate.
+- Move `lr` from `[trainer]` to [`[parameters.optimizer]`](/configuration/parameters#optimizer).
+  A file with `trainer.lr` stops at startup. Explicit strategy rates still take
+  precedence. The learning rates in the shipped examples are unchanged.
 - The built-in training steps reject `LBFGS`, `MarginRankingLoss` and
   `TripletMarginLoss` at startup. Supply a [custom step](/extend/trainers#training-step).
 - `DefaultLossCriterionStrategy` and the self-supervised trainer start each
@@ -217,7 +217,16 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
 - Built-in servers reject mismatched [cross-silo settings](/configuration/algorithm#cross_silo) at startup.
 - Clients can use the [default type](/configuration/clients#type), and split learning runs without `clients.do_test`. A resumed run stops if a worker dies before registering.
 - FedAvg gives clients with no training samples zero weight in the model, loss and accuracy.
-- After `Config.reset()`, the server follows the new config. You can retry a failed load after correcting the file.
+- In Python, [load a run](/configuration/#load-a-run-in-python) with
+  `Config.load(path, base=folder)`. A failed load leaves the previous run active.
+  Replace `Config.params` with `Config().params` and `Config.device()` with
+  `Config().device()`. Read sections directly on the object, for example
+  `Config().trainer` or `Config().my_method` for your own section. The extra
+  `Config().config` tree is gone.
+  Workers see changes made before they start. This can change results if your
+  code changed local epochs and a worker used the original file.
+- Check quoted booleans, zero intervals, invalid times and unknown distribution
+  names in your files. These errors now stop the run before clients start.
 - You can pass one or more [client strategies](/extend/clients#put-a-strategy-into-a-client) directly to `simple.Client`.
 - `ImageFolder` uses the training class numbers for test and unlabeled images, and
   stops at a class that the training folder does not have.

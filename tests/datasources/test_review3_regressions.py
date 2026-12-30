@@ -90,7 +90,7 @@ def recovery_server(payload):
 
 
 def configure_source(tmp_path, monkeypatch, url, default):
-    Config.params["data_path"] = str(tmp_path)
+    Config().params["data_path"] = str(tmp_path)
     if default:
         actual_get = base.requests.get
 
@@ -100,7 +100,7 @@ def configure_source(tmp_path, monkeypatch, url, default):
 
         monkeypatch.setattr(base.requests, "get", redirected_get)
     else:
-        Config.data.download_url = url
+        Config().data.download_url = url
 
 
 def check_samples(source):
@@ -226,7 +226,7 @@ def test_tiny_contender_waits_for_paused_recovery_and_reuses_completed_root(
 def test_incomplete_manual_native_root_cannot_use_unrelated_recovery_artifact(
     temp_config, tmp_path, monkeypatch, artifact
 ):
-    Config.params["data_path"] = str(tmp_path)
+    Config().params["data_path"] = str(tmp_path)
     image_file(tmp_path / "tiny-imagenet-200/train/n001/images/a.png")
     image_file(tmp_path / "tiny-imagenet-200/test/images/unlabeled.png")
     if artifact is not None:

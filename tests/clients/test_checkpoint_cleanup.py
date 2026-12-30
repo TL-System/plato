@@ -17,7 +17,7 @@ from tests.test_utils.fakes import (
 def test_disconnect_removes_only_owned_temporary_checkpoints(temp_config, tmp_path):
     model_path = tmp_path / "models"
     model_path.mkdir()
-    Config.params["model_path"] = str(model_path)
+    Config().params["model_path"] = str(model_path)
     Config().clients.shutdown_delay = 0
     client = BoundaryClient()
     client.client_id = 1

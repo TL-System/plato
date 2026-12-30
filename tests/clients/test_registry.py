@@ -81,7 +81,7 @@ def test_launcher_starts_builtin_without_clients_type(
 def test_registry_preserves_kwargs_for_external_clients(temp_config):
     """External clients with ``**kwargs`` should receive custom registry kwargs."""
     client_type = f"{__name__}.ClientAcceptingKwargs"
-    Config.clients.type = client_type
+    Config().clients.type = client_type
     clients_registry.registered_clients.pop(client_type, None)
 
     try:
@@ -94,7 +94,7 @@ def test_registry_preserves_kwargs_for_external_clients(temp_config):
 
 
 def test_unknown_client_is_named(temp_config):
-    Config.clients.type = "missing"
+    Config().clients.type = "missing"
     with pytest.raises(ValueError, match="No such client: missing"):
         clients_registry.get()
 
@@ -109,7 +109,7 @@ def test_edge_client_requires_its_server(temp_config):
 
 def test_unconfigured_base_client_gets_public_setup_instructions(temp_config):
     client_type = f"{__name__}.BoundaryClient"
-    Config.clients.type = client_type
+    Config().clients.type = client_type
     try:
         with pytest.raises(RuntimeError, match="BoundaryClient.*configure_strategies"):
             clients_registry.get()

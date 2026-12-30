@@ -9,7 +9,6 @@ import pytest
 from plato.clients import composable, simple
 from plato.clients.strategies import base as client_base
 from plato.clients.strategies import defaults
-from plato.config import Config
 from plato.servers import base, fedavg
 from tests.test_utils.fakes import IdentityLifecycleStrategy
 
@@ -26,7 +25,7 @@ def visit(temp_config, monkeypatch, *, files, compute, skew=0, request_after=Non
     )
     temp_config.server.update(downlink_bandwidth=8, uplink_bandwidth=4)
     temp_config.trainer.epochs = 2
-    monkeypatch.setattr(Config, "client_sleep_times", [0])
+    monkeypatch.setattr(temp_config, "client_sleep_times", [0])
     now = 0
 
     def advance(seconds, data=None):

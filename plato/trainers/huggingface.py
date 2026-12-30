@@ -511,7 +511,7 @@ class Trainer(ComposableTrainer):
         parser = HfArgumentParser(cast(Any, TrainingArguments))
         (training_args,) = parser.parse_args_into_dataclasses(
             args=[
-                "--output_dir=" + Config.params["checkpoint_path"],
+                "--output_dir=" + Config().params["checkpoint_path"],
                 "--report_to=none",
             ]
         )

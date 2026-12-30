@@ -71,7 +71,7 @@ class BrokenWorker(QuadraticTrainer):
                 config["run_id"],
                 suffix=".safetensors",
             )
-            Path(checkpoint_path(Config.params["model_path"], name)).write_bytes(
+            Path(checkpoint_path(Config().params["model_path"], name)).write_bytes(
                 b"not a model"
             )
             return

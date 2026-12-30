@@ -229,7 +229,7 @@ class Algorithm(fedavg.Algorithm):
         model = self._require_model()
         model_factory = self._require_model_class()
         config = Config().parameters.distillation
-        device = Config.device()
+        device = Config().device()
         batch_size = Config().trainer.batch_size
         training = model.training
         model.to(device).eval()

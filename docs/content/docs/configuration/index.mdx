@@ -73,6 +73,10 @@ Two more sections exist: [`[general]`](/configuration/general/) sets the folder 
 Plato ignores a setting that it does not know and uses the default. If the name looks like a misspelled setting, such as `random_sede`, Plato logs a warning at startup. It does not check the names in nested tables, such as `[parameters.optimizer]` or `[algorithm.personalization]`.
 </Callout>
 
+After applying includes and command-line options, Plato checks values before it starts
+clients. Write flags as `true` or `false` without quotes. For example,
+`do_test = "false"` stops the run. The error names the setting and the values it accepts.
+
 The folder `configs` has files for many data sets and models. Start from the one that is closest to your run, and change only what differs.
 
 ## Options on the command line
@@ -95,7 +99,29 @@ An NVIDIA GPU is used without an option. With several GPUs, the clients are divi
 
 The environment variable `config_file` takes precedence over `-c`. If it points to a missing file, correct it or unset it before using `-c`.
 
-In a Python program, call `Config.reset()` before loading a different file in the same process. The server registry uses the new settings. If `Config()` failed, you can correct the file and retry without a reset.
+## Load a run in Python
+
+In a notebook or a Python program, load the file before you build a server or client.
+
+```python
+from plato.config import Config
+from plato.servers import registry
+
+config = Config.load("configs/MNIST/fedavg_lenet5.toml", base="runtime/mnist")
+print(config.trainer.epochs)
+server = registry.get()
+```
+
+`base` works like `--base`. The call ignores command-line options and `config_file`
+and leaves logging to your program. Without a load, the first call to `Config()`
+reads the command line and configures logging.
+
+`Config()` returns the active object. Read settings from it, for example
+`Config().trainer.epochs`. A client or training process that Plato starts receives
+the settings in effect when it starts, including changes you made in Python.
+
+Call `Config.load` again to start another run. If the load fails, the previous
+object stays active. Use separate processes for simultaneous runs.
 
 ## One file in another
 

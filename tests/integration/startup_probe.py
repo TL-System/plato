@@ -410,6 +410,18 @@ def main():
         asyncio.set_event_loop(loop)
         loop.close()
     try:
+        if OPTIONS.get("notebook"):
+            sys.argv = ["ipykernel", "-f", "kernel.json"]
+            os.environ.pop("config_file", None)
+            from plato.config import Config
+
+            config = Config.load(ROOT / "config.toml", base=ROOT / "notebook")
+            config.trainer = config.trainer._replace(
+                rounds=2, epochs=2, max_concurrency=1
+            )
+            config.clients.update(do_test=True, shutdown_delay=0)
+            if CASE == "socket_silos":
+                config.algorithm.total_silos = 1
         if CASE.startswith("socket"):
             from tests.integration.startup_socket import real_round
 

@@ -302,36 +302,31 @@ def test_shipped_cifar10_fedavg_trainers_build():
 
 
 def test_real_fedprox_reference_config_activates_proximal_training(
-    tmp_path, monkeypatch
+    tmp_path,
 ):
-    import sys
-
     from plato.config import Config
     from plato.trainers import registry
-    from tests.integration.utils import isolated_config_state
 
     config_path = (
         Path(__file__).resolve().parents[2] / "configs/MNIST/fedprox_lenet5.toml"
     )
-    with isolated_config_state():
-        monkeypatch.setenv("config_file", str(config_path))
-        monkeypatch.setattr(sys, "argv", ["pytest", "-b", str(tmp_path), "--cpu"])
-        config = Config()
-        trainer = registry.get()
-        assert isinstance(trainer.loss_strategy, FedProxLossStrategy)
-        assert trainer.loss_strategy.mu == 0.1
-        assert config.trainer.optimizer == "SGD"
-        trainer.set_client_id(1)
-        before = copy.deepcopy(trainer.model.state_dict())
-        torch.manual_seed(19)
-        data = TensorDataset(torch.randn(4, 1, 28, 28), torch.tensor([0, 1, 2, 3]))
-        trainer.train_model(
-            {**config.trainer._asdict(), "run_id": "reference"}, data, list(range(4))
-        )
-        assert all(torch.isfinite(p).all() for p in trainer.model.parameters())
-        assert any(
-            not torch.equal(before[k], v) for k, v in trainer.model.state_dict().items()
-        )
+    config = Config.load(config_path, base=tmp_path)
+    config.args.cpu = True
+    trainer = registry.get()
+    assert isinstance(trainer.loss_strategy, FedProxLossStrategy)
+    assert trainer.loss_strategy.mu == 0.1
+    assert config.trainer.optimizer == "SGD"
+    trainer.set_client_id(1)
+    before = copy.deepcopy(trainer.model.state_dict())
+    torch.manual_seed(19)
+    data = TensorDataset(torch.randn(4, 1, 28, 28), torch.tensor([0, 1, 2, 3]))
+    trainer.train_model(
+        {**config.trainer._asdict(), "run_id": "reference"}, data, list(range(4))
+    )
+    assert all(torch.isfinite(p).all() for p in trainer.model.parameters())
+    assert any(
+        not torch.equal(before[k], v) for k, v in trainer.model.state_dict().items()
+    )
 
 
 def test_validation_wrapper_retains_accumulation_and_checks_tail_gradients():

@@ -197,7 +197,7 @@ def test_every_connected_device_is_personalized_and_a_lost_one_is_left_out(
 
 def test_worker_lost_during_personalization_gives_its_client_to_another(temp_config):
     Config().trainer.max_concurrency = 2
-    Config.general = SimpleNamespace(debug=False)
+    Config().general = SimpleNamespace(debug=False)
 
     async def scenario():
         run = Run()
@@ -325,7 +325,7 @@ def test_worker_lost_around_the_wait_does_not_stop_the_run(
     temp_config, busy_since, lost
 ):
     Config().trainer.max_concurrency = 2
-    Config.general = SimpleNamespace(debug=False)
+    Config().general = SimpleNamespace(debug=False)
 
     async def scenario():
         run = Run(**REAL_CLOCK)
@@ -427,7 +427,7 @@ def test_final_round_measures_clients_and_keeps_the_global_model(
         asyncio.run(scenario())
         server._close.assert_awaited_once()
         assert len(events) == 4
-        root = Path(Config.params["checkpoint_path"])
+        root = Path(Config().params["checkpoint_path"])
         regular, final = (
             load_file(root / f"checkpoint_lenet5_{number}.safetensors")
             for number in (2, 3)
@@ -439,7 +439,7 @@ def test_final_round_measures_clients_and_keeps_the_global_model(
             assert torch.equal(final[name], regular[name])
             assert torch.equal(kept[name], regular[name])
 
-        (path,) = Path(Config.params["result_path"]).glob("*.csv")
+        (path,) = Path(Config().params["result_path"]).glob("*.csv")
         rows = list(csv.DictReader(path.open()))
         assert [row["round"] for row in rows] == ["2", "3"]
         # The final row is about the clients, also if the server tests its model.

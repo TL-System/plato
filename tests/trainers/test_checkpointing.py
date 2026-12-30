@@ -23,15 +23,15 @@ def test_save_and_load_roundtrip(temp_config, tmp_path):
     trainer = _build_trainer()
 
     # Redirect model path for this test and pick a deterministic file name.
-    Config.params["model_path"] = str(tmp_path / "models")
-    Path(Config.params["model_path"]).mkdir(parents=True, exist_ok=True)
+    Config().params["model_path"] = str(tmp_path / "models")
+    Path(Config().params["model_path"]).mkdir(parents=True, exist_ok=True)
     Config().trainer = Config().trainer._replace(model_name="checkpoint_roundtrip")
 
     original_state = _clone_state_dict(trainer.model)
 
     trainer.save_model()
     checkpoint_path = (
-        Path(Config.params["model_path"]) / "checkpoint_roundtrip.safetensors"
+        Path(Config().params["model_path"]) / "checkpoint_roundtrip.safetensors"
     )
     history_path = checkpoint_path.with_suffix(checkpoint_path.suffix + ".pkl")
 
@@ -52,12 +52,12 @@ def test_save_model_with_custom_filename(temp_config, tmp_path):
     """Explicit filenames should be honoured when saving checkpoints."""
     trainer = _build_trainer()
 
-    Config.params["model_path"] = str(tmp_path / "models")
-    Path(Config.params["model_path"]).mkdir(parents=True, exist_ok=True)
+    Config().params["model_path"] = str(tmp_path / "models")
+    Path(Config().params["model_path"]).mkdir(parents=True, exist_ok=True)
 
     trainer.save_model(filename="custom_model.safetensors")
 
-    custom_path = Path(Config.params["model_path"]) / "custom_model.safetensors"
+    custom_path = Path(Config().params["model_path"]) / "custom_model.safetensors"
     history_path = custom_path.with_suffix(custom_path.suffix + ".pkl")
 
     assert custom_path.exists()

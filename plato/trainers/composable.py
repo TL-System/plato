@@ -412,9 +412,9 @@ class ComposableTrainer(base.Trainer):
         ):
             return
 
-        sleep_times = Config.client_sleep_times
+        sleep_times = Config().client_sleep_times
         if sleep_times is None:
-            sleep_times = Config.simulate_client_speed()
+            sleep_times = Config().simulate_client_speed()
 
         index = max(self.client_id - 1, 0)
         if index >= len(sleep_times):
@@ -563,8 +563,6 @@ class ComposableTrainer(base.Trainer):
     def train_process(self, config, trainset, sampler, **kwargs):
         """The training process in a federated learning workload."""
         token = config.get("worker_state_token")
-        if token is not None and self.context.session_id is not None:
-            Config().params["session_id"] = self.context.session_id
         model_finished = False
         try:
             process_config = {**config, "_defer_strategy_commit": True}
@@ -894,7 +892,7 @@ class ComposableTrainer(base.Trainer):
                     )
 
             train_proc = mp.Process(
-                target=self.train_process,
+                target=Config().worker(self.train_process),
                 args=(config, trainset, sampler),
                 kwargs=kwargs,
             )
@@ -970,8 +968,6 @@ class ComposableTrainer(base.Trainer):
 
     def test_process(self, config, testset, sampler=None, **kwargs):
         """The testing loop, run in a separate process."""
-        if self.context.session_id is not None:
-            Config().params["session_id"] = self.context.session_id
         accuracy = self.test_model(config, testset, sampler, **kwargs)
 
         accuracy_filename = self._test_accuracy_filename(config["run_id"])
@@ -1002,7 +998,7 @@ class ComposableTrainer(base.Trainer):
                 mp.set_start_method("spawn", force=True)
 
             test_proc = mp.Process(
-                target=self.test_process,
+                target=Config().worker(self.test_process),
                 args=(config, testset, sampler),
                 kwargs=kwargs,
             )

@@ -47,7 +47,7 @@ class Run:
         self.monkeypatch.setattr(
             base.Server, "_start_clients", lambda *args, **kwargs: None
         )
-        Config.args.resume = resume
+        Config().args.resume = resume
         instance = (server or fedavg.Server)(
             model=lambda: torch.nn.Linear(2, 1), trainer=ComposableTrainer, **options
         )
@@ -89,7 +89,7 @@ def weight(server):
 
 def test_models_in_one_folder_keep_their_own_run(runs):
     alpha = runs.start(model="alpha")
-    session = Config.params["session_id"]
+    session = Config().params["session_id"]
     runs.finish_round(alpha, 7)
     expected = alpha.context.rng.getstate()
     runs.close()
@@ -101,7 +101,7 @@ def test_models_in_one_folder_keep_their_own_run(runs):
 
     alpha = runs.start(model="alpha", resume=True)
     assert alpha.current_round == 1
-    assert Config.params["session_id"] == session
+    assert Config().params["session_id"] == session
     assert alpha.context.rng.getstate() == expected
     assert weight(alpha) == 7
 
@@ -163,7 +163,7 @@ def test_interrupted_export_is_repeated_without_training_or_callbacks(
     server.trainer.save_model = interrupted
     with pytest.raises(KeyboardInterrupt):
         runs.finish_round(server, 4)
-    exported = Path(Config.params["model_path"], "lenet5.safetensors")
+    exported = Path(Config().params["model_path"], "lenet5.safetensors")
     assert not exported.exists()
     runs.close()
 
@@ -187,7 +187,7 @@ def test_a_reused_process_id_keeps_the_earlier_results(runs):
     }
     for number in (1, 2, 3):
         server = runs.start(**options, resume=number == 3)
-        results = Path(Config.params["result_path"])
+        results = Path(Config().params["result_path"])
         server.callback_handler.call_event("on_clients_processed", server)
         runs.finish_round(server)
         runs.close()
@@ -231,7 +231,7 @@ def test_hooks_save_before_the_record_and_load_first(runs):
     server = runs.start(server=Method)
     for server.value in (11, 12):
         runs.finish_round(server)
-    folder = Path(Config.params["checkpoint_path"])
+    folder = Path(Config().params["checkpoint_path"])
     runs.close()
     # A method's state can hold a model for each client, so only one round stays.
     assert [path.name for path in folder.glob("extra_*")] == ["extra_2_value.txt"]
@@ -286,7 +286,7 @@ def test_resume_refuses_the_run_of_another_method(runs, earlier, resumed):
         server = runs.start(rounds=1, **method)
         for _ in range(server._last_round()):
             runs.finish_round(server)
-        folder = Path(Config.params["checkpoint_path"])
+        folder = Path(Config().params["checkpoint_path"])
         runs.close()
     files = {path: path.read_bytes() for path in folder.iterdir()}
 

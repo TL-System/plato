@@ -86,9 +86,9 @@ def simulated_training_time(client_id: int, epochs: int) -> float | None:
     clients = Config().clients
     if not getattr(clients, "sleep_simulation", False):
         return None
-    sleep_times = Config.client_sleep_times
+    sleep_times = Config().client_sleep_times
     if sleep_times is None:
-        sleep_times = Config.simulate_client_speed()
+        sleep_times = Config().simulate_client_speed()
     delay = float(sleep_times[max(client_id - 1, 0)])
     return (clients.avg_training_time + delay) * epochs
 

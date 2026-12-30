@@ -94,7 +94,7 @@ def test_logged_epsilon_follows_the_client_across_processes(
     config = temp_config.trainer
     config.update(rounds=4, batch_size=4, dp_epsilon=5.0, dp_delta=1e-5)
     data = TensorDataset(torch.randn(16, 2), torch.arange(16) % 2)
-    monkeypatch.setitem(Config.params, "session_id", "first-run")
+    monkeypatch.setitem(Config().params, "session_id", "first-run")
 
     def train(trainer, client_id, round_id):
         """Return the epsilon in the log after one round."""
@@ -116,7 +116,7 @@ def test_logged_epsilon_follows_the_client_across_processes(
         assert 0 < spent[0] and all(a < b for a, b in zip(spent, spent[1:]))
         assert spent[-1] == pytest.approx(config.dp_epsilon, abs=0.01)
 
-        monkeypatch.setitem(Config.params, "session_id", "second-run")
+        monkeypatch.setitem(Config().params, "session_id", "second-run")
         assert train(Trainer(model=torch.nn.Linear(2, 2)), 2, 1) == spent[0]
 
 
@@ -286,7 +286,7 @@ def test_dp_actual_time_snapshot_writer_to_plain_urgent_reader(tmp_path):
         trainer.train_model(
             {**config["trainer"], "run_id": "dp-snapshot"}, data, list(range(16))
         )
-        snapshots = list(Path(Config.params["model_path"]).glob("7_*.safetensors"))
+        snapshots = list(Path(Config().params["model_path"]).glob("7_*.safetensors"))
         assert len(snapshots) == 2
         for path in snapshots:
             assert set(deserialize_tree(path.read_bytes())) == {"weight", "bias"}
@@ -321,13 +321,13 @@ def test_actual_spawned_dp_rounds_save_accounting_and_isolate_clients(tmp_path):
         assert isinstance(trainer.optimizer_strategy, DPOptimizerStrategy)
         trainer.device = "cpu"
         trainer.context.device = torch.device("cpu")
-        Config.params["session_id"] = "run"
+        Config().params["session_id"] = "run"
         trainer.set_client_id(1)
         dataset = TensorDataset(torch.randn(16, 2), torch.arange(16) % 2)
 
         def steps(client_id=1):
             path = Path(
-                Config.params["model_path"],
+                Config().params["model_path"],
                 f"private/run/diff_privacy/lenet5_{client_id}_accountant.json",
             )
             return sum(entry[2] for entry in json.loads(path.read_text())["history"])
@@ -588,7 +588,7 @@ def test_private_worker_and_epoch_snapshots_keep_loss_in_memory(temp_config, tmp
     trainer.train(TensorDataset(torch.eye(2), torch.arange(2)), [0, 1])
     trainer.save_model("worker.safetensors", str(tmp_path))
     assert len(trainer.run_history.get_metric_values("train_loss")) == 2
-    epochs = list(Path(Config.params["model_path"]).glob("1_*.safetensors.pkl"))
+    epochs = list(Path(Config().params["model_path"]).glob("1_*.safetensors.pkl"))
     assert len(epochs) == 2
     for path in [tmp_path / "worker.safetensors.pkl", *epochs]:
         assert path.is_file()

@@ -104,7 +104,7 @@ def test_cross_silo_buffer_counts_only_own_updates(temp_config, port, updates):
     """Three silos share ten clients, at most four each."""
     Config().clients.per_round = 10
     Config().algorithm.update(cross_silo=True, total_silos=3)
-    Config.args.port = port
+    Config().args.port = port
     assert TransportLimits.from_config().max_buffered_bytes == updates * 513 * MIB
 
 
@@ -144,9 +144,9 @@ def test_shipped_configs_admit_the_largest_update_from_each_client():
                     _admit_largest_updates(fedavg.Server())
                     continue
                 _admit_largest_updates(fedavg_cs.Server())
-                Config.args.port = 8001
+                Config().args.port = 8001
                 for silo in range(1, config.algorithm.total_silos + 1):
-                    Config.args.id = config.clients.total_clients + silo
+                    Config().args.id = config.clients.total_clients + silo
                     _admit_largest_updates(fedavg_cs.Server())
     assert checked > 50
 

@@ -87,5 +87,5 @@ def update(client_id, count, weights):
 
 
 def no_device_flags():
-    Config.args.cpu = False
-    Config.args.mps = False
+    Config().args.cpu = False
+    Config().args.mps = False

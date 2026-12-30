@@ -87,14 +87,14 @@ def run(tmp_path, monkeypatch):
             config["trainer"]["max_concurrency"] = 1
         config["parameters"]["optimizer"] = {"lr": 0.001}
         with configure_environment(config, runtime_root=tmp_path):
-            Config.params["session_id"] = "run"
+            Config().params["session_id"] = "run"
             trainer = huggingface.Trainer(model=Model(), callbacks=list(callbacks))
             for client_id, (rows, testset, sampler) in clients.items():
                 trainer.set_client_id(client_id)
                 trainer.current_round = 1
                 trainer.set_test_data(testset, sampler)
                 trainer.train(rows, None)
-            models = Path(Config.params["model_path"])
+            models = Path(Config().params["model_path"])
             server_model = checkpoint_name(
                 Config().trainer.model_name, suffix=".safetensors"
             )

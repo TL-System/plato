@@ -40,7 +40,7 @@ def test_bad_cache_values_rebuild_from_raw_without_poisoning_future_startup(
 ):
     name = "purchase" if module is purchase else "texas"
     raw_vector_data(tmp_path, name)
-    Config.params["data_path"] = str(tmp_path)
+    Config().params["data_path"] = str(tmp_path)
     cache = tmp_path / (name + "_numpy.npz")
     features = np.array([[0.1, 0.2], [0.3, 0.4]])
     labels = np.array([0, 1])
@@ -89,7 +89,7 @@ def test_bad_cache_values_rebuild_from_raw_without_poisoning_future_startup(
 def test_compatible_numeric_cache_only_keeps_values_and_original_file(
     temp_config, tmp_path, monkeypatch, module, numeric
 ):
-    Config.params["data_path"] = str(tmp_path)
+    Config().params["data_path"] = str(tmp_path)
     name = "purchase" if module is purchase else "texas"
     cache = tmp_path / (name + "_numpy.npz")
     features = np.array([[0.1, 0.2], [0.3, 0.4]])
@@ -163,7 +163,7 @@ def counted_archive_server(payload):
 def test_downloaded_dataset_recovers_missing_sample_with_marker_still_present(
     temp_config, tmp_path, monkeypatch, module, layout, default_url, damage
 ):
-    Config.params["data_path"] = str(tmp_path)
+    Config().params["data_path"] = str(tmp_path)
     prefix = "tiny-imagenet-200/" if layout == "native" else ""
     train_file = prefix + "train/n001/images/a.png"
     test_file = prefix + "val/images/z.png" if layout == "native" else "test/n001/z.png"
@@ -186,7 +186,7 @@ def test_downloaded_dataset_recovers_missing_sample_with_marker_still_present(
 
             monkeypatch.setattr(base.requests, "get", redirected_get)
         else:
-            Config.data.download_url = url
+            Config().data.download_url = url
         initial = module.DataSource()
         assert initial.testset[0][1] == 0
         assert hits == ["/fixture.zip"]

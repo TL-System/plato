@@ -304,7 +304,7 @@ def test_worker_cleanup_removes_every_file_of_the_adapter_checkpoint(tmp_path):
             checkpoint_name(
                 Config().trainer.model_name,
                 1,
-                Config.params["run_id"],
+                Config().params["run_id"],
                 suffix=".safetensors",
             )
         )

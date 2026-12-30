@@ -104,7 +104,8 @@ def save_committed_round(unrelated_draws=0, server_type=None):
     assert random.getstate() == global_python_state
     assert server.context.rng.getstate() == selection_state
     assert_numpy_state_equal(numpy_reference.get_state())
-    assert {path.name for path in Path(Config.params["checkpoint_path"]).iterdir()} == {
+    folder = Path(Config().params["checkpoint_path"])
+    assert {path.name for path in folder.iterdir()} == {
         "checkpoint_lenet5_2.safetensors",
         "checkpoint_lenet5_2.safetensors.pkl",
         "random_state_2.json",
@@ -124,16 +125,16 @@ def test_fresh_and_resumed_sessions_in_one_checkpoint_folder(tmp_path):
     with configure_environment(runtime_config(False, 17), runtime_root=tmp_path):
         first = make_server()
         first.configure()
-        original = Config.params["session_id"]
+        original = Config().params["session_id"]
         first.current_round = 1
         first.save_to_checkpoint()
 
         fresh = make_server()
         fresh.configure()
-        assert Config.params["session_id"] != original
+        assert Config().params["session_id"] != original
 
         fresh._resume_from_checkpoint()
-        assert Config.params["session_id"] == original
+        assert Config().params["session_id"] == original
 
 
 @pytest.mark.parametrize("central", [False, True], ids=["ordinary", "central"])
@@ -146,7 +147,7 @@ def test_actual_checkpoint_continues_selection_through_run(
         weights, python_reference, numpy_reference, uninterrupted = (
             save_committed_round(unrelated_draws)
         )
-        session_id = Config.params["session_id"]
+        session_id = Config().params["session_id"]
         expected = [python_reference.sample(POPULATION, 2) for _ in range(3)]
         assert expected[0] == [5, 3]
         assert uninterrupted == expected
@@ -155,13 +156,13 @@ def test_actual_checkpoint_continues_selection_through_run(
         np.random.seed(98)
         server = make_server()
         launches = intercept_process_launches(monkeypatch)
-        Config.args.resume = True
+        Config().args.resume = True
         observed = []
 
         def capture_start():
             assert server.current_round == 2
             assert not server.training_started
-            assert Config.params["session_id"] == session_id
+            assert Config().params["session_id"] == session_id
             assert server.context.current_round == 2
             assert random.getstate() == python_state
             assert_numpy_state_equal(numpy_reference.get_state())
@@ -234,13 +235,13 @@ def test_malformed_resume_propagates_before_process_or_socket_start(
 ):
     with configure_environment(runtime_config(central, 17), runtime_root=tmp_path):
         save_committed_round()
-        root = Path(Config.params["checkpoint_path"])
+        root = Path(Config().params["checkpoint_path"])
         (root / filename).write_bytes(b"broken")
         if error is OSError:
             (root / filename).unlink()
         server = make_server()
         launches = intercept_process_launches(monkeypatch)
-        Config.args.resume = True
+        Config().args.resume = True
         external_starts = []
         monkeypatch.setattr(server, "start", lambda: external_starts.append("socket"))
         monkeypatch.setattr(
@@ -278,7 +279,7 @@ def test_resume_starts_only_an_unfinished_run(
     with configure_environment(config, runtime_root=tmp_path):
         server = make_server(kind)
         launches = intercept_process_launches(monkeypatch)
-        Config.args.resume = True
+        Config().args.resume = True
         started = []
         monkeypatch.setattr(server, "start", lambda: started.append(True))
         server.run()
@@ -346,7 +347,7 @@ def test_resume_stops_after_a_reached_target(
         Config().trainer[target] = resumed_target
         resumed = configured_server()
         launches = intercept_process_launches(monkeypatch)
-        Config.args.resume = True
+        Config().args.resume = True
         started = []
         monkeypatch.setattr(resumed, "start", lambda: started.append(True))
         resumed.run()
@@ -372,7 +373,7 @@ def test_regular_rounds_of_a_personalized_run_ignore_the_target(monkeypatch, tmp
         first._close.assert_not_awaited()
 
         launches = intercept_process_launches(monkeypatch)
-        Config.args.resume = True
+        Config().args.resume = True
         monkeypatch.setattr(resumed, "start", lambda: None)
         resumed.run()
         assert launches

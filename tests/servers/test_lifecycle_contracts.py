@@ -503,20 +503,18 @@ def test_unknown_server_is_named(temp_config):
         registry.get()
 
 
-def test_server_lookup_follows_config_reset(tmp_path, monkeypatch):
+def test_server_lookup_follows_config_load(tmp_path, monkeypatch):
     from plato.servers import fedavg, fedavg_he
     from plato.utils import homo_enc
 
     configs = Path(__file__).resolve().parents[2] / "configs/MNIST"
-    monkeypatch.setattr(sys, "argv", ["plato", "--base", str(tmp_path)])
     monkeypatch.setattr(homo_enc, "get_ckks_context", object)
     for suffix, expected in [
         ("", fedavg.Server),
         ("_he", fedavg_he.Server),
         ("", fedavg.Server),
     ]:
-        Config.reset()
-        monkeypatch.setenv("config_file", str(configs / f"fedavg_lenet5{suffix}.toml"))
+        Config.load(configs / f"fedavg_lenet5{suffix}.toml", base=tmp_path)
         from plato.servers import registry
 
         assert type(registry.get()) is expected
@@ -628,7 +626,7 @@ def test_worker_exit_before_registration_fails_the_run(temp_config, resumed, deb
     from plato.servers import fedavg
 
     async def scenario():
-        Config.general = SimpleNamespace(debug=debug)
+        Config().general = SimpleNamespace(debug=debug)
         server = fedavg.Server()
         server.current_round = 2 if resumed else 0
         server._workers = [Mock(pid=17, exitcode=19)]
