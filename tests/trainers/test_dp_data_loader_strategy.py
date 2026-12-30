@@ -392,6 +392,42 @@ def test_private_schedules_see_no_epoch_loss(temp_config, monkeypatch):
     assert "epoch_loss" not in trainer.context.state
 
 
+def test_empty_private_batches_count_as_steps_but_have_no_loss(
+    temp_config, monkeypatch
+):
+    from opacus.utils.uniform_sampler import UniformWithReplacementSampler
+
+    from plato.callbacks.trainer import TrainerCallback
+    from plato.trainers.diff_privacy import Trainer
+
+    losses = []
+
+    class Observe(TrainerCallback):
+        def on_train_step_end(self, trainer, config, batch=None, loss=None, **kwargs):
+            assert loss is not None
+            losses.append(loss.item())
+            assert all(torch.isfinite(p).all() for p in trainer.model.parameters())
+
+    def draw_batches(self):
+        yield from ([0], [], [1, 2, 3], [])
+
+    monkeypatch.setattr(UniformWithReplacementSampler, "__iter__", draw_batches)
+    torch.manual_seed(9)
+    temp_config.trainer.update(type="diff_privacy", epochs=1, batch_size=2)
+    trainer = Trainer(model=torch.nn.Linear(2, 2), callbacks=[Observe()])
+    data = TensorDataset(torch.randn(8, 2), torch.arange(8) % 2)
+    trainer.train(data, list(range(8)))
+
+    assert isinstance(trainer.optimizer_strategy, DPOptimizerStrategy)
+    engine = trainer.optimizer_strategy.privacy_engine
+    assert engine is not None
+    assert sum(entry[2] for entry in engine.accountant.history) == len(losses) == 4
+    assert trainer.context.state["last_loss"] == losses[2]
+    expected = (losses[0] + 3 * losses[2]) / 4
+    average = trainer.run_history.get_latest_metric("train_loss")
+    assert average == pytest.approx(expected)
+
+
 def test_dp_memory_splitting_matches_logical_batch_parameter_reference():
     """All fixed samples contribute once, with real clipping and accountant steps."""
     import copy

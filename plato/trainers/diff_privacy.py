@@ -554,11 +554,10 @@ class Trainer(ComposableTrainer):
                         context=self.context,
                     )
 
-                    # Track loss
-                    self._loss_tracker.update(loss, labels.size(0))
-
-                    # Store last loss in context
-                    self.context.state["last_loss"] = loss.item()
+                    # An empty Poisson batch still takes a private step but has no loss.
+                    if labels.size(0):
+                        self._loss_tracker.update(loss, labels.size(0))
+                        self.context.state["last_loss"] = loss.item()
 
                     if self.context.state["optimizer_step_completed"]:
                         self.optimizer_strategy.on_optimizer_step(

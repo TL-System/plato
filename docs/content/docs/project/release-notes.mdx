@@ -21,6 +21,8 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
   `[evaluation]` section when using MLX.
 - [Knot and FedUnlearning](/methods/unlearning) can save and restore models
   with a slash in the name. Knot stores cluster weights as Safetensors.
+- In private training, empty batches no longer overwrite the last loss or
+  enter the epoch average. They still count towards the privacy budget.
 - Added [Hierarchical Gradient Blending](/methods/multi-modal), which trains one model on
   several kinds of input, with an example for two motion sensors.
 - Removed 15
