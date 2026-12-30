@@ -438,9 +438,7 @@ class Trainer(ComposableTrainer):
                 for name, tensor in self._require_model().state_dict().items()
                 if name.partition(".")[0] in omitted
             }
-            self.model_update_strategy = LocalLayersStrategy(
-                "gan", set(initial), initial
-            )
+            self.model_update_strategy = LocalLayersStrategy("gan", initial)
 
     @property
     def generator(self) -> nn.Module:

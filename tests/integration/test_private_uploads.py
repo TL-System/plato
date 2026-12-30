@@ -148,3 +148,62 @@ def test_private_tensor_stays_private_under_every_name(private_layer, tmp_path):
         trainer.current_round = 2
         trainer.train(data, [])
         assert torch.equal(tensor, shared)
+
+
+def language_model(*, tied):
+    model = torch.nn.ModuleDict(
+        {
+            "wte": torch.nn.Embedding(4, 3),
+            "body": torch.nn.Linear(3, 3),
+            "lm_head": torch.nn.Linear(3, 4, bias=False),
+        }
+    )
+    if tied:
+        model["lm_head"].weight = model["wte"].weight
+    return model
+
+
+@pytest.mark.parametrize("private", ["wte", "lm_head"])
+def test_either_name_of_a_tied_parameter_can_be_private(temp_config, private):
+    temp_config.algorithm.local_layer_names = [private]
+    trainer = ComposableTrainer(model=language_model(tied=True))
+    algorithm = fedavg_personalized.Algorithm(trainer)
+    algorithm.set_client_id(1)
+    assert set(algorithm.extract_weights()) == {"body.weight", "body.bias"}
+
+
+@pytest.mark.parametrize(
+    ("private", "shared"), [("wte", "lm_head"), ("lm_head", "wte")]
+)
+def test_tied_parameter_cannot_be_both_private_and_shared(temp_config, private, shared):
+    temp_config.algorithm.update(
+        local_layer_names=[private], global_layer_names=[shared]
+    )
+    trainer = ComposableTrainer(model=language_model(tied=True))
+    with pytest.raises(ValueError, match=r"wte\.weight.*lm_head\.weight"):
+        fedavg_personalized.Algorithm(trainer)
+
+
+def test_private_aliases_follow_snapshots_and_replacements(temp_config):
+    temp_config.algorithm.local_layer_names = ["lm_head"]
+    trainer = ComposableTrainer(model=language_model(tied=False))
+    trainer.set_client_id(1)
+    algorithm = fedavg_personalized.Algorithm(trainer)
+    algorithm.set_client_id(1)
+    tied = language_model(tied=True)
+    shared = {"body.weight", "body.bias"}
+    assert set(algorithm.extract_weights(tied)) == shared
+    assert set(algorithm.extract_weights()) == shared | {"wte.weight"}
+
+    trainer.model = tied
+    algorithm.save_local_layers(filename="local.safetensors")
+    path = Path(temp_config.params["model_path"]) / "local.safetensors"
+    saved = deserialize_tree(path.read_bytes())
+    assert set(saved) == {"wte.weight", "lm_head.weight"}
+    assert set(algorithm.extract_weights()) == shared
+    trainer.current_round = 1
+    trainer.train(TensorDataset(torch.ones(1)), [])
+    algorithm.load_weights({"wte.weight": saved["wte.weight"] + 1})
+    trainer.current_round = 2
+    trainer.train(TensorDataset(torch.ones(1)), [])
+    torch.testing.assert_close(tied["wte"].weight, saved["wte.weight"])
