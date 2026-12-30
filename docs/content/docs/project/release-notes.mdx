@@ -55,8 +55,8 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
   local round times and references to `edge_training_time`, `edge_comm_time`
   and `report.edge_server_comm_time`.
 - [`clients.compute_comm_time`](/configuration/clients#compute_comm_time) uses
-  serialized bytes and the configured link rates for files and sockets.
-  Otherwise sockets measure both transfers. In a custom client, let
+  serialized bytes and the configured link rates for files, sockets and S3.
+  Otherwise sockets and S3 measure both transfers. In a custom client, let
   `PayloadStrategy.send` set `report.comm_time`. Remove any timestamp you
   supplied. The server adds the upload time. An early answer now accounts
   for download and input processing before training. Timing changes can
