@@ -54,23 +54,29 @@ def test_fedavg_lora_requires_adapter_parameters(tmp_path):
         Model.get()
 
 
-@pytest.mark.parametrize("file_transfer", [False, True])
-def test_plain_fedavg_refuses_peft_before_the_first_assignment(tmp_path, file_transfer):
+@pytest.mark.parametrize(
+    "file_transfer,injected", [(False, False), (True, False), (False, True)]
+)
+def test_plain_fedavg_refuses_peft_before_the_first_assignment(
+    tmp_path, file_transfer, injected
+):
+    from plato.algorithms import fedavg
     from plato.servers import registry
 
     config = reference_config(create_tiny_qwen3(tmp_path / "model"))
-    config["algorithm"]["type"] = "fedavg"
+    if not injected:
+        config["algorithm"]["type"] = "fedavg"
     config["clients"]["comm_simulation"] = file_transfer
     config["server"]["do_test"] = False
     with configure_environment(config, runtime_root=tmp_path):
-        server = registry.get()
+        server = registry.get(algorithm=fedavg.Algorithm if injected else None)
         server.configure()
         emit = AsyncMock()
         server.sio = SimpleNamespace(emit=emit)
         with pytest.raises(ValueError, match=r'algorithm\.type = "fedavg_lora"'):
             asyncio.run(server.register_client("worker", 1))
         emit.assert_not_awaited()
-        assert not list((tmp_path / "checkpoints").glob("*.pkl"))
+        assert not list((tmp_path / "checkpoints").rglob("*.pkl"))
 
 
 @pytest.mark.parametrize("problem", ["missing", "renamed", "shape"])
