@@ -13,7 +13,8 @@ from plato.datasources import registry as datasources_registry
 from plato.evaluators.runner import check_configured_evaluation
 from plato.processors import registry as processor_registry
 from plato.samplers import all_inclusive
-from plato.servers import base, evaluation_logging
+from plato.samplers import registry as samplers_registry
+from plato.servers import base, evaluation_logging, workers
 from plato.servers.strategies.aggregation import FedAvgAggregationStrategy
 from plato.servers.strategies.aggregation.fedavg import validate_aggregation_inputs
 from plato.servers.strategies.base import AggregationStrategy
@@ -65,7 +66,7 @@ class Server(base.Server):
         self.trainer = None
 
         self.custom_datasource = datasource
-        self.datasource = None
+        self.datasource = None if callable(datasource) else datasource
 
         self.testset = None
         self.testset_sampler = None
@@ -87,21 +88,19 @@ class Server(base.Server):
             )
         self.aggregation_strategy = aggregation_strategy
 
+    def configure(self) -> None:
+        """Set up the trainer, processors and any test data for this server."""
+        super().configure()
         logging.info(
-            "[Server #%d] Started training on %d clients with %d per round.",
-            os.getpid(),
+            "[%s] Training with %d %s, %d per round.",
+            self,
             self.total_clients,
+            "edge servers" if self.is_central else "clients",
             self.clients_per_round,
         )
-
-    def configure(self) -> None:
-        """
-        Booting the federated learning server by setting up the data, model, and
-        creating the clients.
-        """
-        super().configure()
-
         self.init_trainer()
+        if self.edge_id:
+            self.require_trainer().set_client_id(self.edge_id)
         metric, _ = metric_for(self.trainer)
         target = check_target(Config().trainer, metric)
         check_configured_evaluation(
@@ -113,10 +112,8 @@ class Server(base.Server):
             stop = f" or {format_score(self.trainer, target, target=True)}"
         logging.info("Training: %s rounds%s\n", Config().trainer.rounds, stop)
 
-        # Prepares this server for processors that processes outbound and inbound
-        # data payloads
         self.outbound_processor, self.inbound_processor = processor_registry.get(
-            "Server", server_id=os.getpid(), trainer=self.trainer
+            "Server", server_id=self.edge_id or os.getpid(), trainer=self.trainer
         )
 
         # Setup context for aggregation strategy
@@ -126,7 +123,7 @@ class Server(base.Server):
         # Setup aggregation strategy
         self.aggregation_strategy.setup(self.context)
 
-        if self._tests_model():
+        if self.do_test:
             self._load_test_data()
 
     def _load_test_data(self) -> None:
@@ -138,7 +135,17 @@ class Server(base.Server):
                 else self.custom_datasource()
             )
         self.testset = self.datasource.get_test_set()
-        if hasattr(Config().data, "testset_size"):
+        sampler = getattr(Config().data, "testset_sampler", None)
+        if self.edge_id and sampler:
+            # IID takes a one-based partition number. Full-pool samplers know
+            # the edge's physical ID and use it to seed their draws.
+            index = self.edge_id
+            if sampler == "iid":
+                index = workers.edge_ids().index(self.edge_id) + 1
+            self.testset_sampler = samplers_registry.get(
+                self.datasource, index, testing=True
+            )
+        elif hasattr(Config().data, "testset_size"):
             self.testset_sampler = all_inclusive.Sampler(self.datasource, testing=True)
 
     def init_trainer(self) -> None:
@@ -255,7 +262,7 @@ class Server(base.Server):
 
     async def _evaluate_model(self) -> None:
         """Use client reports when server-side testing is disabled."""
-        if not self._tests_model():
+        if not self.do_test:
             self.accuracy, self.accuracy_std = self._client_accuracy()
             logging.info(
                 "[%s] Average client %s.",

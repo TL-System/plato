@@ -149,9 +149,11 @@ flowchart TD
     E2 <--> A2[Client 3]
 ```
 
-In one global round, each edge server gets the global model and runs
-[`algorithm.local_rounds`](/configuration/algorithm#local_rounds) rounds with its own clients. Then
-it sends its model to the central server, which aggregates the models of all edge servers.
+An edge server gets the global model and runs
+[`algorithm.local_rounds`](/configuration/algorithm#local_rounds) synchronous rounds with its own
+clients. It sends the resulting model to the central server and waits for the next assignment.
+By default the center waits for all edges. In [asynchronous training](/configuration/server#synchronous)
+it can aggregate after [fewer edges](/configuration/server#minimum_edges_aggregated) reply.
 `trainer.rounds` counts the global rounds.
 
 Plato divides the clients into [`algorithm.total_silos`](/configuration/algorithm#total_silos)

@@ -18,6 +18,7 @@ import socketio
 
 from plato.clients.transport import read_payload
 from plato.config import Config
+from plato.servers import workers
 from plato.utils import s3
 
 if TYPE_CHECKING:
@@ -169,14 +170,14 @@ class ComposableClient:
         """Stop at the start if this method cannot answer from an earlier model."""
         if not getattr(Config().server, "request_update", False):
             return
+        if getattr(Config().algorithm, "cross_silo", False):
+            workers.check_edge_requests()
         parts = (*self._strategies, *self.client.callback_handler)
         names = [
             type(part).__name__
             for part in parts
             if not getattr(part, "answers_early", True)
         ]
-        if getattr(Config().algorithm, "cross_silo", False):
-            names.append("Cross-silo training")
         if names:
             raise ValueError(
                 f"{', '.join(names)} cannot answer from an earlier model of the "

@@ -33,6 +33,10 @@ in `cross_silo/data/` and the results in `cross_silo/results/`. Each edge server
 After each global round, the log shows the `Average client accuracy`. The central server tests the global model only with
 `server.do_test = true`, because the default is `false` with the server type `fedavg_cross_silo`.
 
+An edge finishes every local round before sending its model. Its [results file](/configuration/results#files-of-edge-servers)
+lists those rounds starting at 1 for each global model. With [`server.synchronous = false`](/configuration/server#synchronous),
+only the central server can aggregate early.
+
 ## Tempo
 
 Tempo gives every silo its own number of local epochs. A silo whose model is far from the global model trains less, so its clients

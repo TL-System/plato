@@ -544,37 +544,22 @@ def test_real_cross_silo_configure_accepts_assigned_edge_evaluation_id(
     assert Config.clients.total_clients < Config.args.id <= (
         Config.clients.total_clients + Config.algorithm.total_silos
     )
-    from plato.servers import fedavg, fedavg_cs
+    from plato.servers import fedavg_cs
 
     Config.server.edge_do_test = True
     Config.data.testset_sampler = "noniid"
     Config.data.random_seed = 12
     source = Datasource([0, 1] * 500)
-    server = object.__new__(fedavg_cs.Server)
-
-    class Trainer:
-        def set_client_id(self, client_id):
-            self.client_id = client_id
-
-    trainer = Trainer()
-    monkeypatch.setattr(
-        fedavg.Server, "configure", lambda self: self._load_test_data()
-    )
-    server.datasource = server.custom_datasource = None
-    monkeypatch.setattr(server, "init_trainer", lambda: None)
-    monkeypatch.setattr(server, "require_trainer", lambda: trainer)
-    monkeypatch.setattr(fedavg.datasources_registry, "get", lambda **kw: source)
-    monkeypatch.setattr(
-        fedavg_cs.processor_registry, "get", lambda *a, **kw: (None, None)
+    server = fedavg_cs.Server(
+        model=lambda: torch.nn.Linear(2, 2), datasource=lambda: source
     )
     before = np.random.get_state()
     server.configure()
     assert_numpy_state_equal(before)
-    assert trainer.client_id == edge_id
+    assert server.require_trainer().client_id == edge_id
     sampler = server.testset_sampler
     assert sampler is not None
     assert sampler.num_samples() == 600
-    assert sampler is not None
     indices = list(sampler.get())
     assert len(indices) == len(set(indices)) == 600
     assert all(0 <= index < 1000 for index in indices)

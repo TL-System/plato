@@ -4,6 +4,7 @@ A federated learning client at edge server of Tempo.
 
 from plato.clients.strategies.edge import EdgeLifecycleStrategy
 from plato.config import Config
+from plato.servers import workers
 
 
 class TempoEdgeLifecycleStrategy(EdgeLifecycleStrategy):
@@ -16,16 +17,9 @@ class TempoEdgeLifecycleStrategy(EdgeLifecycleStrategy):
         if local_epoch_list is None:
             return
 
-        logical_client_id = context.client_id
-        index = logical_client_id - Config().clients.total_clients - 1
-
         if isinstance(local_epoch_list, list):
-            try:
-                local_epoch_num = local_epoch_list[index]
-            except (IndexError, TypeError):
-                local_epoch_num = (
-                    local_epoch_list[0] if local_epoch_list else Config().trainer.epochs
-                )
+            index = workers.edge_ids().index(context.client_id)
+            local_epoch_num = local_epoch_list[index]
         else:
             local_epoch_num = local_epoch_list
 

@@ -61,7 +61,7 @@ class Server(fedavg.Server):
 
     def configure(self) -> None:
         """Initialize the public model and require client-side evaluation."""
-        if self._tests_model() or not getattr(Config().clients, "do_test", False):
+        if self.do_test or not getattr(Config().clients, "do_test", False):
             raise ValueError(
                 "HE requires server.do_test = false and clients.do_test = true."
             )

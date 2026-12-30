@@ -10,7 +10,7 @@ import math
 import torch
 
 from plato.config import Config
-from plato.servers import fedavg_cs
+from plato.servers import fedavg_cs, workers
 
 
 class Server(fedavg_cs.Server):
@@ -23,7 +23,7 @@ class Server(fedavg_cs.Server):
         super().__init__()
 
         self.local_epoch_list: list[int] | None = None
-        if Config().is_central_server():
+        if self.is_central:
             self.local_epoch_list = [Config().trainer.epochs] * self.total_clients
 
     def customize_server_response(self, server_response: dict, client_id) -> dict:
@@ -31,9 +31,9 @@ class Server(fedavg_cs.Server):
         server_response = super().customize_server_response(
             server_response, client_id=client_id
         )
-        if Config().is_central_server():
+        if self.is_central:
             server_response["local_epoch_num"] = self.local_epoch_list
-        if Config().is_edge_server():
+        elif self.edge_id:
             # At this point, an edge server already updated Config().trainer.epochs
             # to the number received from the central server.
             # Now it passes the new local epochs number to its clients.
@@ -44,7 +44,7 @@ class Server(fedavg_cs.Server):
         """Additional work to be performed after client reports have been processed."""
         super().clients_processed()
 
-        if Config().is_central_server():
+        if self.is_central:
             self._update_local_epoch_list()
 
     def _update_local_epoch_list(self) -> None:
@@ -71,9 +71,9 @@ class Server(fedavg_cs.Server):
     def get_weights_differences(self) -> list[float | None]:
         """Return model distances in silo order, keeping a slot for every silo."""
         distances: list[float | None] = [None] * self.total_clients
-        first_silo = Config().clients.total_clients + 1
+        edges = workers.edge_ids()
         for update in self.updates:
-            index = int(update.client_id) - first_silo
+            index = edges.index(int(update.client_id))
             distances[index] = self.compute_weights_difference(
                 update.payload, update.report.num_samples
             )

@@ -288,7 +288,7 @@ def test_edge_client_customizes_its_report_once(temp_config):
             return report
 
     server = Mock(edge_comm_time=0, comm_overhead=0, total_samples=4)
-    server.model_aggregated.wait = AsyncMock()
+    server.run_global_round = AsyncMock()
     report, _ = asyncio.run(train(Client(server)))
     assert report.edges == 1
 

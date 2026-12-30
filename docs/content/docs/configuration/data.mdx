@@ -239,7 +239,9 @@ The number of test samples that the server uses for each test. Without it, the s
 
 <Setting name="testset_sampler" type="text" default="none">
 
-The sampler that divides the test set among clients that [test](/configuration/clients#do_test), and among edge servers that do. Every name from `sampler` is valid. Without it, each of them uses the whole test set.
+The sampler for clients that [test](/configuration/clients#do_test). Clients can use any name from `sampler`. Without it, each client uses the whole test set.
+
+With [`server.edge_do_test`](/configuration/server#edge_do_test), choose `iid`, `noniid`, `mixed`, `orthogonal` or `all_inclusive`. The other samplers have partitions only for clients. With `iid`, the first edge uses partition 1, the second uses partition 2 and so on. Without a sampler, the edge uses the whole test set or the number of samples in `testset_size`.
 
 The settings of the samplers count for both. With `iid`, `noniid`, `mixed` and `orthogonal`, each client gets `partition_size` test samples. Except with `iid`, this must not be more than the test set has, or for `orthogonal` more than the client's classes have there.
 

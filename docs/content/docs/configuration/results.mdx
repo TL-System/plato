@@ -37,7 +37,7 @@ the [testing strategy](/extend/trainers#testing) measures.
 
 | Column | Meaning |
 | --- | --- |
-| `round` | The number of the round. |
+| `round` | The round that produced this row. At an edge server, this is the local round. |
 | `accuracy` | The score in its original units, such as accuracy from 0 to 1, perplexity or FID. |
 | `accuracy_std` | The standard deviation of the clients' scores if the server does not test. |
 | `train_loss` | The mean loss of the clients that report it, weighted by their number of samples. Empty with [`diff_privacy`](/configuration/trainer#differential-privacy). |
@@ -74,6 +74,16 @@ In cross-silo training, the central server does the same with its edge servers, 
 
 ## Files of edge servers
 
-In cross-silo training, the central server and each edge server write their own file. For an edge server, `round` counts its own rounds within a global round, and `comm_overhead` starts at 0 again after each report to the central server.
+The central server and each edge server write their own file. At an edge, add
+`global_round` to `results.types` to see which global model the clients trained.
+With two local rounds, the first two global rounds give these rows.
 
-The last line of each global round has the number 0 in `round` and the number of the next global round in `global_round`. Its other values belong to the round that has just ended.
+| `round` | `global_round` |
+| --- | --- |
+| 1 | 1 |
+| 2 | 1 |
+| 1 | 2 |
+| 2 | 2 |
+
+Each row has the scores and times of that local round. An edge starts
+`comm_overhead` at zero again after sending its model to the central server.

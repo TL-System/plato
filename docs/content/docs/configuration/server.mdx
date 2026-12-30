@@ -91,7 +91,7 @@ Whether the server tests the global model after each round. The [testing strateg
 
 <Setting name="edge_do_test" type="true or false" default="false">
 
-In cross-silo training, whether each edge server tests its own model.
+In cross-silo training, whether each edge server tests its own model after each local round. Only a server that tests opens test data. See [`data.testset_sampler`](/configuration/data#testset_sampler) for the samplers an edge can use.
 
 </Setting>
 
@@ -164,6 +164,8 @@ staleness_bound = 10
 
 Whether the server waits for all selected clients before it aggregates. A complete example of asynchronous training is `configs/EMNIST/fedavg_async_lenet5.toml`.
 
+In cross-silo training, this setting applies to the central server. Each edge always runs synchronous rounds with its clients. Use [`minimum_edges_aggregated`](#minimum_edges_aggregated) to let the center aggregate before all edges reply.
+
 </Setting>
 
 <Setting name="simulate_wall_time" type="true or false" default="false">
@@ -194,7 +196,7 @@ In asynchronous mode without `simulate_wall_time`, how often the server checks w
 
 <Setting name="request_update" type="true or false" default="false">
 
-In asynchronous mode with `simulate_wall_time = true`, whether the server asks a client that is too far behind for its current model instead of waiting. The client then sends the model of the last epoch that it had finished by that time. The report has the training time up to then, no accuracy and no training loss. A method that needs the end of the training, the MLX trainer and cross-silo training refuse this setting at the start.
+In asynchronous mode with `simulate_wall_time = true`, whether the server asks a client that is too far behind for its current model instead of waiting. The client then sends the model of the last epoch that it had finished by that time. The report has the training time up to then, no accuracy and no training loss. A method that needs the end of the training and the MLX trainer refuse this setting at the start. Cross-silo training also refuses it because an edge server has no model snapshots for individual epochs.
 
 In other runs, the server never asks, but the clients still save their model in `model_path` after every epoch, until the run ends. Leave the setting out there.
 

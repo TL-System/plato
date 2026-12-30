@@ -21,6 +21,14 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
   must implement `aggregate_weights` or `aggregate_deltas`. If you always
   return weights, remove the empty delta method. Keep each report with its
   client's weights. Plato now rejects reordered reports on all backends.
+- An [edge server](/methods/cross-silo) finishes all its local rounds before
+  replying, even with an asynchronous center. Its client shares its trainer
+  and model. Put custom training setup on the edge server. Set the test flags
+  before creating the server. For edge tests, choose a [supported sampler](/configuration/data#testset_sampler).
+  Leave out `server.request_update` in cross-silo runs.
+- Read the [edge results](/configuration/results#files-of-edge-servers) with
+  local rounds numbered from 1 through `algorithm.local_rounds`. The last
+  row keeps the number of the global round that just finished.
 - For a [PEFT adapter](/guides/lora#adapter), use `algorithm.type = "fedavg_lora"`
   and `[parameters.lora]`. Plain FedAvg stops before sending the frozen model.
   Remove `plato_finetune_mode` and `plato_trainable_parameter_names`. For your
