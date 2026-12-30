@@ -103,7 +103,10 @@ The layers that stay on the client. Each entry must be a complete part of a para
 
 Clients leave these layers out of every update. The server has its own values for them and sends a full model to start with. A client that returns puts its saved layers over that model.
 
-If a private layer shares its weights with another layer, the weights stay private under both names. In GPT-2, `"wte"` also covers `lm_head.weight`.
+If two layers share a weight, naming either layer here keeps that weight
+private under both names. For example, when GPT-2 ties `wte.weight` to
+`lm_head.weight`, you can list either `"wte"` or `"lm_head"`. The run stops
+if `global_layer_names` also selects the tied weight.
 
 </Setting>
 

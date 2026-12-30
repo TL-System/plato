@@ -38,16 +38,6 @@ class Algorithm(fedavg.Algorithm):
             raise RuntimeError("Model class has not been set via `choose_rate`.")
         return self.model_class
 
-    def extract_weights(self, model: Module | None = None):
-        model_to_use: Module
-        if model is not None:
-            model_to_use = model
-        else:
-            model_to_use = self._require_model()
-        cpu_model = model_to_use.cpu()
-        self.model = cpu_model
-        return self.get_local_parameters()
-
     def choose_rate(
         self,
         limitation: tuple[float, float],
@@ -83,11 +73,10 @@ class Algorithm(fedavg.Algorithm):
                 return rate
         raise ValueError(f"No FedRolex width fits the client budget {limitation}.")
 
-    def get_local_parameters(self):
-        """
-        Get the parameters of local models from the global model.
-        """
-        model = self._require_model()
+    def extract_weights(self, model: Module | None = None):
+        """Copy the selected submodel from the supplied snapshot or the live model."""
+        if model is None:
+            model = self._require_model()
         model_class = self._require_model_class()
         current_rate = self.current_rate
         pre_model = model_class(
@@ -96,32 +85,13 @@ class Algorithm(fedavg.Algorithm):
         local_parameters = pre_model.state_dict()
         for key, value in model.state_dict().items():
             if "weight" in key or "bias" in key:
-                if value.dim() == 4 or value.dim() == 2:
-                    local_parameters[key] = copy.deepcopy(
-                        value[
-                            : local_parameters[key].shape[0],
-                            : local_parameters[key].shape[1],
-                            ...,
-                        ]
-                    )
-                elif value.dim() == 3:
-                    local_parameters[key] = copy.deepcopy(
-                        value[
-                            : local_parameters[key].shape[0],
-                            : local_parameters[key].shape[1],
-                            : local_parameters[key].shape[2],
-                            ...,
-                        ]
-                    )
-                else:
-                    local_parameters[key] = copy.deepcopy(
-                        value[: local_parameters[key].shape[0]]
-                    )
+                region = tuple(slice(n) for n in local_parameters[key].shape)
+                local_parameters[key] = value[region].to("cpu", copy=True)
         return local_parameters
 
     def aggregation(self, weights_received):
         """Average each entry over contributors, keeping the rest of the model."""
-        global_parameters = self._require_model().state_dict()
+        global_parameters = self._require_model().cpu().state_dict()
         for key, value in global_parameters.items():
             if "weight" not in key and "bias" not in key:
                 continue

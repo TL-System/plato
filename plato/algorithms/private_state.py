@@ -1,5 +1,7 @@
 """Where a client keeps its private state between rounds."""
 
+from __future__ import annotations
+
 import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -10,9 +12,50 @@ from plato.serialization.safetensor import deserialize_tree, serialize_tree
 from plato.utils.checkpoint_paths import checkpoint_name, checkpoint_path
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from torch import Tensor
+    from torch.nn import Module
     from torch.optim import Optimizer
 
     from plato.trainers.strategies.base import TrainingContext
+
+
+def local_layer_keys(
+    model: Module, state: Mapping[str, Tensor] | None = None
+) -> set[str]:
+    """Find every name of each private parameter or buffer in this model."""
+    config = Config().algorithm
+    local = set(getattr(config, "local_layer_names", ()))
+    if not local:
+        return set()
+    components = {
+        part
+        for name, _ in model.named_parameters(remove_duplicate=False)
+        for part in name.split(".")
+    }
+    if unknown := local - components:
+        raise ValueError(
+            "local_layer_names matched no parameter: " + ", ".join(sorted(unknown))
+        )
+
+    if state is None:
+        state = model.state_dict(keep_vars=True)
+    aliases: dict[int, list[str]] = {}
+    for key, tensor in state.items():
+        aliases.setdefault(id(tensor), []).append(key)
+
+    shared = getattr(config, "global_layer_names", ())
+    keys = set()
+    for names in aliases.values():
+        if not any(local.intersection(name.split(".")) for name in names):
+            continue
+        if len(names) > 1 and any(layer in name for layer in shared for name in names):
+            raise ValueError(
+                f"Tied weights {', '.join(names)} cannot be both private and shared."
+            )
+        keys.update(names)
+    return keys
 
 
 def private_state_path(

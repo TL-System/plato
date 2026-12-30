@@ -121,9 +121,9 @@ class Algorithm(base.Algorithm):
             delta_casted = delta.to(baseline_weight.dtype)
         return baseline_weight + delta_casted
 
-    def _resolve_payload_limit_mb(self) -> float | None:
+    @staticmethod
+    def _resolve_payload_limit_mb(model: Module) -> float | None:
         """Resolve an optional payload-size limit from model attrs or env vars."""
-        model = self.require_model()
         configured_limit = getattr(model, "plato_max_payload_size_mb", None)
         if configured_limit is None:
             configured_limit = os.getenv("PLATO_FEDAVG_MAX_PAYLOAD_MB")
@@ -157,9 +157,16 @@ class Algorithm(base.Algorithm):
             size_bytes += tensor.numel() * tensor.element_size()
         return size_bytes
 
-    def _assert_payload_size(self, weights: Mapping[str, torch.Tensor], source: str) -> None:
+    def _assert_payload_size(
+        self,
+        weights: Mapping[str, torch.Tensor],
+        source: str,
+        model: Module | None = None,
+    ) -> None:
         """Enforce an optional payload-size safeguard."""
-        limit_mb = self._resolve_payload_limit_mb()
+        limit_mb = self._resolve_payload_limit_mb(
+            self.require_model() if model is None else model
+        )
         if limit_mb is None:
             return
 
@@ -263,22 +270,21 @@ class Algorithm(base.Algorithm):
 
     def extract_weights(self, model: Module | None = None):
         """Extracts weights from the model."""
-        target_model: Module
         if model is None:
-            target_model = self.require_model()
-        else:
-            target_model = model
+            model = self.require_model()
+        return self._copy_weights(model, owner=model)
 
+    def _copy_weights(
+        self, module: Module, *, owner: Module
+    ) -> OrderedDict[str, torch.Tensor]:
+        """Copy one network under the payload limit of the model it belongs to."""
         # Shared parameters are recognizable only while they are not detached.
-        state_dict = target_model.state_dict(keep_vars=True)
+        state_dict = module.state_dict(keep_vars=True)
         payload = OrderedDict(
-            (
-                name,
-                self._to_transport_tensor(state_dict[name], name),
-            )
-            for name in self._weight_names(target_model, state_dict)
+            (name, self._to_transport_tensor(state_dict[name], name))
+            for name in self._weight_names(module, state_dict)
         )
-        self._assert_payload_size(payload, source="Extracted")
+        self._assert_payload_size(payload, source="Extracted", model=owner)
         return payload
 
     def load_weights(self, weights):

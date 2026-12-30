@@ -61,6 +61,35 @@ def test_gan_exchange_owns_snapshot_and_preserves_model_device(tmp_path):
         torch.testing.assert_close(trainer.generator.state_dict()[first_key], original)
 
 
+def test_gan_replacement_drives_exchange_and_paired_files(temp_config, monkeypatch):
+    from plato.trainers.strategies.testing import DefaultTestingStrategy
+    from tests.trainers.test_private_training import TinyGAN
+
+    monkeypatch.setattr("plato.trainers.gan.GANTestingStrategy", DefaultTestingStrategy)
+    torch.manual_seed(17)
+    trainer = Trainer(model=TinyGAN)
+    algorithm = Algorithm(trainer)
+    original = algorithm.extract_weights()
+    replacement = TinyGAN()
+    trainer.model = replacement
+    expected = algorithm.extract_weights(replacement)
+    torch.testing.assert_close(algorithm.extract_weights(), expected)
+    trainer.save_model("pair.pth")
+    algorithm.load_weights(original)
+    torch.testing.assert_close(algorithm.extract_weights(replacement), original)
+    trainer.load_model("pair.pth")
+    torch.testing.assert_close(algorithm.extract_weights(replacement), expected)
+
+
+def test_gan_snapshot_controls_the_size_limit_for_both_networks():
+    from tests.trainers.test_private_training import TinyGAN
+
+    snapshot = TinyGAN()
+    setattr(snapshot, "plato_max_payload_size_mb", 0.000001)
+    with pytest.raises(ValueError, match="payload size"):
+        Algorithm(trainer=None).extract_weights(snapshot)
+
+
 def test_gan_slash_names_and_explicit_paired_checkpoints(tmp_path):
     config = build_minimal_config(model_name="org/model", trainer_type="gan")
     with configure_environment(config, runtime_root=tmp_path):
@@ -171,8 +200,8 @@ def test_gan_deltas_and_updates_preserve_bool_and_integer_buffer_contract(tmp_pa
             assert state["flag"].dtype == torch.bool and state["flag"].item() is True
             assert state["count"].dtype == torch.int64 and state["count"].item() == 5
         algorithm.load_weights(updated)
-        assert trainer.generator.flag.item() is True
-        assert trainer.discriminator.count.item() == 5
+        assert trainer.generator.get_buffer("flag").item() is True
+        assert trainer.discriminator.get_buffer("count").item() == 5
 
 
 def test_gan_fid_actual_partition_tail_padding_and_scalar_covariance_reference():
