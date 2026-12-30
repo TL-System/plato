@@ -81,6 +81,15 @@ def test_gan_replacement_drives_exchange_and_paired_files(temp_config, monkeypat
     torch.testing.assert_close(algorithm.extract_weights(replacement), expected)
 
 
+def test_gan_snapshot_controls_the_size_limit_for_both_networks():
+    from tests.trainers.test_private_training import TinyGAN
+
+    snapshot = TinyGAN()
+    setattr(snapshot, "plato_max_payload_size_mb", 0.000001)
+    with pytest.raises(ValueError, match="payload size"):
+        Algorithm(trainer=None).extract_weights(snapshot)
+
+
 def test_gan_slash_names_and_explicit_paired_checkpoints(tmp_path):
     config = build_minimal_config(model_name="org/model", trainer_type="gan")
     with configure_environment(config, runtime_root=tmp_path):

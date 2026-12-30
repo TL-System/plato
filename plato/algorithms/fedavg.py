@@ -270,18 +270,21 @@ class Algorithm(base.Algorithm):
 
     def extract_weights(self, model: Module | None = None):
         """Extracts weights from the model."""
-        target_model = self.require_model() if model is None else model
+        if model is None:
+            model = self.require_model()
+        return self._copy_weights(model, owner=model)
 
+    def _copy_weights(
+        self, module: Module, *, owner: Module
+    ) -> OrderedDict[str, torch.Tensor]:
+        """Copy one network under the payload limit of the model it belongs to."""
         # Shared parameters are recognizable only while they are not detached.
-        state_dict = target_model.state_dict(keep_vars=True)
+        state_dict = module.state_dict(keep_vars=True)
         payload = OrderedDict(
-            (
-                name,
-                self._to_transport_tensor(state_dict[name], name),
-            )
-            for name in self._weight_names(target_model, state_dict)
+            (name, self._to_transport_tensor(state_dict[name], name))
+            for name in self._weight_names(module, state_dict)
         )
-        self._assert_payload_size(payload, source="Extracted", model=target_model)
+        self._assert_payload_size(payload, source="Extracted", model=owner)
         return payload
 
     def load_weights(self, weights):

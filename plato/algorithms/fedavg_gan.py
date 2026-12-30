@@ -64,10 +64,9 @@ class Algorithm(fedavg.Algorithm):
         """Extract weights from the model."""
         if model is None:
             model = self.require_model()
-        # The base extraction owns CPU copies without moving either network.
         return (
-            super().extract_weights(model.generator),
-            super().extract_weights(model.discriminator),
+            self._copy_weights(model.generator, owner=model),
+            self._copy_weights(model.discriminator, owner=model),
         )
 
     def load_weights(self, weights):
