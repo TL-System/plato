@@ -16,9 +16,12 @@ import port_server
 
 
 def main():
-    """A Plato federated learning training session using FedAsync."""
+    """Run Port with the configured clients."""
     server = port_server.Server()
-    server.run()
+    try:
+        server.run()
+    except FileNotFoundError as error:
+        raise SystemExit(str(error)) from None
 
 
 if __name__ == "__main__":

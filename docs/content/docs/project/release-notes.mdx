@@ -21,6 +21,11 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
   Import `Client` from `plato.clients.simple`. The config name `pfedgraph`
   still works. Read the personal models from `server.client_models`.
   The server no longer stores `graph_matrix`. The models stay the same.
+- [Port](/methods/asynchronous#port) reads the ordinary round checkpoints.
+  Replace any use of `model_<round>.safetensors` with the corresponding
+  `checkpoint_<model>_<round>.safetensors` in the checkpoint folder.
+  Keep these files for stale updates. Port stops if a required file is
+  missing. With the checkpoints present, the weights stay the same.
 - [Registries](/extend#choose-your-class-in-a-config-file) load implementations
   on first use. A LeNet-5 run on MNIST no longer loads Hugging Face or timm
   in each worker. Assign a client class directly to `registered_clients`.

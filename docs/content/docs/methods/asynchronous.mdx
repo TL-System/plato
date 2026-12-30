@@ -194,5 +194,9 @@ simulated clients are.
 The paper has no such exception. In the paper, a client that is asked for its model first finishes its current epoch; in Plato, it sends an epoch that it
 has finished.
 
-**Limits.** The server saves the global model of every round in the [model folder](/configuration/server#model_path), because it needs earlier models to
-compare directions. A long run therefore needs much disk space.
+**Checkpoints.** Keep the [round checkpoints](/configuration/server#checkpoint_path),
+including when you resume. To weight an update that is at least two rounds late,
+Port compares the current model with the checkpoint from two rounds ago.
+It reads that checkpoint once for all such updates in the round. If the file
+is missing, the run stops. In the first two rounds, all updates get the highest
+similarity.
