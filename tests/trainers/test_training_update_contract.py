@@ -144,6 +144,9 @@ def test_algorithm_task_loss_uses_config_unless_overridden(temp_config, strategy
         strategy.setup(context)
         strategy.on_train_start(context)
         loss = strategy.compute_loss(outputs, labels, context)
+        if isinstance(strategy, PFedGraphLossStrategy):
+            # The cosine of the received model with itself is one.
+            expected -= strategy.lambda_reg
         assert loss.item() == pytest.approx(expected)
 
 

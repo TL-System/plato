@@ -15,6 +15,11 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
   `fedprox_trainer`. If you use `FedProxLossStrategy` directly, call
   `on_train_start(context)` after loading each received model. With a zero
   penalty the loss needs no model copy. Training results stay the same.
+- For [pFedGraph](/methods/personalized#pfedgraph), use
+  `PFedGraphLossStrategy` alone. Remove `PFedGraphUpdateStrategy` and
+  `reference_key`. The loss takes its own reference at training start.
+  Import `Client` from `plato.clients.simple`. The config name `pfedgraph`
+  still works.
 - [Registries](/extend#choose-your-class-in-a-config-file) load implementations
   on first use. A LeNet-5 run on MNIST no longer loads Hugging Face or timm
   in each worker. Assign a client class directly to `registered_clients`.
