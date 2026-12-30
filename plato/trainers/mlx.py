@@ -47,7 +47,9 @@ try:  # pragma: no cover - import guard for optional dependency
     import mlx.nn as mx_nn
     import mlx.optimizers as mx_optim
     from mlx.nn import utils as nn_utils
-except ImportError as err:  # pragma: no cover - handled lazily
+except ModuleNotFoundError as err:  # pragma: no cover - handled lazily
+    if err.name != "mlx":
+        raise
     mx = cast(Any, None)
     mx_nn = cast(Any, None)
     mx_optim = cast(Any, None)
@@ -58,7 +60,9 @@ else:  # pragma: no cover - executed only when MLX is available
 
 try:  # pragma: no cover - optional dependency
     import torch
-except ImportError:  # pragma: no cover
+except ModuleNotFoundError as error:  # pragma: no cover
+    if error.name != "torch":
+        raise
     torch = cast(Any, None)
 
 

@@ -15,7 +15,6 @@ not be used to compare with the accuracy in supervised learning methods.
 """
 
 import copy
-import importlib
 import logging
 from collections import UserList
 from collections.abc import Callable
@@ -26,6 +25,7 @@ import torch
 from plato.callbacks.trainer import TrainerCallback
 from plato.config import Config
 from plato.models import registry as models_registry
+from plato.registry import load_module
 from plato.samplers.sampler_utils import torch_sampler
 from plato.trainers import loss_criterion, lr_schedulers, optimizers
 from plato.trainers.basic import Trainer as BasicTrainer
@@ -57,15 +57,7 @@ class SSLSamples(UserList):
 
 def _require_multiview_collate():
     """Import Lightly's MultiViewCollate only for SSL workloads."""
-    try:
-        module = importlib.import_module("lightly.data.multi_view_collate")
-    except ImportError as exc:  # pragma: no cover - depends on optional install
-        raise ImportError(
-            "The self_supervised_learning trainer requires the optional "
-            "'lightly' package. Install it in environments that run SSL "
-            "training workloads."
-        ) from exc
-
+    module = load_module("lightly.data.multi_view_collate")
     collate_cls = getattr(module, "MultiViewCollate", None)
     if collate_cls is None:
         raise AttributeError(

@@ -7,16 +7,9 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
+import mlx.core as mx
+import mlx.nn as nn
 import numpy as np
-
-try:  # pragma: no cover - optional dependency
-    import mlx.core as mx
-    import mlx.nn as nn
-except ImportError as exc:  # pragma: no cover
-    raise ImportError(
-        "The MLX LeNet-5 model requires the `mlx` package. "
-        "Install it with `uv pip install mlx` on Apple Silicon."
-    ) from exc
 
 
 def _ensure_batch(x: mx.array) -> mx.array:

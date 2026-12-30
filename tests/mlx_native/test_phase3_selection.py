@@ -1,5 +1,7 @@
 """MLX selection must diagnose incompatible models and backend choices."""
 
+import sys
+
 import pytest
 
 from plato.algorithms import registry as algorithms
@@ -32,8 +34,9 @@ def test_explicit_mlx_cannot_fall_back(tmp_path, registry, section, value):
 
 def test_missing_native_model_dependency_diagnosed(tmp_path, monkeypatch):
     with configure_environment(configuration(), runtime_root=tmp_path):
-        monkeypatch.setattr(models, "mlx_lenet5", None)
-        monkeypatch.setattr(models, "registered_mlx_models", {})
+        monkeypatch.delitem(sys.modules, "plato.models.mlx.lenet5", raising=False)
+        monkeypatch.setitem(sys.modules, "mlx", None)
+        monkeypatch.setitem(sys.modules, "mlx.core", None)
         with pytest.raises(ImportError, match="MLX|mlx"):
             models.get()
 

@@ -13,7 +13,6 @@ features with fixed dimensions.
 
 """
 
-import torchvision
 from torch import nn
 
 from plato.config import Config
@@ -82,6 +81,8 @@ class Model:
             encoder.fc = nn.Identity()
 
         elif "resnet" in normalized_name:
+            import torchvision
+
             resnets = {
                 "resnet_18": torchvision.models.resnet18,
                 "resnet18": torchvision.models.resnet18,

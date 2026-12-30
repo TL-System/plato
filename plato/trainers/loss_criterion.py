@@ -4,13 +4,13 @@ Obtaining the loss criterion for training workloads according to the configurati
 
 from __future__ import annotations
 
-import importlib
-from types import ModuleType
+import sys
 from typing import Any
 
 from torch import nn
 
 from plato.config import Config
+from plato.registry import load_module
 
 _CORE_LOSS_CRITERIA = {
     "L1Loss": nn.L1Loss,
@@ -42,18 +42,6 @@ _SSL_LOSS_CRITERION_NAMES = {
 }
 
 
-def _require_lightly_loss_module() -> ModuleType:
-    """Load `lightly.loss` only for SSL workloads."""
-    try:
-        return importlib.import_module("lightly.loss")
-    except ImportError as exc:  # pragma: no cover - depends on optional install
-        raise ImportError(
-            "Self-supervised learning loss criteria require the optional "
-            "'lightly' package. Install it in environments that run SSL "
-            "training workloads."
-        ) from exc
-
-
 def _resolve_loss_criterion(name: str) -> type[Any]:
     """Resolve a configured loss criterion class by name."""
     loss_criterion = _CORE_LOSS_CRITERIA.get(name)
@@ -62,7 +50,7 @@ def _resolve_loss_criterion(name: str) -> type[Any]:
 
     ssl_attr = _SSL_LOSS_CRITERION_NAMES.get(name)
     if ssl_attr is not None:
-        lightly_loss = _require_lightly_loss_module()
+        lightly_loss = load_module("lightly.loss")
         loss_criterion = getattr(lightly_loss, ssl_attr, None)
         if loss_criterion is None:
             raise AttributeError(
@@ -106,12 +94,9 @@ def reset_memory_bank(criterion: Any) -> None:
     bank = getattr(criterion, "memory_bank", None)
     if bank is None:
         return
-    try:
-        ntxent = _resolve_loss_criterion("NTXentLoss")
-    except ImportError:
-        # A user-defined loss can have a memory bank without using Lightly.
-        return
-    if isinstance(criterion, ntxent) and bank.size[0]:
+    # A user-defined loss can have a memory bank without using Lightly.
+    ntxent = getattr(sys.modules.get("lightly.loss"), "NTXentLoss", None)
+    if ntxent is not None and isinstance(criterion, ntxent) and bank.size[0]:
         criterion.memory_bank = type(bank)(
             size=bank.size, gather_distributed=criterion.gather_distributed
         )
