@@ -74,7 +74,7 @@ def get(optimizer: optim.Optimizer, **kwargs: Any) -> Any:
     params = (
         kwargs["lr_params"]
         if "lr_params" in kwargs
-        else getattr(Config().parameters, "learning_rate", {})
+        else getattr(getattr(Config(), "parameters", None), "learning_rate", {})
     )
     if not isinstance(params, dict):
         raise TypeError("lr_params must be provided as a mapping of keyword arguments.")
