@@ -90,6 +90,10 @@ def run_probe(
     }
     if case.startswith("socket"):
         config["server"]["disable_clients"] = False
+    if case == "socket_crash" and options.get("private"):
+        # Reassign the lost reply to the surviving worker.
+        config["general"] = {**config["general"], "debug": False}
+        config["trainer"].update(type="diff_privacy", max_concurrency=2)
     if case == "socket_stall":
         config["server"].update(ping_interval=1, ping_timeout=5)
     if case == "socket_slow_test":

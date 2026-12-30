@@ -221,6 +221,7 @@ def test_private_client_without_rows_does_not_train(private_config):
 
 def test_an_empty_round_leaves_every_account_alone(private_config):
     """One trainer plays both clients, so it can hold the account of another one."""
+    Config().trainer.rounds = 4
     client = private_client([0, 1, 2, 3, 4, 5])
 
     def play_round(client_id, current_round, rows):

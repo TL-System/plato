@@ -9,6 +9,7 @@ import json
 import logging
 import os
 from collections.abc import Callable
+from copy import deepcopy
 from functools import lru_cache
 from typing import Any
 
@@ -26,6 +27,7 @@ from plato.algorithms.private_state import private_state_path
 from plato.callbacks.trainer import TrainerCallback
 from plato.config import Config
 from plato.samplers.sampler_utils import resolve_sampler
+from plato.trainers.base import report_privacy_stop, stop_for_privacy_budget
 from plato.trainers.composable import ComposableTrainer
 from plato.trainers.strategies.base import (
     DataLoaderStrategy,
@@ -214,6 +216,8 @@ class DPOptimizerStrategy(OptimizerStrategy):
         private_model, private_optimizer, private_train_loader = private_result[:3]
         if not isinstance(private_model, nn.Module):
             raise RuntimeError("PrivacyEngine did not return a wrapped model")
+        if not isinstance(private_train_loader, DataLoader):
+            raise RuntimeError("PrivacyEngine did not return a private data loader")
         context.state["privacy_engine_metadata"] = private_result[3:]
 
         # Update context with private train loader
@@ -222,6 +226,24 @@ class DPOptimizerStrategy(OptimizerStrategy):
 
         # Update model in context (it's now wrapped by privacy engine)
         context.model = private_model
+
+        # Opacus charges 1 / len(wrapped loader). Rounding can make this
+        # length differ from the one used in the noise search.
+        logical_batches = len(private_train_loader)
+        sample_rate = 1 / logical_batches
+        forecast = deepcopy(self.privacy_engine.accountant)
+        for _ in range(logical_batches * config["epochs"]):
+            forecast.step(noise_multiplier=noise_multiplier, sample_rate=sample_rate)
+        projected = forecast.get_epsilon(delta=target_delta)
+        if projected > target_epsilon:
+            spent = self.privacy_engine.get_epsilon(target_delta)
+            stop_for_privacy_budget(
+                f"Client #{context.client_id} has spent epsilon={spent:.6f} "
+                f"and this round would raise it to {projected:.6f}, above "
+                f"trainer.dp_epsilon={target_epsilon}. Keep the model from the last "
+                "finished round or, if supported, resume with a higher "
+                "trainer.dp_epsilon."
+            )
 
         return private_optimizer
 
@@ -422,12 +444,20 @@ class Trainer(ComposableTrainer):
         """Drop repeated records here, so that the client does not report them."""
         return distinct_rows(sampler, self.client_id)
 
+    def train(self, trainset: Any, sampler: Any, **kwargs: Any) -> float:
+        """Surface a worker's budget error even when training outside a server."""
+        with report_privacy_stop():
+            return super().train(trainset, sampler, **kwargs)
+
     def train_model(self, config, trainset, sampler, **kwargs):
         """Train one round with run-wide noise calibration and reusable hooks."""
+        self.optimizer = None
         try:
             return self._train_model_private(config, trainset, sampler, **kwargs)
         finally:
-            self._accounting.save()
+            # Refused and empty rounds never get an optimizer.
+            if self.optimizer is not None:
+                self._accounting.save()
             if isinstance(self.context.model, GradSampleModule):
                 self.model = self.context.model.to_standard_module()
             elif isinstance(self.model, GradSampleModule):
