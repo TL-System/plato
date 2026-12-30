@@ -9,6 +9,7 @@ the global model already knows well. These methods give each client a score and 
 | Method | Score of a client | When to use it |
 | --- | --- | --- |
 | [AFL](#afl) | The loss of the global model on its data. | You want fewer rounds, and all clients are about equally fast. |
+| [Favor](#favor) | The action value of a Double DQN agent trained on PCA-compressed weights. | You want to learn which clients to select on non-IID data, and clients send only weights. |
 | [Oort](#oort) | The loss on its data, lower for slow clients. | Training is synchronous, and slow clients hold up the rounds. |
 | [Pisces](#pisces) | The loss on its data, lower for clients that report late. | Training is asynchronous. |
 | [Polaris](#polaris) | The size of its last update and its lateness. | Training is asynchronous, and the clients should send nothing but their updates. |
@@ -17,11 +18,11 @@ Each command downloads its dataset on the first run. The log shows the selected 
 the server adds a line to the [results file](/configuration/results/) after each round. Some methods here are made for
 [asynchronous training](/methods/asynchronous/).
 
-All four methods use [`server.random_seed`](/configuration/server#random_seed) for their random draws. With the same seed,
+All five methods use [`server.random_seed`](/configuration/server#random_seed) for their random draws. With the same seed,
 available clients and reports, they select the same clients. With asynchronous training, reports can arrive in a different order.
 
-The checkpoints contain the scores and the state of the random draws. A synchronous run that you stop and continue with `--resume` therefore selects the same clients as a
-run without a stop.
+For AFL, Oort, Pisces and Polaris, the checkpoints contain the scores and the state of the random draws. A synchronous run that you stop and
+continue with `--resume` therefore selects the same clients as a run without a stop. Favor saves its agent between training episodes instead.
 
 ## AFL
 
@@ -73,6 +74,200 @@ random part can select it, until it has trained again.
 
 **Differences from the paper.** The paper suggests differential privacy for the valuations and other ways to compute them. Plato has neither, so the server
 sees the exact valuation of each client.
+
+## Favor
+
+Favor trains a reinforcement learning agent (Double DQN) on the server to select clients from their model weights. Because a client's trained weights
+reflect its local label distribution, the server keeps the latest compressed weights of the global model and of every client without accessing raw data.
+This is an implementation of the method on MNIST. In our
+[comparison](#favor-compared-with-random-selection), it needed more rounds than random selection.
+
+<MethodInfo
+  code="examples/client_selection/favor"
+  paper="H. Wang, Z. Kaplan, D. Niu, B. Li. Optimizing Federated Learning on Non-IID Data with Reinforcement Learning. INFOCOM 2020"
+  link="https://iqua.ece.toronto.edu/papers/hwang-infocom20.pdf"
+  settings="clients.per_round, clients.total_clients, trainer.rounds, trainer.target_accuracy, data.random_seed, server.random_seed"
+>
+
+```bash
+# Train the agent in 40 episodes
+uv run examples/client_selection/favor/train_agent.py -c examples/client_selection/favor/favor_MNIST_train.toml
+
+# Use the trained agent to select 10 of 100 devices per round
+uv run examples/client_selection/favor/favor.py -c examples/client_selection/favor/favor_MNIST.toml
+```
+
+</MethodInfo>
+
+The first command trains the agent and saves it in `favor/agent` under [`general.base_path`](/configuration/general#base_path). On two CPU
+threads, this took 3 hours and 6 minutes. The second command loads the agent and stops at 97% accuracy or after 400 rounds. An agent belongs to the
+settings it was trained with, including the target accuracy: to train with other settings, use another `agent_path` or delete the folder.
+
+The example uses the paper's two-layer CNN for MNIST (431,080 weights) on 100 devices with 600 training images each, five local epochs, batch size 10,
+and SGD with learning rate 0.01 and momentum 0.5. Two companion configs run the paper's baselines on the same split and model:
+
+```bash
+uv run examples/client_selection/favor/favor.py -c examples/client_selection/favor/kcenter_MNIST.toml
+uv run examples/client_selection/favor/favor.py -c examples/client_selection/favor/fedavg_MNIST.toml
+```
+
+Before round 1 of both K-Center and Favor, all 100 devices train once from the initial global weights (five local epochs). This first pass is an extra
+cost and is not counted in [`trainer.rounds`](/configuration/trainer#rounds). K-Center clusters the 100 weight vectors into `clients.per_round` groups
+and draws one device at random from each group in every round.
+
+For Favor, PCA reduces each 431,080-weight vector to 100 numbers. PCA is fitted once on the first-pass weights of episode 1 and saved with the agent.
+The state has 10,100 inputs: the compressed global model followed by the last known compressed weights of all 100 devices, updated only for devices that
+participate in a round. The Double DQN uses two two-layer MLPs with 512 hidden units and 100 outputs (online and frozen target networks).
+
+The reward after round $t$ is $64^{\omega_t - \Omega} - 1$, where $\omega_t$ is the test accuracy of the global model on the server's full MNIST test
+set and $\Omega$ is [`trainer.target_accuracy`](/configuration/trainer#target_accuracy). While learning, the agent selects one device per round:
+uniformly at random during the initial warm-up rounds, then drawn from a softmax distribution over the online Q-values. Each run of Plato is one
+episode, ending when the target accuracy or `trainer.rounds` is reached; at the end of an episode, the agent (both networks, Adam state, replay memory,
+exploration RNG and PCA) is saved in Safetensors and JSON files and loaded at the start of the next episode. When used afterwards (`mode = "eval"`),
+the agent selects the `clients.per_round` devices with the highest Q-values.
+
+All 40 training episodes of the shipped settings ended at the target of 97%, after 28 to 48 rounds.
+
+### Favor compared with random selection
+
+We compared FedAvg, which selects devices at random, with K-Center and Favor. Each method trained 10 of the 100 devices in every round, from the same
+starting weights, with the same data on each device and the same local training. Only the choice of the devices differed. We ran 40 rounds with each of
+the seeds 2 to 6 of `server.random_seed`. The agent was trained with seed 1. We chose its settings from three candidates, also with seed 1.
+
+| Method | First round with 97% test accuracy, median of five seeds | Range | Devices trained before round 1 |
+| --- | --- | --- | --- |
+| FedAvg | 12 | 11–12 | none |
+| K-Center | 11 | 10–12 | 100 |
+| Favor | 15 | 14–18 | 100 |
+
+Favor needed more rounds than random selection with every seed. The first pass over all 100 devices, which K-Center and Favor need, comes on top: it
+trains as many devices as ten rounds, and the table does not count it. Training the agent costs another 1,493 rounds with one device, and a first pass
+in each of the 40 episodes.
+
+With each of the five seeds, the agent chose the same ten devices in all 40 rounds, and nearly the same ten with every seed. Their main labels
+covered nine of the ten digits. Every training episode starts from the weights of seed 1, so these five starting points were new to the agent. With
+seed 1 it chose 26 devices and needed 18 rounds, where FedAvg needed 12.
+
+With the seeds 2 to 6, the other 90 devices never trained after the first pass, and the accuracy stayed below 98%. FedAvg and K-Center used at least
+98 devices and reached 98% with every seed.
+
+<Setting name="data.dominant_share" type="number above 0 and at most 1, or text" values="0.8, 0.5, 1.0, 0.1, two_labels" default="0.8">
+
+How strongly each client's 600 images concentrate on one main label. Main labels are spread evenly across clients (10 devices per digit on MNIST),
+and the remaining images are spread evenly across the other nine labels. `0.1` gives 60 images of each digit (IID), and `two_labels` gives each
+device 50% of each of two labels.
+
+</Setting>
+
+<Setting name="server.favor" type="table">
+
+Settings for Favor and its K-Center and FedAvg baselines. The Double DQN training defaults below are not specified in the paper and are chosen by Plato.
+
+<Setting name="selection" type="text" values="favor, kcenter, fedavg" default="favor">
+
+Which selection strategy to run on the Favor data split and CNN model.
+
+</Setting>
+
+<Setting name="mode" type="text" values="eval, train" default="eval">
+
+`train` selects one device per round (`clients.per_round = 1`), updates the Double DQN and saves the agent at the end of the episode. `eval` loads a
+saved agent and selects the top `clients.per_round` devices.
+
+</Setting>
+
+<Setting name="agent_path" type="path" default="favor/agent">
+
+Folder under `general.base_path` (or an absolute path) where the agent's Safetensors and JSON files are stored.
+
+</Setting>
+
+<Setting name="episodes" type="integer" default="40">
+
+Number of sequential episodes started by `train_agent.py` when `--episodes` is not given. This default is ours.
+
+</Setting>
+
+<Setting name="pca_components" type="integer" default="100">
+
+Number of principal components kept per model weight vector.
+
+</Setting>
+
+<Setting name="hidden_units" type="integer" default="512">
+
+Hidden layer width of the online and target Q-networks.
+
+</Setting>
+
+<Setting name="reward_base" type="number" default="64.0">
+
+Exponential base $\Xi$ in the reward $\Xi^{\omega_t - \Omega} - 1$.
+
+</Setting>
+
+<Setting name="discount" type="number from 0 to 1" default="0.8">
+
+Discount factor $\gamma$ in the Double DQN target and episode return. Not specified in the paper; this default is ours.
+
+</Setting>
+
+<Setting name="lr" type="number" default="0.0003">
+
+Adam learning rate for the online Q-network. Not specified in the paper; this default is ours.
+
+</Setting>
+
+<Setting name="target_update_steps" type="integer" default="200">
+
+Number of gradient updates between copies of the online network into the frozen target network ($M$). Not specified in the paper; this default is ours.
+
+</Setting>
+
+<Setting name="random_rounds" type="integer" default="100">
+
+Number of initial training rounds across episodes that select devices uniformly at random before softmax sampling and Q-network updates begin. Not
+specified in the paper; this default is ours.
+
+</Setting>
+
+<Setting name="replay_capacity" type="integer" default="5000">
+
+Maximum number of transitions kept in the replay memory. Not specified in the paper; this default is ours.
+
+</Setting>
+
+<Setting name="replay_batch_size" type="integer" default="64">
+
+Number of transitions sampled per Double DQN gradient step. Not specified in the paper; this default is ours.
+
+</Setting>
+
+<Setting name="updates_per_round" type="integer" default="4">
+
+Number of Double DQN gradient updates performed after each training round once warm-up finishes. Not specified in the paper; this default is ours.
+
+</Setting>
+
+</Setting>
+
+**Differences from the paper.**
+
+- Eq. 6 of the paper prints $s_t$ inside the Double DQN target where Eq. 5 has $s_{t+1}$; Plato uses the standard Double DQN target
+  $r_t + \gamma Q(s_{t+1}, \arg\max_a Q(s_{t+1}, a; \theta); \theta')$, and only $r_t$ when the target accuracy is reached.
+- The target accuracy is 97%, where the paper uses 99% for MNIST. With one device per round, this model did not reach 99% within 400 rounds, so no
+  training episode would end at the target. Near 99%, the round in which a run reaches the target also depends much on chance.
+- The first pass over all devices uses five local epochs, matching the paper's evaluation (Step 2 in Section III-B says one).
+- The discount factor, Adam learning rate, target-network update interval, initial random rounds, replay capacity, replay batch size, gradient steps
+  per round, number of episodes and the per-episode round limit (`trainer.rounds = 100` in `favor_MNIST_train.toml`) are not given in the paper; the
+  defaults above are ours.
+- Only MNIST is included, and PCA uses `torch.linalg.svd` rather than scikit-learn.
+- Seven MNIST training classes have fewer than 6,000 images (the smallest, digit 5, has 5,421). Assigning 600 images to each of 100 devices at 80%
+  one label requires 6,000 images per class, so Plato uses every image of a short class once before reusing 1,138 images across devices, with no
+  duplicate images inside any single device.
+
+**Limits.** `--resume` is not supported mid-episode for Favor or K-Center; use `train_agent.py` to run episodes sequentially. Training the agent
+requires `clients.per_round = 1`.
 
 ## Oort
 
