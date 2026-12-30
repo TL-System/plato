@@ -50,9 +50,11 @@ def _client():
     models.registered_models["dcgan"] = nn.Identity
     assert isinstance(models.get(model_type="dcgan"), nn.Identity)
     assert "plato.models.dcgan" not in sys.modules
-    assert models.registered_models["lenet5"].__name__ == "Model"
-    models.registered_models["dcgan"] = models.registered_models["lenet5"]
-    assert type(models.get(model_type="dcgan")) is models.registered_models["lenet5"]
+    lenet = models.registered_models["lenet5"]
+    assert type(models.get(model_type="lenet5")) is lenet
+    models.registered_models["lenet5"] = nn.Identity
+    assert isinstance(models.get(model_type="lenet5"), nn.Identity)
+    models.registered_models["lenet5"] = lenet
     config.args.id = 1
     config.trainer.epochs = 1
     config.data.update(download=False, partition_size=2)
@@ -193,10 +195,10 @@ def test_every_registry_entry_resolves():
     ):
         for name in registry:
             if name == "mlx_lenet5" and not find_spec("mlx"):
-                with pytest.raises(ImportError, match="mlx"):
+                with pytest.raises(ModuleNotFoundError, match="mlx.*install"):
                     registry[name]
             elif name == "diff_privacy" and not find_spec("opacus"):
-                with pytest.raises(ImportError, match="opacus"):
+                with pytest.raises(ModuleNotFoundError, match="opacus.*install"):
                     registry[name]
             else:
                 assert callable(registry[name]), name
@@ -241,6 +243,7 @@ def test_missing_extra_stops_before_training(temp_config, monkeypatch, package):
         temp_config.trainer.type = "self_supervised_learning"
     else:
         temp_config.evaluation = {"type": "lighteval"}
+        monkeypatch.delitem(sys.modules, "lighteval.pipeline", raising=False)
     monkeypatch.setitem(sys.modules, package, None)
     with pytest.raises(ModuleNotFoundError, match=rf"{package}.*install"):
         registry.get().configure()
@@ -261,6 +264,24 @@ def test_missing_client_data_package_stops_before_round_one(
     monkeypatch.setitem(sys.modules, package, None)
     with pytest.raises(ModuleNotFoundError, match=rf"{package}.*install"):
         registry.get().configure()
+
+
+def test_only_resnet_encoder_needs_torchvision(temp_config, monkeypatch):
+    from plato.models import registry
+
+    monkeypatch.setitem(sys.modules, "torchvision", None)
+    assert registry.get(model_type="cnn_encoder", model_name="lenet5")
+    with pytest.raises(ModuleNotFoundError, match="torchvision.*install"):
+        registry.get(model_type="cnn_encoder", model_name="resnet18")
+
+
+def test_mlx_setup_names_the_extra(temp_config, monkeypatch):
+    from plato.trainers import mlx, registry
+
+    temp_config.trainer.type = "mlx"
+    monkeypatch.setattr(mlx, "mx", None)
+    with pytest.raises(mlx.MLXNotAvailableError, match="uv sync --extra mlx"):
+        registry.get()
 
 
 def test_missing_peft_stops_before_loading_base_weights(temp_config, monkeypatch):
