@@ -48,9 +48,11 @@ class Server(personalized_server.Server):
         ):
             self.aggregated_clients_model[update.client_id] = client_model
 
-    def customize_server_payload(self, payload: Any) -> Any:
+    def server_payload(self, client_id: int) -> Any:
         """Send the client's personalized model after its first participation."""
-        return self.aggregated_clients_model.get(self.selected_client_id, payload)
+        if client_id in self.aggregated_clients_model:
+            return self.aggregated_clients_model[client_id]
+        return super().server_payload(client_id)
 
     def weights_received(
         self, weights_received: Sequence[tuple[dict, list | None]]

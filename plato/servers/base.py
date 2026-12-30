@@ -10,7 +10,6 @@ import multiprocessing as mp
 import os
 import pickle
 import random
-import sys
 import time
 from abc import abstractmethod
 from pathlib import Path
@@ -35,18 +34,23 @@ from plato.clients.transport import (
     TransferError,
     TransportLimits,
     load_pickle,
+    payload_megabytes,
+    payload_path,
+    read_payload,
     receive_s3_payload,
+    socket_parts,
     use_file_transport,
     validate_s3_key,
+    write_payload,
 )
 from plato.config import Config
+from plato.servers import workers
 from plato.servers.strategies.base import ServerContext
 from plato.servers.strategies.client_selection import RandomSelectionStrategy
 from plato.trainers.strategies.testing import metric_for
 from plato.utils import fonts, s3
 from plato.utils.checkpoint_paths import (
     checkpoint_name,
-    checkpoint_path,
     snapshot_details,
 )
 
@@ -132,6 +136,10 @@ class Server:
     """The base class for federated learning servers."""
 
     def __init__(self, callbacks=None, client_selection_strategy=None):
+        if hasattr(type(self), "customize_server_payload"):
+            raise TypeError(
+                "Replace customize_server_payload with server_payload(client_id)."
+            )
         clients = Config().clients
         if not 1 <= clients.per_round <= clients.total_clients:
             raise ValueError(
@@ -151,9 +159,8 @@ class Server:
         self.clients_pool = []
         self.clients_per_round = 0
         self.selected_clients: list[int] = []
-        self.selected_client_id = 0
         self.current_round = 0
-        self.resumed_session = False
+        self.training_started = False
         if not Config().is_edge_server():
             Config.params["session_id"] = uuid4().hex
         # What `--resume` reads. "round" is the last completed regular round, or 0.
@@ -180,6 +187,7 @@ class Server:
         self.outbound_processor = None
         self.inbound_processor = None
         self.disable_clients = getattr(Config().server, "disable_clients", False)
+        self._worker_ids = workers.client_ids()
         self.comm_simulation = use_file_transport()
 
         # Starting from the default server callback class, add all supplied server callbacks
@@ -519,16 +527,12 @@ class Server:
             return
         replaced = None
         if self._fixed_ids:
-            first = 1
-            last = Config().clients.total_clients
-            if Config().is_central_server():
-                first = last + 1
-                last += Config().algorithm.total_silos
-            elif Config().is_edge_server():
-                first, last = self.clients_pool[0], self.clients_pool[-1]
-            if not first <= client_id <= last:
+            ids = (
+                workers.edge_ids() if Config().is_central_server() else self._worker_ids
+            )
+            if client_id not in ids:
                 raise TransferError(
-                    f"Client id must be in the range {first} to {last}."
+                    f"Client id must be in the range {ids.start} to {ids.stop - 1}."
                 )
             replaced = next(
                 (old for old, cid in self.clients.items() if cid == client_id), None
@@ -548,18 +552,12 @@ class Server:
             await self._select_clients(for_next_batch=True)
             return replaced
 
-        required_launched_clients = self.clients_per_round
-        if self._batched:
-            required_launched_clients = min(
-                Config().trainer.max_concurrency * max(1, Config().gpu_count()),
-                self.clients_per_round,
-            )
+        if self.training_started:
+            return replaced
 
-        if (self.current_round == 0 or self.resumed_session) and len(
-            self.clients
-        ) >= required_launched_clients:
-            self.resumed_session = False
-
+        required = len(self._worker_ids) if self._batched else self.clients_per_round
+        if len(self.clients) >= required:
+            self.training_started = True
             self.training_will_start()
             self.callback_handler.call_event("on_training_will_start", self)
 
@@ -570,21 +568,11 @@ class Server:
         self, as_server=False, edge_server=None, edge_client=None, trainer=None
     ):
         """Start local workers, retaining ownership until the run ends."""
-        starting_id = 1
-        total_processes = Config().clients.per_round
-        if as_server:
-            total_processes = Config().algorithm.total_silos
-            starting_id += Config().clients.total_clients
-        elif hasattr(Config().trainer, "max_concurrency"):
-            limit = Config().trainer.max_concurrency * max(1, Config().gpu_count())
-            if Config().is_central_server():
-                limit *= Config().algorithm.total_silos
-            total_processes = min(limit, total_processes)
-
         if mp.get_start_method(allow_none=True) != "spawn":
             mp.set_start_method("spawn", force=True)
 
-        for client_id in range(starting_id, total_processes + starting_id):
+        ids = workers.edge_ids() if as_server else self._worker_ids
+        for client_id in ids:
             port = int(Config().server.port) + client_id if as_server else None
             logging.info(
                 "Starting %s #%d.", "edge server" if as_server else "client", client_id
@@ -688,7 +676,6 @@ class Server:
             idle = [sessions[client_id] for client_id in selected]
 
         for sid, client_id in zip(idle, selected):
-            self.selected_client_id = client_id
             self._assign_client(sid, client_id)
             self.training_clients[client_id] = {
                 "id": client_id,
@@ -734,82 +721,36 @@ class Server:
             TimeoutError("Timed out waiting for a device."),
         )
 
-    async def _send_assignment(self, sid: str, selected_client_id: int) -> None:
-        logging.info(
-            "[%s] Selecting client #%d for training.",
-            self,
-            selected_client_id,
+    async def _send_assignment(self, sid: str, client_id: int) -> None:
+        logging.info("[%s] Selecting client #%d for training.", self, client_id)
+        response = self.customize_server_response(
+            {"id": client_id, "current_round": self.current_round}, client_id=client_id
         )
-
-        server_response = {
-            "id": selected_client_id,
-            "current_round": self.current_round,
-        }
-        server_response = self.customize_server_response(
-            server_response, client_id=selected_client_id
-        )
-        server_response["session_id"] = Config.params["session_id"]
-
-        algorithm = self.require_algorithm()
-        payload = algorithm.extract_weights()
-        payload = self.customize_server_payload(payload)
+        response["session_id"] = Config.params["session_id"]
+        payload = self.server_payload(client_id)
+        if self.outbound_processor is not None:
+            payload = self.outbound_processor.process(payload)
 
         if self.comm_simulation:
-            logging.info(
-                "[%s] Sending the current model to client #%d (simulated).",
-                self,
-                selected_client_id,
-            )
-
-            # First apply outbound processors, if any
-            if self.outbound_processor is not None:
-                payload = self.outbound_processor.process(payload)
-
-            model_name = (
-                Config().trainer.model_name
-                if hasattr(Config().trainer, "model_name")
-                else "custom"
-            )
-            checkpoint_root = Config().params["checkpoint_path"]
-            payload_filename = checkpoint_path(
-                checkpoint_root,
-                checkpoint_name(model_name, selected_client_id, suffix=".pkl"),
-            )
-
-            with open(payload_filename, "wb") as payload_file:
-                pickle.dump(payload, payload_file)
-
-            server_response["payload_filename"] = payload_filename
-
-            payload_size = sys.getsizeof(pickle.dumps(payload)) / 1024**2
-
+            path = payload_path(client_id, upload=False)
+            size = write_payload(path, payload)
+            response["payload_filename"] = str(path)
             logging.info(
                 "[%s] Sending %.2f MB of payload data to client #%d (simulated).",
                 self,
-                payload_size,
-                selected_client_id,
+                size,
+                client_id,
             )
-
-            self.comm_overhead += payload_size
-
-            self.downlink_comm_time[selected_client_id] = payload_size / (
+            self.comm_overhead += size
+            self.downlink_comm_time[client_id] = size / (
                 (self.downlink_bandwidth / 8) / len(self.selected_clients)
             )
 
-        # Send the server response as metadata to the clients (payload to follow)
         await self._require_sio().emit(
-            "payload_to_arrive", {"response": server_response}, room=sid
+            "payload_to_arrive", {"response": response}, room=sid
         )
-
         if not self.comm_simulation:
-            # Send the server payload to the client
-            logging.info(
-                "[%s] Sending the current model to client #%d.",
-                self,
-                selected_client_id,
-            )
-
-            await self._send(sid, payload, selected_client_id)
+            await self._send(sid, payload, client_id)
 
     def choose_clients(self, clients_pool, clients_count):
         """Choose up to `clients_count` clients of the pool for the free places."""
@@ -870,12 +811,7 @@ class Server:
         """A periodic task that is executed from time to time, determined by
         'server:periodic_interval' with a default value of 5 seconds, in the configuration.
         """
-        if (
-            self._debug
-            or not self.current_round
-            or self.resumed_session
-            or Config().is_central_server()
-        ):
+        if self._debug or not self.training_started or Config().is_central_server():
             for worker in self._workers:
                 if worker.exitcode is not None:
                     raise RuntimeError(
@@ -923,50 +859,29 @@ class Server:
     async def _send_in_chunks(self, data, sid, client_id) -> None:
         """Sends a bytes object in fixed-sized chunks to the client."""
         step = 1024**2
-        chunks = [data[i : i + step] for i in range(0, len(data), step)]
-
-        for chunk in chunks:
+        for start in range(0, len(data), step):
+            chunk = data[start : start + step]
             await self._require_sio().emit("chunk", {"data": chunk}, room=sid)
-
         await self._require_sio().emit("payload", {"id": client_id}, room=sid)
 
     async def _send(self, sid, payload, client_id) -> None:
-        """Sends a new data payload to the client using either S3 or socket.io."""
-        # First apply outbound processors, if any
-        if self.outbound_processor is not None:
-            payload = self.outbound_processor.process(payload)
-
+        """Send the processed payload through S3 or Socket.IO."""
         metadata = {"id": client_id}
-
         if self.s3_client is not None:
-            s3_key = f"server_payload_{client_id}_{self.current_round}_{uuid4().hex}"
-            self.s3_client.send_to_s3(s3_key, payload)
-            data_size = sys.getsizeof(pickle.dumps(payload))
-            metadata["s3_key"] = s3_key
+            key = f"server_payload_{client_id}_{self.current_round}_{uuid4().hex}"
+            size = payload_megabytes(self.s3_client.send_to_s3(key, payload))
+            metadata["s3_key"] = key
         else:
-            data_size = 0
-
-            if isinstance(payload, list):
-                for data in payload:
-                    _data = pickle.dumps(data)
-                    await self._send_in_chunks(_data, sid, client_id)
-                    data_size += sys.getsizeof(_data)
-
-            else:
-                _data = pickle.dumps(payload)
-                await self._send_in_chunks(_data, sid, client_id)
-                data_size = sys.getsizeof(_data)
+            size = 0.0
+            for part in socket_parts(payload):
+                await self._send_in_chunks(part, sid, client_id)
+                size += payload_megabytes(len(part))
 
         await self._require_sio().emit("payload_done", metadata, room=sid)
-
         logging.info(
-            "[%s] Sent %.2f MB of payload data to client #%d.",
-            self,
-            data_size / 1024**2,
-            client_id,
+            "[%s] Sent %.2f MB of payload data to client #%d.", self, size, client_id
         )
-
-        self.comm_overhead += data_size / 1024**2
+        self.comm_overhead += size
 
     def _clear_inbound_transfer(self, sid: str) -> None:
         transfer = self._inbound_transfers.pop(sid, None)
@@ -1045,7 +960,7 @@ class Server:
 
     async def _client_report_arrived(self, sid, client_id, report):
         """Upon receiving a report from a client."""
-        self._check_session(sid, client_id)
+        client_id = self._check_session(sid, client_id)
         if sid in self._inbound_transfers:
             raise TransferError(
                 "Session already has an incomplete report/payload transfer."
@@ -1078,45 +993,25 @@ class Server:
         self.client_chunks[sid] = transfer.chunks
 
         if self.comm_simulation:
-            model_name = (
-                Config().trainer.model_name
-                if hasattr(Config().trainer, "model_name")
-                else "custom"
-            )
-            checkpoint_root = Config().params["checkpoint_path"]
-            payload_filename = checkpoint_path(
-                checkpoint_root,
-                checkpoint_name(model_name, "client", client_id, suffix=".pkl"),
-            )
+            path = payload_path(client_id, upload=True)
             try:
-                size = os.path.getsize(payload_filename)
-                self._reserve_inbound_bytes(sid, size)
-                with open(payload_filename, "rb") as payload_file:
-                    raw = payload_file.read(size + 1)
-                if len(raw) != size:
-                    raise TransferError("Simulated payload changed during transfer.")
-                self.client_payload[sid] = load_pickle(raw)
+                self.client_payload[sid], size = read_payload(
+                    path, lambda count: self._reserve_inbound_bytes(sid, count)
+                )
+                logging.info(
+                    "[%s] Received %.2f MB of payload data from client #%d "
+                    "(simulated).",
+                    self,
+                    size,
+                    client_id,
+                )
+                path.unlink()
             except Exception:
                 self._clear_inbound_transfer(sid)
                 raise
 
-            payload_size = (
-                sys.getsizeof(pickle.dumps(self.client_payload[sid])) / 1024**2
-            )
-
-            logging.info(
-                "[%s] Received %.2f MB of payload data from client #%d (simulated).",
-                self,
-                payload_size,
-                client_id,
-            )
-
-            self.comm_overhead += payload_size
-
-            self.uplink_comm_time[client_id] = payload_size / (
-                self.uplink_bandwidth / 8
-            )
-
+            self.comm_overhead += size
+            self.uplink_comm_time[client_id] = size / (self.uplink_bandwidth / 8)
             transfer.timer.cancel()
             await self._run_round_action(self.process_client_info, client_id, sid)
 
@@ -1579,7 +1474,6 @@ class Server:
         self.require_trainer().load_model(
             self._model_checkpoint(self.current_round), Config.params["checkpoint_path"]
         )
-        self.resumed_session = True
 
     @staticmethod
     def _model_checkpoint(round_number: int) -> str:
@@ -1700,9 +1594,9 @@ class Server:
         """Customizes the server response with any additional information."""
         return server_response
 
-    def customize_server_payload(self, payload):
-        """Customizes the server payload before sending to the client."""
-        return payload
+    def server_payload(self, client_id: int) -> Any:
+        """Build the payload for one client before outbound processing."""
+        return self.require_algorithm().extract_weights()
 
     @abstractmethod
     async def _process_reports(self) -> None:

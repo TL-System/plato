@@ -102,17 +102,6 @@ class PFedGraphAggregationStrategy(AggregationStrategy):
         if self.total_clients > 0:
             self.graph_matrix = self._init_graph_matrix(self.total_clients)
 
-    async def aggregate_deltas(
-        self,
-        updates: list[SimpleNamespace],
-        deltas_received: list[dict],
-        context: ServerContext,
-    ) -> dict:
-        """pFedGraph aggregates weights directly; deltas are not supported."""
-        raise RuntimeError(
-            "pFedGraph aggregation expects weight aggregation, not deltas."
-        )
-
     async def aggregate_weights(
         self,
         updates: list[SimpleNamespace],

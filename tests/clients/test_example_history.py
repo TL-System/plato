@@ -128,15 +128,14 @@ def test_fedema_measures_each_client_once_after_its_first_round(
     torch.nn.init.zeros_(encoder.weight)
     model.encoder = encoder
     server = module.Server(model=model)
-    server.algorithm = SimpleNamespace(model=model)
+    server.algorithm = fedavg.Algorithm(ComposableTrainer(model=model))
 
     def scale_after(round_, client_id, distance):
         server.current_round = round_
         payload = {"encoder.weight": torch.full((1, 1), distance)}
         report = SimpleNamespace(client_id=client_id)
         server.weights_aggregated([SimpleNamespace(report=report, payload=payload)])
-        server.selected_client_id = client_id
-        return float(server.customize_server_payload({})[1])
+        return float(server.server_payload(client_id)[1])
 
     assert scale_after(1, 1, 1.0) == 0.5
     assert scale_after(2, 1, 2.0) == 0.5

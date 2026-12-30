@@ -54,13 +54,11 @@ class Server(fedavg.Server):
         self.phase = "prompt"
         self.next_client = True
 
-    def customize_server_payload(self, payload):
-        """Wrap up generating the server payload with any additional information."""
-        trainer = self.require_trainer()
+    def server_payload(self, client_id: int) -> tuple:
+        """Start a turn or return the gradients for the last batch."""
         if self.phase == "prompt":
-            # Split learning server doesn't send weights to client
-            return (None, "prompt")
-        return (trainer.get_gradients(), "gradients")
+            return None, "prompt"
+        return self.require_trainer().get_gradients(), "gradients"
 
     async def _client_disconnected(self, sid):
         """Give up the turn of a lost client: it may have used the last gradients."""

@@ -162,7 +162,7 @@ def aggregate(server, received):
     )
     server.algorithm.load_weights(updated)
     server.weights_aggregated(updates)
-    return server.customize_server_payload(server.algorithm.extract_weights())
+    return server.server_payload(1)
 
 
 def run_two_round_scenario(root, *, spawn=False, resume=False):
@@ -197,9 +197,6 @@ def run_two_round_scenario(root, *, spawn=False, resume=False):
                 server._resume_from_checkpoint()
                 assert server.current_round == 1
             server.current_round = round_id
-            payload = server.customize_server_payload(
-                server.algorithm.extract_weights()
-            )
             received, local_results = [], []
             inactive_before = {
                 client_id: copy.deepcopy(
@@ -209,6 +206,7 @@ def run_two_round_scenario(root, *, spawn=False, resume=False):
                 if client_id not in selected
             }
             for index, client_id in enumerate(selected):
+                payload = server.server_payload(client_id)
                 client = clients[client_id]
                 received.append(
                     local_round(
@@ -535,7 +533,7 @@ def test_equal_count_model_update_reduces_to_uniform_reference(tmp_path):
             received.append(
                 local_round(
                     client,
-                    server.customize_server_payload(server.algorithm.extract_weights()),
+                    server.server_payload(client_id),
                     round_id=1,
                     target=target,
                     samples=2,
@@ -656,7 +654,7 @@ def test_all_server_deltas_validated_before_model_or_control_commit(
 def test_server_buffer_payloads_keep_inherited_aggregation_policy(tmp_path):
     with configure_environment(shipped_config(), runtime_root=tmp_path):
         server = make_server(MixedParameters)
-        payload = server.customize_server_payload(server.algorithm.extract_weights())
+        payload = server.server_payload(1)
         assert "integer" in payload[0] and "integer" not in payload[1]
         assert "floating" not in payload[1] and "frozen" not in payload[1]
         received = []
@@ -687,7 +685,7 @@ def test_actual_report_path_rejects_every_malformed_model_before_commit(
             round_id=1, target=0.0, samples=2,
         )
         server = make_server(MixedParameters)
-        server.customize_server_payload(server.algorithm.extract_weights())
+        server.server_payload(1)
         before_model = copy.deepcopy(server.trainer.model.state_dict())
         before_controls = copy.deepcopy(server.server_control_variate)
         payloads = []

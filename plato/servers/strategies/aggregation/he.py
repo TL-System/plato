@@ -8,16 +8,6 @@ from plato.servers.strategies.base import AggregationStrategy, ServerContext
 class FedAvgHEAggregationStrategy(AggregationStrategy):
     """Aggregate updates that mix encrypted and unencrypted weights."""
 
-    async def aggregate_deltas(
-        self,
-        updates,
-        deltas_received,
-        context: ServerContext,
-    ):
-        raise NotImplementedError(
-            "FedAvgHEAggregationStrategy operates on weights directly."
-        )
-
     async def aggregate_weights(
         self,
         updates,

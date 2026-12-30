@@ -99,8 +99,6 @@ class Server(personalized_server.Server):
                 # Assign the divergence scale to the client
                 self.clients_divg_scale[client_id] = client_divg_scale
 
-    def customize_server_payload(self, payload):
+    def server_payload(self, client_id: int) -> list:
         """Insert the divergence scale into the server payload."""
-        client_scale = self.clients_divg_scale[self.selected_client_id]
-
-        return [payload, client_scale]
+        return [super().server_payload(client_id), self.clients_divg_scale[client_id]]

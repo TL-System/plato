@@ -45,7 +45,7 @@ the [testing strategy](/extend/trainers#testing) measures.
 | `round_time` | Seconds that the slowest client needed for training, processors and communication. |
 | `processing_time` | The longest time for processors on a client, in seconds. |
 | `comm_time` | The longest communication time of a client, in seconds. In a simulation, it is 0 without [`clients.compute_comm_time`](/configuration/clients#compute_comm_time). |
-| `comm_overhead` | All data sent in both directions since the start, in MB. |
+| `comm_overhead` | Payloads sent in both directions since the start, in MB. |
 
 Cross-silo training has four more:
 
@@ -57,6 +57,12 @@ Cross-silo training has four more:
 | `local_epoch_num` | The value of [`trainer.epochs`](/configuration/trainer#epochs). |
 
 [`[evaluation]`](/configuration/evaluation#columns-in-the-results-file) adds columns that start with `evaluation_`.
+
+Plato counts payloads after outbound processing and divides bytes by 1,048,576.
+For simulated transfers and for data the server sends over the network, it
+includes the Python `bytes` header once per serialized part. For data the
+server receives over the network, it counts the bytes received. Reports and
+network headers do not count.
 
 ## Accuracy without a test on the server
 

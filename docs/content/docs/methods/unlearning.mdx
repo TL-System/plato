@@ -51,6 +51,12 @@ At the end of the deletion round, the server restores the checkpoint from before
 which one of the clients in the list was first selected. All clients then train again from there,
 without the deleted samples. Use it as the baseline to compare faster methods with.
 
+With [private training](/configuration/trainer#dp_epsilon), restoring the model
+leaves each client's privacy account intact. Each repeated step counts again,
+even for a client that deleted no samples. If the next round would put a
+client over budget, the run stops before that client trains. The replay can
+therefore end early. FedUnlearning cannot resume an unfinished replay.
+
 <MethodInfo
   code="examples/unlearning/fedunlearning"
   paper="Y. Liu et al. The Right to be Forgotten in Federated Learning: An Efficient Realization with Rapid Retraining. INFOCOM 2022"

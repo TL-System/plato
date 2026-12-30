@@ -3,10 +3,38 @@
 import asyncio
 from types import SimpleNamespace
 
+import pytest
 import torch
 
 from plato.servers.strategies.aggregation import FedAvgGanAggregationStrategy
 from plato.servers.strategies.base import ServerContext
+
+
+@pytest.mark.parametrize("network", ["both", "generator", "discriminator", "none"])
+def test_gan_extracts_only_the_networks_it_sends(temp_config, network):
+    from plato.algorithms.fedavg_gan import Algorithm
+    from plato.servers.fedavg_gan import Server
+    from plato.trainers.composable import ComposableTrainer
+
+    temp_config.server.network_to_sync = network
+    model = torch.nn.Module()
+    model.generator = torch.nn.Linear(1, 2)
+    model.discriminator = torch.nn.Linear(2, 1)
+    server = Server()
+    server.algorithm = Algorithm(ComposableTrainer(model=model))
+    read = []
+    for layer in model.children():
+        layer.register_state_dict_pre_hook(lambda module, *_: read.append(module))
+    payload = server.server_payload(1)
+    expected = [
+        layer for name, layer in model.named_children() if network in (name, "both")
+    ]
+    assert read == expected
+    for layer, weights in zip(model.children(), payload, strict=True):
+        if layer in expected:
+            torch.testing.assert_close(weights["weight"], layer.weight)
+        else:
+            assert weights is None
 
 
 class DummyTrainer:

@@ -41,10 +41,6 @@ class FedDFAggregationStrategy(AggregationStrategy):
         self.use_cosine_annealing = use_cosine_annealing
         self.shuffle_batches = shuffle_batches
 
-    async def aggregate_deltas(self, updates, deltas_received, context: ServerContext):
-        """FedDF does not aggregate parameter deltas."""
-        raise NotImplementedError("FedDF uses aggregate_weights with logits payloads.")
-
     @staticmethod
     def _proxy_source_dataset(datasource):
         """Prefer an unlabeled proxy split, falling back to the test split."""
