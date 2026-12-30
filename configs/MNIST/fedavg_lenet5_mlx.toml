@@ -6,7 +6,6 @@ type = "simple"
 total_clients = 10
 per_round = 2
 do_test = false
-outbound_processors = ["safetensor_encode"]
 
 [server]
 type = "fedavg"
@@ -14,8 +13,6 @@ address = "127.0.0.1"
 port = 9006
 random_seed = 1
 simulate_wall_time = true
-
-inbound_processors = ["safetensor_decode"]
 
 [data]
 include = "mnist_iid.toml"

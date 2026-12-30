@@ -5,15 +5,12 @@ from copy import deepcopy
 from struct import pack
 from types import SimpleNamespace
 
-import numpy as np
 import pytest
 import torch
 from torch.nn.utils import prune
 
 from plato.clients import simple
 from plato.processors import (
-    compress,
-    decompress,
     model_dequantize,
     model_dequantize_qsgd,
     model_quantize,
@@ -22,6 +19,7 @@ from plato.processors import (
     structured_pruning,
     unstructured_pruning,
 )
+from plato.serialization.safetensor import deserialize_tree
 from plato.servers import fedavg
 from tests.integration.utils import build_minimal_config, configure_environment
 
@@ -157,7 +155,7 @@ def test_qsgd_level_is_configured_only_where_the_payload_is_sent(sender, receive
         encoded = registry.get(user, **ids)[0].process({"w": tensor})
         user, ids = users[receiver]
         restored = registry.get(user, **ids)[1].process(encoded)["w"]
-    assert len(encoded["w"]) == 14 + 15
+    assert len(deserialize_tree(encoded)["w"]) == 14 + 15
     codes = restored * 7
     torch.testing.assert_close(codes, codes.round())
     assert (restored - tensor).abs().max() <= (1 + 1e-5) / 7
@@ -209,28 +207,6 @@ def test_qsgd_malformed_bytes_fail_explicitly(blob):
         model_dequantize_qsgd.Processor(client_id=1).process({"w": blob})
 
 
-def test_numpy_feature_compression_preserves_empty_target_dtype():
-    features = np.arange(12, dtype=np.float32).reshape(3, 4)
-    data = [(features, np.empty((0,), dtype=np.int64))]
-    result = decompress.Processor().process(compress.Processor().process(data))
-    np.testing.assert_array_equal(result[0][0], features)
-    assert result[0][1].shape == (0,)
-    assert result[0][1].dtype == np.int64
-
-
-def test_numpy_compression_empty_batch_and_strided_array():
-    encoder, decoder = compress.Processor(), decompress.Processor()
-    assert decoder.process(encoder.process([])) == []
-    array = np.arange(12, dtype=np.int16).reshape(3, 4).T
-    np.testing.assert_array_equal(decoder.process(encoder.process(array)), array)
-
-
-def test_heterogeneous_feature_batches_are_rejected_before_compression():
-    data = [(np.ones((2, 3)), np.ones(2)), (np.ones((1, 3)), np.ones(1))]
-    with pytest.raises(ValueError, match="shape|dtype"):
-        compress.Processor().process(data)
-
-
 @pytest.mark.parametrize("section", ["clients", "server"])
 @pytest.mark.parametrize("setting", ["outbound_processors", "inbound_processors"])
 def test_server_refuses_processors_written_as_text(section, setting):
@@ -259,7 +235,7 @@ def test_client_rejects_unknown_processor_at_configuration():
     "name",
     ["model_deepcopy", "model_quantize", "structured_pruning", "unstructured_pruning"],
 )
-def test_default_receiver_reads_a_payload_without_safetensors(name, sender, receiver):
+def test_default_receiver_reads_an_implicitly_encoded_payload(name, sender, receiver):
     config = build_minimal_config()
     section = "clients" if sender == "Client" else "server"
     config[section]["outbound_processors"] = [name]
@@ -271,9 +247,11 @@ def test_default_receiver_reads_a_payload_without_safetensors(name, sender, rece
         _, inbound = registry.get(receiver, trainer=trainer, **ids[receiver])
         sent = outbound.process(model.state_dict())
         received = inbound.process(sent)
+    packed = deserialize_tree(sent)
     assert received.keys() == model.state_dict().keys()
     for key, value in received.items():
-        assert torch.equal(value, sent[key])
+        assert torch.equal(value, packed[key])
+        assert value.dtype == model.state_dict()[key].dtype
 
 
 @pytest.mark.parametrize("processor", [structured_pruning, unstructured_pruning])

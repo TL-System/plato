@@ -175,8 +175,8 @@ training that runs in a process of its own.
 
 ## Processors
 
-A processor changes a payload on its way, for example to make it smaller. It is
-independent of the method, so you can combine it with any other part. This one rounds all weights:
+A processor changes a payload on its way between a client and the server.
+This one rounds each floating-point weight to three decimal places.
 
 ```py
 from plato.processors import model as model_processors
@@ -191,18 +191,27 @@ class RoundingProcessor(model_processors.Processor):
 processors_registry.registered_processors["rounding"] = RoundingProcessor
 ```
 
-Register it at the top level of your program, then name it in the config file:
+Register the processor at the top level of your program so that the server
+and every client know its name. The server cannot recover the discarded
+digits, so give it an empty list.
 
 ```toml
 [clients]
-outbound_processors = ["rounding", "safetensor_encode"]
+outbound_processors = ["rounding"]
+
+[server]
+inbound_processors = []
 ```
 
-Without a list, Plato uses `safetensor_encode` for sending and `safetensor_decode` for
-receiving. Your list replaces this default, so include the two if you want the same format. The processors run in the order
-of the list. If the clients encode or compress a payload, the server must undo it with
-[`server.inbound_processors`](/configuration/server#inbound_processors), in the opposite order.
-[Client settings](/configuration/clients#outbound_processors) lists the processors that exist.
+Plato packs the rounded weights with safetensors and unpacks them on the
+server. It cannot infer the inverse of a processor you register. If you
+omit the receiving list, the run stops before training.
+
+When you combine your own processor with [built-in steps](/configuration/clients#outbound_processors),
+include their inverses in reverse order. For example, if the client sends
+through `["rounding", "model_compress"]`, set
+`server.inbound_processors = ["model_decompress"]`. Plato inserts
+`safetensor_decode` after decompression.
 
 <Method name="process(data)">
 
@@ -242,6 +251,13 @@ client = simple.Client(callbacks=[ShowProcessors])
 | `on_inbound_received(client, inbound_processor)` | before the inbound processors |
 | `on_inbound_processed(client, data)` | after the training; `data` is what the inbound processors returned |
 | `on_outbound_ready(client, report, outbound_processor)` | before the outbound processors |
+
+To work on the unpacked payload, call `outbound_processor.set_at_codec(step)`
+or `inbound_processor.set_at_codec(step)`. The step runs just before encoding
+or just after decoding. Pass several steps in the order they should run.
+A new step replaces one with the same name. To remove it in another round,
+use `set_at_codec(remove=("step_name",))`. The [MaskCrypt example](/methods/homomorphic-encryption#maskcrypt)
+does this when it switches between proposals and uploads.
 
 To act during the training, use a [trainer callback](/extend/trainers#callbacks) and pass it as
 `simple.Client(trainer_callbacks=[...])`.

@@ -25,7 +25,7 @@ the run.
   code="examples/model_pruning/fedscr"
   paper="X. Wu et al. FedSCR: Structure-Based Communication Reduction for Federated Learning. IEEE Transactions on Parallel and Distributed Systems, 2021"
   link="https://ieeexplore.ieee.org/document/9303442"
-  settings="clients.outbound_processors, server.inbound_processors, server.do_test"
+  settings="clients.outbound_processors, server.do_test"
 >
 
 ```bash
@@ -83,9 +83,9 @@ The weight $\delta_3$ of the variance of the losses. Used with `clients.adaptive
 
 </Setting>
 
-**Limits.** Zeros alone do not make an update smaller. The example therefore compresses
-every update, with `model_compress` on the clients and `model_decompress` on the server. Keep
-both when you write your own config file.
+**Limits.** Zeros alone do not make an update smaller. The example sets
+`clients.outbound_processors = ["model_compress"]` to compress every update.
+The server decompresses it automatically.
 
 Keep `clients.do_test = false` and `server.do_test = true`, as in the example. When training
 ends, the client's model holds the pruned update. The server applies the updates to the
