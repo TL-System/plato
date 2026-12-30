@@ -890,8 +890,6 @@ class ComposableMLXTrainer(base.Trainer):
                 raise TypeError("MLX trainers require a native mlx.nn.Module model.")
             mx.eval(self.model.state)
 
-        self.context.model = self.model
-
         self.loss_strategy = loss_strategy or DefaultMLXLossStrategy()
         self.optimizer_strategy = optimizer_strategy or DefaultMLXOptimizerStrategy()
         self.training_step_strategy = (
@@ -1292,14 +1290,6 @@ class ComposableMLXTrainer(base.Trainer):
             for module, mode in modes:
                 module.train(mode)
         return accuracy
-
-    def obtain_model_update(self, config, trainset, sampler):
-        self.train_model(config, trainset, sampler)
-        model_update = self._capture_model_state()
-        additional_payload = self.model_update_strategy.get_update_payload(self.context)
-        if additional_payload:
-            return {"model_update": model_update, **additional_payload}
-        return model_update
 
     def pause_training(self):
         """Remove temporary MLX artifacts created during concurrent execution."""

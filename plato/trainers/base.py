@@ -103,8 +103,15 @@ class Trainer(ABC):
         self.current_round = 0
         # Set at the clients of an edge server, where current_round starts over.
         self.current_global_round = 0
-        # Subclasses populate the actual model instance during initialization.
-        self.model: Any | None = None
+
+    @property
+    def model(self) -> Any | None:
+        """The trainer and its strategies share one model slot."""
+        return self.context.model
+
+    @model.setter
+    def model(self, model: Any | None) -> None:
+        self.context.model = model
 
     def _check_local_steps(self) -> None:
         """Reject local-step settings that this session would not follow."""

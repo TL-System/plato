@@ -181,7 +181,7 @@ All strategies of a trainer share one `context`:
 
 | Attribute | Content |
 | --- | --- |
-| `model` | the model |
+| `model` | the same model as `trainer.model` |
 | `device` | the device for the training |
 | `client_id` | the client; 0 on the server |
 | `session_id` | the run assigned by the server, also in training and testing processes |
@@ -631,6 +631,11 @@ an empty history, even for measures of your own.
 
 If your method does not fit into this loop, for example because it trains two models in turn, override the loop
 itself. Write a subclass of `plato.trainers.basic.Trainer`, whose parts all follow the config file.
+
+If you train a copy, set `self.model = trained_copy`. The strategies, the algorithm
+and the next save all use that model. If you replace the model before training,
+create the optimizer **after** you replace it. An optimizer keeps the parameters
+it was given.
 
 <Method name="train_model(config, trainset, sampler, **kwargs)">
 

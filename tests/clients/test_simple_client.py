@@ -1,6 +1,7 @@
 """End-to-end smoke tests for the strategy-based client runtime."""
 
 import asyncio
+import copy
 import math
 from dataclasses import dataclass
 from threading import Event
@@ -93,7 +94,7 @@ def test_lifecycle_checks_the_trainer_it_keeps(temp_config):
     client = simple.Client(model=torch.nn.Linear(4, 2), trainer=Trainer)
     client.configure()
     assert isinstance(client.trainer, Trainer)
-    client.trainer = ComposableTrainer(model=client.model)
+    client.trainer = ComposableTrainer(model=client.trainer.model)
     with pytest.raises(ValueError, match="dp_epsilon.*ComposableTrainer"):
         client.configure()
 
@@ -146,6 +147,40 @@ async def _socket_round(client):
     trained = server.require_algorithm().extract_weights()
     assert not torch.equal(trained["weight"], initial["weight"])
     torch.testing.assert_close(trained, client.algorithm.extract_weights())
+
+
+class CopyTrainer(ComposableTrainer):
+    """Train a copy through the model that strategies see."""
+
+    def train_model(self, config, trainset, sampler, **kwargs):
+        self.model = copy.deepcopy(self._require_model())
+        model = self.context.model
+        assert model is not None
+        optimizer = torch.optim.SGD(model.parameters(), lr=0.1)
+        batches = self.data_loader_strategy.create_train_loader(
+            trainset, sampler, config["batch_size"], self.context
+        )
+        for inputs, labels in batches:
+            optimizer.zero_grad()
+            loss = torch.nn.functional.cross_entropy(model(inputs), labels)
+            loss.backward()
+            optimizer.step()
+            self.run_history.update_metric("train_loss", loss.item())
+
+
+@pytest.mark.parametrize("spawn", [False, True], ids=["inline", "spawn"])
+def test_server_receives_the_copy_trained_by_the_client(temp_config, spawn):
+    temp_config.server.update(disable_clients=True, do_test=False)
+    temp_config.clients.update(total_clients=1, per_round=1, shutdown_delay=0)
+    if spawn:
+        temp_config.trainer.max_concurrency = 1
+    torch.manual_seed(17)
+    client = simple.Client(
+        model=torch.nn.Linear(4, 2), datasource=ToyDatasource, trainer=CopyTrainer
+    )
+    asyncio.run(_socket_round(client))
+    trainer = client.trainer
+    assert trainer.context.model is trainer.model is client.algorithm.model
 
 
 @pytest.mark.parametrize("override", [None, *STRATEGIES])

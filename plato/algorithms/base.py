@@ -4,7 +4,7 @@ Base class for algorithms.
 
 import os
 from abc import ABC, abstractmethod
-from typing import Any, Optional
+from typing import Any
 
 from plato.trainers.base import Trainer
 
@@ -13,16 +13,15 @@ class Algorithm(ABC):
     """Base class for all the algorithms."""
 
     def __init__(self, trainer: Trainer | None):
-        """Initializes the algorithm with the provided model and trainer.
-
-        Arguments:
-        trainer: The trainer for the model, which is a trainers.base.Trainer class.
-        model: The model to train.
-        """
+        """Attach the trainer that owns the model."""
         super().__init__()
         self.trainer: Trainer | None = trainer
-        self.model: Any | None = getattr(trainer, "model", None) if trainer else None
         self.client_id = 0
+
+    @property
+    def model(self) -> Any | None:
+        """Read the trainer's current model, including any replacement."""
+        return self.trainer.model if self.trainer is not None else None
 
     def __repr__(self):
         if self.client_id == 0:
@@ -48,11 +47,12 @@ class Algorithm(ABC):
 
     def require_model(self) -> Any:
         """Return the model instance, ensuring it is available."""
-        if self.model is None:
+        model = self.model
+        if model is None:
             raise RuntimeError(
                 "Model is not attached to the algorithm; cannot continue."
             )
-        return self.model
+        return model
 
     @abstractmethod
     def extract_weights(self, model=None):
@@ -61,6 +61,3 @@ class Algorithm(ABC):
     @abstractmethod
     def load_weights(self, weights):
         """Loads the model weights passed in as a parameter."""
-
-    async def aggregate_weights(self, baseline_weights, weights_received, **kwargs):
-        """Aggregates the weights received into baseline weights (optional)."""

@@ -37,16 +37,8 @@ class SysHeteroFLLifecycleStrategy(DefaultLifecycleStrategy):
         if config is None:
             return
 
-        model_factory = context.custom_model or context.model
-        if model_factory is None:
-            return
-
-        model = model_factory(
-            configs=config,
-            **Config().parameters.client_model._asdict(),
-        )
-
-        if context.algorithm is not None:
-            context.algorithm.model = model
-        if context.trainer is not None:
-            context.trainer.model = model
+        if context.trainer is not None and context.custom_model is not None:
+            context.trainer.model = context.custom_model(
+                configs=config,
+                **Config().parameters.client_model._asdict(),
+            )

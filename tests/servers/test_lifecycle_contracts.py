@@ -1,7 +1,7 @@
 """Lifecycle contracts beyond ordinary synchronous FedAvg dispatch."""
 
 import asyncio
-import importlib.util
+import importlib
 import os
 import subprocess
 import sys
@@ -213,23 +213,13 @@ def test_fedbuff_measures_late_updates_from_the_sent_model(temp_config, delay, m
     assert algorithm.extract_weights()["weight"].item() == delay + (3 if mixed else 2)
 
 
-def _fedasync_algorithm():
-    path = (
-        Path(__file__).resolve().parents[2]
-        / "examples/async/fedasync/fedasync_algorithm.py"
-    )
-    spec = importlib.util.spec_from_file_location("phase2b_fedasync_algorithm", path)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module.Algorithm(trainer=None)
-
-
 def test_fedasync_keeps_omitted_private_weights(temp_config):
     baseline = {"body": torch.tensor([10.0]), "head": torch.tensor([7.0])}
     update = {"body": torch.tensor([2.0])}
     result = asyncio.run(
-        _fedasync_algorithm().aggregate_weights(baseline, [update], mixing=0.25)
+        FedAsyncAggregationStrategy(mixing_hyperparameter=0.25).aggregate_weights(
+            [SimpleNamespace()], baseline, [update], ServerContext()
+        )
     )
     assert result.keys() == baseline.keys()
     assert result["body"].item() == 8.0
@@ -237,27 +227,34 @@ def test_fedasync_keeps_omitted_private_weights(temp_config):
     assert baseline["body"].item() == 10.0
 
 
-@pytest.mark.parametrize("mixing", [None, 0.75])
-def test_fedasync_warns_once_when_the_algorithm_cannot_mix(temp_config, caplog, mixing):
+@pytest.mark.parametrize(("mixing", "expected"), [(None, 2.8), (0.75, 4.0)])
+def test_fedasync_mixes_with_the_default_algorithm(temp_config, mixing, expected):
     from plato.servers import fedavg
 
-    Config().server.do_test = False
+    temp_config.server.do_test = False
     if mixing is not None:
-        Config().server.mixing_hyperparameter = mixing
+        temp_config.server.mixing_hyperparameter = mixing
     server = fedavg.Server(
-        model=lambda: torch.nn.Linear(1, 1),
+        model=lambda: torch.nn.Linear(1, 1, bias=False),
         aggregation_strategy=FedAsyncAggregationStrategy(),
     )
-    with caplog.at_level("WARNING"):
-        server.configure()
-    warnings = [m for m in caplog.messages if "FedAsync" in m]
-    assert len(warnings) == 1
-    assert "FedAvg" in warnings[0] and "aggregate_weights" in warnings[0]
+    server.configure()
+    algorithm = server.require_algorithm()
+    algorithm.load_weights({"weight": torch.tensor([[10.0]])})
+    server.updates = [
+        SimpleNamespace(
+            client_id=1,
+            staleness=0,
+            report=SimpleNamespace(num_samples=1),
+            payload={"weight": torch.tensor([[2.0]])},
+        )
+    ]
+    asyncio.run(server._aggregate_reports())
+    assert algorithm.extract_weights()["weight"].item() == pytest.approx(expected)
 
 
-def test_fedasync_actual_example_preserves_staleness_mixing(temp_config):
+def test_fedasync_preserves_staleness_mixing(temp_config):
     context = ServerContext()
-    context.algorithm = _fedasync_algorithm()
     strategy = FedAsyncAggregationStrategy(
         mixing_hyperparameter=0.9,
         adaptive_mixing=True,
@@ -302,7 +299,6 @@ def test_fedasync_mixes_in_every_report_of_a_round(
     )
     server = importlib.import_module(module).Server(
         model=lambda: torch.nn.Linear(1, 1, bias=False),
-        algorithm=importlib.import_module("fedasync_algorithm").Algorithm,
     )
     server.configure()
     assert not any("FedAsync" in m and "FedAvg" in m for m in caplog.messages)

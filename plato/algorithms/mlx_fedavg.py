@@ -104,7 +104,7 @@ class Algorithm(base.Algorithm):
 
     def extract_weights(self, model=None):
         """Extract MLX model parameters as numpy-backed trees."""
-        source_model = model or self.model
+        source_model = self.model if model is None else model
         if source_model is None:
             raise RuntimeError("MLX algorithm requires an initialized model.")
         if not hasattr(source_model, "parameters"):

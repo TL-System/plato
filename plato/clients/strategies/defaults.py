@@ -95,17 +95,14 @@ class DefaultLifecycleStrategy(LifecycleStrategy):
 
     def configure(self, context: ClientContext) -> None:
         """Instantiate trainer, algorithm, and payload processors."""
-        if context.model is None:
-            context.model = context.custom_model
-
         if context.trainer is None:
             if context.custom_trainer is None:
                 context.trainer = trainers_registry.get(
-                    model=context.model, callbacks=context.trainer_callbacks
+                    model=context.custom_model, callbacks=context.trainer_callbacks
                 )
             else:
                 context.trainer = context.custom_trainer(
-                    model=context.model, callbacks=context.trainer_callbacks
+                    model=context.custom_model, callbacks=context.trainer_callbacks
                 )
 
         check_private_training(

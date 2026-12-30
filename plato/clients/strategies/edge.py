@@ -35,7 +35,6 @@ class EdgeLifecycleStrategy(DefaultLifecycleStrategy):
         """Share the edge model and prepare its upstream processors once."""
         if context.trainer is None:
             context.trainer = context.server.require_trainer()
-            context.model = context.trainer.model
             context.algorithm = context.server.require_algorithm()
             self.configure_processors(context)
 

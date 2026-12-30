@@ -4,7 +4,6 @@ The algorithm for paper system-heterogenous federated learning through architect
 
 from __future__ import annotations
 
-import copy
 import pickle
 import random
 import sys
@@ -69,16 +68,6 @@ class Algorithm(fedavg.Algorithm):
         self.arch_counts: int = 0
         self.biggest_net: SysHeteroConfig | None = None
 
-    def extract_weights(self, model: Module | None = None):
-        model_to_use: ResnetWrapper
-        if model is not None:
-            model_to_use = cast(ResnetWrapper, model)
-        else:
-            model_to_use = self._require_model()
-        cpu_model = model_to_use.cpu()
-        self.model = cpu_model
-        return self.get_local_parameters()
-
     def initialize_arch_map(self, model_class: Callable[..., ResnetWrapper]):
         """Seed the search with both extremes of the enabled search space."""
         self.model_class = model_class
@@ -134,40 +123,21 @@ class Algorithm(fedavg.Algorithm):
             raise RuntimeError("Unable to compute model complexity statistics.")
         return size, float(macs) / 1024**2
 
-    def get_local_parameters(self):
-        """
-        Get the parameters of local models from the global model.
-        """
+    def extract_weights(self, model: Module | None = None):
+        """Copy the selected submodel from the supplied snapshot or the live model."""
+        if model is None:
+            model = self._require_model()
         current_config = self._require_current_config()
         model_factory = self._require_model_class()
-        model = self._require_model()
         pre_model = model_factory(
             configs=current_config, **Config().parameters.client_model._asdict()
         )
         local_parameters = pre_model.state_dict()
 
         for key, value in model.state_dict().items():
-            if key in local_parameters:
-                if value.dim() == 4:
-                    local_parameters[key].data = copy.deepcopy(
-                        value.data[
-                            : local_parameters[key].shape[0],
-                            : local_parameters[key].shape[1],
-                            : local_parameters[key].shape[2],
-                            : local_parameters[key].shape[3],
-                        ]
-                    )
-                elif value.dim() == 2:
-                    local_parameters[key].data = copy.deepcopy(
-                        value.data[
-                            : local_parameters[key].shape[0],
-                            : local_parameters[key].shape[1],
-                        ]
-                    )
-                elif value.dim() == 1:
-                    local_parameters[key].data = copy.deepcopy(
-                        value.data[: local_parameters[key].shape[0]]
-                    )
+            if key in local_parameters and value.ndim in (1, 2, 4):
+                region = tuple(slice(n) for n in local_parameters[key].shape)
+                local_parameters[key] = value[region].to("cpu", copy=True)
         pre_model = model_factory(
             configs=current_config, **Config().parameters.client_model._asdict()
         )
@@ -177,7 +147,7 @@ class Algorithm(fedavg.Algorithm):
 
     def aggregation(self, weights_received):
         """Average each entry over contributors, keeping the rest of the model."""
-        global_parameters = self._require_model().state_dict()
+        global_parameters = self._require_model().cpu().state_dict()
         for key, value in global_parameters.items():
             if value.ndim == 0:
                 continue
