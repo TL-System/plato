@@ -6,6 +6,7 @@ they compute losses correctly.
 """
 
 import importlib
+import sys
 
 import pytest
 import torch
@@ -31,7 +32,7 @@ def test_loss_registry_core_loss_does_not_import_lightly(temp_config, monkeypatc
         return original_import_module(name, package)
 
     monkeypatch.setattr(
-        loss_criterion_registry.importlib,
+        importlib,
         "import_module",
         import_without_lightly,
     )
@@ -48,17 +49,34 @@ def test_loss_registry_ssl_loss_requires_optional_lightly(temp_config, monkeypat
 
     def missing_lightly(name, package=None):
         if name == "lightly.loss":
-            raise ImportError("lightly is missing")
+            raise ModuleNotFoundError("lightly is missing", name="lightly")
         return original_import_module(name, package)
 
     monkeypatch.setattr(
-        loss_criterion_registry.importlib,
+        importlib,
         "import_module",
         missing_lightly,
     )
 
-    with pytest.raises(ImportError, match="optional 'lightly' package"):
+    monkeypatch.setitem(sys.modules, "lightly", None)
+    with pytest.raises(ModuleNotFoundError, match="lightly.*install"):
         loss_criterion_registry.get(loss_criterion="NTXentLoss")
+
+
+@pytest.mark.parametrize(
+    "error", [ImportError("ABI mismatch"), ModuleNotFoundError(name="dependency")]
+)
+def test_broken_lightly_exposes_original_error(monkeypatch, error):
+    from plato.trainers import loss_criterion
+
+    def broken_import(name, package=None):
+        assert name == "lightly.loss"
+        raise error
+
+    monkeypatch.setattr(importlib, "import_module", broken_import)
+    with pytest.raises(ImportError) as failure:
+        loss_criterion.get(loss_criterion="NTXentLoss", loss_criterion_params={})
+    assert failure.value is error
 
 
 class TestCrossEntropyLossStrategy:

@@ -1,35 +1,29 @@
-"""
-Having a registry of all available classes is convenient for retrieving an instance
-based on a configuration at run-time.
-"""
+"""Select a data source module and open it for the requested client."""
 
 import logging
+from types import ModuleType
 
 from plato.config import Config
-from plato.datasources import (
-    cinic10,
-    feature,
-    femnist,
-    huggingface,
-    lora,
-    purchase,
-    texas,
-    tiny_imagenet,
-    torchvision,
+from plato.registry import Registry, check_package
+
+registered_datasources: Registry[ModuleType] = Registry(
+    {
+        "HuggingFace": "plato.datasources.huggingface",
+        "Torchvision": "plato.datasources.torchvision",
+        "LoRA": "plato.datasources.lora",
+        "CINIC10": "plato.datasources.cinic10",
+        "Purchase": "plato.datasources.purchase",
+        "Texas": "plato.datasources.texas",
+        "TinyImageNet": "plato.datasources.tiny_imagenet",
+        "Feature": "plato.datasources.feature",
+    }
 )
 
-registered_datasources = {
-    "HuggingFace": huggingface,
-    "Torchvision": torchvision,
-    "LoRA": lora,
-    "CINIC10": cinic10,
-    "Purchase": purchase,
-    "Texas": texas,
-    "TinyImageNet": tiny_imagenet,
-    "Feature": feature,
-}
-
-registered_partitioned_datasources = {"FEMNIST": femnist}
+registered_partitioned_datasources: Registry[ModuleType] = Registry(
+    {
+        "FEMNIST": "plato.datasources.femnist",
+    }
+)
 
 _datasource_aliases = {
     "STL10": ("Torchvision", {"dataset_name": "STL10"}),
@@ -40,6 +34,20 @@ _datasource_aliases = {
     "CIFAR100": ("Torchvision", {"dataset_name": "CIFAR100"}),
     "CelebA": ("Torchvision", {"dataset_name": "CelebA"}),
 }
+
+
+def check_dependencies(name: str) -> None:
+    """A server may start the first round without opening its clients' data."""
+    if name in _datasource_aliases:
+        name = _datasource_aliases[name][0]
+    if registered_datasources.is_builtin(name):
+        if name in ("HuggingFace", "LoRA"):
+            check_package("datasets")
+            check_package("transformers")
+        elif name in ("Torchvision", "CINIC10", "TinyImageNet"):
+            check_package("torchvision")
+    elif name == "FEMNIST" and registered_partitioned_datasources.is_builtin(name):
+        check_package("torchvision")
 
 
 def get_dataset_name() -> str:
@@ -63,7 +71,12 @@ def _provider(name: str):
                     f"Registered datasource '{name}' lacks a DataSource class."
                 )
             return datasource_cls
-    raise ValueError(f"No such data source: {name}")
+    known = [
+        *registered_datasources,
+        *registered_partitioned_datasources,
+        *_datasource_aliases,
+    ]
+    raise ValueError(f"No such data source: {name}. Known sources: {', '.join(known)}")
 
 
 def get(client_id: int = 0, **kwargs):

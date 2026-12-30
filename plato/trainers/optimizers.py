@@ -4,7 +4,6 @@ Optimizers for training workloads.
 
 from typing import Any
 
-from timm import optim as timm_optim
 from torch import optim
 
 from plato.config import Config
@@ -27,11 +26,6 @@ def get(model, **kwargs: Any) -> optim.Optimizer:
         "Rprop": optim.Rprop,
         "SGD": optim.SGD,
     }
-
-    lars_module = getattr(timm_optim, "lars", None)
-    lars_cls = getattr(lars_module, "Lars", None) if lars_module is not None else None
-    if lars_cls is not None:
-        registered_optimizers["LARS"] = lars_cls
 
     optimizer_name = (
         kwargs["optimizer_name"]
@@ -57,6 +51,11 @@ def get(model, **kwargs: Any) -> optim.Optimizer:
     # Ensure eps is a float
     if "eps" in optimizer_params:
         optimizer_params["eps"] = float(optimizer_params["eps"])
+
+    if optimizer_name == "LARS":
+        from timm.optim import Lars
+
+        return Lars(model.parameters(), **optimizer_params)
 
     optimizer = registered_optimizers.get(optimizer_name)
     if optimizer is not None:

@@ -6,11 +6,10 @@ To allow SSL transform to use the desired parameters, one should place the
 'data_transforms' sub-block under the 'algorithm' block in the config file.
 """
 
-import importlib
-
 from plato.config import Config
 from plato.datasources import base
 from plato.datasources import registry as datasources_registry
+from plato.registry import load_module
 
 # The normalizations for different datasets
 MNIST_NORMALIZE = {"mean": [0.1307], "std": [0.3081]}
@@ -46,20 +45,8 @@ _REGISTERED_TRANSFORM_NAMES = {
 }
 
 
-def _require_lightly_transforms_module():
-    """Import Lightly transforms only for SSL data pipelines."""
-    try:
-        return importlib.import_module("lightly.transforms")
-    except ImportError as exc:  # pragma: no cover - depends on optional install
-        raise ImportError(
-            "The self_supervised_learning datasource requires the optional "
-            "'lightly' package. Install it in environments that run SSL "
-            "training workloads."
-        ) from exc
-
-
 def _registered_transforms():
-    transforms = _require_lightly_transforms_module()
+    transforms = load_module("lightly.transforms")
     return {
         name: getattr(transforms, attr_name)
         for name, attr_name in _REGISTERED_TRANSFORM_NAMES.items()

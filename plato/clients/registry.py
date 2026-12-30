@@ -1,10 +1,4 @@
-"""
-Client registry for instantiating configured clients.
-
-The registry coordinates known client implementations and validates that each
-instance configures its composable strategy stack during initialisation. Custom
-subclasses of base.Client call `configure_strategies()` in their constructor.
-"""
+"""Build a registered or fully qualified client with its supported arguments."""
 
 from __future__ import annotations
 
@@ -12,61 +6,37 @@ import importlib
 import inspect
 import logging
 from collections.abc import Callable
+from typing import TYPE_CHECKING
 
-from plato.clients import (
-    edge,
-    fedavg_personalized,
-    pfedgraph,
-    self_supervised_learning,
-    simple,
-    split_learning,
-)
-from plato.clients.base import Client
 from plato.config import Config
+from plato.registry import Registry
 
-ClientFactory = Callable[..., Client]
+if TYPE_CHECKING:
+    from plato.clients.base import Client
 
+type ClientFactory = Callable[..., Client]
 
-def _factory(cls: type[Client]) -> ClientFactory:
-    """Pass only the arguments supported by this client."""
-    parameters = inspect.signature(cls.__init__).parameters
-    accepts_kwargs = any(
-        p.kind is inspect.Parameter.VAR_KEYWORD for p in parameters.values()
-    )
-
-    def factory(**kwargs) -> Client:
-        if cls is edge.Client and kwargs.get("server") is None:
-            raise ValueError("Edge client instantiation requires a `server` argument.")
-        if not accepts_kwargs:
-            kwargs = {k: v for k, v in kwargs.items() if k in parameters}
-        instance = cls(**kwargs)
-        if getattr(instance, "_composable", None) is None:
-            raise RuntimeError(
-                f"{cls.__name__} did not configure client strategies. "
-                "Call `self.configure_strategies()` after `super().__init__()` in its "
-                "constructor or subclass `simple.Client`."
-            )
-        return instance
-
-    return factory
-
-
-registered_clients: dict[str, ClientFactory] = {
-    "simple": _factory(simple.Client),
-    "fedavg_personalized": _factory(fedavg_personalized.Client),
-    "pfedgraph": _factory(pfedgraph.Client),
-    "self_supervised_learning": _factory(self_supervised_learning.Client),
-    "split_learning": _factory(split_learning.Client),
-    "edge": _factory(edge.Client),
-}
+registered_clients: Registry[ClientFactory] = Registry(
+    {
+        "simple": "plato.clients.simple:Client",
+        "fedavg_personalized": "plato.clients.fedavg_personalized:Client",
+        "pfedgraph": "plato.clients.pfedgraph:Client",
+        "self_supervised_learning": "plato.clients.self_supervised_learning:Client",
+        "split_learning": "plato.clients.split_learning:Client",
+        "edge": "plato.clients.edge:Client",
+    }
+)
 
 
 def _resolve_external_class(path: str) -> type[Client]:
     """Resolve a dotted-path client class for custom configurations."""
+    from plato.clients.base import Client
+
     module_path, _, class_name = path.rpartition(".")
     if not module_path:
         raise ValueError(
-            f"No such client: {path}. Custom client types must be provided as a "
+            f"No such client: {path}. Known clients: {', '.join(registered_clients)}. "
+            "Custom client types must be provided as a "
             "fully qualified class path."
         )
 
@@ -93,19 +63,36 @@ def get(
         client_type = getattr(Config().algorithm, "type", "simple")
 
     factory = registered_clients.get(client_type)
-
     if factory is None:
-        factory = _factory(_resolve_external_class(client_type))
+        factory = _resolve_external_class(client_type)
         registered_clients[client_type] = factory
 
     logging.info("Client: %s", client_type)
-
-    return factory(
+    kwargs.update(
         model=model,
         datasource=datasource,
         algorithm=algorithm,
         trainer=trainer,
         callbacks=callbacks,
         trainer_callbacks=trainer_callbacks,
-        **kwargs,
     )
+    if not inspect.isclass(factory):
+        return factory(**kwargs)
+    parameters = inspect.signature(factory.__init__).parameters
+    server = parameters.get("server")
+    if (
+        server is not None
+        and server.default is inspect.Parameter.empty
+        and kwargs.get("server") is None
+    ):
+        raise ValueError("Edge client instantiation requires a `server` argument.")
+    if not any(p.kind is inspect.Parameter.VAR_KEYWORD for p in parameters.values()):
+        kwargs = {k: v for k, v in kwargs.items() if k in parameters}
+    instance = factory(**kwargs)
+    if getattr(instance, "_composable", None) is None:
+        raise RuntimeError(
+            f"{factory.__name__} did not configure client strategies. "
+            "Call `self.configure_strategies()` after `super().__init__()` in its "
+            "constructor or subclass `simple.Client`."
+        )
+    return instance

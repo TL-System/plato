@@ -269,8 +269,7 @@ class ComposableClient:
                 self.client.client_id,
             )
         finally:
-            if self.client.sio.connected:
-                await self.client.sio.disconnect()
+            await self.client.sio.disconnect()
 
     def _check_device_id(self, client_id: int) -> None:
         if getattr(Config().server, "disable_clients", False) and (

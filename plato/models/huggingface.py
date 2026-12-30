@@ -11,13 +11,8 @@ import torch
 from transformers import AutoConfig, AutoModelForCausalLM
 
 from plato.config import Config
+from plato.registry import check_package
 from plato.utils.huggingface import artifact_identity, pretrained_kwargs
-
-try:
-    from peft import LoraConfig, get_peft_model
-except ImportError:  # pragma: no cover - handled at runtime with friendly message.
-    LoraConfig = None
-    get_peft_model = None
 
 
 def _lora_config_dict(lora_config: Any) -> dict[str, Any]:
@@ -62,6 +57,8 @@ class Model:
                     "Lower precision requires [parameters.lora]."
                 )
             dtype = "float32"
+        else:
+            check_package("peft")
 
         identity = artifact_identity(resolved_model_name)
         seed = getattr(Config().trainer, "random_seed", None)
@@ -91,11 +88,7 @@ class Model:
         )
 
         if lora_params is not None:
-            if get_peft_model is None or LoraConfig is None:
-                raise ImportError(
-                    "The 'peft' package is required for LoRA fine-tuning. "
-                    "Install it by running `uv add peft`."
-                )
+            from peft import LoraConfig, get_peft_model
 
             params_dict = _lora_config_dict(lora_params)
             logging.info("Configuring LoRA with parameters: %s", params_dict)

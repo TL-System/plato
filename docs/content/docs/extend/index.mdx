@@ -239,18 +239,25 @@ Commit `uv.lock` together with the two `pyproject.toml` files.
 
 ## Choose your class in a config file
 
-A program passes its classes directly and needs no registration. If your class shall become a part of
-Plato that every config file can select, add it to the registry of its kind:
+You can pass a class directly to a server or client. To select it by name in
+a config file, assign it to the corresponding registry before starting the run.
+Put the assignment at the top level of your program so a new worker sees it too.
+
+Each registry imports a built-in implementation when you look it up. For example,
+`list(registered_trainers)` lists the names without importing the trainers.
+`registered_trainers["basic"]` returns the trainer class. Assigning a class
+under an existing name replaces it, even after the first lookup.
 
 | Setting | Registry | Entry |
 | --- | --- | --- |
 | [`server.type`](/configuration/server#type) | `plato/servers/registry.py` | a server class |
-| [`clients.type`](/configuration/clients#type) | `plato/clients/registry.py` | `_simple_like_factory(...)` with a client class |
+| [`clients.type`](/configuration/clients#type) | `plato/clients/registry.py` | a client class |
 | [`trainer.type`](/configuration/trainer#type) | `plato/trainers/registry.py` | a trainer class |
 | [`algorithm.type`](/configuration/algorithm#type) | `plato/algorithms/registry.py` | an algorithm class |
 | [`data.datasource`](/configuration/data#datasource) | `plato/datasources/registry.py` | a module with a class `DataSource` |
 | [`data.sampler`](/configuration/data#sampler) | `plato/samplers/registry.py` | a sampler class |
-| [`trainer.model_name`](/configuration/trainer#model_name) | `plato/models/registry.py` | a model class or a factory |
+| [`trainer.model_type`](/configuration/trainer#model_type) | `plato/models/registry.py` | a model class or a factory |
+| [Processor lists](/extend/clients#processors) | `plato/processors/registry.py` | a processor class |
 
 `clients.type` also takes the full name of a class, such as `my_package.my_client.Client`, without
 an entry in the registry.
