@@ -2,6 +2,7 @@
 
 import asyncio
 import csv
+import json
 from collections import deque
 from copy import deepcopy
 from pathlib import Path
@@ -10,6 +11,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 import torch
+from safetensors import safe_open
 from safetensors.torch import load_file, save_file
 from torch import nn
 from torch.utils.data import SequentialSampler, TensorDataset
@@ -25,6 +27,8 @@ EXAMPLE = Path(__file__).resolve().parents[2] / "examples/client_selection/favor
 
 @pytest.fixture(autouse=True)
 def example_path(monkeypatch):
+    # The original Favor example also has a train_agent.py.
+    monkeypatch.syspath_prepend(str(EXAMPLE.parents[1]))
     monkeypatch.syspath_prepend(str(EXAMPLE))
 
 
@@ -336,3 +340,213 @@ def test_every_partition_excludes_server_images(temp_config, monkeypatch):
     temp_config.server.favor2["server_images"] = 60_000
     with pytest.raises(ValueError, match="server_images"):
         DataSource()
+
+
+def test_practice_rewards():
+    from client_selection.favor2.train_agent import rewards
+
+    data = load_file(EXAMPLE / "golden/learn.safetensors")
+    torch.testing.assert_close(rewards(data["halves"].mean(-1)), data["targets"])
+    # The floor is in percentage points. Only the first 50 groups set the scale.
+    tied = torch.tensor([[30.0] * 50 + [30.1, 40.0, 10.0]])
+    torch.testing.assert_close(
+        rewards(tied)[0, -3:], torch.tensor([2.0, 4.0, -4.0]), atol=1e-5, rtol=1e-5
+    )
+
+
+def test_golden_learning_step():
+    from client_selection.favor2.train_agent import learn_step
+    from favor2_agent import Agent
+
+    # The study initialized a fresh network with seed zero. The 16 sampled
+    # states include repeats and were stored in half precision during practice.
+    data = load_file(EXAMPLE / "golden/learn.safetensors")
+    state = data["features"][data["index"]].float()
+    groups = data["groups"].long()
+    torch.manual_seed(0)
+    agent = Agent()
+    optimizer = torch.optim.Adam(agent.parameters(), lr=0.001)
+    torch.testing.assert_close(agent.path(state, groups), data["scores"])
+    loss = learn_step(agent, optimizer, state, groups, data["rewards"])
+    torch.testing.assert_close(loss, data["loss"])
+    for name, weight in agent.state_dict().items():
+        torch.testing.assert_close(weight, data[f"after.{name}"])
+
+
+def practice_model():
+    from plato.models.general_multilayer import build_mlp_from_config
+
+    return build_mlp_from_config(
+        dict(
+            input_dim=4,
+            hidden_layers_dim=[6],
+            output_dim=3,
+            batch_norms=[{}, None],
+            activations=["relu", None],
+            dropout_ratios=[0.0, 0.0],
+        )
+    )
+
+
+def test_vectorized_sgd_matches_independent_models():
+    from favor2_simulator import Settings, Simulator
+
+    images = torch.randn(60, 4, generator=torch.Generator().manual_seed(0))
+    labels = torch.arange(60) % 3
+    settings = Settings(
+        total_clients=3, per_round=2, partition_size=8, batch_size=4, epochs=2
+    )
+    sim = Simulator(practice_model, images, labels, settings)
+    seeds = range(10000, 10002)
+    start = sim.start(seeds)
+    own = torch.stack([sim.split(seed) for seed in seeds])
+    assert own.shape == (2, 3, 8)
+    assert own.max() < 48
+    assert all(row.unique().numel() == 8 for row in own.flatten(0, 1))
+    trained = sim.train(start, own, torch.Generator().manual_seed(5))
+    generator = torch.Generator().manual_seed(5)
+    orders = [torch.rand(2, 3, 8, generator=generator).argsort(-1) for _ in range(2)]
+    for run, seed in enumerate(seeds):
+        for device in range(3):
+            torch.manual_seed(seed)
+            model = practice_model()
+            torch.testing.assert_close(
+                model.state_dict(), {key: value[run] for key, value in start.items()}
+            )
+            optimizer = torch.optim.SGD(model.parameters(), lr=0.01, momentum=0.5)
+            for epoch in orders:
+                for batch in own[run, device, epoch[run, device]].split(4):
+                    optimizer.zero_grad()
+                    nn.functional.cross_entropy(
+                        model(images[batch]), labels[batch]
+                    ).backward()
+                    optimizer.step()
+            for key, value in model.state_dict().items():
+                torch.testing.assert_close(trained[key][run, device], value)
+
+    # Two averages per split. Only the last fifth of the images may score them.
+    groups = torch.tensor([[[0, 1], [0, 2]], [[1, 2], [1, 0]]])
+    actual = sim.accuracy(trained, groups)
+    for run, choices in enumerate(groups):
+        for i, pair in enumerate(choices):
+            model = practice_model().eval()
+            model.load_state_dict(
+                {
+                    key: value[run, pair].float().mean(0)
+                    for key, value in trained.items()
+                }
+            )
+            correct = model(images[48:]).argmax(-1) == labels[48:]
+            assert actual[run, i].item() == pytest.approx(
+                correct.float().mean().item() * 100
+            )
+
+
+def test_tiny_practice_and_fresh_fit_on_cpu():
+    from client_selection.favor2.train_agent import fit, practice, train_agent
+    from favor2_agent import Agent
+    from favor2_simulator import Settings, Simulator
+
+    settings = Settings(
+        total_clients=6,
+        per_round=2,
+        partition_size=8,
+        epochs=1,
+        batch_size=4,
+        contact_batches=1,
+        splits_per_batch=2,
+        batches=2,
+        rounds=4,
+        score_every=2,
+        practice_steps=1,
+        fit_steps=4,
+    )
+    images = torch.randn(60, 4, generator=torch.Generator().manual_seed(0))
+    sim = Simulator(practice_model, images, torch.arange(60) % 3, settings)
+    agent = Agent()
+    gen = torch.Generator().manual_seed(0)
+    first, later = practice(sim, agent, gen, batch=0)
+    assert first.state.shape == (2, 6, 3, 19)
+    assert first.groups.shape == (2, 110, 2)
+    assert first.reward.shape == (2, 110)
+    assert first.state.dtype == torch.float16
+    assert first.state[..., 13].eq(1).all()
+    torch.testing.assert_close(first.groups[:, -10:], first.groups[:, 51:61])
+    assert later.groups[:, -10].tolist() == [[0, 1], [0, 1]]
+    assert later.groups[:, -9:, 0].eq(0).all()
+    assert later.state[:, :2, :, 12].eq(0).all()
+    assert later.state[:, :2, :, 13].eq(0).all()
+    assert later.groups.sort(-1).values.diff(dim=-1).gt(0).all()
+    shifted, _ = practice(sim, agent, gen, batch=1)
+    assert shifted.state[..., 18].float().mean().item() == pytest.approx(
+        np.log(2) / 4, abs=0.0001
+    )
+    assert torch.isfinite(later.reward).all()
+    assert torch.equal(fit(first, 4).a[0].weight, fit(first, 4).a[0].weight)
+    trained = train_agent(sim)
+    assert not torch.equal(trained.a[0].weight, agent.a[0].weight)
+    assert all(torch.isfinite(p).all() for p in trained.parameters())
+
+
+@pytest.mark.parametrize(
+    "dataset, batches, rounds, every, states",
+    [("MNIST", 11, 40, 4, 1100), ("FashionMNIST", 9, 60, 6, 900)],
+)
+def test_practice_schedule(temp_config, dataset, batches, rounds, every, states):
+    from client_selection.favor2.train_agent import training_settings
+
+    temp_config.data.update(dataset_name=dataset, concentration=0.1, partition_size=600)
+    temp_config.trainer.batch_size = 10
+    settings = training_settings()
+    assert (settings.batches, settings.rounds, settings.score_every) == (
+        batches,
+        rounds,
+        every,
+    )
+    assert settings.splits_per_batch * batches * (rounds // every) == states
+    assert settings.practice_steps == 300
+    assert settings.fit_steps == 4000
+
+
+def test_train_and_reload_on_server_images(temp_config, monkeypatch):
+    from client_selection.favor2 import train_agent
+    from favor2_server import load_agent
+
+    class TinyImages:
+        def __init__(self, root, train, transform, download):
+            assert train, "Practice may not open the test set"
+            self.data = torch.zeros(80, 1, 28, 28)
+            self.targets = torch.arange(80) % 10
+
+        def __len__(self):
+            return len(self.data)
+
+        def __getitem__(self, index):
+            return self.data[index], self.targets[index]
+
+    monkeypatch.setattr("torchvision.datasets.MNIST", TinyImages)
+    temp_config.data.update(dataset_name="MNIST", download=False, concentration=0.1)
+    temp_config.trainer.model_name = "lenet5"
+    temp_config.args.cpu = True
+    temp_config.server.favor2 = {
+        "agent_path": "custom.safetensors",
+        "server_images": 60,
+        "contact_batches": 1,
+        "practice": dict(
+            splits_per_batch=1,
+            batches=1,
+            rounds=1,
+            score_every=1,
+            practice_steps=1,
+            fit_steps=4,
+        ),
+    }
+    train_agent.main()
+    path = Path(temp_config.params["base_path"]) / "custom.safetensors"
+    with safe_open(path, framework="pt") as file:
+        metadata = file.metadata()
+        assert metadata["algorithm"] == "mc"
+        settings = json.loads(metadata["settings"])
+        assert settings["server_images"] == 60
+        assert settings["fit_steps"] == 4
+    torch.testing.assert_close(load_agent().state_dict(), load_file(path))

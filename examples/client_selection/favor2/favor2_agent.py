@@ -140,3 +140,15 @@ class Agent(nn.Module):
             total = total + encoded[rows, choice]
             picks.append(choice)
         return torch.stack(picks, -1)
+
+    def path(self, state: Tensor, groups: Tensor) -> Tensor:
+        """Score each pick given only the preceding picks in its ordered group."""
+        encoded = self.encode(state)
+        runs, _, k = groups.shape
+        rows = torch.arange(runs, device=state.device)[:, None, None]
+        chosen = encoded[rows, groups]
+        before = chosen.cumsum(2) - chosen
+        crowd = encoded.mean(1)[:, None, None].expand_as(chosen)
+        return self.score(
+            chosen, before, crowd, torch.arange(k, device=state.device), k
+        )
