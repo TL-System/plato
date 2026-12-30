@@ -10,9 +10,7 @@ import random
 import numpy as np
 
 from plato.config import Config
-from plato.datasources import registry as datasources_registry
 from plato.processors import registry as processor_registry
-from plato.samplers import all_inclusive
 from plato.samplers import registry as samplers_registry
 from plato.servers import fedavg
 
@@ -142,24 +140,13 @@ class Server(fedavg.Server):
                 "Server", server_id=os.getpid(), trainer=trainer
             )
 
-            if (
-                hasattr(Config().server, "edge_do_test")
-                and Config().server.edge_do_test
-            ):
-                self.datasource = datasources_registry.get(client_id=0)
-                datasource = self.datasource
-                self.testset = datasource.get_test_set()
-
-                if hasattr(Config().data, "testset_sampler"):
-                    # Set the sampler for test set
-                    self.testset_sampler = samplers_registry.get(
-                        datasource, Config().args.id, testing=True
-                    )
-                else:
-                    if hasattr(Config().data, "testset_size"):
-                        self.testset_sampler = all_inclusive.Sampler(
-                            datasource, testing=True
-                        )
+    def _load_test_data(self) -> None:
+        """An edge server can have a test sampler of its own."""
+        super()._load_test_data()
+        if Config().is_edge_server() and hasattr(Config().data, "testset_sampler"):
+            self.testset_sampler = samplers_registry.get(
+                self.datasource, Config().args.id, testing=True
+            )
 
     async def _select_clients(self, for_next_batch=False):
         if Config().is_edge_server() and not for_next_batch:
@@ -219,9 +206,7 @@ class Server(fedavg.Server):
                 100 * self.average_accuracy,
             )
 
-        if (
-            Config().is_central_server() and getattr(Config().server, "do_test", False)
-        ) or (Config().is_edge_server() and edge_test):
+        if self._tests_model():
             await self._test_global_model()
         else:
             self.accuracy = self.average_accuracy

@@ -103,7 +103,6 @@ def test_split_server_keeps_trained_layers_tests_and_advances(
     from plato.servers.split_learning import Server
 
     Config().clients.per_round = 1
-    Config().server.do_test = False
     Config().trainer.type = Config().algorithm.type = "split_learning"
 
     class SplitModel(nn.Module):
