@@ -82,8 +82,8 @@ Client 1: norm 7.28
 ```
 
 The global model learns more slowly than without the limit, because each change is cut to
-length 1. In two runs on a CPU, its accuracy was 83.6% and 95.5% after five rounds. The runs differ because
-this config file sets no [`server.random_seed`](/configuration/server#random_seed).
+length 1. In two runs on a CPU, its accuracy was 83.6% and 95.5% after five rounds. This config file sets no
+[`server.random_seed`](/configuration/server#random_seed), so each run selects other clients.
 
 Three parts work together:
 
