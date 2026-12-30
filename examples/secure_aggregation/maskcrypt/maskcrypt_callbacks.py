@@ -26,86 +26,35 @@ class ModelEstimateProcessor(base.Processor):
 
 
 class MaskCryptCallback(ClientCallback):
-    """
-    A client callback that dynamically inserts encrypt and decrypt processors.
-    """
+    """Decrypt the model in odd rounds and encrypt the agreed weights in even ones."""
 
-    def on_inbound_received(self, client, inbound_processor):
-        current_round = client.current_round
-        if current_round % 2 != 0:
-            # Update the exposed model weights from new global model
-            processors = inbound_processor.processors
-            processors[:] = [
-                proc
-                for proc in processors
-                if getattr(proc, "name", None)
-                not in {"MaskCryptModelEstimate", "model_decrypt"}
-            ]
-            decode_index = next(
-                (
-                    idx
-                    for idx, proc in enumerate(processors)
-                    if getattr(proc, "name", None) == "safetensor_decode"
+    def on_inbound_received(self, client, inbound_processor) -> None:
+        if client.current_round % 2:
+            inbound_processor.set_at_codec(
+                ModelEstimateProcessor(client.client_id, name="MaskCryptModelEstimate"),
+                model_decrypt.Processor(
+                    client_id=client.client_id,
+                    trainer=client.trainer,
+                    name="model_decrypt",
                 ),
-                -1,
             )
-
-            estimate_processor = ModelEstimateProcessor(
-                client_id=client.client_id, name="MaskCryptModelEstimate"
-            )
-            decrypt_processor = model_decrypt.Processor(
-                client_id=client.client_id,
-                trainer=client.trainer,
-                name="model_decrypt",
-            )
-
-            insert_at = decode_index + 1 if decode_index >= 0 else len(processors)
-            processors.insert(insert_at, estimate_processor)
-            processors.insert(insert_at + 1, decrypt_processor)
         else:
-            inbound_processor.processors[:] = [
-                proc
-                for proc in inbound_processor.processors
-                if getattr(proc, "name", None)
-                not in {"MaskCryptModelEstimate", "model_decrypt"}
-            ]
+            inbound_processor.set_at_codec(
+                remove=("MaskCryptModelEstimate", "model_decrypt")
+            )
 
-    def on_outbound_ready(self, client, report, outbound_processor):
-        current_round = client.current_round
-
-        if current_round % 2 == 0:
-            processors = outbound_processor.processors
-            processors[:] = [
-                proc
-                for proc in processors
-                if getattr(proc, "name", None)
-                not in {"model_encrypt", "MaskCryptModelEstimate"}
-            ]
-            encode_index = next(
-                (
-                    idx
-                    for idx, proc in enumerate(processors)
-                    if getattr(proc, "name", None) == "safetensor_encode"
+    def on_outbound_ready(self, client, report, outbound_processor) -> None:
+        if client.current_round % 2:
+            outbound_processor.set_at_codec(
+                remove=("model_encrypt", "MaskCryptModelEstimate")
+            )
+        else:
+            outbound_processor.set_at_codec(
+                model_encrypt.Processor(
+                    mask=client.state["maskcrypt"]["final_mask"],
+                    client_id=client.client_id,
+                    trainer=client.trainer,
+                    name="model_encrypt",
                 ),
-                len(processors),
+                ModelEstimateProcessor(client.client_id, name="MaskCryptModelEstimate"),
             )
-
-            encrypt_processor = model_encrypt.Processor(
-                mask=client.state["maskcrypt"]["final_mask"],
-                client_id=client.client_id,
-                trainer=client.trainer,
-                name="model_encrypt",
-            )
-            estimate_processor = ModelEstimateProcessor(
-                client_id=client.client_id, name="MaskCryptModelEstimate"
-            )
-
-            processors.insert(encode_index, encrypt_processor)
-            processors.insert(encode_index + 1, estimate_processor)
-        else:
-            outbound_processor.processors[:] = [
-                proc
-                for proc in outbound_processor.processors
-                if getattr(proc, "name", None)
-                not in {"model_encrypt", "MaskCryptModelEstimate"}
-            ]

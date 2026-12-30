@@ -53,6 +53,6 @@ class FedEMACallback(ClientCallback):
     """Unpack the divergence scale before training."""
 
     def on_inbound_received(self, client, inbound_processor) -> None:
-        inbound_processor.processors.append(
+        inbound_processor.set_at_codec(
             fedema_processor.GlobalLocalDivergenceProcessor(client.trainer.context)
         )
