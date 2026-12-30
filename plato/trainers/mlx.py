@@ -47,18 +47,19 @@ try:  # pragma: no cover - import guard for optional dependency
     import mlx.nn as mx_nn
     import mlx.optimizers as mx_optim
     from mlx.nn import utils as nn_utils
-except ImportError as err:  # pragma: no cover - handled lazily
+except ModuleNotFoundError as err:  # pragma: no cover - handled lazily
+    if err.name != "mlx":
+        raise
     mx = cast(Any, None)
     mx_nn = cast(Any, None)
     mx_optim = cast(Any, None)
     nn_utils = cast(Any, None)
-    _MLX_IMPORT_ERROR = err
-else:  # pragma: no cover - executed only when MLX is available
-    _MLX_IMPORT_ERROR = None
 
 try:  # pragma: no cover - optional dependency
     import torch
-except ImportError:  # pragma: no cover
+except ModuleNotFoundError as error:  # pragma: no cover
+    if error.name != "torch":
+        raise
     torch = cast(Any, None)
 
 
@@ -69,11 +70,9 @@ class MLXNotAvailableError(ImportError):
 def _ensure_mlx_available() -> None:
     """Raise an informative error if MLX is not installed."""
     if mx is None:
-        hint = (
-            "MLX is not installed. Install it with `pip install mlx` on Apple "
-            "Silicon devices. Original import error: "
+        raise MLXNotAvailableError(
+            "Install mlx with `uv sync --extra mlx` on Apple Silicon."
         )
-        raise MLXNotAvailableError(hint + str(_MLX_IMPORT_ERROR)) from _MLX_IMPORT_ERROR
 
 
 def _tree_map(func: Callable[[Any], Any], tree: Any) -> Any:

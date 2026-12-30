@@ -469,7 +469,12 @@ def _disconnect_device(monkeypatch, reason, cleanup_error=None):
     Config().clients.shutdown_delay = 0
     client = _build_client()
     client._clear_checkpoint_files = Mock(side_effect=cleanup_error)
-    sio = Mock(connected=False, connect=AsyncMock(), reason=socketio.AsyncClient.reason)
+    sio = Mock(
+        connected=False,
+        connect=AsyncMock(),
+        disconnect=AsyncMock(),
+        reason=socketio.AsyncClient.reason,
+    )
 
     async def disconnect():
         namespace = sio.register_namespace.call_args.args[0]
@@ -478,6 +483,13 @@ def _disconnect_device(monkeypatch, reason, cleanup_error=None):
     sio.wait = disconnect
     monkeypatch.setattr("socketio.AsyncClient", Mock(return_value=sio))
     asyncio.run(client.start_client())
+    return sio
+
+
+def test_server_disconnect_still_closes_transport(temp_config, monkeypatch):
+    sio = _disconnect_device(monkeypatch, "server disconnect")
+    assert not sio.connected
+    sio.disconnect.assert_awaited_once_with()
 
 
 @pytest.mark.parametrize(

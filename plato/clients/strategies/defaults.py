@@ -384,7 +384,6 @@ class DefaultTrainingStrategy(TrainingStrategy):
                 report.train_loss = None
 
         payload = self.payload(context, context.trainer.model, report)
-        report.comm_time = time.time()
         return report, payload
 
     def payload(self, context: ClientContext, model: Any, report: Any) -> Any:

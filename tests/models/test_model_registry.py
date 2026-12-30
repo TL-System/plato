@@ -132,7 +132,7 @@ def test_generic_torchvision_category_still_delegates(
         calls.append(kwargs)
         return sentinel
 
-    monkeypatch.setattr(models_registry.torchvision.Model, "get", factory)
+    monkeypatch.setattr(torchvision.Model, "get", factory)
     assert models_registry.get(model_type="torchvision", model_name=name) is sentinel
     assert calls == [{"model_name": name}]
 
@@ -147,7 +147,9 @@ def test_independent_huggingface_category_delegates(
         calls.append(kwargs)
         return sentinel
 
-    monkeypatch.setattr(models_registry.huggingface.Model, "get", factory)
+    from plato.models import huggingface
+
+    monkeypatch.setattr(huggingface.Model, "get", factory)
     assert (
         models_registry.get(
             model_type="huggingface", model_name="google@vit-base-patch16-224"

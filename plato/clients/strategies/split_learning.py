@@ -9,7 +9,6 @@ gradient application stages while maintaining per-client contexts.
 from __future__ import annotations
 
 import logging
-import time
 from types import SimpleNamespace
 from typing import Any, Dict, Tuple
 
@@ -108,7 +107,6 @@ class SplitLearningTrainingStrategy(TrainingStrategy):
             num_samples=count_samples(context.sampler, context.trainset),
             accuracy=0,
             training_time=training_time,
-            comm_time=time.time(),
             update_response=False,
             type="features",
         )
@@ -145,7 +143,6 @@ class SplitLearningTrainingStrategy(TrainingStrategy):
                 num_samples=count_samples(context.sampler, context.trainset),
                 accuracy=0,
                 training_time=training_time,
-                comm_time=time.time(),
                 update_response=False,
                 type="weights",
             )

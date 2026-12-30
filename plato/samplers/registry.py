@@ -1,44 +1,36 @@
-"""
-The registry for samplers designed to partition the dataset across the clients.
+"""Select a sampler for a training or testing partition."""
 
-Having a registry of all available classes is convenient for retrieving an instance based
-on a configuration at run-time.
-"""
+from __future__ import annotations
 
 import logging
-from collections import OrderedDict
+from collections.abc import Callable
+from typing import TYPE_CHECKING
 
 from plato.config import Config
-from plato.samplers import (
-    all_inclusive,
-    dirichlet,
-    distribution_noniid,
-    iid,
-    label_quantity_noniid,
-    mixed,
-    mixed_label_quantity_noniid,
-    orthogonal,
-    sample_quantity_noniid,
-)
+from plato.registry import Registry
 
-registered_samplers = OrderedDict(
-    [
-        ("iid", iid.Sampler),
-        ("noniid", dirichlet.Sampler),
-        ("mixed", mixed.Sampler),
-        ("orthogonal", orthogonal.Sampler),
-        ("all_inclusive", all_inclusive.Sampler),
-        ("distribution_noniid", distribution_noniid.Sampler),
-        ("label_quantity_noniid", label_quantity_noniid.Sampler),
-        ("mixed_label_quantity_noniid", mixed_label_quantity_noniid.Sampler),
-        ("sample_quantity_noniid", sample_quantity_noniid.Sampler),
-    ]
+if TYPE_CHECKING:
+    from plato.samplers.base import Sampler
+
+registered_samplers: Registry[Callable[..., Sampler]] = Registry(
+    {
+        "iid": "plato.samplers.iid:Sampler",
+        "noniid": "plato.samplers.dirichlet:Sampler",
+        "mixed": "plato.samplers.mixed:Sampler",
+        "orthogonal": "plato.samplers.orthogonal:Sampler",
+        "all_inclusive": "plato.samplers.all_inclusive:Sampler",
+        "distribution_noniid": "plato.samplers.distribution_noniid:Sampler",
+        "label_quantity_noniid": "plato.samplers.label_quantity_noniid:Sampler",
+        "mixed_label_quantity_noniid": (
+            "plato.samplers.mixed_label_quantity_noniid:Sampler"
+        ),
+        "sample_quantity_noniid": "plato.samplers.sample_quantity_noniid:Sampler",
+    }
 )
 
 
 def get(datasource, client_id, testing=False, **kwargs):
     """Get an instance of the sampler."""
-
     sampler_type = (
         kwargs["sampler_type"]
         if "sampler_type" in kwargs
@@ -51,11 +43,10 @@ def get(datasource, client_id, testing=False, **kwargs):
     else:
         logging.info("[Client #%d] Sampler: %s", client_id, sampler_type)
 
-    if sampler_type in registered_samplers:
-        registered_sampler = registered_samplers[sampler_type](
-            datasource, client_id, testing=testing
+    sampler = registered_samplers.get(sampler_type)
+    if sampler is None:
+        raise ValueError(
+            f"No such sampler: {sampler_type}. "
+            f"Known samplers: {', '.join(registered_samplers)}"
         )
-    else:
-        raise ValueError(f"No such sampler: {sampler_type}")
-
-    return registered_sampler
+    return sampler(datasource, client_id, testing=testing)

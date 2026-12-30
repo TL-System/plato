@@ -50,7 +50,6 @@ class FedDFTrainingStrategy(DefaultTrainingStrategy):
             device=context.trainer.device,
         )
         report.feddf_proxy_logits_time = time.perf_counter() - tic
-        context.processing_time += report.feddf_proxy_logits_time
         report.payload_type = "feddf_logits"
         report.proxy_size = len(proxy_inputs)
 

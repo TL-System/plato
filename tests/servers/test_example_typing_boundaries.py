@@ -22,6 +22,7 @@ from plato.config import Config
 from plato.samplers import registry as samplers
 from plato.servers.strategies.aggregation.fedavg import FedAvgAggregationStrategy
 from tests.integration.utils import configure_environment
+from tests.test_utils.fakes import FakeDatasource
 
 EXAMPLES = Path(__file__).resolve().parents[2] / "examples"
 
@@ -86,16 +87,16 @@ def configured_knot_server(
         "knot_algorithm", EXAMPLES / "unlearning/knot/knot_algorithm.py"
     )
     Config().server.clusters = 2
-    Config().server.do_test = False
+    Config().server.do_test = True
     Config().server.do_optimized_clustering = optimized
     Config().clients.data_deletion_round = 4 if optimized else 2
     Config().clients.clients_requesting_deletion = [1]
-    server = knot_module.Server(model=model, algorithm=algorithm.Algorithm)
+    server = knot_module.Server(
+        model=model, algorithm=algorithm.Algorithm, datasource=FakeDatasource
+    )
     if not optimized:
         server.clusters = {1: 0, 2: 1}
     server.configure()
-    # Exercise best-model selection without fetching a test dataset.
-    Config().server.do_test = True
     server.training_will_start()
     return server
 
@@ -196,18 +197,18 @@ def test_fedunlearning_retrains_before_stopping_at_target(
     module, _ = unlearning_modules
     Config().clients.data_deletion_round = 2
     Config().clients.clients_requesting_deletion = [1]
-    Config().server.do_test = False
+    Config().server.do_test = True
     Config().trainer.rounds = 5
     if metric == "perplexity":
         Config().trainer.model_name = "org/tiny-model"
     setattr(Config().trainer, f"target_{metric}", score)
-    server = module.Server(model=lambda: torch.nn.Linear(1, 1))
+    server = module.Server(
+        model=lambda: torch.nn.Linear(1, 1), datasource=FakeDatasource
+    )
     server.init_trainer()
     server.trainer.testing_strategy.metric = metric
     server.trainer.testing_strategy.higher_is_better = metric == "accuracy"
     server.configure()
-    # Stop on a server score without fetching a test dataset.
-    Config().server.do_test = True
     server.training_will_start()
     server._close = AsyncMock()
     server.current_round = 1

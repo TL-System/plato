@@ -136,7 +136,7 @@ class Server(fedavg.Server):
     async def _evaluate_model(self) -> None:
         """Report the clients' accuracy in the personalization round."""
         await super()._evaluate_model()
-        if self._personalizing and self._tests_model():
+        if self._personalizing and self.do_test:
             # The server tested its own model, which is not personalized.
             self.accuracy, self.accuracy_std = self._client_accuracy()
             logging.info(

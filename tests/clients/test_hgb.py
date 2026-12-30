@@ -179,6 +179,7 @@ def test_client_report(example, config, monkeypatch, validation_after, enabled, 
     assert len(training) == 16 and set(training) < set(context.sampler.indices)
     assert len(validation) == 4 and set(validation) < set(context.state["validation"])
 
+    assert report.training_time == 0
     assert report.z == pytest.approx(dict(zip(names, z)))
     # Line 21: both losses are blended with the new z before they are compared.
     training = sum(w * loss for w, loss in zip(z, training_after))

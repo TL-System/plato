@@ -7,17 +7,29 @@ the composable trainer architecture.
 
 from __future__ import annotations
 
+import sys
 import warnings
 from collections.abc import Callable
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, TypeGuard
 
 import torch
-from timm.scheduler import PlateauLRScheduler
-from timm.scheduler.scheduler import Scheduler as TimmScheduler
 from torch.optim.lr_scheduler import LRScheduler
 
 from plato.trainers import lr_schedulers as lr_scheduler_registry
 from plato.trainers.strategies.base import LRSchedulerStrategy, TrainingContext
+
+if TYPE_CHECKING:
+    from timm.scheduler.scheduler import Scheduler as TimmScheduler
+
+
+def _is_timm(scheduler: Any, *, plateau: bool = False) -> TypeGuard[TimmScheduler]:
+    """Recognize timm schedulers, including subclasses provided by a user."""
+    if "timm.scheduler" not in sys.modules:
+        return False
+    from timm.scheduler import PlateauLRScheduler
+    from timm.scheduler.scheduler import Scheduler
+
+    return isinstance(scheduler, PlateauLRScheduler if plateau else Scheduler)
 
 
 def _past_epochs(context: TrainingContext) -> int:
@@ -54,8 +66,8 @@ def create_scheduler(
     after_warmup, owner = scheduler, strategy
     while isinstance(owner, WarmupSchedulerStrategy):
         after_warmup, owner = owner._base_scheduler_obj, owner.base_scheduler
-    if isinstance(
-        after_warmup, (torch.optim.lr_scheduler.ReduceLROnPlateau, PlateauLRScheduler)
+    if isinstance(after_warmup, torch.optim.lr_scheduler.ReduceLROnPlateau) or _is_timm(
+        after_warmup, plateau=True
     ):
         if private:
             raise ValueError(
@@ -67,7 +79,7 @@ def create_scheduler(
                 "global_lr_scheduler."
             )
         return scheduler
-    if isinstance(scheduler, TimmScheduler):
+    if _is_timm(scheduler):
         scheduler.step(offset)
         return scheduler
     if not context.config.get("global_lr_scheduler"):
@@ -123,7 +135,7 @@ class DefaultLRSchedulerStrategy(LRSchedulerStrategy):
 
     def step(self, scheduler: LRScheduler | None, context: TrainingContext) -> None:
         """Advance once after a completed epoch or optimizer step."""
-        if isinstance(scheduler, TimmScheduler):
+        if _is_timm(scheduler):
             in_steps = context.config.get("local_steps_per_round")
             scheduler.step(
                 _past_epochs(context)
@@ -368,5 +380,5 @@ class TimmLRSchedulerStrategy(DefaultLRSchedulerStrategy):
     def on_step(self, scheduler, context: TrainingContext) -> None:
         """Notify timm of optimizer updates. Epoch schedules retain their rate."""
         self.num_updates += 1
-        if isinstance(scheduler, TimmScheduler):
+        if _is_timm(scheduler):
             scheduler.step_update(num_updates=self.num_updates)

@@ -1,70 +1,46 @@
-"""
-The registry for machine learning models.
+"""Select a model constructor or a name-aware model factory."""
 
-Having a registry of all available classes is convenient for retrieving an instance
-based on a configuration at run-time.
-"""
+from __future__ import annotations
 
-from typing import Any, TypedDict, cast
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any, Protocol, TypedDict, cast
 
 from plato.config import Config
-from plato.models import (
-    cnn_encoder,
-    dcgan,
-    general_multilayer,
-    huggingface,
-    lenet5,
-    multilayer,
-    resnet,
-    torchvision,
-    vgg,
+from plato.registry import Registry
+
+if TYPE_CHECKING:
+    from torch import nn
+
+
+class _ModelFactory(Protocol):
+    @staticmethod
+    def get(model_name: str, **kwargs: Any) -> nn.Module: ...
+
+
+registered_models: Registry[Callable[..., nn.Module]] = Registry(
+    {
+        "lenet5": "plato.models.lenet5:Model",
+        "dcgan": "plato.models.dcgan:Model",
+        "multilayer": "plato.models.multilayer:Model",
+    }
 )
 
-_MLX_UNLOADED = object()
-mlx_lenet5 = cast(Any, _MLX_UNLOADED)
+registered_factories: Registry[_ModelFactory] = Registry(
+    {
+        "resnet": "plato.models.resnet:Model",
+        "vgg": "plato.models.vgg:Model",
+        "cnn_encoder": "plato.models.cnn_encoder:Model",
+        "general_multilayer": "plato.models.general_multilayer:Model",
+        "torchvision": "plato.models.torchvision:Model",
+        "huggingface": "plato.models.huggingface:Model",
+    }
+)
 
-
-def _load_mlx_lenet5() -> Any:
-    """Load the native model only after an explicit MLX selection."""
-    global mlx_lenet5
-    if mlx_lenet5 is _MLX_UNLOADED:
-        try:
-            from plato.models.mlx import lenet5 as native_lenet5
-        except ImportError as exc:
-            raise ImportError(
-                "MLX models require the optional mlx dependency on Apple Silicon."
-            ) from exc
-        mlx_lenet5 = native_lenet5
-        if registered_mlx_models.get("mlx_lenet5") is _mlx_lenet5_model:
-            registered_mlx_models["mlx_lenet5"] = native_lenet5.Model
-    if mlx_lenet5 is None:
-        raise ImportError(
-            "MLX models require the optional mlx dependency on Apple Silicon."
-        )
-    return mlx_lenet5
-
-
-def _mlx_lenet5_model(**kwargs: Any) -> Any:
-    """Keep the built-in factory callable before its native module is loaded."""
-    return _load_mlx_lenet5().Model(**kwargs)
-
-
-registered_models = {
-    "lenet5": lenet5.Model,
-    "dcgan": dcgan.Model,
-    "multilayer": multilayer.Model,
-}
-
-registered_factories = {
-    "resnet": resnet.Model,
-    "vgg": vgg.Model,
-    "cnn_encoder": cnn_encoder.Model,
-    "general_multilayer": general_multilayer.Model,
-    "torchvision": torchvision.Model,
-    "huggingface": huggingface.Model,
-}
-
-registered_mlx_models = {"mlx_lenet5": _mlx_lenet5_model}
+registered_mlx_models: Registry[Callable[..., Any]] = Registry(
+    {
+        "mlx_lenet5": "plato.models.mlx.lenet5:Model",
+    }
+)
 
 
 class ModelKwargs(TypedDict, total=False):
@@ -137,7 +113,6 @@ def get(**kwargs: Any) -> Any:
             raise ValueError(
                 "MLX model selection conflicts with parameters.model.framework."
             )
-        _load_mlx_lenet5()
         candidate_keys = []
         if model_type:
             candidate_keys.append(f"mlx_{model_type}")
@@ -147,16 +122,20 @@ def get(**kwargs: Any) -> Any:
         for key in candidate_keys:
             key_lower = key.lower()
             if key_lower in registered_mlx_models:
+                factory = registered_mlx_models[key_lower]
                 from plato.trainers.mlx import _resolve_device, _rng_scope, mx
 
                 with (
                     mx.stream(_resolve_device()),
                     _rng_scope(getattr(config.trainer, "model_seed", None)),
                 ):
-                    model = registered_mlx_models[key_lower](**safe_params)
+                    model = factory(**safe_params)
                     mx.eval(model.state)
                     return model
-        raise ValueError(f"No native MLX model registered for: {model_name}")
+        raise ValueError(
+            f"No native MLX model registered for: {model_name}. "
+            f"Known models: {', '.join(registered_mlx_models)}"
+        )
     if model_type in registered_models:
         registered_model = registered_models[model_type]
         return registered_model(**safe_params)
@@ -166,4 +145,8 @@ def get(**kwargs: Any) -> Any:
             model_name=model_name, **model_params
         )
 
-    raise ValueError(f"No such model: {model_name} (model_type: {model_type})")
+    known = [*registered_models, *registered_factories]
+    raise ValueError(
+        f"No such model: {model_name} (model_type: {model_type}). "
+        f"Known models: {', '.join(known)}"
+    )
