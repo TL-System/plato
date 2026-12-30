@@ -358,7 +358,7 @@ def configured_trainer(module: Any) -> None:
     from plato.callbacks.trainer import LogProgressCallback
     from plato.config import Config
 
-    def build(model_rate=0.5, track=False):
+    def build(model_rate=0.5, track=False, configs=None):
         return nn.BatchNorm2d(int(8 * model_rate), track_running_stats=track)
 
     trainer = module.ServerTrainer(model=build, callbacks=[LossObserver])
@@ -369,6 +369,14 @@ def configured_trainer(module: Any) -> None:
         LogProgressCallback,
         LossObserver,
     ]
+    algorithm = module.Algorithm(trainer)
+    algorithm.model_class = build
+    algorithm.current_config = ([2] * 4, [1.0] * 4)
+    snapshot = copy.deepcopy(trainer.model)
+    snapshot.weight.detach().fill_(7)
+    assert (algorithm.extract_weights(snapshot)["weight"] == 7).all()
+    assert (algorithm.extract_weights()["weight"] == 1).all()
+    assert algorithm.model is trainer.model
     emit("success")
 
 
@@ -682,9 +690,11 @@ def sysheterofl_round(module: Any) -> None:
 def sysheterofl_search(module: Any, case: str) -> None:
     import pytest
 
+    from plato.trainers.composable import ComposableTrainer
+
     factory = module.resnet.ResnetWrapper
-    algorithm = module.Algorithm()
-    algorithm.model = factory(configs=([2] * 4, [1.0] * 4))
+    model = factory(configs=([2] * 4, [1.0] * 4))
+    algorithm = module.Algorithm(ComposableTrainer(model=model))
     algorithm.initialize_arch_map(factory)
     smallest = ([2] * 4, [0.5, 0.5, 1.0, 1.0])
     size, cost = resource_profile(factory(configs=smallest))
@@ -716,11 +726,11 @@ def sysheterofl_distillation(module: Any) -> None:
     import torch
 
     from plato.config import Config
+    from plato.trainers.composable import ComposableTrainer
 
     factory = module.resnet.ResnetWrapper
     model = factory(configs=([3, 2, 2, 2], [1.0] * 4))
-    algorithm = module.Algorithm()
-    algorithm.model = model
+    algorithm = module.Algorithm(ComposableTrainer(model=model))
     algorithm.model_class = factory
     server = module.Server()
     server.algorithm = algorithm
