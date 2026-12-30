@@ -10,7 +10,7 @@ import math
 import os
 import pickle
 from collections.abc import Callable
-from typing import Optional, cast
+from typing import cast
 
 import numpy as np
 import scipy
@@ -20,7 +20,6 @@ import torchvision
 
 from plato.callbacks.trainer import TrainerCallback
 from plato.config import Config
-from plato.models import registry as models_registry
 from plato.samplers.sampler_utils import torch_sampler
 from plato.trainers import optimizers
 from plato.trainers.composable import ComposableTrainer
@@ -429,11 +428,6 @@ class Trainer(ComposableTrainer):
             data_loader_strategy=None,  # Use default
         )
 
-        # GAN-specific attributes
-        model_instance = self._require_model()
-        self.generator = getattr(model_instance, "generator")
-        self.discriminator = getattr(model_instance, "discriminator")
-
         # A new client has no broadcast to reset the omitted network. Keep
         # its initial parameters and buffers separate from the working model.
         sync = getattr(Config().server, "network_to_sync", "both").lower()
@@ -441,12 +435,20 @@ class Trainer(ComposableTrainer):
             omitted = {"generator", "discriminator"} - {sync}
             initial = {
                 name: tensor.detach().cpu().clone()
-                for name, tensor in model_instance.state_dict().items()
+                for name, tensor in self._require_model().state_dict().items()
                 if name.partition(".")[0] in omitted
             }
             self.model_update_strategy = LocalLayersStrategy(
                 "gan", set(initial), initial
             )
+
+    @property
+    def generator(self) -> nn.Module:
+        return getattr(self._require_model(), "generator")
+
+    @property
+    def discriminator(self) -> nn.Module:
+        return getattr(self._require_model(), "discriminator")
 
     def save_model(self, filename=None, location=None):
         """

@@ -61,6 +61,26 @@ def test_gan_exchange_owns_snapshot_and_preserves_model_device(tmp_path):
         torch.testing.assert_close(trainer.generator.state_dict()[first_key], original)
 
 
+def test_gan_replacement_drives_exchange_and_paired_files(temp_config, monkeypatch):
+    from plato.trainers.strategies.testing import DefaultTestingStrategy
+    from tests.trainers.test_private_training import TinyGAN
+
+    monkeypatch.setattr("plato.trainers.gan.GANTestingStrategy", DefaultTestingStrategy)
+    torch.manual_seed(17)
+    trainer = Trainer(model=TinyGAN)
+    algorithm = Algorithm(trainer)
+    original = algorithm.extract_weights()
+    replacement = TinyGAN()
+    trainer.model = replacement
+    expected = algorithm.extract_weights(replacement)
+    torch.testing.assert_close(algorithm.extract_weights(), expected)
+    trainer.save_model("pair.pth")
+    algorithm.load_weights(original)
+    torch.testing.assert_close(algorithm.extract_weights(replacement), original)
+    trainer.load_model("pair.pth")
+    torch.testing.assert_close(algorithm.extract_weights(replacement), expected)
+
+
 def test_gan_slash_names_and_explicit_paired_checkpoints(tmp_path):
     config = build_minimal_config(model_name="org/model", trainer_type="gan")
     with configure_environment(config, runtime_root=tmp_path):

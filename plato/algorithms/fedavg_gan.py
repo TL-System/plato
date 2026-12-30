@@ -3,22 +3,23 @@ The federated averaging algorithm for GAN model.
 """
 
 from collections import OrderedDict
-from typing import Any, Optional
+from typing import Any
 
 from torch.nn import Module
 
 from plato.algorithms import fedavg
-from plato.trainers.base import Trainer
 
 
 class Algorithm(fedavg.Algorithm):
     """Federated averaging algorithm for GAN models, used by both the client and the server."""
 
-    def __init__(self, trainer: Trainer):
-        super().__init__(trainer=trainer)
-        model: Any = self.require_model()
-        self.generator: Module = getattr(model, "generator")
-        self.discriminator: Module = getattr(model, "discriminator")
+    @property
+    def generator(self) -> Module:
+        return self.require_model().generator
+
+    @property
+    def discriminator(self) -> Module:
+        return self.require_model().discriminator
 
     def compute_weight_deltas(self, baseline_weights, weights_received):
         """Extract the weights received from a client and compute the updates."""
@@ -61,17 +62,13 @@ class Algorithm(fedavg.Algorithm):
 
     def extract_weights(self, model: Any | None = None):
         """Extract weights from the model."""
-        generator: Module = self.generator
-        discriminator: Module = self.discriminator
-        if model is not None:
-            generator = getattr(model, "generator")
-            discriminator = getattr(model, "discriminator")
-
+        if model is None:
+            model = self.require_model()
         # The base extraction owns CPU copies without moving either network.
-        gen_weight = super().extract_weights(generator)
-        disc_weight = super().extract_weights(discriminator)
-
-        return gen_weight, disc_weight
+        return (
+            super().extract_weights(model.generator),
+            super().extract_weights(model.discriminator),
+        )
 
     def load_weights(self, weights):
         """Load the model weights passed in as a parameter."""
