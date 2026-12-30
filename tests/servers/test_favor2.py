@@ -578,3 +578,46 @@ def test_shipped_run_uses_seeded_lenet_and_matching_agent(tmp_path, dataset):
     assert cfg.trainer.batch_size == 10 and cfg.trainer.epochs == 5
     assert cfg.parameters.optimizer.lr == 0.01
     assert cfg.parameters.optimizer.momentum == 0.5
+
+
+def test_comparison_starts_from_identical_models(tmp_path, monkeypatch, capsys):
+    from client_selection.favor2 import compare
+    from favor2_data import DataSource
+
+    from plato.servers import fedavg
+
+    starts = []
+
+    def start(server, client):
+        assert client.custom_datasource is server.custom_datasource is DataSource
+        server.configure()
+        starts.append(server.server_payload(1))
+
+    monkeypatch.setattr(fedavg.Server, "run", start)
+    for method in ("favor2", "random", "afl", "oort"):
+        cfg = Config.load(EXAMPLE / "favor2_MNIST_lenet5.toml", base=tmp_path)
+        cfg.server.do_test = False
+        compare.run(method)
+        torch.testing.assert_close(starts[-1], starts[0])
+        assert Path(cfg.params["result_path"]).name == f"MNIST_0.1_s1_{method}"
+    digests = capsys.readouterr().out.strip().splitlines()
+    assert len(digests) == 4 and len(set(digests)) == 1
+    assert len(digests[0].split()[-1]) == 64
+
+
+def test_summary_over_splits_skips_empty_csv(tmp_path, capsys):
+    from client_selection.favor2.summarize import summarize
+
+    for seed, values in [(1, [97, 94, 97, 98, 99]), (2, [94, 95, 96, 97, 98])]:
+        folder = tmp_path / f"MNIST_0.1_s{seed}_favor2"
+        folder.mkdir()
+        with (folder / "run.csv").open("w") as file:
+            writer = csv.writer(file)
+            writer.writerow(["round", "accuracy"])
+            writer.writerows((i, v / 100) for i, v in enumerate(values, 1))
+        (folder / "empty.csv").write_text("round,accuracy\n")
+    summarize(tmp_path)
+    output = capsys.readouterr().out
+    assert "96.50" in output
+    assert "97%: first [1, 4]" in output
+    assert "held [3, None]" in output
