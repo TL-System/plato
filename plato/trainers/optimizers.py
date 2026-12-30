@@ -9,6 +9,12 @@ from torch import optim
 from plato.config import Config
 
 
+def configured_params() -> dict[str, Any]:
+    """Get fresh optimizer arguments for the active run."""
+    section = getattr(getattr(Config(), "parameters", None), "optimizer", None)
+    return section._asdict() if section else {}
+
+
 def get(model, **kwargs: Any) -> optim.Optimizer:
     """Get an optimizer with its name and parameters obtained from the configuration file."""
     registered_optimizers = {
@@ -37,11 +43,7 @@ def get(model, **kwargs: Any) -> optim.Optimizer:
     if "optimizer_params" in kwargs:
         optimizer_params = kwargs["optimizer_params"]
     else:
-        config = Config()
-        params_section = getattr(getattr(config, "parameters", None), "optimizer", None)
-        optimizer_params = params_section._asdict() if params_section else {}
-        if "lr" not in optimizer_params and "lr" in config.trainer:
-            optimizer_params["lr"] = config.trainer.lr
+        optimizer_params = configured_params()
 
     if not isinstance(optimizer_params, dict):
         raise TypeError(

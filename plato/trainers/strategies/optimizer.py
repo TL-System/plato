@@ -23,16 +23,13 @@ ParameterGroupsFn = Callable[[nn.Module], list[dict[str, Any]]]
 OptimizerClass = type[torch.optim.Optimizer]
 
 
-def _configured_lr() -> float:
-    """Resolve the default rate for Adam and parameter groups."""
-    config = Config()
-    lr = getattr(config.trainer, "lr", None)
-    if lr is None:
-        params = getattr(config, "parameters", None)
-        lr = getattr(getattr(params, "optimizer", None), "lr", None)
-    if lr is None:
-        raise ValueError("Set a learning rate, trainer.lr or parameters.optimizer.lr.")
-    return float(lr)
+def _learning_rate(explicit: float | None) -> float:
+    if explicit is not None:
+        return explicit
+    rate = optimizer_registry.configured_params().get("lr")
+    if rate is None:
+        raise ValueError("Set parameters.optimizer.lr or pass an explicit rate.")
+    return float(rate)
 
 
 class DefaultOptimizerStrategy(OptimizerStrategy):
@@ -88,18 +85,13 @@ class AdamOptimizerStrategy(OptimizerStrategy):
         self.weight_decay = weight_decay
         self.amsgrad = amsgrad
 
-    def setup(self, context: TrainingContext) -> None:
-        """Get learning rate from config if not specified."""
-        if self.lr is None:
-            self.lr = _configured_lr()
-
     def create_optimizer(
         self, model: nn.Module, context: TrainingContext
     ) -> torch.optim.Optimizer:
         """Create Adam optimizer."""
         return torch.optim.Adam(
             model.parameters(),
-            lr=self.lr if self.lr is not None else _configured_lr(),
+            lr=_learning_rate(self.lr),
             betas=self.betas,
             eps=self.eps,
             weight_decay=self.weight_decay,
@@ -147,11 +139,9 @@ class ParameterGroupOptimizerStrategy(OptimizerStrategy):
         self.optimizer_kwargs = optimizer_kwargs
 
     def setup(self, context: TrainingContext) -> None:
-        """Get learning rate from config if not specified."""
+        """Check whether the optimizer requires a closure."""
         if issubclass(self.optimizer_class, torch.optim.LBFGS):
             require_custom_step(context, "LBFGS")
-        if self.default_lr is None:
-            self.default_lr = _configured_lr()
 
     def create_optimizer(
         self, model: nn.Module, context: TrainingContext
@@ -159,10 +149,12 @@ class ParameterGroupOptimizerStrategy(OptimizerStrategy):
         """Create optimizer with custom parameter groups."""
         param_groups = self.parameter_groups_fn(model)
 
-        for group in param_groups:
-            group.setdefault("lr", self.default_lr)
-
-        return self.optimizer_class(param_groups, **self.optimizer_kwargs)
+        kwargs = self.optimizer_kwargs.copy()
+        if self.default_lr is not None:
+            kwargs["lr"] = self.default_lr
+        elif "lr" not in kwargs and any("lr" not in group for group in param_groups):
+            kwargs["lr"] = _learning_rate(None)
+        return self.optimizer_class(param_groups, **kwargs)
 
 
 class GradientClippingOptimizerStrategy(OptimizerStrategy):

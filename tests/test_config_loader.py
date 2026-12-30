@@ -145,6 +145,15 @@ def test_check_values_after_overrides(tmp_path):
     assert Config() is config
 
 
+def test_trainer_lr_names_the_only_optimizer_setting(tmp_path):
+    path = tmp_path / "run.toml"
+    data = build_minimal_config()
+    data["trainer"]["lr"] = 0.5
+    toml_writer.dump(data, path)
+    with pytest.raises(ValueError, match=r"trainer\.lr.*\[parameters\.optimizer\].*lr"):
+        Config.load(path, base=tmp_path)
+
+
 def test_toml_loader_resolves_include_and_overrides(tmp_path: Path):
     base_path = tmp_path / "clients_base.toml"
     base_path.write_text('type = "simple"\n', encoding="utf-8")

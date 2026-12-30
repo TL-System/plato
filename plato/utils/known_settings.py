@@ -60,7 +60,7 @@ SETTINGS = {
         dp_epsilon dp_max_grad_norm encoder_name epochs global_lr_scheduler
         gradient_accumulation_steps gradient_checkpointing gradient_clip
         gradient_clip_val gradient_clipping input_dim local_steps_per_round
-        loss_criterion lr lr_scheduler lr_sequential_milestones max_concurrency
+        loss_criterion lr_scheduler lr_sequential_milestones max_concurrency
         max_grad_norm max_physical_batch_size mixed_precision model_dtype
         model_framework model_name model_revision model_seed model_type
         num_classes optimizer prediction_hidden_dim prediction_out_dim
@@ -216,6 +216,8 @@ _VALUE_CHECKS = (
 
 def validate_settings(config: dict) -> None:
     """Check effective values after includes and command-line overrides."""
+    if "lr" in config.get("trainer", {}):
+        raise ValueError("Move trainer.lr to [parameters.optimizer] as lr.")
     for expected, valid, names in _VALUE_CHECKS:
         for name in names.split():
             value = config
