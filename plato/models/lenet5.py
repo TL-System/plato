@@ -80,7 +80,7 @@ class Model(nn.Module):
 
     def flatten(self, x):
         """Flatten the tensor."""
-        return x.view(x.size(0), -1)
+        return x.flatten(1)
 
     def forward(self, x):
         """Forward pass."""
