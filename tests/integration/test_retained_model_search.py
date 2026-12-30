@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import json
 import os
 import signal
@@ -234,6 +235,33 @@ def test_retained_width_round(tmp_path: Path, family: str) -> None:
         if event["event"] == "client_trained"
     ) == [2, 6]
     assert any(e["event"] == "aggregation_oracle" for e in result["events"])
+
+
+def test_heterofl_updates_batch_statistics_without_testing(temp_config, monkeypatch):
+    import torch
+    from torch.utils.data import TensorDataset
+
+    from plato.config import ConfigNode
+
+    monkeypatch.syspath_prepend(str(REPOSITORY / "examples/model_search/heterofl"))
+    module = importlib.import_module("heterofl_server")
+    temp_config.server.do_test = False
+    temp_config.parameters.limitation = ConfigNode(activated=False)
+
+    class TrainingOnly:
+        def get_train_set(self):
+            return TensorDataset(torch.ones(4, 1, 2, 2), torch.zeros(4))
+
+    server = module.Server(
+        model=lambda: torch.nn.BatchNorm2d(1),
+        datasource=TrainingOnly,
+        algorithm=module.HeteroAlgorithm,
+    )
+    server.configure()
+    server.current_round = 1
+    server.weights_aggregated([])
+    assert server.testset is None
+    assert server.trainer.model.num_batches_tracked.item() == 2
 
 
 def test_heterofl_checkpoint_resume(tmp_path: Path) -> None:
