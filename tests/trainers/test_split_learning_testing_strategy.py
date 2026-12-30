@@ -3,7 +3,6 @@
 import asyncio
 import copy
 import pickle
-from types import SimpleNamespace
 
 import torch
 from torch.utils.data import TensorDataset
@@ -41,7 +40,6 @@ def test_split_learning_testing_strategy_accepts_custom_sampler():
 
     context = TrainingContext()
     context.device = torch.device("cpu")
-    context.state["trainer"] = SimpleNamespace()
 
     config = {"batch_size": 2}
 
@@ -161,7 +159,10 @@ def test_split_gradients_return_in_the_sent_sample_order(tmp_path):
 
         batch = feature.DataSource([(activations.detach(), labels)])
         Algorithm(trainer).train(batch, all_inclusive.Sampler(batch))
-        torch.testing.assert_close(trainer.get_gradients()[0], expected)
+        torch.testing.assert_close(trainer.cut_layer_grad[0], expected)
+        assert not trainer.cut_layer_grad[0].requires_grad
+        trainer.start_turn(3, 2)
+        assert trainer.cut_layer_grad == []
 
 
 def test_split_server_can_test_in_another_process_after_training(tmp_path):

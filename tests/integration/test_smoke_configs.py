@@ -6,7 +6,6 @@ from __future__ import annotations
 
 from importlib import import_module
 from types import SimpleNamespace
-from typing import cast
 
 import pytest
 import torch
@@ -97,24 +96,28 @@ def test_fedavg_lenet5_smoke(monkeypatch):
 
 
 @pytest.mark.integration
-def test_split_learning_smoke(monkeypatch):
-    """Smoke test for split-learning trainer orchestrating gradients."""
-    config = build_minimal_config(
-        trainer_type="split_learning",
-        rounds=1,
-        clients_per_round=1,
-        model_name="split_cnn",
-    )
+def test_split_learning_smoke(tmp_path):
+    """A real training step returns its gradients without reading a file."""
+    from plato.servers.split_learning import Server
 
-    with configure_environment(config):
-        trainer_mod = import_module("plato.trainers.split_learning")
-        trainer = trainer_mod.Trainer(model=lambda: SimpleNamespace())
-        trainer.context.client_id = 0
-        trainer.gradients = []
-        setattr(trainer, "cut_layer_grad", None)
+    config = build_minimal_config(trainer_type="split_learning")
+    config["algorithm"]["type"] = "split_learning"
+    config["parameters"]["model"] = {"cut_layer": "relu4"}
+    config["server"]["do_test"] = False
 
-        trainer.callback_handler.call_event("on_train_run_start", trainer, {})
-        trainer.callback_handler.call_event(
-            "on_train_run_end", trainer, {"model_name": "split_cnn"}
+    with configure_environment(config, runtime_root=tmp_path):
+        server = Server()
+        server.configure()
+        server.current_round = 1
+        features = [(torch.randn(2, 84), torch.tensor([0, 1]))]
+        report = SimpleNamespace(type="features", num_samples=2)
+        async_run(
+            server.aggregation_strategy.aggregate_weights(
+                [SimpleNamespace(report=report)], {}, [features], server.context
+            )
         )
-        assert trainer.context.state["trainer"] is trainer
+        payload, kind = server.server_payload(1)
+        assert kind == "gradients"
+        assert payload is server.require_trainer().cut_layer_grad
+        assert payload[0].shape == (2, 84)
+        assert not list(tmp_path.rglob("*.pth"))

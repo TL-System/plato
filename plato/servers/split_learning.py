@@ -58,7 +58,7 @@ class Server(fedavg.Server):
         """Start a turn or return the gradients for the last batch."""
         if self.phase == "prompt":
             return None, "prompt"
-        return self.require_trainer().get_gradients(), "gradients"
+        return self.require_trainer().cut_layer_grad, "gradients"
 
     async def _client_disconnected(self, sid):
         """Give up the turn of a lost client: it may have used the last gradients."""

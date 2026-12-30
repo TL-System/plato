@@ -26,6 +26,10 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
   `checkpoint_<model>_<round>.safetensors` in the checkpoint folder.
   Keep these files for stale updates. Port stops if a required file is
   missing. With the checkpoints present, the weights stay the same.
+- The [split learning](/methods/split-learning) server keeps the gradient
+  at the cut in memory. Read `trainer.cut_layer_grad` after a batch.
+  Remove uses of `SplitLearningCallback`, `save_gradients()` and
+  `get_gradients()`. Plato no longer writes a gradient file.
 - [Registries](/extend#choose-your-class-in-a-config-file) load implementations
   on first use. A LeNet-5 run on MNIST no longer loads Hugging Face or timm
   in each worker. Assign a client class directly to `registered_clients`.
