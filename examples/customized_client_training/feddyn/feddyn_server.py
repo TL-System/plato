@@ -3,13 +3,11 @@
 from __future__ import annotations
 
 import copy
-import random
 import uuid
 from collections import OrderedDict
 from types import SimpleNamespace
 from typing import Any
 
-import numpy as np
 import torch
 
 from plato.callbacks.handler import CallbackHandler
@@ -485,24 +483,6 @@ class Server(fedavg.Server):
             self._pending = None
             self._pending_seal = None
 
-    def _rng_snapshot(self):
-        numpy_state = np.random.get_state()
-        return dict(
-            selection=copy.deepcopy(self.prng_state),
-            context_selection=copy.deepcopy(
-                self.context.state.get("prng_state", self.prng_state)
-            ),
-            python=random.getstate(),
-            numpy=[
-                numpy_state[0],
-                torch.from_numpy(numpy_state[1].copy()),
-                numpy_state[2],
-                numpy_state[3],
-                numpy_state[4],
-            ],
-            torch=torch.get_rng_state().clone(),
-        )
-
     def _snapshot(self):
         return dict(
             version=1,
@@ -514,7 +494,7 @@ class Server(fedavg.Server):
             histories=copy.deepcopy(self.histories),
             counts=dict(self.observed_counts),
             accepted_tokens=sorted(self.accepted_tokens),
-            rng=self._rng_snapshot(),
+            torch_rng=torch.get_rng_state(),
         )
 
     def save_extra(self, round_number):
@@ -525,43 +505,12 @@ class Server(fedavg.Server):
         torch.save(self._committed_snapshot, path)
 
     @staticmethod
-    def _validate_rng(rng):
-        if not isinstance(rng, dict) or set(rng) != {
-            "selection",
-            "context_selection",
-            "python",
-            "numpy",
-            "torch",
-        }:
-            raise ValueError("FedDyn checkpoint RNG fields are incomplete.")
-        if rng["selection"] != rng["context_selection"]:
-            raise ValueError("FedDyn duplicated selection states disagree.")
+    def _validate_rng(state):
         try:
-            random.Random().setstate(rng["selection"])
-            random.Random().setstate(rng["python"])
-            state = rng["numpy"]
-            if (
-                not isinstance(state, (list, tuple))
-                or len(state) != 5
-                or not isinstance(state[1], torch.Tensor)
-                or state[1].dtype != torch.uint32
-                or state[1].shape != (624,)
-                or state[0] != "MT19937"
-                or type(state[2]) is not int
-                or not 0 <= state[2] <= 624
-                or type(state[3]) is not int
-                or state[3] not in (0, 1)
-                or type(state[4]) is not float
-                or not np.isfinite(state[4])
-            ):
-                raise ValueError("Malformed NumPy state.")
-            np.random.RandomState().set_state(
-                (state[0], state[1].cpu().numpy().copy(), state[2], state[3], state[4])
-            )
-            torch.Generator(device="cpu").set_state(rng["torch"])
-        except (TypeError, ValueError, RuntimeError) as exc:
+            torch.Generator(device="cpu").set_state(state)
+        except (TypeError, RuntimeError) as exc:
             raise ValueError("FedDyn checkpoint has invalid CPU RNG state.") from exc
-        return copy.deepcopy(rng)
+        return state.clone()
 
     def _validate_bundle(self, bundle):
         keys = {
@@ -574,7 +523,7 @@ class Server(fedavg.Server):
             "histories",
             "counts",
             "accepted_tokens",
-            "rng",
+            "torch_rng",
         }
         if not isinstance(bundle, dict) or set(bundle) != keys:
             raise ValueError("FedDyn requires a complete versioned history bundle.")
@@ -639,14 +588,19 @@ class Server(fedavg.Server):
             raise ValueError(
                 "FedDyn checkpoint round/count/token ledger is inconsistent."
             )
-        rng = self._validate_rng(bundle["rng"])
-        return {**copy.deepcopy(bundle), "model": full, "histories": h, "rng": rng}
+        rng = self._validate_rng(bundle["torch_rng"])
+        return {
+            **copy.deepcopy(bundle),
+            "model": full,
+            "histories": h,
+            "torch_rng": rng,
+        }
 
     def load_extra(self, round_number):
         """Validate the bundle of this round and install its histories.
 
-        `start()` installs its model and random states, after the server has
-        restored its own copies.
+        `start()` installs its model, after the server has restored its own copy,
+        and PyTorch's random state. The server restores the other random states.
         """
         path = self.extra_path(round_number, "feddyn.pth")
         if not path.is_file():
@@ -659,7 +613,6 @@ class Server(fedavg.Server):
         self.schema = bundle["schema"]
         self.histories, self.observed_counts = bundle["histories"], bundle["counts"]
         self.run_id, self.committed_round = bundle["run_id"], bundle["committed_round"]
-        self.context.current_round = self.committed_round
         self.dispatches = {}
         self.accepted_tokens = set(bundle["accepted_tokens"])
         self._committed_snapshot = copy.deepcopy(bundle)
@@ -668,11 +621,11 @@ class Server(fedavg.Server):
             round=self.committed_round,
             schema=copy.deepcopy(self.schema),
             model=bundle["model"],
-            rng=copy.deepcopy(bundle["rng"]),
+            torch_rng=bundle["torch_rng"].clone(),
         )
 
     def start(self, *args, **kwargs):
-        """Install the validated model and CPU RNG once, before registration."""
+        """Install the validated model and PyTorch RNG once, before registration."""
         pending = self._pending_resume_rng
         if pending is not None:
             if (
@@ -681,25 +634,7 @@ class Server(fedavg.Server):
                 or pending["schema"] != model_schema(self._model())
             ):
                 raise ValueError("FedDyn pending resume identity/schema changed.")
-            rng = self._validate_rng(pending["rng"])
-            previous = self._rng_snapshot()
-            try:
-                self.prng_state = copy.deepcopy(rng["selection"])
-                self.context.state["prng_state"] = copy.deepcopy(
-                    rng["context_selection"]
-                )
-                random.setstate(rng["python"])
-                ns = rng["numpy"]
-                np.random.set_state((ns[0], ns[1].numpy().copy(), ns[2], ns[3], ns[4]))
-                torch.set_rng_state(rng["torch"])
-            except BaseException:
-                self.prng_state = previous["selection"]
-                self.context.state["prng_state"] = previous["context_selection"]
-                random.setstate(previous["python"])
-                ns = previous["numpy"]
-                np.random.set_state((ns[0], ns[1].numpy().copy(), ns[2], ns[3], ns[4]))
-                torch.set_rng_state(previous["torch"])
-                raise
+            torch.set_rng_state(self._validate_rng(pending["torch_rng"]))
             with torch.no_grad():
                 for k, tensor in self._model().state_dict().items():
                     tensor.copy_(pending["model"][k])

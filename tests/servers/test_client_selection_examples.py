@@ -73,7 +73,7 @@ def test_reused_worker_reports_utility_for_each_visit(tmp_path, monkeypatch, nam
 
 
 @pytest.mark.parametrize("name", ["afl", "oort", "pisces", "polaris"])
-def test_selection_uses_server_random_state(temp_config, monkeypatch, name):
+def test_selection_repeats_and_resumes_exactly(temp_config, monkeypatch, name):
     server_type = example_server(name, monkeypatch)
     temp_config.clients.total_clients = 16
     temp_config.clients.per_round = 4
@@ -84,7 +84,22 @@ def test_selection_uses_server_random_state(temp_config, monkeypatch, name):
     temp_config.server.desired_duration = 50
     temp_config.server.step_window = 2
     temp_config.server.penalty = 2
+    temp_config.server.robustness = True
     pool = list(range(1, 17))
+
+    def learn(server, number):
+        """Give the server what it would learn from the clients in one round."""
+        updates = [update(i, loss=1 + i % 5, staleness=i % 2) for i in pool[number::3]]
+        if name == "oort":
+            for received in updates:  # Its clients report NumPy's single precision.
+                received.report.statistical_utility = np.float32(received.client_id / 3)
+        server.client_selection_strategy.on_reports_received(updates, server.context)
+        if name == "pisces":
+            for i in pool[number::3]:
+                server.aggregation_strategy.client_staleness[i].append(i % 2)
+        if name == "polaris":
+            server.context.state["polaris"]["local_gradient_bounds"][number] = number
+            server.aggregation_strategy.unexplored_clients.discard(number)
 
     def run(noise, resume=False):
         temp_config.args.resume = resume
@@ -94,28 +109,29 @@ def test_selection_uses_server_random_state(temp_config, monkeypatch, name):
         def select():
             random.seed(noise)
             np.random.seed(noise)
-            # Replay identical reports. Checkpoints do not contain scores.
-            strategy = server.client_selection_strategy
-            strategy.on_reports_received([update(i) for i in pool[:8]], server.context)
-            initial = server.prng_state
-            for _ in range(3):
-                server.current_round += 1
+            for number in range(server.current_round + 1, 7):
+                server.current_round = server.context.current_round = number
                 draws.append(server.choose_clients(pool, 4))
-            assert server.prng_state != initial
-            if not resume:
-                server.save_to_checkpoint()
+                learn(server, number)
+                if number == 3 and not resume:
+                    server.save_to_checkpoint()
 
         monkeypatch.setattr(server, "_start_clients", lambda: None)
         monkeypatch.setattr(server, "start", select)
         server.run()
-        return draws
+        server.save_extra(7)
+        (state,) = server.extra_path(7, "").parent.glob("extra_7_*")
+        return draws, state.read_text(), vars(server.aggregation_strategy)
 
-    first = run(1)
-    assert first == run(7)
-    resumed = run(2, resume=True)
+    draws, learned, aggregation = run(1)
+    assert len({tuple(selected) for selected in draws}) > 1
+    assert run(7)[0] == draws
     temp_config.server.random_seed = 42
-    assert resumed == run(9, resume=True)
-    assert first != run(1)
+    resumed = run(2, resume=True)
+    assert resumed[:2] == (draws[3:], learned)
+    if name == "pisces":
+        assert resumed[2]["client_staleness"] == aggregation["client_staleness"]
+    assert run(1)[0] != draws
 
 
 def test_oort_fills_only_missing_slots_by_participation_count(temp_config, monkeypatch):

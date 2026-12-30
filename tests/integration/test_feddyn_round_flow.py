@@ -24,7 +24,7 @@ from plato.config import Config
 from plato.serialization.safetensor import deserialize_tree, serialize_tree
 from plato.trainers.composable import ComposableTrainer
 from plato.trainers.strategies.training_step import DefaultTrainingStepStrategy
-from tests.integration.utils import configure_environment
+from tests.integration.utils import configure_environment, random_states
 
 EXAMPLE = (
     Path(__file__).resolve().parents[2] / "examples/customized_client_training/feddyn"
@@ -915,12 +915,12 @@ def test_pending_resume_handoff_is_atomic_and_consumed_once(
         elif defect == "schema":
             pending["schema"]["theta"]["shape"] = []
         elif defect == "rng":
-            pending["rng"]["torch"] = torch.zeros(3, dtype=torch.uint8)
-        before_pending, before_rng = copy.deepcopy(pending), s._rng_snapshot()
+            pending["torch_rng"] = torch.zeros(3, dtype=torch.uint8)
+        before_pending, before_rng = copy.deepcopy(pending), random_states(s)
         starts = []
 
         def start(*args, **kwargs):
-            starts.append(s._rng_snapshot())
+            starts.append(random_states(s))
             return "registered"
 
         monkeypatch.setattr(server_base.Server, "start", start)
@@ -939,15 +939,15 @@ def test_pending_resume_handoff_is_atomic_and_consumed_once(
             with pytest.raises((ValueError, RuntimeError)):
                 s.start()
             assert not starts
-            assert_state_equal(s._rng_snapshot(), before_rng)
+            assert_state_equal(random_states(s), before_rng)
             assert_state_equal(s._pending_resume_rng, before_pending)
         else:
             assert s.start() == "registered"
             assert s._pending_resume_rng is None
-            assert_state_equal(starts[0], pending["rng"])
+            assert torch.equal(starts[0]["torch"], pending["torch_rng"])
             assert_state_equal(dict(s.trainer.model.state_dict()), dict(committed))
             random.random()
-            changed = s._rng_snapshot()
+            changed = random_states(s)
             assert s.start() == "registered"
             assert_state_equal(starts[1], changed)
 
@@ -1039,7 +1039,7 @@ def test_complete_bundle_round_two_to_three_matches_rational_reference(
         resumed = server()
         before_rng = torch.get_rng_state()
         resumed._resume_from_checkpoint()
-        # The complete random state is staged until the server starts.
+        # PyTorch's random state is staged until the server starts.
         assert torch.equal(torch.get_rng_state(), before_rng)
         assert (
             resumed.run_id == old_run
@@ -1080,10 +1080,7 @@ def test_complete_bundle_round_two_to_three_matches_rational_reference(
         "model",
         "history",
         "count",
-        "rng-selection",
-        "rng-python",
-        "rng-numpy",
-        "rng-torch",
+        "rng",
         "model-only",
     ],
 )
@@ -1099,7 +1096,7 @@ def test_rejected_bundle_preserves_model_history_live_rng_and_previous_pending(
         s._resume_from_checkpoint()
         original = committed_state(s)
         pending = copy.deepcopy(s._pending_resume_rng)
-        rng = s._rng_snapshot()
+        rng = random_states(s)
         path = bundle_path(s)
         bundle = torch.load(path, weights_only=True)
         if bad == "version":
@@ -1118,14 +1115,8 @@ def test_rejected_bundle_preserves_model_history_live_rng_and_previous_pending(
             bundle["histories"][2]["theta"] = torch.tensor(0.0).double()
         elif bad == "count":
             bundle["counts"][1] = True
-        elif bad == "rng-selection":
-            bundle["rng"]["context_selection"] = random.Random(99).getstate()
-        elif bad == "rng-python":
-            bundle["rng"]["python"] = (3, (), None)
-        elif bad == "rng-numpy":
-            bundle["rng"]["numpy"][1] = torch.zeros(3, dtype=torch.uint32)
-        elif bad == "rng-torch":
-            bundle["rng"]["torch"] = torch.zeros(3, dtype=torch.uint8)
+        elif bad == "rng":
+            bundle["torch_rng"] = torch.zeros(3, dtype=torch.uint8)
         else:
             bundle = bundle["model"]
         torch.save(bundle, path)
@@ -1133,7 +1124,7 @@ def test_rejected_bundle_preserves_model_history_live_rng_and_previous_pending(
             s._resume_from_checkpoint()
         assert_state_equal(committed_state(s), original)
         assert_state_equal(s._pending_resume_rng, pending)
-        assert_state_equal(s._rng_snapshot(), rng)
+        assert_state_equal(random_states(s), rng)
 
 
 def test_failed_bundle_serialization_keeps_the_previous_round(tmp_path, monkeypatch):

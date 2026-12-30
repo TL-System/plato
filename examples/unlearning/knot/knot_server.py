@@ -20,6 +20,7 @@ import torch.nn.functional as F
 from cvxopt import matrix
 from numpy.linalg import norm
 
+from plato.clients.transport import TransportLimits
 from plato.config import Config
 from plato.servers.strategies.aggregation.fedavg import FedAvgAggregationStrategy
 from plato.utils import fonts
@@ -208,33 +209,27 @@ class Server(fedunlearning_server.Server):
             raise RuntimeError("Knot server requires an initialized trainer.")
         return self.trainer
 
-    def choose_clients(self, clients_pool, clients_count):
-        """
-        Choose a subset of clients to participate in each round.
-        When do_optimized_clustering is true, the first and second round is to
-        extract training time and cos similarity for all clients;
-        after and at second round, training process resume.
-        """
-        assert clients_count <= len(clients_pool)
+    @property
+    def _batched(self) -> bool:
+        """Reuse local workers in the first two rounds, whatever their number."""
+        warming_up = self.initialize_optimization and self.current_round > 0
+        return super()._batched or (warming_up and not self._fixed_ids)
 
-        if (
-            hasattr(Config().server, "do_optimized_clustering")
-            and Config().server.do_optimized_clustering
-        ):
-            if self.current_round <= 2 and self.initialize_optimization:
-                clients_count = len(clients_pool)
-                self.minimum_clients = clients_count
-            elif self.current_round == 3:
-                self.minimum_clients = Config.server.minimum_clients_aggregated
-                self.clients_per_round = Config().clients.per_round
-                clients_count = self.clients_per_round
+    def training_will_start(self) -> None:
+        """Let all clients train in the two rounds before the optimized clustering."""
+        super().training_will_start()
+        if self.initialize_optimization:
+            self._regular_minimum = self.minimum_clients
+            self._set_round_size(self.total_clients, self.total_clients)
 
-        selected_clients = self._select_clients_with_strategy(
-            clients_pool, clients_count
-        )
-
-        logging.info("[%s] Selected clients: %s", self, selected_clients)
-        return selected_clients
+    def _set_round_size(self, clients: int, minimum: int) -> None:
+        """Select this many clients in a round, and wait for the minimum of them."""
+        sharing = "minimum_clients" if self.asynchronous_mode else "clients_per_round"
+        self.uplink_bandwidth *= getattr(self, sharing)
+        self.clients_per_round = self.context.clients_per_round = clients
+        self.minimum_clients = minimum
+        self.uplink_bandwidth /= getattr(self, sharing)
+        self.transport_limits = TransportLimits.from_config(clients)
 
     def clients_selected(self, selected_clients):
         """Remembers the first round that a particular client ID was selected."""
@@ -409,24 +404,9 @@ class Server(fedunlearning_server.Server):
             # Zero marks a cluster with no current measurement.
             self.accuracy = self.clustered_test_accuracy[cluster_id] or math.nan
 
-        if self.current_round >= 2:
+        if self.initialize_optimization and self.current_round >= 2:
             self.initialize_optimization = False
-
-    def _select_clients_with_strategy(self, clients_pool, clients_count):
-        """Delegate client selection to the configured strategy and update PRNG state."""
-        self.context.current_round = self.current_round
-        self.context.state["prng_state"] = self.prng_state
-
-        selected_clients = self.client_selection_strategy.select_clients(
-            clients_pool, clients_count, self.context
-        )
-
-        self.prng_state = self.context.state["prng_state"]
-        self.client_selection_strategy.on_clients_selected(
-            selected_clients, self.context
-        )
-
-        return selected_clients
+            self._set_round_size(Config().clients.per_round, self._regular_minimum)
 
     def get_logged_items(self) -> dict:
         """Get items to be logged by the LogProgressCallback class in a .csv file."""

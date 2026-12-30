@@ -191,15 +191,15 @@ Chooses the clients. A selection strategy must have this method.
 - `context`: the [server context](#the-context). `context.updates` is empty at this time; keep what
   you need from earlier rounds yourself.
 
-Return `clients_count` different IDs from the pool. If the strategy selects too few clients for
-the round to finish, the server stops with an error that names the strategy and gives the
-selected and requested counts. An asynchronous round can finish with fewer replies.
+Return `clients_count` different IDs from the pool. The server checks the IDs before it sends the
+model. It stops with an error if an ID is not in the pool or comes twice, if there are too many, or if
+there are too few for the round to finish. An asynchronous round can finish with fewer clients.
 
 </Method>
 
 <Method name="on_clients_selected(selected_clients, context)">
 
-Called right after the selection, with the chosen IDs. Returns nothing.
+Called after the check, with the IDs of the clients that will train. Returns nothing.
 
 </Method>
 
@@ -210,16 +210,17 @@ reports here and keep what the next selection needs. Returns nothing.
 
 </Method>
 
-If your selection is random, use the random state of the server. Then
-[`server.random_seed`](/configuration/server#random_seed) also makes your selection repeatable:
+If your selection is random, draw from `context.rng`. Then
+[`server.random_seed`](/configuration/server#random_seed) also makes your selection repeatable, and
+`--resume` continues the draws:
 
 ```py
 def select_clients(self, clients_pool, clients_count, context):
-    random.setstate(context.state["prng_state"])
-    selected = random.sample(clients_pool, clients_count)
-    context.state["prng_state"] = random.getstate()
-    return selected
+    return context.rng.sample(clients_pool, clients_count)
 ```
+
+`--resume` does not know what your strategy has learned about the clients, such as `losses` above. To keep
+it, save it with [`save_extra`](#methods-to-override) of the server.
 
 `plato.servers.strategies.client_selection` has `RandomSelectionStrategy()`, the default, as well as
 `PersonalizedRatioSelectionStrategy(ratio, personalization_rounds, base_strategy=None)` and
@@ -265,6 +266,7 @@ All strategies of the server share one `context` object:
 | `current_round` | the number of the round, from 1 |
 | `total_clients`, `clients_per_round` | the numbers from the config file |
 | `updates` | the updates of the round while they are processed |
+| `rng` | the random generator for selecting clients, a `random.Random` |
 | `state` | a dictionary for values that strategies share |
 
 ### What an update contains
@@ -375,9 +377,17 @@ Called before the first round. Call `super().training_will_start()`: with cross-
 
 <Method name="choose_clients(clients_pool, clients_count)">
 
-Selects the clients. A [selection strategy](#client-selection) is the better place. If you override it, call
-`self._select_clients_with_strategy(clients_pool, clients_count)` to use the strategy for a part of
-the choice. `super().choose_clients()` stops with an error.
+Selects the clients for the free places. The default asks the [selection strategy](#client-selection),
+which is the better place for a method of your own. Override this to change what any strategy selects.
+This server never selects a client again that it has blocked:
+
+```py
+def choose_clients(self, clients_pool, clients_count):
+    allowed = [client for client in clients_pool if client not in self.blocked]
+    return super().choose_clients(allowed, min(clients_count, len(allowed)))
+```
+
+The server checks the result as it does for a [strategy](#client-selection).
 
 </Method>
 

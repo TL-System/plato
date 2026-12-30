@@ -79,11 +79,10 @@ def assert_numpy_state_equal(expected):
 def save_committed_round(unrelated_draws=0, server_type=None):
     server = make_server(server_type)
     server.configure()
-    random.seed(17)
+    server.context.rng.seed(17)
     np.random.seed(19)
     np.random.random(5)
-    server.prng_state = random.getstate()
-    prior = [server._select_clients_with_strategy(POPULATION, 2) for _ in range(2)]
+    prior = [server.choose_clients(POPULATION, 2) for _ in range(2)]
     assert prior == [[9, 7], [5, 6]]
     server.current_round = 2
     with torch.no_grad():
@@ -93,21 +92,17 @@ def save_committed_round(unrelated_draws=0, server_type=None):
         name: value.clone() for name, value in server.trainer.model.state_dict().items()
     }
     python_reference = random.Random()
-    python_reference.setstate(server.prng_state)
+    python_reference.setstate(server.context.rng.getstate())
     numpy_reference = np.random.RandomState()
     numpy_reference.set_state(np.random.get_state())
     for _ in range(unrelated_draws):
         random.random()
     global_python_state = random.getstate()
-    selection_state = server.prng_state
-    context_state = server.context.state["prng_state"]
-    if unrelated_draws:
-        assert global_python_state != selection_state
+    selection_state = server.context.rng.getstate()
     server.save_to_checkpoint()
     # Writing a checkpoint must not reset either live Python stream or NumPy.
     assert random.getstate() == global_python_state
-    assert server.prng_state == selection_state
-    assert server.context.state["prng_state"] == context_state
+    assert server.context.rng.getstate() == selection_state
     assert_numpy_state_equal(numpy_reference.get_state())
     assert {path.name for path in Path(Config.params["checkpoint_path"]).iterdir()} == {
         "checkpoint_lenet5_2.safetensors",
@@ -115,16 +110,14 @@ def save_committed_round(unrelated_draws=0, server_type=None):
         "random_state_2.json",
         "run.json",
     }
-    uninterrupted = [select_and_check_state(server) for _ in range(3)]
+    uninterrupted = [select(server) for _ in range(3)]
+    # The selection leaves the draws of everything else alone.
+    assert random.getstate() == global_python_state
     return weights, python_reference, numpy_reference, uninterrupted
 
 
-def select_and_check_state(server):
-    selected = server._select_clients_with_strategy(POPULATION, 2)
-    assert server.prng_state == server.context.state["prng_state"]
-    assert server.prng_state == random.getstate()
-    assert server.context.current_round == server.current_round
-    return selected
+def select(server):
+    return server.choose_clients(POPULATION, 2)
 
 
 def test_fresh_and_resumed_sessions_in_one_checkpoint_folder(tmp_path):
@@ -157,6 +150,7 @@ def test_actual_checkpoint_continues_selection_through_run(
         expected = [python_reference.sample(POPULATION, 2) for _ in range(3)]
         assert expected[0] == [5, 3]
         assert uninterrupted == expected
+        python_state = random.getstate()
         random.seed(99)
         np.random.seed(98)
         server = make_server()
@@ -168,12 +162,13 @@ def test_actual_checkpoint_continues_selection_through_run(
             assert server.current_round == 2
             assert server.resumed_session
             assert Config.params["session_id"] == session_id
-            assert server.prng_state == random.getstate()
+            assert server.context.current_round == 2
+            assert random.getstate() == python_state
             assert_numpy_state_equal(numpy_reference.get_state())
             for name, value in server.trainer.model.state_dict().items():
                 assert torch.equal(value, weights[name])
             for _ in range(3):
-                observed.append(select_and_check_state(server))
+                observed.append(select(server))
                 assert np.random.random() == numpy_reference.random_sample()
 
         # Replace only the external socket listener and child-process launches.
@@ -181,7 +176,7 @@ def test_actual_checkpoint_continues_selection_through_run(
         server.run()
         assert_launch_branch(launches, central)
         assert observed == expected
-        assert server.prng_state == python_reference.getstate()
+        assert server.context.rng.getstate() == python_reference.getstate()
 
 
 @pytest.mark.parametrize("central", [False, True], ids=["ordinary", "central"])
@@ -196,28 +191,32 @@ def test_fresh_run_keeps_configured_seed_or_initial_selection_state(
         numpy_reference.set_state(np.random.get_state())
         server = make_server()
         reference = random.Random()
-        reference.setstate(server.prng_state)
+        reference.setstate(server.context.rng.getstate())
         if seed is not None:
             reference.seed(seed)
         expected = [reference.sample(POPULATION, 2) for _ in range(3)]
-        # A no-seed run uses the server's captured selection state, even if other
-        # server setup consumes unrelated global Python randomness.
-        random.random()
         launches = intercept_process_launches(monkeypatch)
         observed = []
 
         def capture_start():
             assert server.current_round == 0
             assert not server.resumed_session
+            if seed is not None:
+                # Other draws repeat with the seed, but are not those of the selection.
+                others = random.random()
+                assert others == random.Random(f"server {seed}").random()
+                assert others != random.Random(seed).random()
             for _ in range(3):
-                observed.append(select_and_check_state(server))
+                before = random.getstate()
+                observed.append(select(server))
+                assert random.getstate() == before
                 assert np.random.random() == numpy_reference.random_sample()
 
         monkeypatch.setattr(server, "start", capture_start)
         server.run()
         assert_launch_branch(launches, central)
         assert observed == expected
-        assert server.prng_state == reference.getstate()
+        assert server.context.rng.getstate() == reference.getstate()
 
 
 @pytest.mark.parametrize("central", [False, True], ids=["ordinary", "central"])
@@ -379,7 +378,8 @@ def test_each_edge_server_selects_clients_from_the_configured_seed(
 
     async def select(server, for_next_batch=False):
         server.current_round += 1
-        selections.append(server.choose_clients(range(20), 4))
+        # Other draws of the server repeat, too.
+        selections.append([*server.choose_clients(range(20), 4), random.random()])
 
     def selected(edge, *global_rounds, seed=1):
         """Return the positions in the silo's pool that one process selects."""

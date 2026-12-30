@@ -171,11 +171,12 @@ class Server(fedavg.Server):
                 self.new_global_round_begins.clear()
 
                 if hasattr(Config().server, "random_seed"):
-                    # Only the central server is seeded in run(). A seed per silo and
-                    # global round needs no saved state when a run resumes.
+                    # Edge servers do not call run(). A seed per silo and global
+                    # round needs no saved state when a run resumes.
                     seed = Config().server.random_seed
                     key = f"{seed}, {Config().args.id}, {self.current_global_round}"
-                    self.prng_state = random.Random(key).getstate()
+                    self.context.rng.seed(key)
+                    random.seed(f"server {key}")
 
         await super()._select_clients(for_next_batch=for_next_batch)
 

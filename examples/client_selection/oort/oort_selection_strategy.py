@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import logging
 import math
-import random
 from types import SimpleNamespace
 
 import numpy as np
@@ -103,10 +102,6 @@ class OortSelectionStrategy(ClientSelectionStrategy):
         counts = self.client_selected_times
         eligible = [cid for cid in clients_pool if counts[cid] <= self.blacklist_num]
 
-        prng_state = context.state.get("prng_state")
-        if prng_state is not None:
-            random.setstate(prng_state)
-
         if current_round > 1:
             exploited_clients_count = max(
                 math.ceil((1.0 - self.exploration_factor) * clients_count),
@@ -155,7 +150,7 @@ class OortSelectionStrategy(ClientSelectionStrategy):
                     )
                     probabilities = probabilities / probabilities.sum()
 
-                    rng = np.random.default_rng(random.getrandbits(64))
+                    rng = np.random.default_rng(context.rng.getrandbits(64))
                     exploited_sample = rng.choice(
                         exploited_candidates,
                         min(len(exploited_candidates), exploited_clients_count),
@@ -192,7 +187,7 @@ class OortSelectionStrategy(ClientSelectionStrategy):
             exploration_count = min(remaining_slots, len(available_unexplored))
 
             if exploration_count > 0:
-                selected_unexplored = random.sample(
+                selected_unexplored = context.rng.sample(
                     available_unexplored, exploration_count
                 )
                 self.explored_clients.extend(selected_unexplored)
@@ -210,7 +205,7 @@ class OortSelectionStrategy(ClientSelectionStrategy):
             )
             if additional_needed > 0:
                 selected_clients.extend(
-                    random.sample(remaining_candidates, additional_needed)
+                    context.rng.sample(remaining_candidates, additional_needed)
                 )
 
         if len(selected_clients) < clients_count:
@@ -223,8 +218,6 @@ class OortSelectionStrategy(ClientSelectionStrategy):
         for client in selected_clients:
             self.client_selected_times[client] += 1
 
-        context.state["prng_state"] = random.getstate()
-
         server = context.server if context.server is not None else "Server"
         logging.info("[%s] Oort selected clients: %s", server, selected_clients)
         return selected_clients
@@ -234,11 +227,14 @@ class OortSelectionStrategy(ClientSelectionStrategy):
     ) -> None:
         """Update utility statistics after each round."""
         current_round = context.current_round
+        total_utility = 0.0
 
         for update in updates:
             client_id = update.client_id
             report = update.report
-            statistical_utility = getattr(report, "statistical_utility", 0.0)
+            # NumPy's single precision would be lost when a run resumes.
+            statistical_utility = float(getattr(report, "statistical_utility", 0.0))
+            total_utility += statistical_utility
             training_time = getattr(report, "training_time", 0.0)
 
             self.client_utilities[client_id] = statistical_utility
@@ -249,9 +245,6 @@ class OortSelectionStrategy(ClientSelectionStrategy):
             )
 
         if updates:
-            total_utility = sum(
-                getattr(update.report, "statistical_utility", 0.0) for update in updates
-            )
             self.util_history.append(total_utility)
 
         if self.step_window > 0 and len(self.util_history) >= 2 * self.step_window:

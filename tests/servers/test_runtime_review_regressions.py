@@ -165,7 +165,9 @@ def test_batched_shared_worker_completes_every_urgent_response(temp_config):
         server.total_clients = 10
         server.wall_time = 0
         server.clients = {"worker": 1}
-        server.choose_clients = lambda pool, count: [7, 2, 9] if count == 3 else [9]
+        server.choose_clients = lambda pool, count: (
+            [7, 2, 9] if count == 3 else [9 if 9 in pool else pool[0]]
+        )
         server.sio = SimpleNamespace(emit=AsyncMock())
         server.algorithm = SimpleNamespace(extract_weights=lambda: {"w": 0})
         aggregated = []

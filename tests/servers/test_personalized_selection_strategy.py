@@ -1,6 +1,5 @@
 """Tests for personalized client selection strategy."""
 
-import random
 
 from plato.servers.strategies.base import ServerContext
 from plato.servers.strategies.client_selection import (
@@ -9,11 +8,10 @@ from plato.servers.strategies.client_selection import (
 
 
 def _build_context(total_clients: int, clients_per_round: int) -> ServerContext:
-    random.seed(1234)
     context = ServerContext()
+    context.rng.seed(1234)
     context.total_clients = total_clients
     context.clients_per_round = clients_per_round
-    context.state["prng_state"] = random.getstate()
     return context
 
 

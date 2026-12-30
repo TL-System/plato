@@ -288,7 +288,7 @@ def test_server_save_resume_restores_round_rng_weights_and_history(tmp_path, nam
         expected = copy.deepcopy(server.trainer.model.state_dict())
         server.trainer.run_history.update_metric("round_marker", 10)
         selector = random.Random(9)
-        server.prng_state = selector.getstate()
+        server.context.rng.seed(9)
         pool = list(range(1, 11))
         first = server.choose_clients(pool, 2)
         assert first == selector.sample(pool, 2)

@@ -91,7 +91,7 @@ def test_models_in_one_folder_keep_their_own_run(runs):
     alpha = runs.start(model="alpha")
     session = Config.params["session_id"]
     runs.finish_round(alpha, 7)
-    expected = alpha.prng_state
+    expected = alpha.context.rng.getstate()
     runs.close()
 
     beta = runs.start(model="beta", config={"server": {"random_seed": 2}})
@@ -102,7 +102,7 @@ def test_models_in_one_folder_keep_their_own_run(runs):
     alpha = runs.start(model="alpha", resume=True)
     assert alpha.current_round == 1
     assert Config.params["session_id"] == session
-    assert alpha.prng_state == expected
+    assert alpha.context.rng.getstate() == expected
     assert weight(alpha) == 7
 
 
@@ -121,7 +121,7 @@ def test_resume_never_continues_the_run_before_a_fresh_start(runs):
 def test_more_rounds_extend_a_personalized_run(runs):
     server = runs.start(rounds=1, server=fedavg_personalized.Server)
     runs.finish_round(server, 5)
-    regular = server.prng_state
+    regular = server.context.rng.getstate()
     runs.finish_round(server, 5)
     runs.close()
 
@@ -133,7 +133,7 @@ def test_more_rounds_extend_a_personalized_run(runs):
     server = runs.start(rounds=2, server=fedavg_personalized.Server, resume=True)
     assert runs.started == started + 1
     assert server.current_round == 1
-    assert server.prng_state == regular
+    assert server.context.rng.getstate() == regular
     assert weight(server) == 5
     runs.finish_round(server)
     assert not server._personalizing
@@ -201,7 +201,7 @@ def test_a_reused_process_id_keeps_the_earlier_results(runs):
 def test_interruption_before_the_record_resumes_the_round_before(runs, monkeypatch):
     server = runs.start()
     runs.finish_round(server)
-    expected = server.prng_state
+    expected = server.context.rng.getstate()
     monkeypatch.setattr(
         server, "_write_record", lambda **changes: pytest.exit("interrupted")
     )
@@ -211,7 +211,7 @@ def test_interruption_before_the_record_resumes_the_round_before(runs, monkeypat
 
     server = runs.start(resume=True)
     assert server.current_round == 1
-    assert server.prng_state == expected
+    assert server.context.rng.getstate() == expected
     assert weight(server) == 1
 
 

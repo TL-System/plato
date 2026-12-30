@@ -2,7 +2,6 @@
 
 import asyncio
 import copy
-import random
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -26,10 +25,9 @@ from plato.trainers.split_learning import Trainer
 
 def _build_context(seed: int = 1234) -> ServerContext:
     """Helper to construct a server context with deterministic PRNG."""
-    random.seed(seed)
     context = ServerContext()
+    context.rng.seed(seed)
     context.server = SimpleNamespace(next_client=True)
-    context.state["prng_state"] = random.getstate()
     return context
 
 
@@ -184,9 +182,7 @@ def test_lost_client_restarts_its_turn(
 
     monkeypatch.setattr(server, "_send_assignment", assign)
     monkeypatch.setattr(server, "_wait_for_device", lambda: None)
-    monkeypatch.setattr(
-        server.client_selection_strategy, "_shuffle_clients", lambda pool, _: [*pool]
-    )
+    monkeypatch.setattr(server.context.rng, "shuffle", lambda clients: None)
 
     context = ClientContext()
     context.client_id = 1
@@ -278,7 +274,6 @@ def test_split_server_saves_a_checkpoint_after_each_turn(
         return server.current_round, bias
 
     server = start()
-    server.prng_state = random.getstate()
     monkeypatch.setattr(server, "_stop", lambda: None)
     algorithm = server.require_algorithm()
     features = [(torch.ones(2, 4), torch.zeros(2, dtype=torch.long))]
