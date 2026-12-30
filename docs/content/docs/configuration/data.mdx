@@ -28,7 +28,7 @@ The source of the training and test data.
 | --- | --- |
 | `MNIST`, `FashionMNIST`, `EMNIST`, `CIFAR10`, `CIFAR100`, `CelebA`, `STL10` | Images from Torchvision. Each is a short name for `Torchvision` with this `dataset_name`. |
 | `Torchvision` | A data set of the library Torchvision. See [Torchvision data sets](#torchvision-data-sets). |
-| `CINIC10`, `TinyImageNet` | Images. The test data of Tiny ImageNet are its labeled validation images. |
+| `CINIC10`, `TinyImageNet` | Images. The test data of Tiny ImageNet are its labeled validation images. Plato scales its images to 299 × 299 pixels, so choose a [model of Torchvision](/configuration/trainer#model_type) for them. |
 | `FEMNIST` | Handwritten characters, with one file per client. See [FEMNIST](#femnist). |
 | `Purchase`, `Texas` | Tables of numbers with 100 classes, for the model `multilayer`. |
 | `HuggingFace` | Text from Hugging Face for language models. See [Text from Hugging Face](#text-from-hugging-face). |

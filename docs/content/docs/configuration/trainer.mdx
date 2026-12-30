@@ -126,7 +126,7 @@ The training loop.
 
 <Setting name="model_name" type="text" required>
 
-The model. A program that passes its own model does not need it. Set the number of outputs with [`parameters.model.num_classes`](/configuration/parameters#model).
+The model. A program that passes its own model needs a name here too, because Plato uses it for the files of the model. Set the number of outputs with [`parameters.model.num_classes`](/configuration/parameters#model).
 
 | Value | Model |
 | --- | --- |
@@ -177,7 +177,7 @@ loss and gradients.
 
 <Setting name="loss_criterion" type="text" default="CrossEntropyLoss">
 
-The loss. Its arguments are in [`[parameters.loss_criterion]`](/configuration/parameters#loss_criterion). FedProx, pFedGraph and FedDyn add their own term to this loss. The MLX trainer ignores the setting.
+The loss. Its arguments are in [`[parameters.loss_criterion]`](/configuration/parameters#loss_criterion). FedProx, pFedGraph and FedDyn add their own term to this loss. The trainers `HuggingFace`, `gan` and `mlx` ignore the setting and use a loss of their own.
 
 - PyTorch: `CrossEntropyLoss`, `L1Loss`, `MSELoss`, `BCELoss`, `BCEWithLogitsLoss`, `NLLLoss`, `PoissonNLLLoss`, `HingeEmbeddingLoss`, `MarginRankingLoss`, `TripletMarginLoss`, `KLDivLoss`.
 - Lightly, for self-supervised learning with the extra `ssl`: `NTXentLoss`, `NegativeCosineSimilarity`, `BarlowTwinsLoss`, `DCLLoss`, `DCLWLoss`, `DINOLoss`, `PMSNCustomLoss`, `PMSNLoss`, `TiCoLoss`, `VICRegLoss`, `VICRegLLoss`, `MSNLoss`.
@@ -444,12 +444,12 @@ The largest number of samples that are in memory at once. A larger batch is comp
 
 <Setting name="create_graph" type="true or false" default="false">
 
-Whether the backward pass of the PyTorch trainers can itself be differentiated. Only a loss or a method that uses second derivatives needs it. It takes more memory.
+Whether the backward pass can itself be differentiated. Only a loss or a method that uses second derivatives needs it. It takes more memory. The trainers `HuggingFace`, `gan`, `mlx` and `split_learning` ignore it.
 
 </Setting>
 
 <Setting name="retain_graph" type="true or false" default="same as `create_graph`">
 
-Whether the graph is kept after the backward pass.
+Whether the graph is kept after the backward pass. The same trainers ignore it, and so do `diff_privacy` and `self_supervised_learning`, which keep the graph only with `create_graph = true`.
 
 </Setting>

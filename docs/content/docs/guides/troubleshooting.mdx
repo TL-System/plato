@@ -148,8 +148,7 @@ Plato keeps data sets, models, checkpoints and results in the folder `runtime`, 
 [`general.base_path`](/configuration/general#base_path) or you use `-b`. If a data set was
 only partly downloaded, delete its folder in `runtime/data` and start the run again.
 
-`uv run cleanup.py` empties every folder named `runtime` in the repository and deletes the Python
-caches.
+`uv run cleanup.py` deletes every folder named `runtime` in the repository and the Python caches.
 
 <Callout type="warn" title="This also deletes your results">
 
