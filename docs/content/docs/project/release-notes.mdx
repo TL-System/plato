@@ -7,6 +7,11 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
 
 ## After 2.1.0
 
+- [Registries](/extend#choose-your-class-in-a-config-file) load implementations
+  on first use. A LeNet-5 run on MNIST no longer loads Hugging Face or timm
+  in each worker. Keep your existing registrations and config files. If you
+  imported an implementation from a registry module, import it from its own
+  module instead. Training results stay the same.
 - In your own server, use `training_started` to check whether enough workers
   have registered to start training. It replaces checks of `current_round`
   and `resumed_session`. The [startup hook](/extend/servers) runs once per start,
