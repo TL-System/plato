@@ -45,7 +45,7 @@ the [testing strategy](/extend/trainers#testing) measures.
 | `round_time` | The longest visit among the replies used in this round, in seconds. A visit includes download, client processing, training and upload. |
 | `processing_time` | The longest time for processors on a client, in seconds. |
 | `comm_time` | The largest sum of [download and upload times](/configuration/clients#compute_comm_time) for one client, in seconds. |
-| `comm_overhead` | Payloads sent in both directions since the start, in MB. |
+| `comm_overhead` | Payloads sent in both directions since the start, in MB of 1024 × 1024 bytes. The log counts in the same unit. |
 
 Cross-silo training adds four columns.
 
