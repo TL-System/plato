@@ -6,7 +6,6 @@ Reference:
 https://github.com/kuangliu/pytorch-cifar/blob/master/models/resnet.py
 """
 
-import collections
 from typing import Any, cast
 
 import torch.nn as nn
@@ -92,30 +91,14 @@ class Model(nn.Module):
 
         self.conv1 = nn.Conv2d(3, 64, kernel_size=3, stride=1, padding=1, bias=False)
         self.bn1 = nn.BatchNorm2d(64)
+        self.relu = nn.ReLU()
         self.layer1 = self._make_layer(block, 64, num_blocks[0], stride=1)
         self.layer2 = self._make_layer(block, 128, num_blocks[1], stride=2)
         self.layer3 = self._make_layer(block, 256, num_blocks[2], stride=2)
         self.layer4 = self._make_layer(block, 512, num_blocks[3], stride=2)
         self.linear = nn.Linear(512 * block.expansion, num_classes)
 
-        # Preparing named layers so that the model can be split and straddle
-        # across the client and the server
-        self.layers = cast(Any, [])
-        self.layerdict = cast(Any, collections.OrderedDict())
-        self.layerdict["conv1"] = self.conv1
-        self.layerdict["bn1"] = self.bn1
-        self.layerdict["relu"] = F.relu
-        self.layerdict["layer1"] = self.layer1
-        self.layerdict["layer2"] = self.layer2
-        self.layerdict["layer3"] = self.layer3
-        self.layerdict["layer4"] = self.layer4
-        self.layers.append("conv1")
-        self.layers.append("bn1")
-        self.layers.append("relu")
-        self.layers.append("layer1")
-        self.layers.append("layer2")
-        self.layers.append("layer3")
-        self.layers.append("layer4")
+        self.layers = ["conv1", "bn1", "relu", "layer1", "layer2", "layer3", "layer4"]
         self.cut_layer = cast(Any, cut_layer)
 
     def _make_layer(self, block, planes, num_blocks, stride):
@@ -127,34 +110,22 @@ class Model(nn.Module):
         return nn.Sequential(*layers)
 
     def forward(self, x):
-        out = F.relu(self.bn1(self.conv1(x)))
-        out = self.layer1(out)
-        out = self.layer2(out)
-        out = self.layer3(out)
-        out = self.layer4(out)
-        out = F.avg_pool2d(out, 4)
-        out = out.flatten(1)
-        out = self.linear(out)
-        return out
+        return self._classify(x, 0)
 
     def forward_to(self, x):
-        """Forward pass, but only to the layer specified by cut_layer."""
-        layer_index = self.layers.index(self.cut_layer)
-
-        for i in range(0, layer_index + 1):
-            x = self.layerdict[self.layers[i]](x)
+        """Run through the cut layer."""
+        for name in self.layers[: self.layers.index(self.cut_layer) + 1]:
+            x = getattr(self, name)(x)
         return x
 
     def forward_from(self, x):
-        """Forward pass, starting from the layer specified by cut_layer."""
-        layer_index = self.layers.index(self.cut_layer)
-        for i in range(layer_index + 1, len(self.layers)):
-            x = self.layerdict[self.layers[i]](x)
+        """Classify the activations received at the cut."""
+        return self._classify(x, self.layers.index(self.cut_layer) + 1)
 
-        out = F.avg_pool2d(x, 4)
-        out = out.flatten(1)
-        out = self.linear(out)
-        return out
+    def _classify(self, x, start):
+        for name in self.layers[start:]:
+            x = getattr(self, name)(x)
+        return self.linear(F.avg_pool2d(x, 4).flatten(1))
 
     @staticmethod
     def is_valid_model_type(model_type):

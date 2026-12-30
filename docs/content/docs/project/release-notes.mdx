@@ -7,6 +7,35 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
 
 ## After 2.1.0
 
+- LeNet-5, multilayer and ResNet look up each layer on the model. If you
+  replace a layer, assign it directly, for example to `model.conv1`.
+  Remove any updates to `layerdict`. The cut names and checkpoint keys
+  stay the same. LeNet-5 now also accepts `forward_from(activations)`.
+- Import `Trainer` from `plato.trainers.fedprox` in place of the example's
+  `fedprox_trainer`. If you use `FedProxLossStrategy` directly, call
+  `on_train_start(context)` after loading each received model. With a zero
+  penalty the loss needs no model copy. Training results stay the same.
+- For [pFedGraph](/methods/personalized#pfedgraph), use
+  `PFedGraphLossStrategy` alone. Remove `PFedGraphUpdateStrategy` and
+  `reference_key`. The loss takes its own reference at training start.
+  Import `Client` from `plato.clients.simple`. The config name `pfedgraph`
+  still works. Read the personal models from `server.client_models`.
+  The server no longer stores `graph_matrix`. The models stay the same.
+- [Port](/methods/asynchronous#port) reads the ordinary round checkpoints.
+  Replace any use of `model_<round>.safetensors` with the corresponding
+  `checkpoint_<model>_<round>.safetensors` in the checkpoint folder.
+  Keep these files for stale updates. Port stops if a required file is
+  missing. With the checkpoints present, the weights stay the same.
+- The [split learning](/methods/split-learning) server keeps the gradient
+  at the cut in memory. Read `trainer.cut_layer_grad` after a batch.
+  Remove uses of `SplitLearningCallback`, `save_gradients()` and
+  `get_gradients()`. Plato no longer writes a gradient file.
+  In a custom client, send `algorithm.extract_front_weights()` at the
+  end of a turn. On the server, call `algorithm.update_weights_before_cut`
+  in place of the trainer method. The reply must contain exactly the
+  parameters and buffers through the cut. Upgrade both ends together.
+  For the ResNet-18 example, reported MB and simulated transfer times
+  fall. Models and scores stay the same.
 - To replace a model, set [`trainer.model`](/extend/trainers#write-a-subclass)
   once. Remove assignments to `algorithm.model`, which is now read-only.
   In a client strategy, use `context.custom_model` for the constructor argument

@@ -20,7 +20,7 @@ registered_clients: Registry[ClientFactory] = Registry(
     {
         "simple": "plato.clients.simple:Client",
         "fedavg_personalized": "plato.clients.fedavg_personalized:Client",
-        "pfedgraph": "plato.clients.pfedgraph:Client",
+        "pfedgraph": "plato.clients.simple:Client",
         "self_supervised_learning": "plato.clients.self_supervised_learning:Client",
         "split_learning": "plato.clients.split_learning:Client",
         "edge": "plato.clients.edge:Client",

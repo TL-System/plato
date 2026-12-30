@@ -161,18 +161,6 @@ def test_real_spawned_worker_train_test_and_history_with_slash_name(tmp_path):
         assert 0.0 <= trainer.test(data) <= 1.0
 
 
-def test_split_gradient_auxiliary_writer_reader_uses_same_name(tmp_path):
-    from plato.trainers.split_learning import Trainer
-
-    config = build_minimal_config(model_name="org/model", trainer_type="split_learning")
-    with configure_environment(config, runtime_root=tmp_path):
-        trainer = Trainer(model=torch.nn.Linear(2, 2))
-        trainer.cut_layer_grad = [torch.tensor([[1.0, 2.0]])]
-        trainer.save_gradients(config["trainer"])
-        restored = trainer.get_gradients()
-        torch.testing.assert_close(restored[0], trainer.cut_layer_grad[0])
-
-
 def test_history_sidecar_symlinks_are_checked_before_weight_write_or_load(tmp_path):
     with configure_environment(build_minimal_config(), runtime_root=tmp_path):
         trainer = ComposableTrainer(model=torch.nn.Linear(2, 2))

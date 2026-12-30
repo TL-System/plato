@@ -7,7 +7,7 @@ A client that cannot train a whole model can still train its first layers. In sp
 the work.
 
 A client runs a batch through its layers and sends the result, the activations at the cut, to the server together with the labels. The server runs the
-other layers, computes the loss, and sends back the gradient at the cut. With this gradient, the client trains its own layers.
+other layers, computes the loss, and sends back the gradient at the cut from memory. With this gradient, the client trains its own layers.
 
 ```mermaid One turn of a client in split learning
 sequenceDiagram
@@ -18,10 +18,12 @@ sequenceDiagram
         C->>S: Activations and labels
         S->>C: Gradient at the cut
     end
-    C->>S: Weights of its layers
+    C->>S: Weights and buffers through the cut
 ```
 
-After the last batch of its turn, the client sends the weights of its layers. The server then tests the whole model and starts the turn of the next client.
+After the last batch of its turn, the client sends only the parameters and buffers up to and including the cut layer.
+These include the running statistics of batch normalization. In the ResNet-18 example, the client sends 60 of 122 tensors, about 2.7 MB.
+The server keeps the layers it trained after the cut, tests the whole model and starts the next client's turn.
 
 <Callout type="warn" title="The server sees the labels">
 
@@ -32,7 +34,7 @@ something about the images.
 
 ## Split learning with ResNet-18
 
-Plato has split learning built in, for the ResNets of its own models. The server works with one client at a time. Use it when the clients are too weak for the whole
+The server works with one client at a time. Use split learning when the clients are too weak for the whole
 model and the labels are not secret.
 
 <MethodInfo
@@ -62,9 +64,12 @@ next client.
 
 </Setting>
 
-<Setting name="parameters.model.cut_layer" type="text" values="conv1, bn1, relu, layer1, layer2, layer3, layer4" required>
+<Setting name="parameters.model.cut_layer" type="text" required>
 
-The last layer that the clients train. The server trains all layers after it. The example uses `layer2`.
+The last layer that runs on the client. The server trains all layers after it. The example uses `layer2`.
+
+- For Plato's ResNets, choose `conv1`, `bn1`, `relu`, `layer1`, `layer2`, `layer3` or `layer4`.
+- For `lenet5`, choose `conv1`, `relu1`, `pool1`, `conv2`, `relu2`, `pool2`, `conv3`, `relu3`, `flatten`, `fc4`, `relu4` or `fc5`.
 
 </Setting>
 
@@ -85,9 +90,15 @@ next one. The training always runs in the client's and the server's own process,
 the client has its next turn, it continues with the layers that it has trained so far, or with untrained layers if its program was started again. If no other
 client is connected, the server waits for `server.device_wait_timeout` seconds and then stops.
 
-**Checkpoints.** The server saves a checkpoint at the end of each turn and in the last round. It keeps all of them: in the example, one has 45 MB, and all 50,000 rounds
-write about 22 GB. `--resume` continues after the last turn that ended, with the same order of clients. If the first turn has not ended, there is
-nothing to resume. The checkpoints do not contain the clients' own layers: clients that also start again, such as those on the same machine, begin with untrained layers.
+**Checkpoints.** The server saves one complete model at the end of each turn and in the last round.
+It combines the last client layers it received with its current layers. If the run ends during the first turn, the client layers still have their initial values.
+The server keeps every checkpoint. In the example, each takes about 45 MB and all 50,000 rounds write about 22 GB.
 
-**Limits.** Of the models in Plato, only `resnet_18`, `resnet_34`, `resnet_50`, `resnet_101` and `resnet_152` can be split. The schedules `ReduceLROnPlateau` and timm's `plateau` do not work, because the
+After an interruption, `--resume` continues from the last completed turn in the saved client order.
+Until a turn has finished there is no checkpoint to resume. The server saves neither the gradient nor a separate copy for each client.
+Each client keeps its own weights in memory and starts with untrained layers if its process restarts.
+
+**Limits.** Layers on the same side of the cut can share a tensor. The client sends it once, under its first name.
+A tensor shared across the cut would let one side overwrite the other's work, so Plato rejects that split.
+The schedules `ReduceLROnPlateau` and timm's `plateau` do not work, because the
 clients do not know the loss.

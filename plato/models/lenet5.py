@@ -6,12 +6,10 @@ Y. LeCun, L. Bottou, Y. Bengio, and P. Haffner. "Gradient-based learning applied
 document recognition." Proceedings of the IEEE, November 1998.
 """
 
-import collections
-from collections import OrderedDict
 from typing import Any, cast
 
 import torch.nn.functional as F
-from torch import nn
+from torch import Tensor, nn
 
 
 class Model(nn.Module):
@@ -49,67 +47,32 @@ class Model(nn.Module):
         self.relu4 = nn.ReLU()
         self.fc5 = nn.Linear(84, num_classes)
 
-        # Preparing named layers so that the model can be split and straddle
-        # across the client and the server
-        self.layers = cast(Any, [])
-        self.layerdict = cast(Any, collections.OrderedDict())
-        self.layerdict["conv1"] = self.conv1
-        self.layerdict["relu1"] = self.relu1
-        self.layerdict["pool1"] = self.pool1
-        self.layerdict["conv2"] = self.conv2
-        self.layerdict["relu2"] = self.relu2
-        self.layerdict["pool2"] = self.pool2
-        self.layerdict["conv3"] = self.conv3
-        self.layerdict["relu3"] = self.relu3
-        self.layerdict["flatten"] = self.flatten
-        self.layerdict["fc4"] = self.fc4
-        self.layerdict["relu4"] = self.relu4
-        self.layerdict["fc5"] = self.fc5
-        self.layers.append("conv1")
-        self.layers.append("relu1")
-        self.layers.append("pool1")
-        self.layers.append("conv2")
-        self.layers.append("relu2")
-        self.layers.append("pool2")
-        self.layers.append("conv3")
-        self.layers.append("relu3")
-        self.layers.append("flatten")
-        self.layers.append("fc4")
-        self.layers.append("relu4")
-        self.layers.append("fc5")
+        self.layers = [
+            "conv1", "relu1", "pool1", "conv2", "relu2", "pool2",
+            "conv3", "relu3", "flatten", "fc4", "relu4", "fc5",
+        ]
 
     def flatten(self, x):
         """Flatten the tensor."""
         return x.flatten(1)
 
     def forward(self, x):
-        """Forward pass."""
-        if self.cut_layer is not None and self.training:
-            layer_index = self.layers.index(self.cut_layer)
-
-            for i in range(layer_index + 1, len(self.layers)):
-                x = self.layerdict[self.layers[i]](x)
-        else:
-            x = self.conv1(x)
-            x = self.relu1(x)
-            x = self.pool1(x)
-            x = self.conv2(x)
-            x = self.relu2(x)
-            x = self.pool2(x)
-            x = self.conv3(x)
-            x = self.relu3(x)
-            x = self.flatten(x)
-            x = self.fc4(x)
-            x = self.relu4(x)
-            x = self.fc5(x)
-
-        return F.log_softmax(x, dim=1)
+        """Train the back of a split model or run the whole classifier."""
+        if self.training and self.cut_layer is not None:
+            return self.forward_from(x)
+        return self._classify(x, 0)
 
     def forward_to(self, x):
-        """Forward pass, but only to the layer specified by cut_layer."""
-        layer_index = self.layers.index(self.cut_layer)
-
-        for i in range(0, layer_index + 1):
-            x = self.layerdict[self.layers[i]](x)
-
+        """Run through the cut layer."""
+        for name in self.layers[: self.layers.index(self.cut_layer) + 1]:
+            x = getattr(self, name)(x)
         return x
+
+    def forward_from(self, x: Tensor) -> Tensor:
+        """Classify the activations received at the cut."""
+        return self._classify(x, self.layers.index(self.cut_layer) + 1)
+
+    def _classify(self, x, start):
+        for name in self.layers[start:]:
+            x = getattr(self, name)(x)
+        return F.log_softmax(x, dim=1)

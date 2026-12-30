@@ -20,7 +20,6 @@ import os
 
 import torch
 
-from plato.callbacks.trainer import TrainerCallback
 from plato.config import Config
 from plato.datasources import feature
 from plato.samplers import all_inclusive
@@ -33,28 +32,6 @@ from plato.trainers.strategies.base import (
     TrainingStepStrategy,
 )
 from plato.trainers.strategies.optimizer import DefaultOptimizerStrategy
-from plato.utils.checkpoint_paths import checkpoint_name, checkpoint_path
-
-
-class SplitLearningCallback(TrainerCallback):
-    """
-    Callback to handle split learning-specific tasks.
-
-    This callback:
-    - Injects trainer reference into context at training start
-    - Saves gradients at the end of training (server only)
-    """
-
-    def on_train_run_start(self, trainer, config, **kwargs):
-        """Inject trainer reference into context for strategy access."""
-        trainer.context.state["trainer"] = trainer
-
-    def on_train_run_end(self, trainer, config, **kwargs):
-        """Save gradients after training (server only)."""
-        if trainer.client_id == 0:
-            # Server needs to save gradients, clients not
-            trainer.save_gradients(config)
-            logging.info("[Server #%d] Gradients saved after training.", os.getpid())
 
 
 class SplitLearningTrainingStepStrategy(TrainingStepStrategy):
@@ -65,10 +42,6 @@ class SplitLearningTrainingStepStrategy(TrainingStepStrategy):
     - Client: Forward to cut layer, backprop with gradients from server
     - Server: Forward from cut layer, compute loss and gradients
     """
-
-    def __init__(self):
-        super().__init__()
-        self.cut_layer_grad = []
 
     def training_step(
         self,
@@ -93,15 +66,10 @@ class SplitLearningTrainingStepStrategy(TrainingStepStrategy):
         Returns:
             Loss value for this step
         """
-        # Get trainer reference from context
-        trainer = context.state.get("trainer")
-        if trainer is None:
-            raise ValueError("Trainer must be stored in context.state['trainer']")
-
-        # Different behavior for server (client_id=0) vs clients
+        trainer = context.state["trainer"]
         if context.client_id == 0:
             return self._server_train_step(
-                model, optimizer, examples, labels, loss_criterion, context, trainer
+                optimizer, examples, labels, context, trainer
             )
         return self._client_train_step(optimizer, context, trainer)
 
@@ -115,7 +83,7 @@ class SplitLearningTrainingStepStrategy(TrainingStepStrategy):
         gradients = trainer.gradients[0] if trainer.gradients else None
         if gradients is None:
             logging.warning("[Client #%d] Gradients from server is None.", os.getpid())
-        else:
+        elif outputs.requires_grad:
             gradients = gradients.to(context.device)
             outputs.backward(gradients)
             optimizer.step()
@@ -124,22 +92,13 @@ class SplitLearningTrainingStepStrategy(TrainingStepStrategy):
         loss = torch.zeros(1)
         return loss
 
-    def _server_train_step(
-        self, model, optimizer, examples, labels, loss_criterion, context, trainer
-    ):
+    def _server_train_step(self, optimizer, examples, labels, context, trainer):
         """The training loop on the server."""
         optimizer.zero_grad()
 
-        config = context.config
-        loss, grad, batch_size = trainer.server_forward_from((examples, labels), config)
-        loss = loss.cpu().detach()
-
-        # Record gradients within the cut layer
-        if grad is not None:
-            grad = grad.cpu().clone().detach()
-        self.cut_layer_grad = [grad]
-        trainer.cut_layer_grad = self.cut_layer_grad
-
+        loss, grad, _ = trainer.server_forward_from((examples, labels), context.config)
+        loss = loss.detach().cpu()
+        trainer.cut_layer_grad = [grad.detach().cpu() if grad is not None else None]
         optimizer.step()
 
         logging.warning(
@@ -205,47 +164,20 @@ class SplitLearningTestingStrategy(TestingStrategy):
 
 # pylint:disable=too-many-instance-attributes
 class Trainer(ComposableTrainer):
-    """
-    The split learning trainer using composable architecture.
-
-    This trainer uses ComposableTrainer with custom strategies and callbacks
-    to implement split learning without inheritance.
-    """
+    """Train the front or back of a split model, one batch at a time."""
 
     supports_local_steps = False
 
     def __init__(self, model=None, callbacks=None):
-        """
-        Initialize split learning trainer with custom strategies.
-
-        Arguments:
-            model: The model to train (class or instance)
-            callbacks: Additional callback classes or instances
-        """
-        # Create split learning-specific strategies
-        split_learning_training_strategy = SplitLearningTrainingStepStrategy()
-        split_learning_testing_strategy = SplitLearningTestingStrategy()
-        split_learning_callback = SplitLearningCallback()
-
-        # Combine with user callbacks
-        callbacks_with_split = [split_learning_callback]
-        if callbacks is not None:
-            callbacks_with_split.extend(callbacks)
-
-        # Initialize with split learning strategies
         super().__init__(
             model=model,
-            callbacks=callbacks_with_split,
-            loss_strategy=None,  # Uses DefaultLossCriterionStrategy
+            callbacks=callbacks,
             optimizer_strategy=DefaultOptimizerStrategy(self._round_optimizer),
-            training_step_strategy=split_learning_training_strategy,
-            lr_scheduler_strategy=None,  # Uses DefaultLRSchedulerStrategy
-            model_update_strategy=None,  # Uses NoOpUpdateStrategy
-            data_loader_strategy=None,  # Uses DefaultDataLoaderStrategy
-            testing_strategy=split_learning_testing_strategy,
+            training_step_strategy=SplitLearningTrainingStepStrategy(),
+            testing_strategy=SplitLearningTestingStrategy(),
         )
+        self.context.state["trainer"] = self
 
-        # Split learning-specific attributes
         # Client side variables
         self.training_samples = None
         self.cut_output = None
@@ -274,6 +206,7 @@ class Trainer(ComposableTrainer):
             turn = max(current_round - 1, 0) // (iterations + 1)
             turns = math.ceil(config.trainer.rounds / (iterations + 1))
         self.optimizer = None
+        self.cut_layer_grad = []
         self._batches = turn * iterations
         self._epoch_batches = max(math.ceil(num_samples / config.trainer.batch_size), 1)
         self._epochs = math.ceil(turns * iterations / self._epoch_batches)
@@ -348,47 +281,6 @@ class Trainer(ComposableTrainer):
         """
         self.gradients = gradients
 
-    def save_gradients(self, config):
-        """
-        Server saves recorded gradients to a file.
-
-        Arguments:
-            config: Training configuration
-        """
-        model_name = config["model_name"]
-        model_path = Config().params["model_path"]
-
-        if not os.path.exists(model_path):
-            os.makedirs(model_path)
-
-        model_gradients_path = checkpoint_path(
-            model_path, checkpoint_name(model_name, "gradients", suffix=".pth")
-        )
-        torch.save(self.cut_layer_grad, model_gradients_path)
-
-        logging.info(
-            "[Server #%d] Gradients saved to %s.", os.getpid(), model_gradients_path
-        )
-
-    def get_gradients(self):
-        """
-        Read gradients from a file.
-
-        Returns:
-            Loaded gradients
-        """
-        model_path = Config().params["model_path"]
-        model_name = Config().trainer.model_name
-
-        model_gradients_path = checkpoint_path(
-            model_path, checkpoint_name(model_name, "gradients", suffix=".pth")
-        )
-        logging.info(
-            "[Server #%d] Loading gradients from %s.", os.getpid(), model_gradients_path
-        )
-
-        return torch.load(model_gradients_path, map_location="cpu", weights_only=True)
-
     # API functions for split learning - can be overridden by subclasses
 
     def process_training_samples_before_retrieving(self, training_samples):
@@ -454,38 +346,6 @@ class Trainer(ComposableTrainer):
         grad = inputs.grad
 
         return loss, grad, batch_size
-
-    def update_weights_before_cut(self, current_weights, weights):
-        """
-        Update the weights before cut layer.
-
-        Called when testing accuracy in trainer.
-
-        Arguments:
-            current_weights: the current weights extracted by the algorithm
-            weights: the weights to load
-
-        Returns:
-            Updated current weights of the model
-        """
-        model = self._require_model()
-        layers = getattr(model, "layers", None)
-        cut_layer = getattr(model, "cut_layer", None)
-        if layers is None or cut_layer is None:
-            raise RuntimeError(
-                "Split learning model must expose layers and cut_layer attributes."
-            )
-        if not hasattr(layers, "index"):
-            raise RuntimeError("Model layers attribute must support index().")
-        cut_layer_idx = layers.index(cut_layer)
-
-        # forward_to includes the cut module, its submodules and their buffers.
-        client_layers = set(layers[: cut_layer_idx + 1])
-        for name in current_weights:
-            if name.partition(".")[0] in client_layers:
-                current_weights[name] = weights[name]
-
-        return current_weights
 
     def forward_to_intermediate_feature(self, inputs, targets):
         """

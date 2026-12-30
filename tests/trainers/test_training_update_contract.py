@@ -142,7 +142,11 @@ def test_algorithm_task_loss_uses_config_unless_overridden(temp_config, strategy
     for override, expected in [(None, 10.0), (torch.nn.L1Loss(), 2.0)]:
         strategy = strategy_cls(base_loss_fn=override)
         strategy.setup(context)
+        strategy.on_train_start(context)
         loss = strategy.compute_loss(outputs, labels, context)
+        if isinstance(strategy, PFedGraphLossStrategy):
+            # The cosine of the received model with itself is one.
+            expected -= strategy.lambda_reg
         assert loss.item() == pytest.approx(expected)
 
 
@@ -162,6 +166,9 @@ def test_fedprox_origin_and_nonzero_analytical_gradient(mu, norm):
         mu, base_loss_fn=torch.nn.functional.mse_loss, norm_type=norm
     )
     strategy.setup(context)
+    assert strategy.global_weights is None
+    strategy.on_train_start(context)
+    assert (strategy.global_weights is None) == (mu == 0)
     x, y = torch.tensor([[1.0, 2.0]], dtype=torch.double), torch.zeros(1, 1).double()
     base = torch.nn.functional.mse_loss(model(x), y)
     base_grad = torch.autograd.grad(base, model.weight)[0]
@@ -214,7 +221,9 @@ def test_fedprox_refreshes_received_weights_each_run(tmp_path, composed):
         trainer.context.device = torch.device("cpu")
         assert trainer.model is not None
         data = TensorDataset(torch.eye(2).repeat(2, 1), torch.tensor([0, 1, 0, 1]))
-        for value in (2.0, 3.0):
+        for client_id, value in ((1, 2.0), (2, 3.0), (1, 4.0)):
+            trainer.set_client_id(client_id)
+            assert strategy.global_weights is None
             with torch.no_grad():
                 trainer.model.weight.fill_(value)
             trainer.train_model(

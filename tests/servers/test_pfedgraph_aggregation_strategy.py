@@ -85,8 +85,31 @@ def test_pfedgraph_averages_integer_buffers_in_client_and_global_models():
     for model in [result, *context.server.client_models.values()]:
         torch.testing.assert_close(model["weight"], torch.tensor([3.5]))
         torch.testing.assert_close(model["bn.num_batches_tracked"], torch.tensor(4))
-    assert strategy.graph_matrix is not None
-    torch.testing.assert_close(strategy.graph_matrix[0], torch.tensor([0.5, 0.5, 0.0]))
+    assert set(context.server.client_models) == {1, 2}
+
+
+def test_pfedgraph_matches_each_row_to_its_client_in_a_sparse_round():
+    strategy = PFedGraphAggregationStrategy(alpha=1.0)
+    context = ServerContext()
+    context.server = DummyServer(total_clients=3597)
+    strategy.setup(context)
+    clients = [3597, 2, 560]
+    updates = [
+        SimpleNamespace(client_id=i, report=SimpleNamespace(num_samples=1))
+        for i in clients
+    ]
+    # Orthogonal updates give each client 2/3 of its own model and 1/6 of each other.
+    weights = [{"w": row} for row in torch.eye(3)]
+    result = asyncio.run(
+        strategy.aggregate_weights(updates, {"w": torch.zeros(3)}, weights, context)
+    )
+    assert result is not None
+    torch.testing.assert_close(result["w"], torch.full((3,), 1 / 3))
+    assert set(context.server.client_models) == set(clients)
+    for i, client in enumerate(clients):
+        expected = torch.full((3,), 1 / 6)
+        expected[i] = 2 / 3
+        torch.testing.assert_close(context.server.client_models[client]["w"], expected)
 
 
 def _aggregate_many(payload_dtype, baseline_dtype):
@@ -106,31 +129,33 @@ def _aggregate_many(payload_dtype, baseline_dtype):
     result = asyncio.run(
         strategy.aggregate_weights(updates, baseline, weights, context)
     )
-    assert result is not None and strategy.graph_matrix is not None
+    assert result is not None
     models = [context.server.client_models[i]["w"] for i in range(1, 101)]
-    return result["w"], models, weights, strategy.graph_matrix
+    # Every pair here has similarity above 0.9, so all rows project the same shares.
+    shares = torch.tensor([i / 5050 for i in range(1, 101)])
+    coefficients = _project_to_simplex(shares + 1 / (2 * strategy.alpha))
+    return result["w"], models, weights, shares, coefficients
 
 
 @pytest.mark.parametrize("dtype", [torch.bfloat16, torch.float16])
 def test_pfedgraph_adds_half_precision_models_in_float32(dtype):
-    average, models, weights, graph = _aggregate_many(dtype, torch.float32)
+    average, models, weights, shares, row = _aggregate_many(dtype, torch.float32)
     # Clients that quantize their models do not change the dtype of the model.
-    for model, row in zip([average, *models], [None, *graph], strict=True):
+    expected = sum(w["w"].float() * c for w, c in zip(weights, row, strict=True))
+    assert average.dtype == torch.float32
+    for model in models:
         assert model.dtype == torch.float32
-        if row is not None:
-            terms = [w["w"].float() * c for w, c in zip(weights, row, strict=True)]
-            assert torch.equal(model, sum(terms))
-    shares = torch.tensor([i / 5050 for i in range(1, 101)])
+        assert torch.equal(model, expected)
     assert torch.equal(average, sum(m * s for m, s in zip(models, shares, strict=True)))
 
-    average, models, _, _ = _aggregate_many(dtype, dtype)
+    average, models, *_ = _aggregate_many(dtype, dtype)
     assert {model.dtype for model in [average, *models]} == {dtype}
 
 
 @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
 def test_pfedgraph_averages_full_precision_bit_for_bit_as_a_plain_sum(dtype):
-    average, models, weights, graph = _aggregate_many(dtype, dtype)
+    average, models, weights, _, row = _aggregate_many(dtype, dtype)
     assert average.dtype == dtype
-    for model, row in zip(models, graph, strict=True):
-        plain = sum(w["w"] * c for w, c in zip(weights, row, strict=True))
+    plain = sum(w["w"] * c for w, c in zip(weights, row, strict=True))
+    for model in models:
         assert torch.equal(model, plain)

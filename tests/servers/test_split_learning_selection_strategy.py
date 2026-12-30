@@ -141,16 +141,28 @@ def test_split_server_keeps_trained_layers_tests_and_advances(
         ]
         asyncio.run(server._process_reports())
 
+    front = {"front.weight": torch.tensor([[3.0]])}
+    with pytest.raises(ValueError, match="weights"):
+        receive("weights", front)
     features = [(torch.ones(2, 1), torch.zeros(2))]
     receive("features", features)
     assert server.phase == "gradient"
     assert server.choose_clients([1, 2], 1) == first
     test.assert_not_called()
 
-    receive(
-        "weights",
-        {"front.weight": torch.tensor([[3.0]]), "back.weight": torch.tensor([[-1.0]])},
-    )
+    before = algorithm.extract_weights()
+    with pytest.raises(ValueError, match="unknown"):
+        receive("unknown", front)
+    with pytest.raises(TypeError, match="front.weight"):
+        receive("weights", {"front.weight": None})
+    for invalid in ({}, {**front, "back.weight": torch.tensor([[-1.0]])}):
+        with pytest.raises(ValueError, match="front"):
+            receive("weights", invalid)
+        torch.testing.assert_close(algorithm.extract_weights(), before)
+        assert server.phase == "gradient"
+        test.assert_not_called()
+
+    receive("weights", front)
     weights = algorithm.extract_weights()
     assert weights["front.weight"].item() == 3
     assert weights["back.weight"].item() == 8
@@ -197,6 +209,14 @@ def test_lost_client_restarts_its_turn(
     def exchange(arrives=True):
         client.load_payload(context, server.server_payload(context.client_id))
         report, payload = asyncio.run(client.train(context))
+        if report.type == "weights":
+            assert set(payload) == {"front.weight", "front.bias"}
+            if not arrives:
+                # A processor can edit the outgoing tensors before a disconnect.
+                payload["front.weight"].zero_()
+                saved = context.state["split_learning"]["contexts"][1]
+                assert torch.equal(saved["front.weight"], model.front.weight)
+                assert set(saved) == set(model.state_dict())
         if arrives:
             asyncio.run(
                 server.aggregation_strategy.aggregate_weights(
@@ -284,7 +304,7 @@ def test_split_server_saves_a_checkpoint_after_each_turn(
         server.updates = [
             SimpleNamespace(
                 client_id=1,
-                payload=algorithm.extract_weights() if ends_turn else features,
+                payload=algorithm.extract_front_weights() if ends_turn else features,
                 report=SimpleNamespace(
                     type="weights" if ends_turn else "features",
                     num_samples=2,

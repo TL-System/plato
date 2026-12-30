@@ -27,7 +27,8 @@ class SplitLearningAggregationStrategy(FedAvgAggregationStrategy):
             raise RuntimeError("Split learning requires a server context.")
         algorithm = server.require_algorithm()
         payload = weights_received[0]
-        if updates[0].report.type == "features":
+        kind = updates[0].report.type
+        if kind == "features":
             logging.info("[%s] Features received, computing gradients.", server)
             if server.phase == "prompt":
                 server.require_trainer().start_turn(
@@ -36,11 +37,15 @@ class SplitLearningAggregationStrategy(FedAvgAggregationStrategy):
             dataset = feature.DataSource([payload])
             algorithm.train(dataset, all_inclusive.Sampler(dataset))
             server.phase = "gradient"
-        else:
+        elif kind == "weights" and server.phase == "gradient":
             # Only the server has trained the layers after the cut.
             algorithm.update_weights_before_cut(payload)
             # A process that tests the model cannot receive its state from a GPU.
             server.require_trainer().optimizer = None
             server.phase = "prompt"
+        else:
+            raise ValueError(
+                f"Unexpected split learning reply {kind!r} in {server.phase}."
+            )
 
         return algorithm.extract_weights()

@@ -16,8 +16,10 @@ https://arxiv.org/pdf/2112.01637.pdf
 
 import logging
 import time
+from collections.abc import Mapping
 from typing import Any, Protocol, cast
 
+from torch import Tensor
 from torch.utils.data import SequentialSampler
 
 from plato.algorithms import fedavg
@@ -39,8 +41,6 @@ class SplitLearningTrainerProtocol(Protocol):
     def retrieve_train_samples(self): ...
 
     def load_gradients(self, gradients) -> None: ...
-
-    def update_weights_before_cut(self, current_weights, weights): ...
 
     def train_model(self, config, trainset, sampler): ...
 
@@ -111,9 +111,39 @@ class Algorithm(fedavg.Algorithm):
         # This process holds the client's forward graph and both sides' optimizers.
         trainer.train_model(Config().trainer._asdict(), dataset, sampler)
 
-    def update_weights_before_cut(self, weights):
-        """Update the weights before cut layer, called when testing accuracy."""
-        trainer = cast(SplitLearningTrainerProtocol, self.require_trainer())
-        current_weights = self.extract_weights()
-        current_weights = trainer.update_weights_before_cut(current_weights, weights)
-        self.load_weights(current_weights)
+    def _front_state(self) -> dict[str, Tensor]:
+        """Select the parameters and buffers through the cut, before copying."""
+        model = self.require_model()
+        layers = getattr(model, "layers", ())
+        cut = getattr(model, "cut_layer", None)
+        if cut not in layers:
+            raise ValueError("The split model's cut_layer must be in its layers.")
+        client_layers = set(layers[: layers.index(cut) + 1])
+        front = {}
+        back = set()
+        for name, tensor in model.state_dict(keep_vars=True).items():
+            if name.partition(".")[0] in client_layers:
+                front[name] = tensor
+            else:
+                back.add(id(tensor))
+
+        # Loading either side of a tie across the cut would change the other.
+        if any(id(tensor) in back for tensor in front.values()):
+            raise ValueError("A split model cannot share tensors across the cut.")
+        return {name: front[name] for name in self._weight_names(model, front)}
+
+    def extract_front_weights(self) -> dict[str, Tensor]:
+        """Copy only the client's part of the model for the last reply."""
+        weights = {
+            name: self._to_transport_tensor(tensor, name)
+            for name, tensor in self._front_state().items()
+        }
+        self._assert_payload_size(weights, source="Extracted")
+        return weights
+
+    def update_weights_before_cut(self, weights: Mapping[str, Tensor]) -> None:
+        """Load exactly the client's layers and keep the server's trained layers."""
+        weights = self._as_state_mapping(weights, "Split learning weights")
+        if weights.keys() != self._front_state().keys():
+            raise ValueError("Split learning requires exactly the front layer weights.")
+        self.load_weights(weights)

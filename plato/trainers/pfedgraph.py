@@ -1,23 +1,19 @@
-"""
-Composable trainer wiring for pFedGraph.
-"""
+"""Composable trainer for pFedGraph."""
 
 from __future__ import annotations
 
 from plato.trainers.composable import ComposableTrainer
 from plato.trainers.strategies.algorithms.pfedgraph_strategy import (
     PFedGraphLossStrategyFromConfig,
-    PFedGraphUpdateStrategy,
 )
 
 
 class Trainer(ComposableTrainer):
-    """Trainer pre-configured with pFedGraph strategies."""
+    """Apply the pFedGraph loss to the received model."""
 
     def __init__(self, model=None, callbacks=None):
         super().__init__(
             model=model,
             callbacks=callbacks,
             loss_strategy=PFedGraphLossStrategyFromConfig(),
-            model_update_strategy=PFedGraphUpdateStrategy(),
         )

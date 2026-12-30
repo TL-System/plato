@@ -74,7 +74,8 @@ def test_launcher_starts_builtin_without_clients_type(
     else:
         temp_config.algorithm.type = client_type
         launcher.run(2, None)
-        assert started == [(f"plato.clients.{client_type}", 2)]
+        module = "simple" if client_type == "pfedgraph" else client_type
+        assert started == [(f"plato.clients.{module}", 2)]
 
 
 def test_registry_preserves_kwargs_for_external_clients(temp_config):

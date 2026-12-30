@@ -9,8 +9,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+from collections.abc import Callable
 from types import SimpleNamespace
-from typing import Any, Callable
 
 import torch
 import torch.nn.functional as F
@@ -18,7 +18,7 @@ import torch.nn.functional as F
 from plato.config import Config
 from plato.serialization.safetensor import deserialize_tree
 from plato.servers.strategies.base import AggregationStrategy, ServerContext
-from plato.utils.checkpoint_paths import checkpoint_name, checkpoint_path
+from plato.utils.checkpoint_paths import checkpoint_path
 
 
 class PortAggregationStrategy(AggregationStrategy):
@@ -47,26 +47,26 @@ class PortAggregationStrategy(AggregationStrategy):
 
         total_samples = sum(update.report.num_samples for update in updates)
 
+        settings = Config().server
+        similarity_weight = getattr(settings, "similarity_weight", 1)
+        staleness_weight = getattr(settings, "staleness_weight", 1)
         aggregation_weights: list[float] = []
+        models = None
 
         for index, delta in enumerate(deltas_received):
             report = updates[index].report
             staleness = getattr(updates[index], "staleness", 0)
             num_samples = report.num_samples
 
-            similarity = await self._cosine_similarity(delta, staleness, context)
+            similarity = 1.0
+            if staleness > 1 and context.current_round > 2:
+                if models is None:
+                    models = (
+                        trainer.require_model().state_dict(),
+                        self._previous_weights(context),
+                    )
+                similarity = self._cosine_similarity(delta, *models)
             staleness_factor = self._staleness_factor(staleness)
-
-            similarity_weight = (
-                Config().server.similarity_weight
-                if hasattr(Config().server, "similarity_weight")
-                else 1
-            )
-            staleness_weight = (
-                Config().server.staleness_weight
-                if hasattr(Config().server, "staleness_weight")
-                else 1
-            )
 
             logging.info("[Client %s] similarity: %s", index, (similarity + 1) / 2)
             logging.info(
@@ -112,48 +112,37 @@ class PortAggregationStrategy(AggregationStrategy):
 
         return avg_update
 
-    async def _cosine_similarity(
-        self, update_delta: dict, staleness: int, context: ServerContext
-    ) -> float:
-        similarity = 1.0
-        current_round = getattr(context, "current_round", 0)
-        model_path = Config().params["model_path"]
-        previous_path = checkpoint_path(
-            model_path,
-            checkpoint_name("model", current_round - 2, suffix=".safetensors"),
+    @staticmethod
+    def _previous_weights(context: ServerContext) -> dict:
+        """The current model is from round r - 1. Compare it with round r - 2."""
+        server = context.server
+        if server is None:
+            raise RuntimeError("Port aggregation needs the server's checkpoint.")
+        previous = context.current_round - 2
+        path = checkpoint_path(
+            Config.params["checkpoint_path"], server._model_checkpoint(previous)
         )
+        try:
+            with open(path, "rb") as checkpoint:
+                return deserialize_tree(checkpoint.read())
+        except FileNotFoundError:
+            raise FileNotFoundError(
+                f"Port cannot weight stale updates because the round {previous} "
+                f"checkpoint {path} is missing."
+            ) from None
 
-        if staleness > 1 and os.path.exists(previous_path):
-            trainer = getattr(context, "trainer", None)
-            if trainer is None:
-                raise RuntimeError("Port aggregation requires an attached trainer.")
+    @staticmethod
+    def _cosine_similarity(delta: dict, current: dict, previous: dict) -> float:
+        # Updates omit private layers and repeated names of a shared tensor.
+        names = [name for name in current if name in delta]
 
-            current_model = trainer.require_model()
-            with open(previous_path, "rb") as checkpoint_file:
-                previous_weights = deserialize_tree(checkpoint_file.read())
-            current_weights = current_model.state_dict()
-            # Updates omit private layers and repeated names of a shared tensor.
-            names = [name for name in current_weights if name in update_delta]
-            previous = torch.cat(
-                [previous_weights[name].detach().cpu().reshape(-1) for name in names]
-            )
-            current = torch.cat(
-                [current_weights[name].detach().cpu().reshape(-1) for name in names]
-            )
-            deltas = torch.cat(
-                [update_delta[name].detach().cpu().reshape(-1) for name in names]
-            )
+        def flatten(weights):
+            return torch.cat([weights[k].detach().cpu().reshape(-1) for k in names])
 
-            cosine_similarity = F.cosine_similarity(current - previous, deltas, dim=0)
-            similarity = float(cosine_similarity)
-
-        return similarity
+        change = flatten(current) - flatten(previous)
+        return float(F.cosine_similarity(change, flatten(delta), dim=0))
 
     @staticmethod
     def _staleness_factor(staleness: int) -> float:
-        staleness_bound = (
-            Config().server.staleness_bound
-            if hasattr(Config().server, "staleness_bound")
-            else 10
-        )
-        return staleness_bound / (staleness + staleness_bound)
+        bound = getattr(Config().server, "staleness_bound", 10)
+        return bound / (staleness + bound)
