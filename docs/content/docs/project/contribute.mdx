@@ -72,6 +72,13 @@ uv run --extra llm_eval pytest tests/llm_eval -ra
 The first needs a Mac with Apple silicon, see [Train with MLX](/guides/mlx). The second runs
 [Lighteval](/guides/lighteval) on the CPU with a tiny model that it makes itself.
 
+If you change the code for [LoRA](/guides/lora), also check it with the real Qwen3 model. This downloads the model, runs
+on the CPU, and writes `qualification.json` with `"status": "PASS"` into the output folder:
+
+```bash
+uv run examples/huggingface/qualify_qwen3.py --output runtime/qwen3-check
+```
+
 ### The weekly qualification
 
 The workflow **PyTorch Full Qualification** runs on GitHub every Monday. It tests an installation without optional packages,
