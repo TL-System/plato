@@ -225,7 +225,7 @@ def test_hooks_save_before_the_record_and_load_first(runs):
             self.extra_path(round_number, "value.txt").write_text(str(self.value))
 
         def load_extra(self, round_number):
-            assert self.current_round == 0 and not self.resumed_session
+            assert self.current_round == 0 and not self.training_started
             self.value = int(self.extra_path(round_number, "value.txt").read_text())
 
     server = runs.start(server=Method)

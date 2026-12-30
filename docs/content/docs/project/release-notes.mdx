@@ -7,6 +7,10 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
 
 ## After 2.1.0
 
+- In your own server, use `training_started` to check whether enough workers
+  have registered to start training. It replaces checks of `current_round`
+  and `resumed_session`. The [startup hook](/extend/servers) runs once per start,
+  including on `--resume`.
 - For a [PEFT adapter](/guides/lora#adapter), use `algorithm.type = "fedavg_lora"`
   and `[parameters.lora]`. Plain FedAvg stops before sending the frozen model.
   Remove `plato_finetune_mode` and `plato_trainable_parameter_names`. For your

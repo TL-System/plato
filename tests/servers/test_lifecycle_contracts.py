@@ -625,18 +625,95 @@ def test_central_server_does_not_launch_edges_in_device_mode(temp_config, monkey
     server.start.assert_called_once_with()
 
 
+@pytest.mark.parametrize("debug", [False, True])
 @pytest.mark.parametrize("resumed", [False, True])
-def test_worker_exit_before_registration_fails_the_run(temp_config, resumed):
+def test_worker_exit_before_registration_fails_the_run(temp_config, resumed, debug):
     from plato.servers import fedavg
 
     async def scenario():
-        Config.general = SimpleNamespace(debug=False)
+        Config.general = SimpleNamespace(debug=debug)
         server = fedavg.Server()
         server.current_round = 2 if resumed else 0
-        server.resumed_session = resumed
         server._workers = [Mock(pid=17, exitcode=19)]
         with pytest.raises(RuntimeError, match="19"):
             await server._periodic_task()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("completed", [0, 2])
+def test_registration_starts_training_once_independent_of_round(temp_config, completed):
+    from plato.servers import fedavg
+
+    async def scenario():
+        temp_config.server.disable_clients = True
+        temp_config.clients.total_clients = 3
+        server = fedavg.Server()
+        server.current_round = completed
+        server.training_will_start = Mock()
+        server.callback_handler = Mock()
+        # Selection can be waiting for a global round while the local round is 0.
+        server._select_clients = AsyncMock()
+        await server.register_client("a", 1)
+        server.training_will_start.assert_not_called()
+        await server.register_client("b", 2)
+        await server.register_client("c", 3)
+        server.training_will_start.assert_called_once_with()
+        server.callback_handler.call_event.assert_called_once_with(
+            "on_training_will_start", server
+        )
+        server._select_clients.assert_awaited_once_with()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    "limit, gpus, workers", [(None, 0, 5), (1, 0, 2), (1, 2, 4), (2, 2, 5)]
+)
+def test_cross_silo_launch_routing_and_registration_agree(
+    temp_config, monkeypatch, limit, gpus, workers
+):
+    from plato.clients import simple
+    from plato.servers import base, fedavg_cs
+
+    temp_config.clients.update(total_clients=9, per_round=5)
+    temp_config.algorithm.update(cross_silo=True, total_silos=2, local_rounds=1)
+    if limit is not None:
+        temp_config.trainer.max_concurrency = limit
+    monkeypatch.setattr(Config, "gpu_count", staticmethod(lambda: gpus))
+    processes = Mock()
+    monkeypatch.setattr(base, "mp", processes)
+
+    async def scenario():
+        central = fedavg_cs.Server()
+        central._select_clients = AsyncMock()
+        central._start_clients(as_server=True)
+        edges = [call.kwargs["args"][0] for call in processes.Process.call_args_list]
+        assert edges == [10, 11]
+        processes.reset_mock()
+        await central.register_client("left", 10)
+        processes.Process.assert_not_called()
+        await central.register_client("right", 11)
+        central._select_clients.assert_awaited_once_with()
+        routes = {edge: [] for edge in edges}
+        client = simple.Client()
+        for call in processes.Process.call_args_list:
+            client.client_id = call.kwargs["args"][0]
+            routes[client.get_edge_server_id()].append(client.client_id)
+        assert routes == {
+            10: list(range(1, (workers + 1) // 2 + 1)),
+            11: list(range((workers + 1) // 2 + 1, workers + 1)),
+        }
+        for edge, ids in routes.items():
+            temp_config.args.id = edge
+            temp_config.args.port = 8260 + edge
+            server = fedavg_cs.Server()
+            server._select_clients = AsyncMock()
+            assert server.clients_per_round == (3 if edge == 10 else 2)
+            for worker in ids:
+                server._select_clients.assert_not_awaited()
+                await server.register_client(str(worker), worker)
+            server._select_clients.assert_awaited_once_with()
 
     asyncio.run(scenario())
 

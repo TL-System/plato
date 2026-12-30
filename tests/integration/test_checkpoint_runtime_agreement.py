@@ -306,7 +306,7 @@ def test_server_save_resume_restores_round_rng_weights_and_history(tmp_path, nam
         random.seed(20)
         np.random.seed(30)
         server._resume_from_checkpoint()
-        assert server.current_round == 10 and server.resumed_session
+        assert server.current_round == 10 and not server.training_started
         assert np.random.random() == expected_numpy
         actual_selections = []
         for _ in range(5):

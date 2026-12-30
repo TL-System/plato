@@ -40,6 +40,7 @@ from plato.clients.transport import (
     validate_s3_key,
 )
 from plato.config import Config
+from plato.servers import workers
 from plato.servers.strategies.base import ServerContext
 from plato.servers.strategies.client_selection import RandomSelectionStrategy
 from plato.trainers.strategies.testing import metric_for
@@ -153,7 +154,7 @@ class Server:
         self.selected_clients: list[int] = []
         self.selected_client_id = 0
         self.current_round = 0
-        self.resumed_session = False
+        self.training_started = False
         if not Config().is_edge_server():
             Config.params["session_id"] = uuid4().hex
         # What `--resume` reads. "round" is the last completed regular round, or 0.
@@ -180,6 +181,7 @@ class Server:
         self.outbound_processor = None
         self.inbound_processor = None
         self.disable_clients = getattr(Config().server, "disable_clients", False)
+        self._worker_ids = workers.client_ids()
         self.comm_simulation = use_file_transport()
 
         # Starting from the default server callback class, add all supplied server callbacks
@@ -519,16 +521,12 @@ class Server:
             return
         replaced = None
         if self._fixed_ids:
-            first = 1
-            last = Config().clients.total_clients
-            if Config().is_central_server():
-                first = last + 1
-                last += Config().algorithm.total_silos
-            elif Config().is_edge_server():
-                first, last = self.clients_pool[0], self.clients_pool[-1]
-            if not first <= client_id <= last:
+            ids = (
+                workers.edge_ids() if Config().is_central_server() else self._worker_ids
+            )
+            if client_id not in ids:
                 raise TransferError(
-                    f"Client id must be in the range {first} to {last}."
+                    f"Client id must be in the range {ids.start} to {ids.stop - 1}."
                 )
             replaced = next(
                 (old for old, cid in self.clients.items() if cid == client_id), None
@@ -548,18 +546,12 @@ class Server:
             await self._select_clients(for_next_batch=True)
             return replaced
 
-        required_launched_clients = self.clients_per_round
-        if self._batched:
-            required_launched_clients = min(
-                Config().trainer.max_concurrency * max(1, Config().gpu_count()),
-                self.clients_per_round,
-            )
+        if self.training_started:
+            return replaced
 
-        if (self.current_round == 0 or self.resumed_session) and len(
-            self.clients
-        ) >= required_launched_clients:
-            self.resumed_session = False
-
+        required = len(self._worker_ids) if self._batched else self.clients_per_round
+        if len(self.clients) >= required:
+            self.training_started = True
             self.training_will_start()
             self.callback_handler.call_event("on_training_will_start", self)
 
@@ -570,21 +562,11 @@ class Server:
         self, as_server=False, edge_server=None, edge_client=None, trainer=None
     ):
         """Start local workers, retaining ownership until the run ends."""
-        starting_id = 1
-        total_processes = Config().clients.per_round
-        if as_server:
-            total_processes = Config().algorithm.total_silos
-            starting_id += Config().clients.total_clients
-        elif hasattr(Config().trainer, "max_concurrency"):
-            limit = Config().trainer.max_concurrency * max(1, Config().gpu_count())
-            if Config().is_central_server():
-                limit *= Config().algorithm.total_silos
-            total_processes = min(limit, total_processes)
-
         if mp.get_start_method(allow_none=True) != "spawn":
             mp.set_start_method("spawn", force=True)
 
-        for client_id in range(starting_id, total_processes + starting_id):
+        ids = workers.edge_ids() if as_server else self._worker_ids
+        for client_id in ids:
             port = int(Config().server.port) + client_id if as_server else None
             logging.info(
                 "Starting %s #%d.", "edge server" if as_server else "client", client_id
@@ -870,12 +852,7 @@ class Server:
         """A periodic task that is executed from time to time, determined by
         'server:periodic_interval' with a default value of 5 seconds, in the configuration.
         """
-        if (
-            self._debug
-            or not self.current_round
-            or self.resumed_session
-            or Config().is_central_server()
-        ):
+        if self._debug or not self.training_started or Config().is_central_server():
             for worker in self._workers:
                 if worker.exitcode is not None:
                     raise RuntimeError(
@@ -1579,7 +1556,6 @@ class Server:
         self.require_trainer().load_model(
             self._model_checkpoint(self.current_round), Config.params["checkpoint_path"]
         )
-        self.resumed_session = True
 
     @staticmethod
     def _model_checkpoint(round_number: int) -> str:
