@@ -424,6 +424,9 @@ class MLXDataLoaderStrategy(MLXStrategy):
 class MLXTestingStrategy(MLXStrategy):
     """Strategy interface for model evaluation."""
 
+    metric = "accuracy"
+    higher_is_better = True
+
     @abstractmethod
     def test_model(
         self,
@@ -853,6 +856,8 @@ class ComposableMLXTrainer(base.Trainer):
         data_loader_strategy: MLXDataLoaderStrategy | None = None,
         testing_strategy: MLXTestingStrategy | None = None,
     ):
+        if getattr(Config(), "evaluation", None) is not None:
+            raise ValueError("MLX trainers do not support [evaluation].")
         if getattr(Config().server, "request_update", False):
             raise ValueError(
                 "MLX trainers do not keep the models of earlier epochs. "
@@ -1275,6 +1280,7 @@ class ComposableMLXTrainer(base.Trainer):
         return self.test_model(config, testset, sampler, **kwargs)
 
     def test_model(self, config, testset, sampler=None, **kwargs):
+        self.context.current_round = self.current_round
         model = self._require_model()
         modes = [(module, module.training) for module in model.modules()]
         try:

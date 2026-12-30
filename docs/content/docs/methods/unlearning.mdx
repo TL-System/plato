@@ -147,7 +147,7 @@ build cvxopt; [Polaris](/methods/client-selection#polaris) says how.
 
 After the deletion round, the server prints a line such as `Data deleted. Retraining cluster #1
 from the states after round #0.` The column `clusters_accuracy` in the results file has the accuracy
-of each cluster. A cluster that has just gone back shows 0.
+of each cluster. A cluster that has just gone back shows `nan` until the next test.
 
 <Setting name="server.clusters" type="integer" required>
 
@@ -174,16 +174,17 @@ server always reports the first cluster and never stops early.
 
 <Setting name="server.window_size" type="integer" default="5">
 
-The number of rounds in which the accuracy must be stable before training stops early.
+The number of rounds in which the best cluster's score must be stable before training stops early.
 
 </Setting>
 
 <Setting name="trainer.target_accuracy_std" type="number" default="none">
 
-Required with `trainer.target_accuracy`. Training stops early when the accuracy of the best cluster
-is above the target, and its standard deviation over the last `server.window_size` rounds is below
-this value. For language models, use `trainer.target_perplexity` and
-`trainer.target_perplexity_std` instead.
+Required with `trainer.target_accuracy`. Training stops early when the best
+cluster reaches or exceeds the target accuracy and the standard deviation over
+the last `server.window_size` rounds is below this value. For language models,
+use `trainer.target_perplexity` and `trainer.target_perplexity_std`. Perplexity
+must be at or below its target.
 
 </Setting>
 
@@ -191,6 +192,6 @@ this value. For language models, use `trainer.target_perplexity` and
 the server adds its change to the model that its cluster has at that moment. While a cluster trains
 again, the server drops updates from clients that started in the deletion round or before.
 
-**Limits.** Always set `server.do_clustered_test = true` and `trainer.target_accuracy`: the server
-needs both to compare the clusters. The model that is reported and saved belongs to one cluster, and
-learned only from the clients in it.
+Set `server.do_clustered_test = true` to compare the clusters even when there
+is no target. The server saves one cluster's model. Only the clients in that
+cluster trained it.

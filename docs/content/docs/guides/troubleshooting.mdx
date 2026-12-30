@@ -119,11 +119,9 @@ seconds with clients that you start yourself. Measure the delay before you chang
 
 ### The run ends before the last round
 
-The global model reached
-[`trainer.target_accuracy`](/configuration/trainer#target_accuracy) or
-[`trainer.target_perplexity`](/configuration/trainer#target_perplexity). Remove
-`target_accuracy` from the config to train for all rounds. For a language model, set
-`target_perplexity = { null = true }` instead, so that the log still shows the perplexity.
+The score reached the [training target](/configuration/trainer#when-to-stop).
+Remove the target from `[trainer]` to train for all rounds. Zero is a real
+target. A language model still logs perplexity without `target_perplexity`.
 
 ### The accuracy is nan
 

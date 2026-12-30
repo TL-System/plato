@@ -42,9 +42,8 @@ sequenceDiagram
 6. The server tests the global model on the test set, adds a row to the
    [results file](/quickstart#read-the-results-file) and saves a checkpoint.
 
-The run ends after [`trainer.rounds`](/configuration/trainer#rounds) rounds, or earlier when it
-reaches [`trainer.target_accuracy`](/configuration/trainer#target_accuracy) or
-[`trainer.target_perplexity`](/configuration/trainer#target_perplexity).
+The run ends after [`trainer.rounds`](/configuration/trainer#rounds) rounds, or
+earlier when the test score reaches its [target](/configuration/trainer#when-to-stop).
 
 ## The parts that do the work
 

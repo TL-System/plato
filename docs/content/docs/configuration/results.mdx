@@ -32,11 +32,14 @@ Whether to write a second file, such as `12345_accuracy.csv`, with one line for 
 
 ## Columns
 
+Both `report.accuracy` and the CSV column `accuracy` hold the test score, whatever
+the [testing strategy](/extend/trainers#testing) measures.
+
 | Column | Meaning |
 | --- | --- |
 | `round` | The number of the round. |
-| `accuracy` | The accuracy of the global model from 0 to 1, or its perplexity for a language model. |
-| `accuracy_std` | The standard deviation of the clients' accuracy, if the server does not test. |
+| `accuracy` | The score in its original units, such as accuracy from 0 to 1, perplexity or FID. |
+| `accuracy_std` | The standard deviation of the clients' scores if the server does not test. |
 | `train_loss` | The mean loss of the clients that report it, weighted by their number of samples. Empty with [`diff_privacy`](/configuration/trainer#differential-privacy). |
 | `elapsed_time` | Seconds since the start of the training. With [`server.simulate_wall_time`](/configuration/server#simulate_wall_time), this is simulated time. |
 | `round_time` | Seconds that the slowest client needed for training, processors and communication. |
@@ -49,7 +52,7 @@ Cross-silo training has four more:
 | Column | Meaning |
 | --- | --- |
 | `global_round` | In the file of an edge server: the round of the central server. |
-| `average_accuracy` | The average accuracy that the clients or edge servers reported. |
+| `average_accuracy` | The average score that the clients or edge servers reported. |
 | `edge_agg_num` | The value of [`algorithm.local_rounds`](/configuration/algorithm#local_rounds). |
 | `local_epoch_num` | The value of [`trainer.epochs`](/configuration/trainer#epochs). |
 
@@ -57,7 +60,7 @@ Cross-silo training has four more:
 
 ## Accuracy without a test on the server
 
-With `server.do_test = false`, `accuracy` is the average of the clients that tested, weighted by their number of samples. A client that skipped its test does not count, but a measured 0 does. If nobody tested, `accuracy` and `accuracy_std` are `nan`, and the round cannot reach a target.
+With `server.do_test = false`, `accuracy` is the average of the clients that tested, weighted by their number of samples. A client that skipped its test does not count. Zero and negative scores count. If nobody tested, `accuracy` and `accuracy_std` are `nan`, and the round cannot reach a target.
 
 FedAvg ignores clients with zero training samples when averaging models, loss and client accuracy. If all clients in a round report zero samples, the run stops with an error.
 

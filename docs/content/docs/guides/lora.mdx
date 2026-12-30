@@ -34,8 +34,9 @@ trainable params: 573,440 || all params: 596,623,360 || trainable%: 0.0961
 We ran this on a Mac with Apple silicon and two threads. It took 40 to 50 seconds without the download, and
 the perplexity was 79.80 both times. All random choices of this config have a seed.
 
-`accuracy` in the [results file](/quickstart#read-the-results-file) holds the perplexity, because
-the config sets [`trainer.target_perplexity`](/configuration/trainer#target_perplexity).
+The `HuggingFace` trainer measures perplexity. The
+[results file](/quickstart#read-the-results-file) records it in `accuracy` even
+when the run has no target.
 
 ## Use the trained adapter
 

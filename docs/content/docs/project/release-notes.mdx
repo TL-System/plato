@@ -7,6 +7,18 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
 
 ## After 2.1.0
 
+- A [testing strategy](/extend/trainers#testing) names its `metric` and sets
+  `higher_is_better`. The defaults are `"accuracy"` and `True`. Hugging Face
+  callbacks get the score under the strategy's name. Raise an exception if
+  a test fails. Plato now counts `-1` as a score.
+- Keep only the [target](/configuration/trainer#when-to-stop) for that metric.
+  Zero can now end a run. Remove the target to train for all rounds.
+  The GAN measures FID, so use `target_fid`. Perplexity needs no target to
+  display correctly. [Knot](/methods/unlearning) compares clusters even without
+  a target and counts a score equal to the target.
+- Server [evaluators](/extend/evaluators) see the current round. Set
+  `evaluation.type` to a registered name before training. Remove the
+  `[evaluation]` section when using MLX.
 - Added [Hierarchical Gradient Blending](/methods/multi-modal), which trains one model on
   several kinds of input, with an example for two motion sensors.
 - Removed 15

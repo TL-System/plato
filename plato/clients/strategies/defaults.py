@@ -32,11 +32,13 @@ from plato.clients.transport import (
 )
 from plato.config import Config
 from plato.datasources import registry as datasources_registry
+from plato.evaluators.runner import check_configured_evaluation
 from plato.processors import registry as processor_registry
 from plato.samplers import registry as samplers_registry
 from plato.samplers.sampler_utils import count_samples
 from plato.trainers import registry as trainers_registry
 from plato.trainers.base import simulated_training_time
+from plato.trainers.strategies.testing import format_score
 from plato.utils import fonts
 from plato.utils.checkpoint_paths import checkpoint_name, checkpoint_path
 
@@ -97,6 +99,11 @@ class DefaultLifecycleStrategy(LifecycleStrategy):
                 context.trainer = context.custom_trainer(
                     model=context.model, callbacks=context.trainer_callbacks
                 )
+
+        check_configured_evaluation(
+            getattr(context.trainer, "model", None),
+            getattr(context.trainer, "tokenizer", None),
+        )
 
         if context.algorithm is None:
             if context.custom_algorithm is None:
@@ -341,13 +348,7 @@ class DefaultTrainingStrategy(TrainingStrategy):
                 context.trainer.test, context.testset, context.testset_sampler
             )
 
-            if accuracy == -1:
-                raise ValueError(f"[{context}] Client testing failed (accuracy -1).")
-
-            if hasattr(Config().trainer, "target_perplexity"):
-                LOGGER.info("[%s] Test perplexity: %.2f", context, accuracy)
-            else:
-                LOGGER.info("[%s] Test accuracy: %.2f%%", context, 100 * accuracy)
+            LOGGER.info("[%s] Test %s", context, format_score(trainer, accuracy))
 
         # A run with trainer.local_steps_per_round has no trainer.epochs.
         simulated_time = simulated_training_time(

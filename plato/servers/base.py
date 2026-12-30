@@ -42,6 +42,7 @@ from plato.clients.transport import (
 from plato.config import Config
 from plato.servers.strategies.base import ServerContext
 from plato.servers.strategies.client_selection import RandomSelectionStrategy
+from plato.trainers.strategies.testing import metric_for
 from plato.utils import fonts, s3
 from plato.utils.checkpoint_paths import (
     checkpoint_name,
@@ -1637,7 +1638,7 @@ class Server:
         return getattr(config.server, "do_test", not config.is_central_server())
 
     def _measured_accuracy(self) -> float:
-        """Return this round's accuracy or perplexity, or NaN if nothing was tested."""
+        """Return this round's score, or NaN if nothing was tested."""
         config = Config()
         # A weighted client average with no samples can still be reported as zero.
         client_test = getattr(config.clients, "do_test", False) or (
@@ -1650,15 +1651,13 @@ class Server:
 
     def _reached_target(self, accuracy: float) -> str | None:
         """Return the name of the target that ends the run, if it is reached."""
-        trainer = Config().trainer
-        target_accuracy = getattr(trainer, "target_accuracy", None)
-        target_perplexity = getattr(trainer, "target_perplexity", None)
-        if math.isfinite(accuracy):
-            if target_accuracy and accuracy >= target_accuracy:
-                return "target_accuracy"
-            if target_perplexity and accuracy <= target_perplexity:
-                return "target_perplexity"
-        return None
+        metric, higher_is_better = metric_for(self.trainer)
+        name = f"target_{metric}"
+        target = getattr(Config().trainer, name, None)
+        if target is None or not math.isfinite(accuracy):
+            return None
+        reached = accuracy >= target if higher_is_better else accuracy <= target
+        return name if reached else None
 
     def _end_of_run(self, accuracy: float) -> str | None:
         """Return why the run ends after this round, or None if it goes on."""

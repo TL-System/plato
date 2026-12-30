@@ -417,9 +417,23 @@ def test_test_failure_does_not_build_a_report(temp_config):
     client = _build_client()
     client.configure()
     client.trainer.train = Mock(return_value=1)
-    client.trainer.test = Mock(return_value=-1)
+    client.trainer.test = Mock(side_effect=ValueError("testing failed"))
     with pytest.raises(ValueError, match="testing"):
         asyncio.run(train(client))
+
+
+def test_minus_one_is_a_measured_reward(temp_config, caplog):
+    temp_config.clients.do_test = True
+    client = _build_client()
+    client.configure()
+    client.trainer.testing_strategy.metric = "reward"
+    client.trainer.train = Mock(return_value=1)
+    client.trainer.test = Mock(return_value=-1)
+    with caplog.at_level("INFO"):
+        report, _ = asyncio.run(train(client))
+    assert report.accuracy == -1
+    assert "Test reward: -1.00" in caplog.text
+    assert not {"metric", "higher_is_better", "reward"} & vars(report).keys()
 
 
 def _disconnect_device(monkeypatch, reason, cleanup_error=None):

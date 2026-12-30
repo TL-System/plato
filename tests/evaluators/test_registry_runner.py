@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 import torch
 import torch.nn as nn
@@ -62,6 +64,66 @@ class GradDisablingEvaluator:
             primary_metric="metric",
             metrics={"metric": 1.0},
         )
+
+
+@pytest.mark.parametrize("section", [{}, {"type": ""}, {"type": 1}, {"type": "bad"}])
+@pytest.mark.parametrize("side", ["server", "client", "test"])
+def test_invalid_evaluator_never_silently_disables_tests(temp_config, section, side):
+    from plato.clients import simple
+    from plato.servers import fedavg
+
+    temp_config.evaluation = ConfigNode.from_object(section)
+    temp_config.server.do_test = False
+    model = nn.Linear(2, 1)
+    with pytest.raises(ValueError, match="type|No such evaluator"):
+        if side == "server":
+            fedavg.Server(model=model).configure()
+        elif side == "client":
+            simple.Client(model=model).configure()
+        else:
+            ComposableTrainer(
+                model=model, testing_strategy=ConstantTestingStrategy(1)
+            ).test([])
+
+
+def test_server_evaluator_sees_each_round(temp_config):
+    from plato.evaluators import EvaluationResult, registry
+    from plato.servers import fedavg
+
+    class RoundEvaluator:
+        def __init__(self, config):
+            self.config = config
+
+        def evaluate(self, request):
+            return EvaluationResult(
+                evaluator="round",
+                primary_metric="number",
+                metrics={"number": request.context.current_round},
+            )
+
+    temp_config.evaluation = ConfigNode.from_object({"type": "round"})
+    registry.register("round", RoundEvaluator)
+    try:
+        server = fedavg.Server()
+        server.trainer = ComposableTrainer(
+            model=nn.Linear(2, 1), testing_strategy=ConstantTestingStrategy(0.5)
+        )
+        for current in (1, 2):
+            server.current_round = current
+            asyncio.run(server._test_global_model())
+            logged = server.get_logged_items()
+            assert logged["evaluation_number"] == current
+            assert logged["accuracy"] == 0.5
+    finally:
+        registry.unregister("round")
+
+
+def test_mlx_refuses_evaluation_before_loading_the_model(temp_config):
+    from plato.trainers.mlx import ComposableMLXTrainer
+
+    temp_config.evaluation = ConfigNode.from_object({"type": "lighteval"})
+    with pytest.raises(ValueError, match="MLX.*evaluation"):
+        ComposableMLXTrainer()
 
 
 def test_evaluator_registry_resolves_registered_evaluator(temp_config):

@@ -279,7 +279,7 @@ All strategies of the server share one `context` object:
 | `staleness` | how many rounds ago the client received its model; 0 in synchronous training |
 
 A report has `num_samples`, `training_time`, `comm_time`, `processing_time` and `accuracy`.
-The accuracy is `nan` unless [`clients.do_test`](/configuration/clients#do_test) is set.
+The score in `accuracy` is `nan` when a client skips its [test](/configuration/clients#do_test).
 The [`diff_privacy` trainer](/configuration/trainer#differential-privacy) omits `train_loss`,
 so the examples on this page that use the loss need a trainer that reports it.
 Your client can [add its own values](/extend/clients).

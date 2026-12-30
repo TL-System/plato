@@ -125,6 +125,9 @@ def warn_about_misspelled_settings(config) -> None:
     ]
     for prefix, used, known in checks:
         for name in used:
+            if prefix == "trainer." and name.startswith("target_"):
+                # Testing strategies can name their own metric.
+                continue
             # A lower cutoff than 0.8 would report more names that are no mistake.
             if name not in known and (match := get_close_matches(name, known, 1, 0.8)):
                 logging.warning(

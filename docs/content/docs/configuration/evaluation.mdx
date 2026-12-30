@@ -5,7 +5,10 @@ description: "Benchmarks for language models during training, in the section [ev
 section: evaluation
 ---
 
-This section is optional. It runs benchmarks after each test of the global model and writes their results into the results file. Without it, Plato records only the accuracy or perplexity. [Evaluate language models with Lighteval](/guides/lighteval/) shows how to install it and how to run it.
+This optional section adds benchmarks to the trainer's test. Their results appear
+beside the test score in the results file. They do not determine when training
+stops. [Evaluate language models with Lighteval](/guides/lighteval/) shows how
+to install and run Lighteval. MLX does not support this section.
 
 ```toml
 [server]
@@ -25,7 +28,10 @@ For Lighteval, the model and the trainer's `tokenizer` need `save_pretrained()`;
 
 <Setting name="type" type="text" required>
 
-The evaluator. `lighteval` is built in. You can [add your own](/extend/evaluators/). An unknown name stops the run at its first test, whatever `fail_on_error` says.
+The evaluator. `lighteval` is built in. You can [add your own](/extend/evaluators/).
+If you include `[evaluation]`, the server and clients check the name before
+training. A missing, empty or unknown name stops the run even with
+`fail_on_error = false`.
 
 </Setting>
 

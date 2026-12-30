@@ -94,8 +94,8 @@ the evaluator at the top level of your file, as above, so that this process know
 evaluator for the next round: it is created again for each test.
 
 If the evaluator raises an error, Plato writes it to the log and continues without these numbers. Set
-[`evaluation.fail_on_error`](/configuration/evaluation#fail_on_error) to stop instead. A name in `evaluation.type` that is not registered
-always stops the run.
+[`evaluation.fail_on_error`](/configuration/evaluation#fail_on_error) to stop instead.
+An `[evaluation]` section needs a registered `type` before training starts.
 
 ## Reference
 

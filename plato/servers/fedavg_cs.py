@@ -13,6 +13,7 @@ from plato.config import Config
 from plato.processors import registry as processor_registry
 from plato.samplers import registry as samplers_registry
 from plato.servers import fedavg
+from plato.trainers.strategies.testing import format_score
 
 
 class Server(fedavg.Server):
@@ -201,9 +202,9 @@ class Server(fedavg.Server):
                 )
 
             logging.info(
-                "[%s] Average client accuracy: %.2f%%.",
+                "[%s] Average client %s.",
                 self,
-                100 * self.average_accuracy,
+                format_score(self.trainer, self.average_accuracy),
             )
 
         if self._tests_model():

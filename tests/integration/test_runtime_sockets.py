@@ -31,7 +31,7 @@ def peers(tmp_path):
     )
     config["clients"]["shutdown_delay"] = 0
     config["data"]["sampler"] = "all_inclusive"
-    config["trainer"]["target_perplexity"] = 5
+    config["trainer"]["target_accuracy"] = 0  # A skipped test cannot end the run.
     toml_writer.dump(config, tmp_path / "client.toml")
     config["clients"]["enable_reconnect"] = True
     toml_writer.dump(config, tmp_path / "reconnect.toml")
@@ -141,7 +141,7 @@ def test_server_evaluation_outlasts_ping_window_without_losing_devices(peers, tm
     # The harness scales the timeout to 2 s. Each server test takes at least 5 s.
     config["server"].update(do_test=True, ping_timeout=20)
     config["trainer"]["rounds"] = 2
-    del config["trainer"]["target_perplexity"]
+    del config["trainer"]["target_accuracy"]
     toml_writer.dump(config, tmp_path / "server.toml")
     server = start("server")
     wait_for(server, "Running on")

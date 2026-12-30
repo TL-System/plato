@@ -16,6 +16,7 @@ from plato.servers.strategies.aggregation import FedAvgAggregationStrategy
 from plato.servers.strategies.client_selection import (
     PersonalizedRatioSelectionStrategy,
 )
+from plato.trainers.strategies.testing import format_score
 
 
 class KeepGlobalModelStrategy(FedAvgAggregationStrategy):
@@ -129,10 +130,10 @@ class Server(fedavg.Server):
             self.accuracy, self.accuracy_std = self._client_accuracy()
             logging.info(
                 "[%s] The server tested what is still the global model of round %d. "
-                "Average personalized client accuracy: %.2f%%.",
+                "Average personalized client %s.",
                 self,
                 self.personalization_rounds,
-                100 * self.accuracy,
+                format_score(self.trainer, self.accuracy),
             )
 
     def _include_every_client(self) -> None:

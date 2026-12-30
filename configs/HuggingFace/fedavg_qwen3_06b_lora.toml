@@ -37,8 +37,6 @@ tokenizer_revision = "da87bfb608c14b7cf20ba1ce41287e8de496c0cd"
 model_dtype = "float32"
 random_seed = 17
 rounds = 1
-# Report perplexity; the fixed round budget determines when this reference stops.
-target_perplexity = { null = true }
 epochs = 1
 batch_size = 1
 gradient_accumulation_steps = 1

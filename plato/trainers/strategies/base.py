@@ -593,6 +593,9 @@ class TestingStrategy(Strategy):
         ...         return correct / total
     """
 
+    metric = "accuracy"
+    higher_is_better = True
+
     @abstractmethod
     def test_model(
         self,
@@ -603,7 +606,7 @@ class TestingStrategy(Strategy):
         context: TrainingContext,
     ) -> float:
         """
-        Test the model and return accuracy/metric.
+        Return the score named by `metric`. Raise an exception on failure.
 
         Args:
             model: The model to test

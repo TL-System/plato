@@ -375,6 +375,9 @@ class HuggingFaceTrainingStepStrategy(TrainingStepStrategy):
 class HuggingFaceTestingStrategy(TestingStrategy):
     """Evaluates HuggingFace models and reports perplexity based on loss."""
 
+    metric = "perplexity"
+    higher_is_better = False
+
     def __init__(self, collate_fn: HuggingFaceCollateWrapper | None = None):
         # Without a function of its own, it collates as the trainer does.
         self.collate_fn = collate_fn
@@ -727,10 +730,7 @@ class Trainer(ComposableTrainer):
         self.training_args.per_device_eval_batch_size = config.get("batch_size", 1)
         result = super().test_model(config, testset, sampler=sampler, **kwargs)
         if self._hf_callbacks:
-            metrics = (
-                {"perplexity": result} if isinstance(result, (int, float)) else result
-            )
-            self._hf_on_evaluate(metrics)
+            self._hf_on_evaluate({self.testing_strategy.metric: result})
         return result
 
     def save_model(self, filename=None, location=None):
@@ -1072,10 +1072,10 @@ class Trainer(ComposableTrainer):
                     self.client_id,
                 )
             return
-        perplexity = self.testing_strategy.test_model(
+        score = self.testing_strategy.test_model(
             self._require_model(), self.context.config, testset, sampler, self.context
         )
-        self._hf_on_evaluate({"perplexity": perplexity})
+        self._hf_on_evaluate({self.testing_strategy.metric: score})
 
     def _handle_control_log(self):
         logs = {}

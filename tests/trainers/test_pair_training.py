@@ -13,11 +13,12 @@ from torch.utils.data import TensorDataset
 
 from plato.callbacks.trainer import TrainerCallback
 from plato.clients import simple
+from plato.config import Config
 from plato.datasources import registry
 from plato.datasources.base import DataSource
 from plato.servers import fedavg
 from plato.trainers.composable import ComposableTrainer
-from plato.trainers.strategies.base import TrainingStepStrategy
+from plato.trainers.strategies.base import TestingStrategy, TrainingStepStrategy
 from plato.utils import toml_writer
 from tests.integration.startup_harness import REPO, available_port
 from tests.integration.utils import build_minimal_config
@@ -32,6 +33,7 @@ class Pairs(DataSource):
         if client_id == 2:
             chosen = 0.75 * chosen.flip(1)
         self.trainset = TensorDataset(torch.stack([chosen, -chosen], dim=1))
+        self.testset = TensorDataset(torch.tensor([[[1.0, 1.0], [-1.0, -1.0]]]))
 
 
 partitioned: dict[str, Any] = cast(Any, registry.registered_partitioned_datasources)
@@ -54,6 +56,25 @@ class PairStep(TrainingStepStrategy):
         context.run_history.update_metric("margin", gap.detach().mean().item())
         context.run_history.update_metric("win_rate", (gap > 0).float().mean().item())
         return loss
+
+
+class WinRate(TestingStrategy):
+    metric = "win_rate"
+
+    def test_model(self, model, config, testset, sampler, context):
+        chosen, rejected = testset.tensors[0].to(context.device).unbind(1)
+        with torch.no_grad():
+            return self.score(model(chosen) - model(rejected))
+
+    def score(self, gap):
+        return (gap > 0).float().mean().item()
+
+
+class Reward(WinRate):
+    metric = "reward"
+
+    def score(self, gap):
+        return -torch.nn.functional.softplus(-gap).mean().item()
 
 
 def scorer():
@@ -87,13 +108,21 @@ class PairServer(fedavg.Server):
 
 class PairTrainer(ComposableTrainer):
     def __init__(self, model=None, callbacks=None):
-        super().__init__(model, callbacks, training_step_strategy=PairStep())
+        test = Reward() if Config().trainer.type == "reward" else WinRate()
+        super().__init__(
+            model, callbacks, training_step_strategy=PairStep(), testing_strategy=test
+        )
 
 
-@pytest.mark.integration
-def test_two_rounds_of_training_on_pairs(tmp_path):
-    config = build_minimal_config(rounds=2, model_name="scorer")
+def run_pairs(tmp_path, metric=None, target=None):
+    config = build_minimal_config(
+        rounds=2 if metric is None else 3, model_name="scorer"
+    )
     config["server"].update(port=available_port(), random_seed=4, do_test=False)
+    if metric:
+        config["trainer"]["type"] = metric
+        config["trainer"][f"target_{metric}"] = target
+        config["clients"]["do_test"] = True
     config["data"].update(datasource="pairs", sampler="all_inclusive")
     config["parameters"]["optimizer"]["lr"] = 0.1
     toml_writer.dump(config, tmp_path / "pairs.toml")
@@ -109,9 +138,27 @@ def test_two_rounds_of_training_on_pairs(tmp_path):
         timeout=120,
     )
     assert run.returncode == 0, run.stdout + run.stderr
-    shown = [
+    return [
         json.loads(line) for line in run.stdout.splitlines() if line.startswith("{")
     ]
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "metric, target, expected", [("win_rate", 1, [1]), ("reward", -0.3, [-0.37, -0.26])]
+)
+def test_pair_score_ends_the_run(tmp_path, metric, target, expected):
+    shown = run_pairs(tmp_path, metric, target)
+    reports = [line for line in shown if line["kind"] == "report"]
+    assert [r["accuracy"] for r in reports] == pytest.approx(expected, abs=0.01)
+    private = {"metric", "higher_is_better", "win_rate", "reward", "margin"}
+    assert all(private.isdisjoint(report) for report in reports)
+    assert shown[-1]["kind"] == "end"
+
+
+@pytest.mark.integration
+def test_two_rounds_of_training_on_pairs(tmp_path):
+    shown = run_pairs(tmp_path)
     first, second = (line for line in shown if line["kind"] == "client")
     assert (first["client"], second["client"]) == (1, 2)
     assert first["margin"] == pytest.approx([0, 0.4625], abs=1e-4)

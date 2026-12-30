@@ -23,6 +23,7 @@ from numpy.linalg import norm
 from plato.clients.transport import TransportLimits
 from plato.config import Config
 from plato.servers.strategies.aggregation.fedavg import FedAvgAggregationStrategy
+from plato.trainers.strategies.testing import metric_for
 from plato.utils import fonts
 
 
@@ -126,10 +127,6 @@ class Server(fedunlearning_server.Server):
         # A dictionary that maps client IDs to the cluster IDs
         self.num_clusters = 0
         self.clusters: dict[int, int | None] = {}
-
-        # If HuggingFace models are used, set the initial accuracy to a very large value
-        if hasattr(Config().trainer, "target_perplexity"):
-            self.accuracy = 1000
 
         # A dictionary that maps the cluster ID to a boolean value that shows whether
         # this cluster is currently going through the retraining phase
@@ -274,6 +271,8 @@ class Server(fedunlearning_server.Server):
                     self,
                 )
             else:
+                trainer.current_round = self.current_round
+                trainer.context.current_round = self.current_round
                 test_accuracy_per_cluster = (
                     trainer.testing_strategy.test_clustered_models(
                         self.testset,
@@ -290,10 +289,18 @@ class Server(fedunlearning_server.Server):
         if hasattr(Config().server, "do_test") and Config().server.do_test:
             self._select_evaluation_model()
 
+    def _best_cluster(self) -> int:
+        """Choose among measured clusters, or use the first until any is tested."""
+        scores = self.clustered_test_accuracy
+        _, higher_is_better = metric_for(self.trainer)
+        best = max if higher_is_better else min
+        measured = (i for i, score in scores.items() if math.isfinite(score))
+        return best(measured, key=scores.__getitem__, default=0)
+
     def _select_evaluation_model(self) -> int:
-        trainer = self._require_trainer()
-        weights, cluster_id = self._aggregate_models()
-        trainer.model.load_state_dict(weights, strict=True)
+        cluster_id = self._best_cluster()
+        model = self._require_algorithm().models[cluster_id]
+        self._require_trainer().model.load_state_dict(model.state_dict(), strict=True)
         return cluster_id
 
     def clients_processed(self):
@@ -389,7 +396,7 @@ class Server(fedunlearning_server.Server):
                     )
 
                     self._load_model(cluster_id, filename, checkpoint_path)
-                    self.clustered_test_accuracy[cluster_id] = 0
+                    self.clustered_test_accuracy[cluster_id] = math.nan
 
                     logging.info(
                         "[Server #%d] Model in cluster #%s's retraining phase loaded from %s.",
@@ -401,8 +408,7 @@ class Server(fedunlearning_server.Server):
         # wrap_up can save the final model before another round is aggregated.
         if self.current_round == data_deletion_round and self.rollback_round:
             cluster_id = self._select_evaluation_model()
-            # Zero marks a cluster with no current measurement.
-            self.accuracy = self.clustered_test_accuracy[cluster_id] or math.nan
+            self.accuracy = self.clustered_test_accuracy[cluster_id]
 
         if self.initialize_optimization and self.current_round >= 2:
             self.initialize_optimization = False
@@ -446,46 +452,25 @@ class Server(fedunlearning_server.Server):
             self._save_model(cluster_id, filename, checkpoint_path)
 
     async def wrap_up(self) -> None:
-        """Wrapping up when each round of training is done."""
-        self.save_to_checkpoint()
+        """Record the best cluster once, before checking the stopping condition."""
+        score = self.clustered_test_accuracy[self._best_cluster()]
+        self.recent_global_accuracies.append(score)
+        await super().wrap_up()
 
-        # Break the loop when the target accuracy is achieved
-        target_accuracy = None
-        target_perplexity = None
-
-        if self._did_stablize() or self.current_round >= Config().trainer.rounds:
-            logging.info(
-                fonts.colourize(
-                    f"[{self}] Terminating at round {self.current_round} out of "
-                    f"{Config().trainer.rounds}.",
-                    colour="green",
-                )
-            )
-
-            if self.current_round >= Config().trainer.rounds:
-                logging.info("Target number of training rounds reached.")
-                await self._close()
-                return
-
-            if hasattr(Config().trainer, "target_accuracy"):
-                target_accuracy = Config().trainer.target_accuracy
-            elif hasattr(Config().trainer, "target_perplexity"):
-                target_perplexity = Config().trainer.target_perplexity
-
-            if target_accuracy and self.accuracy >= target_accuracy:
-                logging.info(
-                    "[%s] Target accuracy and standard deviation reached.", self
-                )
-                await self._close()
-                return
-
-            if target_perplexity and self.accuracy <= target_perplexity:
-                logging.info(
-                    "[%s] Target perplexity and standard deviation reached.",
-                    self,
-                )
-                await self._close()
-                return
+    def _reached_target(self, accuracy: float) -> str | None:
+        """Knot has a stability threshold for accuracy and perplexity."""
+        target = super()._reached_target(accuracy)
+        if target not in ("target_accuracy", "target_perplexity"):
+            return target
+        history = self.recent_global_accuracies
+        if len(history) < self.recent_history_size or not all(
+            math.isfinite(score) for score in history
+        ):
+            return None
+        if super()._reached_target(history[-1]) is None:
+            return None
+        limit = getattr(Config().trainer, f"{target}_std")
+        return target if numpy.std(history) < limit else None
 
     def _load_model(self, cluster_id, filename=None, location=None):
         """Loading pre-trained model weights before retraining from a file."""
@@ -541,7 +526,7 @@ class Server(fedunlearning_server.Server):
         # Initializing the dictionary of float numbers, one per cluster, to record the
         # test accuracy of each cluster
         self.clustered_test_accuracy = {
-            cluster_id: 0 for cluster_id in range(self.num_clusters)
+            cluster_id: math.nan for cluster_id in range(self.num_clusters)
         }
 
         # Initializing the dictionary of cos similarity between pre-trained model and
@@ -585,103 +570,6 @@ class Server(fedunlearning_server.Server):
                 cluster_id = int(random.random() * self.num_clusters)
                 self.clusters[client_id] = cluster_id
             print("clusters: ", self.clusters)
-
-    def _aggregate_models(self):
-        """Aggregate the models from the clusters by using the one with the
-        highest test accuracy. Return its weights and cluster ID.
-        """
-        trainer = self._require_trainer()
-        avg_model = {
-            name: trainer.zeros(weights.shape).to(Config().device())
-            for name, weights in trainer.model.state_dict().items()
-        }
-
-        if hasattr(Config().trainer, "target_perplexity"):
-            best_cluster_acc = math.inf
-        else:
-            best_cluster_acc = 0
-
-        best_cluster_id = 0
-
-        for cluster_id, cluster_acc in self.clustered_test_accuracy.items():
-            if hasattr(Config().trainer, "target_accuracy"):
-                if cluster_acc > best_cluster_acc:
-                    best_cluster_acc = cluster_acc
-                    best_cluster_id = cluster_id
-
-            elif hasattr(Config().trainer, "target_perplexity"):
-                if 0 < cluster_acc < best_cluster_acc:
-                    best_cluster_acc = cluster_acc
-                    best_cluster_id = cluster_id
-
-        algorithm = self._require_algorithm()
-        for cluster_id, clustered_model in algorithm.models.items():
-            if cluster_id == best_cluster_id:
-                for name, weights in clustered_model.state_dict().items():
-                    avg_model[name] = weights
-
-        return avg_model, best_cluster_id
-
-    def _did_stablize(self):
-        """
-        Whether the training process should be terminated based on:
-            - The global accuracy corresponds to the highest per-cluster test accuracy.
-            - The standard deviation of highest per-cluster test accuracies has
-              reached a particular target.
-        """
-
-        # We first need to exceed the target accuracy for all the clusters
-        if hasattr(Config().trainer, "target_accuracy"):
-            target_accuracy = Config().trainer.target_accuracy
-
-            # Update the histories of recent global test accuracies
-            global_acc = max(self.clustered_test_accuracy.values())
-            self.recent_global_accuracies.append(global_acc)
-
-            # We then need to compute the standard deviation of latest
-            # self.recent_history_size global accuracies, and make sure that it
-            # is lower than the target_accuracy_std
-            standard_deviation = numpy.std(list(self.recent_global_accuracies))
-            target_accuracy_std = Config().trainer.target_accuracy_std
-            logging.info(
-                "[%s] Standard deviation of recent global accuracies: %.2f.",
-                self,
-                standard_deviation,
-            )
-
-            if len(self.recent_global_accuracies) >= self.recent_history_size:
-                return (
-                    global_acc > target_accuracy
-                    and standard_deviation < target_accuracy_std
-                )
-            else:
-                return False
-
-        if hasattr(Config().trainer, "target_perplexity"):
-            target_perplexity = Config().trainer.target_perplexity
-
-            # Zero marks a cluster with no current measurement.
-            global_acc = min(
-                (score for score in self.clustered_test_accuracy.values() if score > 0),
-                default=0,
-            )
-            # Update the histories of recent global test accuracies
-            self.recent_global_accuracies.append(global_acc)
-
-            # We then need to compute the standard deviation of latest
-            # self.recent_history_size global accuracies, and make sure that it
-            # is lower than the target_accuracy_std
-            standard_deviation = numpy.std(list(self.recent_global_accuracies))
-
-            target_perplexity_std = Config().trainer.target_perplexity_std
-
-            if len(self.recent_global_accuracies) >= self.recent_history_size:
-                return (
-                    0 < global_acc < target_perplexity
-                    and standard_deviation < target_perplexity_std
-                )
-            else:
-                return False
 
     def _extract_training_times(self, updates):
         """Extract the training time from the report in client updates."""

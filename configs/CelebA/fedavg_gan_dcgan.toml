@@ -61,9 +61,6 @@ rounds = 5
 # The maximum number of clients running concurrently
 max_concurrency = 3
 
-# The target Frechet Distance
-target_perplexity = 0
-
 # The machine learning model
 model_name = "dcgan"
 
