@@ -175,7 +175,7 @@ the proposed positions and all weights outside the mask, for each client.
 
 **Limits.** The limits of [FedAvg with encrypted updates](#fedavg-he) apply. The example also
 saves files for studying attacks, and these are not encrypted: the weights of each client, in
-`<checkpoint_path>/<model>/<data source>_<model>_<encrypt_ratio>/`, and the gradients, in the model
-folder. Each client's estimate of what the server has seen is in its
+`<checkpoint_path>/<model>/<data source>_<model>_<encrypt_ratio>/` (with `_random` at the end for
+random masks), and the gradients, in the model folder. Each client's estimate of what the server has seen is in its
 [private state](/methods/personalized#what-the-client-keeps). Use data
 that is safe to expose, and keep these folders to yourself.
