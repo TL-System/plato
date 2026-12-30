@@ -35,6 +35,7 @@ from plato.trainers.strategies.base import (
     TrainingStepStrategy,
 )
 from plato.trainers.strategies.lr_scheduler import create_scheduler
+from plato.trainers.tracking import RunHistory
 
 # The noise search depends only on public training parameters, not client state.
 _noise_multiplier = lru_cache()(get_noise_multiplier)
@@ -337,9 +338,8 @@ class Trainer(ComposableTrainer):
     to implement differential privacy without inheritance.
     """
 
+    is_private = True
     supports_local_steps = False
-    # Raw loss is for local history only. DP-SGD protects the model update.
-    report_train_loss = False
 
     def __init__(self, model=None, callbacks=None):
         """
@@ -404,16 +404,18 @@ class Trainer(ComposableTrainer):
             logging.info("Model validated and fixed for differential privacy.")
 
     def save_model(self, filename=None, location=None):
-        """Snapshot plain model keys without removing live Opacus hooks."""
+        """Save plain model keys and keep raw metrics in this process."""
         model = self._require_model()
-        if not isinstance(model, GradSampleModule) or self.model_state_dict is not None:
-            return super().save_model(filename, location)
-
         previous_state = self.model_state_dict
+        history = self.run_history
         try:
-            self.model_state_dict = model.get_submodule("_module").state_dict()
+            if isinstance(model, GradSampleModule) and previous_state is None:
+                self.model_state_dict = model.get_submodule("_module").state_dict()
+            # The parent loads this file after a worker finishes.
+            self.run_history = RunHistory()
             return super().save_model(filename, location)
         finally:
+            self.run_history = history
             self.model_state_dict = previous_state
 
     def partition(self, sampler):
@@ -477,6 +479,8 @@ class Trainer(ComposableTrainer):
         # Create optimizer using strategy (wraps with PrivacyEngine)
         # This also updates train_loader with poisson sampling
         model = self._require_model()
+        # A client may have tested between rounds. Opacus checks this before wrapping.
+        model.train()
         self.optimizer = self.optimizer_strategy.create_optimizer(model, self.context)
 
         # Get the updated train loader with poisson sampling
@@ -493,12 +497,14 @@ class Trainer(ComposableTrainer):
 
         # Create LR scheduler using strategy
         self.lr_scheduler = create_scheduler(
-            self.lr_scheduler_strategy, self.optimizer, self.context
+            self.lr_scheduler_strategy,
+            self.optimizer,
+            self.context,
+            private=self.is_private,
         )
 
         # Move model to device
         model.to(self.device)
-        model.train()
 
         # Training epochs
         total_epochs = config["epochs"]

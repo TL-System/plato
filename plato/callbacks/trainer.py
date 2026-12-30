@@ -13,6 +13,7 @@ from typing import Any
 import numpy as np
 
 from plato.samplers.sampler_utils import count_samples
+from plato.trainers.base import reports_train_loss
 from plato.utils import fonts
 
 
@@ -115,6 +116,8 @@ class LogProgressCallback(TrainerCallback):
         :param batch: the current batch of training data.
         :param loss: the loss computed in the current batch.
         """
+        if not reports_train_loss(trainer):
+            return
         log_interval = 10
 
         loss_value = self._extract_scalar(loss)
