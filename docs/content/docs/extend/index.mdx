@@ -256,7 +256,8 @@ under an existing name replaces it, even after the first lookup.
 | [`algorithm.type`](/configuration/algorithm#type) | `plato/algorithms/registry.py` | an algorithm class |
 | [`data.datasource`](/configuration/data#datasource) | `plato/datasources/registry.py` | a module with a class `DataSource` |
 | [`data.sampler`](/configuration/data#sampler) | `plato/samplers/registry.py` | a sampler class |
-| [`trainer.model_name`](/configuration/trainer#model_name) | `plato/models/registry.py` | a model class or a factory |
+| [`trainer.model_type`](/configuration/trainer#model_type) | `plato/models/registry.py` | a model class or a factory |
+| [Processor lists](/extend/clients#processors) | `plato/processors/registry.py` | a processor class |
 
 `clients.type` also takes the full name of a class, such as `my_package.my_client.Client`, without
 an entry in the registry.
