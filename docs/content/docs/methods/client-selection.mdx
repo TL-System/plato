@@ -79,8 +79,7 @@ sees the exact valuation of each client.
 
 Favor trains a reinforcement learning agent (Double DQN) on the server to select clients from their model weights. Because a client's trained weights
 reflect its local label distribution, the server keeps the latest compressed weights of the global model and of every client without accessing raw data.
-This is an implementation of the method on MNIST; how many rounds it saves depends on the data and on the training of the agent, which costs many
-rounds itself.
+This is an implementation of the method on MNIST. In our [comparison](#favor-compared-with-random-selection), Favor needed more rounds than FedAvg.
 
 <MethodInfo
   code="examples/client_selection/favor"
@@ -90,7 +89,7 @@ rounds itself.
 >
 
 ```bash
-# Train the Double DQN agent across episodes
+# Train the agent in 40 episodes
 uv run examples/client_selection/favor/train_agent.py -c examples/client_selection/favor/favor_MNIST_train.toml
 
 # Use the trained agent to select 10 of 100 devices per round
@@ -98,6 +97,10 @@ uv run examples/client_selection/favor/favor.py -c examples/client_selection/fav
 ```
 
 </MethodInfo>
+
+The first command trains the agent and saves it in `favor/agent` under [`general.base_path`](/configuration/general#base_path). On two CPU
+threads, this took 3 hours and 6 minutes. The second command loads the agent and stops at 97% accuracy or after 400 rounds. An agent belongs to the
+settings it was trained with, including the target accuracy: to train with other settings, use another `agent_path` or delete the folder.
 
 The example uses the paper's two-layer CNN for MNIST (431,080 weights) on 100 devices with 600 training images each, five local epochs, batch size 10,
 and SGD with learning rate 0.01 and momentum 0.5. Two companion configs run the paper's baselines on the same split and model:
@@ -122,9 +125,29 @@ episode, ending when the target accuracy or `trainer.rounds` is reached; at the 
 exploration RNG and PCA) is saved in Safetensors and JSON files and loaded at the start of the next episode. When used afterwards (`mode = "eval"`),
 the agent selects the `clients.per_round` devices with the highest Q-values.
 
-With one device per round at 80% one label and `trainer.target_accuracy = 0.99`, training episodes typically end at the round limit (`trainer.rounds`)
-without reaching 99%; the log records how often the limit ends an episode. Lower `trainer.target_accuracy` in `favor_MNIST_train.toml` if you want
-training episodes to stop earlier.
+All 40 training episodes of the shipped settings ended at the target of 97%, after 28 to 48 rounds.
+
+### Favor compared with random selection
+
+We compared FedAvg, which selects devices at random, with K-Center and Favor. Each method trained 10 of the 100 devices in every round, from the same
+starting weights, with the same data on each device and the same local training. Only the choice of the devices differed. We ran 40 rounds with each of
+the seeds 2 to 6 of `server.random_seed`. The agent was trained with seed 1. We chose its settings from three candidates, also with seed 1.
+
+| Method | First round with 97% test accuracy, median of five seeds | Range | Devices trained before round 1 |
+| --- | --- | --- | --- |
+| FedAvg | 12 | 11–12 | none |
+| K-Center | 11 | 10–12 | 100 |
+| Favor | 15 | 14–18 | 100 |
+
+Favor was slower than FedAvg with every seed. The first pass of K-Center and Favor trains as many devices as ten rounds, and the table does not count it.
+Training the agent comes on top: 1,493 rounds with one device, and a first pass in each of the 40 episodes.
+
+With each of the five seeds, the agent chose the same ten devices in all 40 rounds, and nearly the same ten with every seed. Their main labels
+covered nine of the ten digits. Every training episode starts from the weights of seed 1, so these five starting points were new to the agent. With
+seed 1 it chose 26 devices and needed 18 rounds, where FedAvg needed 12.
+
+With the seeds 2 to 6, the other 90 devices never trained after the first pass, and the accuracy stayed below 98%. FedAvg and K-Center used at least
+98 devices and reached 98% with every seed.
 
 <Setting name="data.dominant_share" type="number above 0 and at most 1, or text" values="0.8, 0.5, 1.0, 0.1, two_labels" default="0.8">
 
@@ -230,6 +253,8 @@ Number of Double DQN gradient updates performed after each training round once w
 
 - Eq. 6 of the paper prints $s_t$ inside the Double DQN target where Eq. 5 has $s_{t+1}$; Plato uses the standard Double DQN target
   $r_t + \gamma Q(s_{t+1}, \arg\max_a Q(s_{t+1}, a; \theta); \theta')$, and only $r_t$ when the target accuracy is reached.
+- The target accuracy is 97%, where the paper uses 99% for MNIST. With one device per round, this model did not reach 99% within 400 rounds, so no
+  training episode would end at the target. Near 99%, the round in which a run reaches the target also depends much on chance.
 - The first pass over all devices uses five local epochs, matching the paper's evaluation (Step 2 in Section III-B says one).
 - The discount factor, Adam learning rate, target-network update interval, initial random rounds, replay capacity, replay batch size, gradient steps
   per round, number of episodes and the per-episode round limit (`trainer.rounds = 100` in `favor_MNIST_train.toml`) are not given in the paper; the
