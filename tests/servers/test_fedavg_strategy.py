@@ -745,7 +745,7 @@ def test_csv_omits_missing_losses_from_the_weighted_average(temp_config):
     from plato.config import Config
     from plato.servers import fedavg
 
-    Config.params["result_types"] = "round, train_loss"
+    Config().params["result_types"] = "round, train_loss"
     server = fedavg.Server()
     server.current_round = 1
     server.updates = [_runtime_update()]
@@ -761,7 +761,7 @@ def test_csv_omits_missing_losses_from_the_weighted_average(temp_config):
     server.updates.reverse()
     assert server.get_logged_items()["train_loss"] == 5.0
 
-    result = next(Path(Config.params["result_path"]).glob("*.csv"))
+    result = next(Path(Config().params["result_path"]).glob("*.csv"))
     with result.open(newline="") as rows:
         assert list(csv.reader(rows)) == [
             ["round", "train_loss"],
@@ -779,7 +779,7 @@ def test_fedavg_server_logged_items_flatten_evaluator_metrics(
 
     result_path = tmp_path / "results"
     result_path.mkdir()
-    Config.params["result_path"] = str(result_path)
+    Config().params["result_path"] = str(result_path)
 
     server = fedavg.Server()
     server.current_round = 2
@@ -809,7 +809,7 @@ def test_fedavg_server_logged_items_include_detailed_lighteval_metrics(
 
     result_path = tmp_path / "results"
     result_path.mkdir()
-    Config.params["result_path"] = str(result_path)
+    Config().params["result_path"] = str(result_path)
 
     server = fedavg.Server()
     server.current_round = 2
@@ -844,7 +844,7 @@ def test_fedavg_server_does_not_persist_evaluator_jsonl_sidecar(
 
     result_path = tmp_path / "results"
     result_path.mkdir()
-    Config.params["result_path"] = str(result_path)
+    Config().params["result_path"] = str(result_path)
 
     server = fedavg.Server()
     server.current_round = 3

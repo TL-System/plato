@@ -179,7 +179,7 @@ class Server:
         self.current_round = 0
         self.training_started = False
         if not self.edge_id:
-            Config.params["session_id"] = uuid4().hex
+            config.params["session_id"] = uuid4().hex
         # What `--resume` reads. "round" is the last completed regular round, or 0.
         self._record: dict[str, Any] = {
             "round": 0,
@@ -543,7 +543,7 @@ class Server:
                 "Starting %s #%d.", "edge server" if as_server else "client", client_id
             )
             worker = mp.Process(
-                target=run,
+                target=Config().worker(run),
                 args=(
                     client_id,
                     port,
@@ -691,7 +691,7 @@ class Server:
         response = self.customize_server_response(
             {"id": client_id, "current_round": self.current_round}, client_id=client_id
         )
-        response["session_id"] = Config.params["session_id"]
+        response["session_id"] = Config().params["session_id"]
         payload = self.server_payload(client_id)
         if self.outbound_processor is not None:
             payload = self.outbound_processor.process(payload)
@@ -1359,7 +1359,7 @@ class Server:
 
     def save_to_checkpoint(self) -> None:
         """Save the completed round, then let the record of the run point to it."""
-        folder = Config.params["checkpoint_path"]
+        folder = Config().params["checkpoint_path"]
         filename = self._model_checkpoint(self.current_round)
         logging.info("[%s] Saving the checkpoint to %s/%s.", self, folder, filename)
         self.require_trainer().save_model(filename, folder)
@@ -1395,10 +1395,10 @@ class Server:
 
     def extra_path(self, round_number: int, name: str) -> Path:
         """Return the path of a file that belongs to the state after one round."""
-        return Path(Config.params["checkpoint_path"], f"extra_{round_number}_{name}")
+        return Path(Config().params["checkpoint_path"], f"extra_{round_number}_{name}")
 
     def _record_path(self) -> Path:
-        return Path(Config.params["checkpoint_path"], "run.json")
+        return Path(Config().params["checkpoint_path"], "run.json")
 
     def _method(self) -> list[str | None]:
         """Name the method by its algorithm and by the code that saves its state."""
@@ -1410,7 +1410,7 @@ class Server:
         """Replace the record in one step, after all files that it refers to."""
         self._record |= {
             "method": self._method(),
-            "session_id": Config.params["session_id"],
+            "session_id": Config().params["session_id"],
             **changes,
         }
         path = self._record_path()
@@ -1442,11 +1442,12 @@ class Server:
         self._record = record
         self.current_round = self.context.current_round = record["round"]
         self.accuracy = math.nan if record["accuracy"] is None else record["accuracy"]
-        Config.params["session_id"] = record["session_id"]
+        Config().params["session_id"] = record["session_id"]
 
         self._restore_random_states(self.current_round)
         self.require_trainer().load_model(
-            self._model_checkpoint(self.current_round), Config.params["checkpoint_path"]
+            self._model_checkpoint(self.current_round),
+            Config().params["checkpoint_path"],
         )
 
     @staticmethod
@@ -1460,7 +1461,7 @@ class Server:
     @staticmethod
     def _random_state_path(round_number: int) -> Path:
         return Path(
-            Config.params["checkpoint_path"], f"random_state_{round_number}.json"
+            Config().params["checkpoint_path"], f"random_state_{round_number}.json"
         )
 
     def _save_random_states(self, round_number: int) -> None:

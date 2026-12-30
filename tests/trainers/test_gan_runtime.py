@@ -151,7 +151,7 @@ def test_gan_worker_history_urgent_snapshots_and_scoped_cleanup(tmp_path):
         trainer.set_client_id(7)
         trainer.run_history.update_metric("gan_metric", 9.0)
         worker = checkpoint_name(
-            "org/model", 7, Config.params["run_id"], suffix=".safetensors"
+            "org/model", 7, Config().params["run_id"], suffix=".safetensors"
         )
         trainer.save_model(worker)
         trainer.run_history.reset()
@@ -163,11 +163,11 @@ def test_gan_worker_history_urgent_snapshots_and_scoped_cleanup(tmp_path):
         historical = trainer.obtain_model_at_time(7, 11.0)
         assert next(historical.generator.parameters()).flatten()[0].item() == 10.0
         unrelated = checkpoint_name(
-            "org/model", 8, Config.params["run_id"], suffix=".safetensors"
+            "org/model", 8, Config().params["run_id"], suffix=".safetensors"
         )
         trainer.save_model(unrelated)
         trainer.pause_training()
-        root = Path(Config.params["model_path"])
+        root = Path(Config().params["model_path"])
         assert not (root / worker).exists() and not (root / (worker + ".pkl")).exists()
         assert (root / unrelated).is_file() and (
             root / "7_10_10.0.safetensors"

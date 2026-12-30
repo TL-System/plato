@@ -93,10 +93,10 @@ def test_actual_worker_cleanup_full_names_and_unrelated_owners(tmp_path, name):
         trainer.context.device = torch.device("cpu")
         assert trainer.model is not None
         data = TensorDataset(torch.ones(2, 1), torch.zeros(2, dtype=torch.long))
-        run = {**config["trainer"], "run_id": Config.params["run_id"]}
+        run = {**config["trainer"], "run_id": Config().params["run_id"]}
         trainer.train_process(run, data, [0, 1])
         trainer.test_process(run, data)
-        root = Path(Config.params["model_path"])
+        root = Path(Config().params["model_path"])
         primary = checkpoint_name(name, 7, run["run_id"], suffix=".safetensors")
         worker_files = {primary, primary + ".pkl"}
         worker_files.update(
@@ -150,7 +150,7 @@ def test_fedala_return_matches_dedicated_rounds(tmp_path, spawn):
         data = TensorDataset(torch.tensor([[1.0], [2.0]]), torch.tensor([1, 1]))
         for round_id, incoming in ((1, [[1.0], [-1.0]]), (2, [[2.0], [-1.0]])):
             for trainer in (reused, dedicated):
-                Config.params["session_id"] = (
+                Config().params["session_id"] = (
                     "dedicated" if trainer is dedicated else "reused"
                 )
                 trainer.current_round = round_id
@@ -160,7 +160,7 @@ def test_fedala_return_matches_dedicated_rounds(tmp_path, spawn):
             expected = copy.deepcopy(dedicated.model_update_strategy.get_worker_state(
                 dedicated.context
             ))
-            Config.params["session_id"] = "reused"
+            Config().params["session_id"] = "reused"
             reused.set_client_id(2)
             reused.model.weight.data.copy_(torch.tensor([[5.0], [-4.0]]))
             reused.train(data, [0, 1])
@@ -183,5 +183,5 @@ def test_fedala_return_matches_dedicated_rounds(tmp_path, spawn):
             for name, value in second.items():
                 torch.testing.assert_close(strategy.local_model_state[name], value)
             reused.set_client_id(1)
-        private = Path(Config.params["model_path"]) / "private" / "reused"
+        private = Path(Config().params["model_path"]) / "private" / "reused"
         assert len(list(private.rglob("*.safetensors"))) == 4

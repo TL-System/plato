@@ -311,6 +311,22 @@ def test_noncooperative_teardown_is_watchdog_containment(tmp_path, stall):
 
 
 @pytest.mark.integration
+@pytest.mark.parametrize("case", ["socket_round", "socket_silos"])
+def test_notebook_load_reaches_clients_and_training_workers(tmp_path, case):
+    result = run_probe(tmp_path / case, case, notebook=True, timeout=120)
+    assert_natural(result)
+    assert result["returncode"] == 0, result
+    trained = [e for e in result["events"] if e["event"] == "client_trained"]
+    aggregated = [e for e in result["events"] if e["event"] == "server_aggregate"]
+    assert len(aggregated) == 2
+    assert all(e["rounds"] == 2 for e in aggregated)
+    assert sorted(e["client_id"] for e in trained) == [1, 1, 2, 2]
+    assert all(e["epochs"] == 2 and 0 <= e["accuracy"] <= 1 for e in trained)
+    assert len({e["session"] for e in trained + aggregated}) == 1
+    assert (tmp_path / case / "notebook/checkpoints/startup_tiny/run.json").is_file()
+
+
+@pytest.mark.integration
 @pytest.mark.startup_runtime
 def test_real_two_client_cpu_socket_round(tmp_path):
     result = run_probe(tmp_path / "round", "socket_round", timeout=90)

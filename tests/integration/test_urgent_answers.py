@@ -72,7 +72,7 @@ def ask(worker, client_id, moment=1000.0):
 
 def test_answer_uses_the_latest_training_of_a_client(worker):
     train(worker, 1, 1.0)
-    root = Path(Config.params["model_path"])
+    root = Path(Config().params["model_path"])
     (slow,) = root.glob("1_1_*.safetensors")
     # The earlier training took longer, so its snapshot has the later time.
     slow.rename(root / "1_1_900.0.safetensors")
@@ -157,7 +157,7 @@ def test_answer_for_first_client_during_second_clients_training(
 
 def test_two_workers_can_clear_the_same_snapshots(worker, monkeypatch):
     train(worker, 1, 1.0)
-    root = Path(Config.params["model_path"])
+    root = Path(Config().params["model_path"])
     unlink = os.remove
 
     def remove_after_the_other_worker(path):
@@ -221,7 +221,7 @@ def test_early_answer_belongs_to_the_client_and_the_moment(slow_worker, moment, 
     report, answer = ask(slow_worker, 1, inbound + moment * time_per_epoch)
 
     # Every value is one that this client had at the end of that epoch.
-    (saved,) = Path(Config.params["model_path"]).glob(f"1_{epoch}_*.safetensors")
+    (saved,) = Path(Config().params["model_path"]).glob(f"1_{epoch}_*.safetensors")
     finished = deserialize_tree(saved.read_bytes())
     remaining = answer["weight"] != 0
     assert remaining.sum() == 6  # Pruning removes 20% of the 8 weights.
@@ -264,7 +264,7 @@ def test_saved_epochs_and_the_report_share_the_measured_clock(tmp_path):
             trainer_callbacks=[SlowStart],
         )
         report, _ = train(worker, 1, 1.0)
-        details = map(snapshot_details, os.listdir(Config.params["model_path"]))
+        details = map(snapshot_details, os.listdir(Config().params["model_path"]))
         first, last = sorted({epoch[2] for epoch in details if epoch})
     # The report counts the slow start, so the epochs must count it, too.
     assert 0.2 < first < last < report.training_time
@@ -283,7 +283,7 @@ def test_early_answer_does_not_change_the_next_normal_one(tmp_path):
                 model=lambda: torch.nn.Linear(4, 2), datasource=FakeDatasource
             )
             train(worker, 1, 1.0)
-            state = Path(Config.params["model_path"]) / "private"
+            state = Path(Config().params["model_path"]) / "private"
             before = {p: p.read_bytes() for p in state.rglob("*") if p.is_file()}
             if asked:
                 ask(worker, 1, 0.0)

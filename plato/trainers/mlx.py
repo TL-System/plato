@@ -203,7 +203,7 @@ def _resolve_device(device_hint: str | None = None) -> Any:
     """Respect explicit CLI flags, otherwise preserve the caller's native default."""
     _ensure_mlx_available()
 
-    args = Config.args
+    args = Config().args
     if getattr(args, "cpu", False) or device_hint == "cpu":
         return mx.cpu
     if getattr(args, "mps", False) or device_hint in ("mps", "gpu"):
@@ -1034,7 +1034,7 @@ class ComposableMLXTrainer(base.Trainer):
 
         sleep_times = Config().client_sleep_times
         if sleep_times is None:
-            sleep_times = Config.simulate_client_speed()
+            sleep_times = Config().simulate_client_speed()
         index = max(self.client_id - 1, 0)
         if index >= len(sleep_times):
             return

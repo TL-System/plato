@@ -25,7 +25,7 @@ def test_default_worker_test_and_cleanup_checkpoint_names(tmp_path, name):
         trainer.device = "cpu"
         trainer.context.device = torch.device("cpu")
         assert trainer.model is not None
-        root = Path(Config.params["model_path"])
+        root = Path(Config().params["model_path"])
         trainer.run_history.update_metric("custom", 12)
         expected = copy.deepcopy(trainer.model.state_dict())
         trainer.save_model()
@@ -34,7 +34,7 @@ def test_default_worker_test_and_cleanup_checkpoint_names(tmp_path, name):
         for key, value in trainer.model.state_dict().items():
             torch.testing.assert_close(value, expected[key])
         data = TensorDataset(torch.eye(2), torch.tensor([0, 1]))
-        run = {**config["trainer"], "run_id": Config.params["run_id"]}
+        run = {**config["trainer"], "run_id": Config().params["run_id"]}
         trainer.train_process(run, data, [0, 1])
         trainer.test_process(run, data)
         trainer.context.state.clear()

@@ -100,7 +100,7 @@ class Server(fedavg.Server):
                 )
 
                 # Loading the saved model on the server for starting the retraining phase
-                checkpoint_path = Config.params["checkpoint_path"]
+                checkpoint_path = Config().params["checkpoint_path"]
 
                 model_name = (
                     Config().trainer.model_name

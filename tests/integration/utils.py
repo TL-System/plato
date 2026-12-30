@@ -7,9 +7,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import copy
-import os
 import random
-import sys
 import tempfile
 from pathlib import Path
 from typing import Generator
@@ -23,29 +21,13 @@ from plato.utils import toml_writer
 
 @contextlib.contextmanager
 def isolated_config_state() -> Generator[None]:
-    """Detach test configuration and restore the caller's class state on exit."""
-
-    def is_state(name, value):
-        return not name.startswith("__") and not (
-            callable(value) or isinstance(value, (classmethod, staticmethod))
-        )
-
-    previous = {
-        name: value for name, value in vars(Config).items() if is_state(name, value)
-    }
+    """Restore the caller's run when a test or nested configuration ends."""
+    previous = Config._instance
+    Config.reset()
     try:
-        for name in previous:
-            delattr(Config, name)
-        Config.reset()
-        Config._cli_overrides = {}
-        Config.client_sleep_times = None
         yield
     finally:
-        for name, value in list(vars(Config).items()):
-            if is_state(name, value):
-                delattr(Config, name)
-        for name, value in previous.items():
-            setattr(Config, name, value)
+        Config._instance = previous
 
 
 def build_minimal_config(
@@ -99,12 +81,9 @@ def build_minimal_config(
 def configure_environment(
     config_dict: dict, *, runtime_root: Path | None = None
 ) -> Generator[Config]:
-    """
-    Context manager that writes the config to disk and initialises Config singleton.
-    """
+    """Load real TOML in a temporary runtime, also usable from child processes."""
     with tempfile.TemporaryDirectory() as tmp_dir, isolated_config_state():
-        root = runtime_root if runtime_root is not None else Path(tmp_dir)
-        root = root.resolve()
+        root = (runtime_root or Path(tmp_dir)).resolve()
         config_path = root / "config.toml"
         config_data = copy.deepcopy(config_dict)
         # Absolute paths in input configs must not escape the test runtime root.
@@ -113,23 +92,11 @@ def configure_environment(
         server.update(model_path="models", checkpoint_path="checkpoints")
         config_data.setdefault("results", {})["result_path"] = "results"
         toml_writer.dump(config_data, config_path)
-        previous_env = os.environ.get("config_file")
-        previous_argv = sys.argv
-        os.environ["config_file"] = str(config_path)
-        program = previous_argv[0] if previous_argv else "pytest"
-        sys.argv = [program, "-b", str(root), "--cpu"]
-
-        try:
-            config = Config()
-            Config.args.id = 0
-            Path(Config.params["data_path"]).mkdir(parents=True, exist_ok=True)
-            yield config
-        finally:
-            if previous_env is None:
-                os.environ.pop("config_file", None)
-            else:
-                os.environ["config_file"] = previous_env
-            sys.argv = previous_argv
+        config = Config.load(config_path, base=root)
+        config.args.id = 0
+        config.args.cpu = True
+        Path(config.params["data_path"]).mkdir(parents=True, exist_ok=True)
+        yield config
 
 
 def async_run(coro):

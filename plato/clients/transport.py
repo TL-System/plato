@@ -45,7 +45,7 @@ def payload_path(client_id: int, *, upload: bool) -> Path:
     model = getattr(Config().trainer, "model_name", "custom")
     parts = (model, "client", client_id) if upload else (model, client_id)
     name = checkpoint_name(*parts, suffix=".pkl")
-    return Path(checkpoint_path(Config.params["checkpoint_path"], name))
+    return Path(checkpoint_path(Config().params["checkpoint_path"], name))
 
 
 def write_payload(path: Path, payload: Any) -> float:

@@ -355,7 +355,7 @@ def _run_lighteval_pipeline(
     max_samples = _optional_int_config(config, "max_samples", None)
     model_parallel = bool(_config_value(config, "model_parallel", False))
     dtype = _config_value(config, "dtype")
-    device = _config_value(config, "device", Config.device())
+    device = _config_value(config, "device", Config().device())
 
     with tempfile.TemporaryDirectory(prefix="plato-lighteval-output-") as output_dir:
         if progress is not None:

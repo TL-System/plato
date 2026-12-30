@@ -300,8 +300,9 @@ class ComposableClient:
         client = self.client
         self._check_device_id(response["id"])
         session_id = response["session_id"]
-        new_run = session_id != Config.params.get("session_id")
-        Config.params["session_id"] = session_id
+        params = Config().params
+        new_run = session_id != params.get("session_id")
+        params["session_id"] = session_id
         client.client_id = response["id"]
         client.current_round = response["current_round"]
         client.current_global_round = response.get("current_global_round", 0)

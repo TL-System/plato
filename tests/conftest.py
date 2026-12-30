@@ -10,7 +10,6 @@ import numpy as np
 import pytest
 import torch
 
-from plato.config import Config
 from tests.integration.utils import (
     configure_environment,
     isolated_config_state,
@@ -111,7 +110,7 @@ def temp_config(tmp_path):
     runtime_root = tmp_path / "runtime"
     runtime_root.mkdir()
     with configure_environment(config_data, runtime_root=runtime_root) as config:
-        Config.args.id = 1
+        config.args.id = 1
         yield config
 
 

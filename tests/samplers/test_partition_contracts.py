@@ -115,9 +115,9 @@ def test_a_sampler_that_returns_no_rows_stops_the_training(
 def test_dirichlet_realized_count_is_stable_and_matches_loader(
     temp_config, distribution
 ):
-    Config.data.partition_size = 16
-    Config.data.random_seed = 31
-    Config.data.partition_distribution = Config.node_from_dict(
+    Config().data.partition_size = 16
+    Config().data.random_seed = 31
+    Config().data.partition_distribution = Config.node_from_dict(
         {
             "distribution": distribution,
             "low": 0.4,
@@ -154,11 +154,10 @@ def test_dirichlet_realized_count_is_stable_and_matches_loader(
 
 def test_empty_iid_fails_promptly_in_subprocess(temp_config):
     script = """
+import sys
 from plato.config import Config
 from plato.samplers.iid import Sampler
-Config._instance = object.__new__(Config)
-Config.data = Config.node_from_dict({'partition_size': 4, 'random_seed': 1})
-Config.clients = Config.node_from_dict({'total_clients': 2})
+Config.load(sys.argv[1], base=sys.argv[2])
 class Source:
     def get_train_set(self): return []
 try:
@@ -171,7 +170,13 @@ else:
 """
     try:
         result = subprocess.run(
-            [sys.executable, "-c", script],
+            [
+                sys.executable,
+                "-c",
+                script,
+                temp_config.config_path,
+                temp_config.params["base_path"],
+            ],
             capture_output=True,
             text=True,
             timeout=5,
@@ -184,8 +189,8 @@ else:
 
 
 def test_iid_padding_and_membership_reference(temp_config):
-    Config.data.partition_size = 4
-    Config.data.random_seed = 1
+    Config().data.partition_size = 4
+    Config().data.random_seed = 1
     source = Datasource([0, 1, 2, 3, 0])
     # The seed-1 shuffle is [2, 1, 4, 0, 3]; pad by repeating from the start,
     # then stride by two clients. This fixed reference protects valid behavior.
@@ -210,7 +215,7 @@ def test_private_configs_use_each_training_record_once(path, size):
     source = Datasource(range(size))
     with configure_environment(config):
         seen = set()
-        for client_id in range(1, Config.clients.total_clients + 1):
+        for client_id in range(1, Config().clients.total_clients + 1):
             indices = list(registry.get(source, client_id).get())
             assert len(indices) == len(set(indices))
             assert seen.isdisjoint(indices)
@@ -219,21 +224,29 @@ def test_private_configs_use_each_training_record_once(path, size):
 
 
 def test_default_partition_follows_client_across_processes(temp_config):
-    del Config.data.random_seed
+    del Config().data.random_seed
     indices = [
         list(registry.get(Datasource(), 1, sampler_type=name).get())
         for name in ("iid", "noniid")
     ]
     script = """
+import sys
 from plato.config import Config
 from plato.samplers import registry
 from tests.samplers.test_partition_contracts import Datasource
-del Config().data.random_seed
+config = Config.load(sys.argv[1], base=sys.argv[2])
+del config.data.random_seed
 print([list(registry.get(Datasource(), 1, sampler_type=name).get())
        for name in ("iid", "noniid")])
 """
     result = subprocess.run(
-        [sys.executable, "-c", script],
+        [
+            sys.executable,
+            "-c",
+            script,
+            temp_config.config_path,
+            temp_config.params["base_path"],
+        ],
         capture_output=True,
         text=True,
         check=True,
@@ -244,12 +257,12 @@ print([list(registry.get(Datasource(), 1, sampler_type=name).get())
 
 @pytest.mark.parametrize("name", ["noniid", "mixed"])
 def test_neighbouring_seeds_do_not_reuse_client_partitions(temp_config, name):
-    Config.clients.total_clients = 10
-    Config.data.update(partition_size=50, non_iid_clients=4)
+    Config().clients.total_clients = 10
+    Config().data.update(partition_size=50, non_iid_clients=4)
     source = Datasource(list(range(4)) * 500)
 
     def partitions(seed):
-        Config.data.random_seed = seed
+        Config().data.random_seed = seed
         return {
             frozenset(registry.get(source, client_id, sampler_type=name).get())
             for client_id in range(1, 11)
@@ -264,9 +277,9 @@ def test_neighbouring_seeds_do_not_reuse_client_partitions(temp_config, name):
 )
 def test_weighted_draws_are_independent_between_clients(temp_config, name, seed):
     # Near-uniform weights isolate draw correlation from legitimate label skew.
-    Config.clients.total_clients = 10
-    Config.algorithm.total_silos = 1
-    Config.data.update(
+    Config().clients.total_clients = 10
+    Config().algorithm.total_silos = 1
+    Config().data.update(
         random_seed=seed,
         partition_size=400,
         non_iid_clients=2,
@@ -286,8 +299,8 @@ def test_weighted_draws_are_independent_between_clients(temp_config, name, seed)
 
 @pytest.mark.parametrize("name", ["noniid", "distribution_noniid", "orthogonal"])
 def test_zero_seed_gives_clients_distinct_label_weights(temp_config, name):
-    Config.data.update(random_seed=0, label_distribution="noniid")
-    Config.algorithm.total_silos = 1
+    Config().data.update(random_seed=0, label_distribution="noniid")
+    Config().algorithm.total_silos = 1
     source = Datasource()
     first, second = [
         registry.get(source, client_id, sampler_type=name) for client_id in (1, 2)
@@ -297,7 +310,7 @@ def test_zero_seed_gives_clients_distinct_label_weights(temp_config, name):
 
 @pytest.mark.parametrize("name", list(registry.registered_samplers))
 def test_seeded_sampler_construction_preserves_caller_rngs(temp_config, name):
-    Config.data.update(
+    Config().data.update(
         {
             "random_seed": 12,
             "partition_size": 4,
@@ -310,7 +323,7 @@ def test_seeded_sampler_construction_preserves_caller_rngs(temp_config, name):
             "testset_size": 5,
         }
     )
-    Config.algorithm.total_silos = 2
+    Config().algorithm.total_silos = 2
     before = np.random.get_state()
     python_before = random.getstate()
     torch_before = torch.get_rng_state()
@@ -329,10 +342,10 @@ def test_seeded_sampler_construction_preserves_caller_rngs(temp_config, name):
     "name", ["label_quantity_noniid", "mixed_label_quantity_noniid"]
 )
 def test_full_class_partitions_cover_data_once_for_all_client_ids(temp_config, name):
-    Config.data.per_client_classes_size = 4
-    Config.data.anchor_classes = [0, 1, 2, 3]
-    Config.data.keep_anchor_classes_size = 1
-    Config.data.consistent_clients = [0]
+    Config().data.per_client_classes_size = 4
+    Config().data.anchor_classes = [0, 1, 2, 3]
+    Config().data.keep_anchor_classes_size = 1
+    Config().data.consistent_clients = [0]
     source = Datasource()
     partitions = [
         list(registry.get(source, client_id, sampler_type=name).get())
@@ -346,7 +359,7 @@ def test_full_class_partitions_cover_data_once_for_all_client_ids(temp_config, n
 
 
 def test_label_quantity_without_anchors(temp_config):
-    Config.data.per_client_classes_size = 2
+    Config().data.per_client_classes_size = 2
     source = Datasource()
     partitions = [
         list(
@@ -359,7 +372,7 @@ def test_label_quantity_without_anchors(temp_config):
 
 
 def test_sample_quantity_condition_reports_selected_labels(temp_config):
-    Config.data.min_partition_size = 4
+    Config().data.min_partition_size = 4
     source = Datasource()
     sampler = registry.get(source, 1, sampler_type="sample_quantity_noniid")
     selected = [source.targets()[i] for i in sampler.get()]
@@ -397,10 +410,10 @@ def test_orthogonal_clients_have_the_classes_of_their_edge_server(
 ):
     from plato.servers import fedavg_cs
 
-    Config.clients.update(total_clients=total_clients, per_round=total_clients)
-    Config.algorithm.update(cross_silo=True, total_silos=total_silos)
-    Config.data.partition_size = 20
-    Config.args.port = 8101
+    Config().clients.update(total_clients=total_clients, per_round=total_clients)
+    Config().algorithm.update(cross_silo=True, total_silos=total_silos)
+    Config().data.partition_size = 20
+    Config().args.port = 8101
     source = Datasource()
     dataset = source.testset if testing else source.trainset
 
@@ -410,7 +423,7 @@ def test_orthogonal_clients_have_the_classes_of_their_edge_server(
 
     seen = []
     for edge_id in range(total_clients + 1, total_clients + total_silos + 1):
-        Config.args.id = edge_id
+        Config().args.id = edge_id
         pool = fedavg_cs.Server().clients_pool
         assert [classes(client) for client in pool] == [classes(edge_id)] * len(pool)
         seen += pool
@@ -418,9 +431,9 @@ def test_orthogonal_clients_have_the_classes_of_their_edge_server(
 
 
 def test_orthogonal_rejects_size_exceeding_assigned_classes(temp_config):
-    Config.algorithm.total_silos = 2
-    Config.data.institution_class_ids = "0,1;2,3"
-    Config.data.partition_size = 5
+    Config().algorithm.total_silos = 2
+    Config().data.institution_class_ids = "0,1;2,3"
+    Config().data.partition_size = 5
     # Only four of eight samples belong to this client's assigned classes.
     with pytest.raises(ValueError, match="assigned|eligible"):
         sampler = orthogonal.Sampler(Datasource(list(range(4)) * 2), 1, False)
@@ -441,7 +454,7 @@ def test_orthogonal_rejects_size_exceeding_assigned_classes(temp_config):
 )
 @pytest.mark.parametrize("client_id", [0, 3])
 def test_partition_samplers_reject_out_of_range_ids(temp_config, name, client_id):
-    Config.data.update(
+    Config().data.update(
         {
             "partition_size": 4,
             "min_partition_size": 4,
@@ -489,7 +502,7 @@ else:
 
 
 def test_mixed_label_partitions_respect_excluded_anchor_pool(temp_config):
-    Config.data.update(
+    Config().data.update(
         {
             "per_client_classes_size": 2,
             "anchor_classes": [0, 1],
@@ -527,7 +540,7 @@ else:
 
 @pytest.mark.parametrize("edge_id", [4, 5])
 def test_real_cross_silo_configure_accepts_assigned_edge_evaluation_id(
-    temp_config, tmp_path, monkeypatch, edge_id
+    tmp_path, monkeypatch, edge_id
 ):
     monkeypatch.delenv("config_file", raising=False)
     monkeypatch.setattr(
@@ -538,17 +551,15 @@ def test_real_cross_silo_configure_accepts_assigned_edge_evaluation_id(
             "--base", str(tmp_path), "-i", str(edge_id), "-p", "8101",
         ],
     )
-    Config.reset()
-    Config()
-    assert Config.is_edge_server()
-    assert Config.clients.total_clients < Config.args.id <= (
-        Config.clients.total_clients + Config.algorithm.total_silos
+    assert Config().is_edge_server()
+    assert Config().clients.total_clients < Config().args.id <= (
+        Config().clients.total_clients + Config().algorithm.total_silos
     )
     from plato.servers import fedavg_cs
 
-    Config.server.edge_do_test = True
-    Config.data.testset_sampler = "noniid"
-    Config.data.random_seed = 12
+    Config().server.edge_do_test = True
+    Config().data.testset_sampler = "noniid"
+    Config().data.random_seed = 12
     source = Datasource([0, 1] * 500)
     server = fedavg_cs.Server(
         model=lambda: torch.nn.Linear(2, 2), datasource=lambda: source
@@ -581,9 +592,9 @@ def test_real_cross_silo_configure_accepts_assigned_edge_evaluation_id(
 def test_dirichlet_rejects_unassigned_edge_or_training_ids(
     temp_config, cross_silo, port, role_id, sampler_id, testing
 ):
-    Config.algorithm.cross_silo = cross_silo
-    Config.algorithm.total_silos = 2
-    Config.args.port = port
-    Config.args.id = role_id
+    Config().algorithm.cross_silo = cross_silo
+    Config().algorithm.total_silos = 2
+    Config().args.port = port
+    Config().args.id = role_id
     with pytest.raises(ValueError, match="client_id"):
         dirichlet.Sampler(Datasource(), sampler_id, testing)

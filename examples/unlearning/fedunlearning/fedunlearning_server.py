@@ -115,7 +115,7 @@ class Server(mia_server.Server):
                 )
 
                 # Loading the saved model on the server for starting the retraining phase
-                checkpoint_path = Config.params["checkpoint_path"]
+                checkpoint_path = Config().params["checkpoint_path"]
 
                 filename = self._model_checkpoint(self.current_round)
                 trainer = getattr(self, "trainer", None)

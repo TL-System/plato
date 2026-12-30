@@ -98,7 +98,7 @@ def test_sampler_registry_accepts_explicit_sampler_type(temp_config, monkeypatch
 
 
 def test_sampler_registry_uses_testset_sampler_when_testing(temp_config, monkeypatch):
-    """Config.testset_sampler should be respected for evaluation splits."""
+    """Evaluation splits use data.testset_sampler."""
 
     class StubSampler:
         def __init__(self, datasource, client_id, testing):

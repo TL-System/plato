@@ -120,7 +120,7 @@ class PortAggregationStrategy(AggregationStrategy):
             raise RuntimeError("Port aggregation needs the server's checkpoint.")
         previous = context.current_round - 2
         path = checkpoint_path(
-            Config.params["checkpoint_path"], server._model_checkpoint(previous)
+            Config().params["checkpoint_path"], server._model_checkpoint(previous)
         )
         try:
             with open(path, "rb") as checkpoint:

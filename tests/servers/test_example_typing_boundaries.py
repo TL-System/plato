@@ -136,12 +136,12 @@ def unlearning_modules(request, knot_module, monkeypatch):
 def test_unlearning_rejects_resume_at_startup(unlearning_modules):
     module, _ = unlearning_modules
     Config().server.clusters = 2
-    Config.args.resume = True
+    Config().args.resume = True
     with pytest.raises(
         SystemExit, match="selection and rollback history.*without --resume"
     ):
         module.Server()
-    assert not any(Path(Config.params["checkpoint_path"]).iterdir())
+    assert not any(Path(Config().params["checkpoint_path"]).iterdir())
 
 
 def test_only_knot_accepts_asynchronous_mode(unlearning_modules, knot_module):

@@ -44,8 +44,9 @@ def test_actual_port_hook_to_stale_similarity_and_aggregation(server):
     server.current_round = 1
     server.weights_aggregated([])
     server.save_to_checkpoint()
-    assert not list(Path(Config.params["model_path"]).glob("model_1.*"))
-    assert Path(Config.params["checkpoint_path"], server._model_checkpoint(1)).is_file()
+    params = Config().params
+    assert not list(Path(params["model_path"]).glob("model_1.*"))
+    assert Path(params["checkpoint_path"], server._model_checkpoint(1)).is_file()
 
     with torch.no_grad():
         model.weight.copy_(torch.tensor([[3.0, 2.0]]))

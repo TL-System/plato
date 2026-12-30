@@ -150,7 +150,7 @@ def test_ssl_public_spawn_returns_private_head_and_isolates_identity(tmp_path):
                 torch.testing.assert_close(value, reference.state_dict()[name])
             for name, value in trainer.model.encoder.state_dict().items():
                 torch.testing.assert_close(value, encoder[name])
-        root = Path(Config.params["model_path"]) / "private/ssl"
+        root = Path(Config().params["model_path"]) / "private/ssl"
         assert len(list(root.rglob("personalization.safetensors"))) == 1
         trainer.set_client_id(8)
         torch.testing.assert_close(trainer.local_layers.state_dict(), template)

@@ -21,7 +21,7 @@ EXAMPLES = Path(__file__).resolve().parents[2] / "examples"
 
 
 def test_moon_uses_only_the_clients_last_two_models(temp_config, monkeypatch):
-    Config.params["session_id"] = "test"
+    Config().params["session_id"] = "test"
     monkeypatch.syspath_prepend(str(EXAMPLES / "server_aggregation/moon"))
     moon = importlib.import_module("moon_client")
     trainer = importlib.import_module("moon_trainer").Trainer
@@ -61,13 +61,13 @@ def test_moon_uses_only_the_clients_last_two_models(temp_config, monkeypatch):
         observed, [[], [], [first], [first, third], [third, fourth], [second]]
     )
     # The process can outlive the server and serve its next run.
-    Config.params["session_id"] = "new"
+    Config().params["session_id"] = "new"
     train(1)
     assert observed[-1] == []
 
 
 def test_fedema_mixes_only_the_clients_own_snapshot(temp_config, monkeypatch):
-    Config.params["session_id"] = "test"
+    Config().params["session_id"] = "test"
     monkeypatch.syspath_prepend(str(EXAMPLES / "ssl/fedema"))
     monkeypatch.delitem(sys.modules, "utils", raising=False)
     module = importlib.import_module("fedema_callback")
@@ -110,7 +110,7 @@ def test_fedema_mixes_only_the_clients_own_snapshot(temp_config, monkeypatch):
     # Personalization freezes the global encoder, also for a returning client.
     assert exchange(1, 9.0, round_=temp_config.trainer.rounds + 1) == 4.0
     # The process can outlive the server and serve its next run.
-    Config.params["session_id"] = "new"
+    Config().params["session_id"] = "new"
     assert exchange(1, 2.0) == 4.0
 
 
@@ -146,7 +146,7 @@ def test_fedema_measures_each_client_once_after_its_first_round(
 
 
 def test_history_is_shared_only_within_the_run(temp_config):
-    Config.params["session_id"] = "test"
+    Config().params["session_id"] = "test"
     from plato.callbacks.server import ClientModelHistory
 
     history = ClientModelHistory()

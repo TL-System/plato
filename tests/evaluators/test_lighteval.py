@@ -17,11 +17,6 @@ from plato.trainers.strategies.base import TrainingContext
 from tests.test_utils.qwen3 import create_tiny_qwen3
 
 
-def _clear_evaluation_config() -> None:
-    if hasattr(Config, "evaluation"):
-        delattr(Config, "evaluation")
-
-
 def _fake_module(name: str, **attributes: object) -> Any:
     module = cast(Any, types.ModuleType(name))
     for attribute_name, value in attributes.items():
@@ -33,13 +28,11 @@ def test_lighteval_registry_resolves_without_importing_optional_backend(temp_con
     from plato.evaluators import registry as evaluator_registry
     from plato.evaluators.lighteval import LightevalEvaluator
 
-    _clear_evaluation_config()
     Config().evaluation = ConfigNode.from_object({"type": "lighteval"})
 
     evaluator = evaluator_registry.get()
 
     assert isinstance(evaluator, LightevalEvaluator)
-    _clear_evaluation_config()
 
 
 def test_lighteval_fast_preset_contains_expected_tasks(temp_config):

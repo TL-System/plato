@@ -301,24 +301,9 @@ def test_split_learning_defaults_to_no_local_testing(temp_config):
 
 
 def test_split_learning_client_state_management(temp_config):
-    original_clients = Config.clients
-    clients_dict = dict(original_clients._asdict())
-    clients_dict["iteration"] = 5
-    clients_dict["do_test"] = False
-    new_clients = Config.node_from_dict(clients_dict)
-    Config.clients = new_clients
-    instance = getattr(Config, "_instance", None)
-    if instance is not None:
-        instance.clients = new_clients
+    temp_config.clients.update(iteration=5, do_test=False)
+    client = split_learning.Client()
+    state = client.state["split_learning"]
 
-    try:
-        client = split_learning.Client()
-        state = client.state["split_learning"]
-
-        assert state["iterations"] == 5
-        assert state["iter_left"] == 5
-    finally:
-        Config.clients = original_clients
-        instance = getattr(Config, "_instance", None)
-        if instance is not None:
-            instance.clients = original_clients
+    assert state["iterations"] == 5
+    assert state["iter_left"] == 5

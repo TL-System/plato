@@ -70,7 +70,7 @@ def fedscr_client(client_id):
 
 
 def maskcrypt_client(client_id):
-    checkpoints = Path(Config.params["checkpoint_path"])
+    checkpoints = Path(Config().params["checkpoint_path"])
     checkpoints.mkdir(parents=True, exist_ok=True)
     processor = importlib.import_module("maskcrypt_callbacks").ModelEstimateProcessor(
         client_id

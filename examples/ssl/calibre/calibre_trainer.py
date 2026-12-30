@@ -44,45 +44,19 @@ class CalibreLossStrategy(LossCriterionStrategy):
 
     def setup(self, context: TrainingContext):
         """Initialize the Calibre loss criterion."""
-        # Get the main loss criterion
-        loss_criterion_name = (
-            Config().trainer.loss_criterion
-            if hasattr(Config.trainer, "loss_criterion")
-            else "CrossEntropyLoss"
-        )
-        loss_criterion_params = (
-            Config().parameters.loss_criterion._asdict()
-            if hasattr(Config.parameters, "loss_criterion")
-            else {}
-        )
-
-        # Get the auxiliary losses which are regularizers in the objective function
-        auxiliary_losses = (
-            Config().algorithm.auxiliary_loss_criterions
-            if hasattr(Config.algorithm, "auxiliary_loss_criterions")
-            else []
-        )
-        auxiliary_loss_params = (
-            Config().algorithm.auxiliary_loss_criterions_param._asdict()
-            if hasattr(Config.algorithm, "auxiliary_loss_criterions_param")
-            else {}
-        )
-
-        # Get the weight for these losses
-        losses_weight = (
-            Config().algorithm.losses_weight
-            if hasattr(Config.algorithm, "losses_weight")
-            else {}
-        )
-
-        device = context.device if context.device is not None else Config().device()
+        config = Config()
+        algorithm = config.algorithm
+        main_params = config.parameters.get("loss_criterion")
+        auxiliary_params = algorithm.get("auxiliary_loss_criterions_param")
         self._calibre_loss = CalibreLoss(
-            main_loss=loss_criterion_name,
-            main_loss_params=loss_criterion_params,
-            auxiliary_losses=auxiliary_losses,
-            auxiliary_loss_params=auxiliary_loss_params,
-            losses_weight=losses_weight,
-            device=device,
+            main_loss=config.trainer.get("loss_criterion", "CrossEntropyLoss"),
+            main_loss_params=main_params._asdict() if main_params else {},
+            auxiliary_losses=algorithm.get("auxiliary_loss_criterions", []),
+            auxiliary_loss_params=(
+                auxiliary_params._asdict() if auxiliary_params else {}
+            ),
+            losses_weight=algorithm.get("losses_weight", {}),
+            device=context.device if context.device is not None else config.device(),
         )
 
         # Prepare personalization loss if the downstream stage is enabled
