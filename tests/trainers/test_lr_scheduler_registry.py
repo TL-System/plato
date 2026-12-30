@@ -18,7 +18,7 @@ from plato.trainers.strategies import (
     ReduceLROnPlateauSchedulerStrategy,
 )
 from plato.trainers.strategies.base import LossCriterionStrategy
-from tests.integration.utils import configure_environment
+from tests.integration.utils import build_minimal_config, configure_environment
 
 
 def _build_optimizer(lr: float = 0.1):
@@ -28,6 +28,18 @@ def _build_optimizer(lr: float = 0.1):
 
 def _current_lr(optimizer):
     return optimizer.param_groups[0]["lr"]
+
+
+def test_cosine_schedule_without_parameters():
+    config = build_minimal_config()
+    del config["parameters"]
+    config["trainer"].update(lr_scheduler="CosineAnnealingLR", epochs=2)
+    with configure_environment(config):
+        optimizer = _build_optimizer(lr=0.1)
+        scheduler = lr_schedulers.get(optimizer)
+        optimizer.step()
+        scheduler.step()
+        assert _current_lr(optimizer) == pytest.approx(0.05)
 
 
 def test_step_lr_scheduler_decays_at_step():

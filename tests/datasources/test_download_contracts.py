@@ -1,8 +1,10 @@
 """Inert archive containment and download lifecycle tests on active entrypoints."""
 
 import contextlib
+import fcntl
 import gzip
 import http.server
+import importlib
 import io
 import selectors
 import shutil
@@ -11,6 +13,7 @@ import sys
 import tarfile
 import threading
 import zipfile
+from pathlib import Path
 
 import pytest
 
@@ -167,6 +170,25 @@ def test_base_download_safe_archive_and_completion_cache(tmp_path, kind):
     assert (tmp_path / (filename + ".complete")).is_file()
     # The HTTP server has stopped: completion must skip the network entirely.
     base.DataSource.download(url, str(tmp_path))
+
+
+def test_custom_server_excludes_other_mnist_downloaders(temp_config, monkeypatch):
+    from torchvision.datasets import MNIST
+
+    example = Path(__file__).resolve().parents[2] / "examples/customized"
+    monkeypatch.syspath_prepend(str(example))
+    custom_server = importlib.import_module("custom_server")
+
+    def download(dataset):
+        # Even a reader must wait while MNIST writes the shared files.
+        with base.DataSource._download_guard(
+            dataset.root, fcntl.LOCK_SH | fcntl.LOCK_NB
+        ):
+            pytest.fail("MNIST download was not locked")
+
+    monkeypatch.setattr(MNIST, "download", download)
+    with pytest.raises(BlockingIOError):
+        custom_server.DataSource()
 
 
 def test_download_guard_recovers_after_owner_process_exits(tmp_path):

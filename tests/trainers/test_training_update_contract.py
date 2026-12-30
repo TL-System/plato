@@ -84,6 +84,37 @@ class UpdateRecorder(TrainerCallback):
         self.updates.append((trainer.current_epoch, batch))
 
 
+def test_mlx_step_hooks_see_the_finalized_loss(temp_config, monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock, Mock
+
+    import numpy as np
+
+    from plato.trainers import mlx
+
+    # Run the regular loader and callback loop with NumPy standing in for MLX.
+    monkeypatch.setattr(mlx, "mx", MagicMock(array=np.ndarray))
+    monkeypatch.setattr(mlx, "mx_nn", SimpleNamespace(Module=SimpleNamespace))
+    observed = []
+
+    class RecordLoss(TrainerCallback):
+        def on_train_step_end(self, trainer, config, batch, loss, **kwargs):
+            observed.append((loss.item(), trainer.context.state["last_loss"]))
+
+    step = Mock()
+    step.training_step.return_value = np.array(1.0)
+    step.finalize.return_value = np.array(2.0)
+    trainer = mlx.ComposableMLXTrainer(
+        model=SimpleNamespace(train=Mock(), state={}),
+        callbacks=[RecordLoss()],
+        loss_strategy=Mock(),
+        optimizer_strategy=Mock(),
+        training_step_strategy=step,
+    )
+    trainer.train_model(dict(temp_config.trainer), [(1, 0)], None)
+    assert observed == [(1.0, 1.0), (2.0, 2.0)]
+
+
 def test_accumulation_run_epoch_and_exception_cleanup(tmp_path):
     config = build_minimal_config()
     config["trainer"].update(batch_size=2, epochs=2)

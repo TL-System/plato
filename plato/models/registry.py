@@ -53,14 +53,7 @@ def get(**kwargs: Any) -> Any:
     """Get the model with the provided name."""
     config = Config()
 
-    # Get model name
-    model_name: str = ""
-    if "model_name" in kwargs:
-        model_name = cast(str, kwargs["model_name"])
-    elif hasattr(config, "trainer"):
-        trainer = getattr(config, "trainer")
-        if hasattr(trainer, "model_name"):
-            model_name = getattr(trainer, "model_name")
+    model_name: str = kwargs.get("model_name", config.trainer.model_name)
 
     # Get model type
     model_type: str = ""
@@ -144,6 +137,9 @@ def get(**kwargs: Any) -> Any:
         return registered_factories[model_type].get(
             model_name=model_name, **model_params
         )
+
+    if model_name == model_type == "custom":
+        raise ValueError("Set trainer.model_name or supply a model in Python.")
 
     known = [*registered_models, *registered_factories]
     raise ValueError(

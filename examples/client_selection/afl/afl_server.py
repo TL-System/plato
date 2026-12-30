@@ -19,6 +19,7 @@ from afl_selection_strategy import AFLSelectionStrategy
 
 from plato.config import Config
 from plato.servers import fedavg
+from plato.trainers.base import check_private_training
 
 
 class Server(fedavg.Server):
@@ -45,6 +46,11 @@ class Server(fedavg.Server):
             callbacks=callbacks,
             client_selection_strategy=selection_strategy,
         )
+
+    def init_trainer(self) -> None:
+        """Refuse private training before starting any clients."""
+        super().init_trainer()
+        check_private_training(self.trainer, loss_report="AFL")
 
     def save_extra(self, round_number: int) -> None:
         """Save the valuations of the clients."""

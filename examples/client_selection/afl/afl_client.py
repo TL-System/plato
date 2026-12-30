@@ -23,6 +23,10 @@ class AFLReportingStrategy(DefaultReportingStrategy):
     # The value comes from the loss before the training, so it is true at any epoch.
     answers_early = True
 
+    def setup(self, context: ClientContext) -> None:
+        """Flag the loss report before the client builds its trainer."""
+        context.state["loss_report"] = "AFL"
+
     def build_report(self, context: ClientContext, report):
         report = super().build_report(context, report)
 

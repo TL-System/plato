@@ -23,13 +23,13 @@ from shared global features.
 """
 
 from collections.abc import Callable
-from typing import List, Optional
 
 import torch
 import torch.nn as nn
 
 from plato.config import Config
 from plato.trainers.strategies.base import TrainingContext, TrainingStepStrategy
+from plato.utils.trainer_utils import activate_model, freeze_model
 
 
 class LGFedAvgStepStrategy(TrainingStepStrategy):
@@ -103,46 +103,6 @@ class LGFedAvgStepStrategy(TrainingStepStrategy):
         self.local_layer_names = local_layer_names
         self.train_local_first = train_local_first
 
-    def _set_requires_grad(
-        self, model: nn.Module, layer_names: list[str], requires_grad: bool
-    ) -> None:
-        """
-        Enable or disable gradients for specific layers.
-
-        Args:
-            model: The neural network model
-            layer_names: List of layer name patterns to match
-            requires_grad: Whether to enable (True) or disable (False) gradients
-
-        Note:
-            This method uses partial matching. A parameter is affected if any
-            pattern in layer_names appears in its name.
-        """
-        for name, param in model.named_parameters():
-            # Check if this parameter belongs to any of the specified layers
-            if any(layer_name in name for layer_name in layer_names):
-                param.requires_grad = requires_grad
-
-    def _freeze_layers(self, model: nn.Module, layer_names: list[str]) -> None:
-        """
-        Freeze specific layers (disable gradients).
-
-        Args:
-            model: The neural network model
-            layer_names: List of layer name patterns to freeze
-        """
-        self._set_requires_grad(model, layer_names, False)
-
-    def _activate_layers(self, model: nn.Module, layer_names: list[str]) -> None:
-        """
-        Activate specific layers (enable gradients).
-
-        Args:
-            model: The neural network model
-            layer_names: List of layer name patterns to activate
-        """
-        self._set_requires_grad(model, layer_names, True)
-
     def optimizer_steps_per_epoch(self, batches: int) -> int:
         """Each batch performs two updates of the same optimizer."""
         return 2 * batches
@@ -198,8 +158,8 @@ class LGFedAvgStepStrategy(TrainingStepStrategy):
                     for name, parameter in model.named_parameters()}
         try:
             # First pass: Train first set of layers.
-            self._freeze_layers(model, first_freeze)
-            self._activate_layers(model, first_layers)
+            freeze_model(model, first_freeze)
+            activate_model(model, first_layers)
             for name, parameter in model.named_parameters():
                 if not original[name]:
                     parameter.requires_grad_(False)
@@ -213,8 +173,8 @@ class LGFedAvgStepStrategy(TrainingStepStrategy):
                 complete_step(loss_first)
 
             # Second pass: Train second set of layers.
-            self._freeze_layers(model, second_freeze)
-            self._activate_layers(model, second_layers)
+            freeze_model(model, second_freeze)
+            activate_model(model, second_layers)
             for name, parameter in model.named_parameters():
                 if not original[name]:
                     parameter.requires_grad_(False)

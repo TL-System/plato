@@ -22,31 +22,19 @@ class FedBABUCallback(TrainerCallback):
 
     def on_train_run_start(self, trainer, config, **kwargs):
         """Freeze appropriate layers at the start of training."""
-        if trainer.current_round > Config().trainer.rounds:
-            # Personalization phase: freeze global layers
-            trainer_utils.freeze_model(
-                trainer.model,
-                Config().algorithm.global_layer_names,
-            )
-        else:
-            # Regular training phase: freeze local layers
-            trainer_utils.freeze_model(
-                trainer.model,
-                Config().algorithm.local_layer_names,
-            )
+        algorithm = Config().algorithm
+        layers = (
+            algorithm.global_layer_names
+            if trainer.current_round > Config().trainer.rounds
+            else algorithm.local_layer_names
+        )
+        self.frozen = trainer_utils.freeze_model(trainer.model, layers)
 
     def on_train_run_end(self, trainer, config, **kwargs):
-        """Unfreeze layers at the end of training."""
-        if trainer.current_round > Config().trainer.rounds:
-            # Personalization phase: unfreeze global layers
-            trainer_utils.activate_model(
-                trainer.model, Config().algorithm.global_layer_names
-            )
-        else:
-            # Regular training phase: unfreeze local layers
-            trainer_utils.activate_model(
-                trainer.model, Config().algorithm.local_layer_names
-            )
+        """Restore only parameters that this round froze."""
+        for parameter in self.frozen:
+            parameter.requires_grad_(True)
+        self.frozen.clear()
 
 
 class Trainer(basic.Trainer):

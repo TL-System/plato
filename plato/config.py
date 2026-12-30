@@ -257,6 +257,7 @@ class Config:
         config.server = settings.server
         config.data = settings.data
         config.trainer = settings.trainer
+        config.trainer.setdefault("model_name", "custom")
         config.algorithm = settings.algorithm
         # Sections that a run may leave out, and those of your own method.
         for section in settings.keys() - vars(config).keys():
@@ -286,7 +287,7 @@ class Config:
             "checkpoint_path": os.path.join(
                 base,
                 self.server.get("checkpoint_path", "checkpoints"),
-                checkpoint_name(self.trainer.get("model_name", "custom")),
+                checkpoint_name(self.trainer.model_name),
             ),
             "result_path": os.path.join(base, results.get("result_path", "results")),
             "result_types": results.get("types", "round, accuracy, elapsed_time"),

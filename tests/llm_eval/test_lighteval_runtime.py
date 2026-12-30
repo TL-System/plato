@@ -20,6 +20,16 @@ from plato.trainers.strategies.base import TrainingContext
 from tests.llm_eval import helpers
 
 
+@pytest.fixture(autouse=True)
+def restore_grad_mode():
+    """Importing Lighteval can disable gradients before the evaluator runs."""
+    enabled = torch.is_grad_enabled()
+    try:
+        yield
+    finally:
+        torch.set_grad_enabled(enabled)
+
+
 @pytest.fixture
 def runtime_assets(monkeypatch, tmp_path, temp_config):
     monkeypatch.setenv("HF_HUB_OFFLINE", "1")

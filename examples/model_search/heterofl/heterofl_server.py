@@ -8,7 +8,6 @@ import logging
 import os
 from typing import Callable, cast
 
-import numpy as np
 import torch
 from heterofl_algorithm import Algorithm as HeteroAlgorithm
 from torch.nn import Module
@@ -16,6 +15,7 @@ from torch.nn import Module
 from plato.config import Config
 from plato.samplers import all_inclusive
 from plato.servers import fedavg
+from plato.servers.model_search import client_limits
 from plato.servers.strategies.aggregation import FedAvgAggregationStrategy
 
 
@@ -49,37 +49,15 @@ class Server(fedavg.Server):
             trainer,
             aggregation_strategy=HeteroFLAggregationStrategy(),
         )
-        self.rates = [None for _ in range(Config().clients.total_clients)]
-        self.limitation = np.zeros(
-            (Config().trainer.rounds, Config().clients.total_clients, 2)
-        )
-        if (
-            hasattr(Config().parameters.limitation, "activated")
-            and Config().parameters.limitation.activated
-        ):
-            limitation = Config().parameters.limitation
-            self.limitation[:, :, 0] = np.random.uniform(
-                limitation.min_size,
-                limitation.max_size,
-                (Config().trainer.rounds, Config().clients.total_clients),
-            )
-            self.limitation[:, :, 1] = np.random.uniform(
-                limitation.min_flops,
-                limitation.max_flops,
-                (Config().trainer.rounds, Config().clients.total_clients),
-            )
 
     def customize_server_response(self, server_response: dict, client_id) -> dict:
         algorithm = cast(HeteroAlgorithm, self.require_algorithm())
-        limitation = self.limitation[self.current_round - 1, client_id - 1]
         model_factory = self.model
         if model_factory is None:
             raise RuntimeError("Server model factory is not configured.")
-        rate = algorithm.choose_rate(
-            (float(limitation[0]), float(limitation[1])),
-            cast(Callable[..., Module], model_factory),
+        server_response["rate"] = algorithm.choose_rate(
+            client_limits(), cast(Callable[..., Module], model_factory)
         )
-        server_response["rate"] = rate
         return super().customize_server_response(server_response, client_id)
 
     def weights_aggregated(self, updates) -> None:

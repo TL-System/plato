@@ -3,6 +3,7 @@
 import asyncio
 import importlib
 import pickle
+from collections import OrderedDict
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -161,6 +162,69 @@ def language_model(*, tied):
     if tied:
         model["lm_head"].weight = model["wte"].weight
     return model
+
+
+@pytest.fixture
+def tied_model():
+    torch.manual_seed(17)
+    return torch.nn.Sequential(OrderedDict(language_model(tied=True).named_children()))
+
+
+@pytest.mark.parametrize("method", ["fedrep", "lgfedavg", "fedbabu"])
+def test_tied_head_trains_only_in_the_local_phase(
+    temp_config, monkeypatch, method, tied_model
+):
+    monkeypatch.syspath_prepend(str(EXAMPLES / method))
+    trainer_cls = importlib.import_module(f"{method}_trainer").Trainer
+    temp_config.algorithm.update(
+        local_layer_names=["lm_head"], global_layer_names=["body"], local_epochs=1
+    )
+    phases = []
+
+    def record_phase(module, _inputs):
+        phases.append(
+            (module.wte.weight.requires_grad, module.body.weight.requires_grad)
+        )
+
+    tied_model.register_forward_pre_hook(record_phase)
+    trainer = trainer_cls(model=tied_model)
+    data = TensorDataset(torch.tensor([0, 1]), torch.tensor([2, 3]))
+    trainer.current_round = 1
+    config = dict(temp_config.trainer, epochs=2 if method == "fedrep" else 1)
+    trainer.train_model(config, data, [0, 1])
+    if method == "fedbabu":
+        trainer.current_round = 2
+        trainer.train_model(config, data, [0, 1])
+        assert phases == [(False, True), (True, False)]
+    else:
+        assert phases == [(True, False), (False, True)]
+    assert tied_model.wte.weight is tied_model.lm_head.weight
+    assert all(parameter.requires_grad for parameter in tied_model.parameters())
+
+
+@pytest.mark.parametrize("name", ["wte", "lm_head"])
+def test_fedbabu_preserves_a_frozen_head(temp_config, monkeypatch, name, tied_model):
+    monkeypatch.syspath_prepend(str(EXAMPLES / "fedbabu"))
+    temp_config.algorithm.update(local_layer_names=[name], global_layer_names=["body"])
+    tied_model.wte.weight.requires_grad_(False)
+    trainer = importlib.import_module("fedbabu_trainer").Trainer(model=tied_model)
+    trainer.current_round = 1
+    data = TensorDataset(torch.tensor([0, 1]), torch.tensor([2, 3]))
+    trainer.train_model(dict(temp_config.trainer), data, [0, 1])
+    assert not tied_model.lm_head.weight.requires_grad
+
+
+def test_fedper_freezes_the_tied_shared_head(temp_config, monkeypatch, tied_model):
+    monkeypatch.syspath_prepend(str(EXAMPLES / "fedper"))
+    temp_config.algorithm.update(
+        local_layer_names=["body"], global_layer_names=["lm_head"]
+    )
+    before = tied_model.wte.weight.detach().clone()
+    trainer = importlib.import_module("fedper_trainer").Trainer(model=tied_model)
+    trainer.current_round = 2
+    data = TensorDataset(torch.tensor([0, 1]), torch.tensor([2, 3]))
+    trainer.train_model(dict(temp_config.trainer), data, [0, 1])
+    assert torch.equal(tied_model.lm_head.weight, before)
 
 
 @pytest.mark.parametrize("private", ["wte", "lm_head"])

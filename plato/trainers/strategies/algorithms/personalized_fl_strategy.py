@@ -23,8 +23,6 @@ The key difference:
 - FedRep: Alternates training between local and global layers during regular rounds
 """
 
-from typing import List, Optional
-
 from plato.config import Config
 from plato.trainers.strategies.base import ModelUpdateStrategy, TrainingContext
 
@@ -38,8 +36,8 @@ class _LayerTrainingState:
         if context.model is None:
             raise ValueError("Personalization requires a model in the training context.")
         self._original_requires_grad = {
-            name: parameter.requires_grad
-            for name, parameter in context.model.named_parameters()
+            name: param.requires_grad
+            for name, param in context.model.named_parameters(remove_duplicate=False)
         }
 
     def on_train_cleanup(self, context: TrainingContext, successful: bool) -> None:
@@ -152,7 +150,7 @@ class FedPerUpdateStrategy(_LayerTrainingState, ModelUpdateStrategy):
             raise ValueError(
                 "Training context must provide a model for layer freezing."
             )
-        for name, param in model.named_parameters():
+        for name, param in model.named_parameters(remove_duplicate=False):
             if any(layer_name in name for layer_name in self.global_layer_names):
                 param.requires_grad = False
 
@@ -168,7 +166,7 @@ class FedPerUpdateStrategy(_LayerTrainingState, ModelUpdateStrategy):
             raise ValueError(
                 "Training context must provide a model for layer activation."
             )
-        for name, param in model.named_parameters():
+        for name, param in model.named_parameters(remove_duplicate=False):
             if any(layer_name in name for layer_name in self.global_layer_names):
                 param.requires_grad = self._original_requires_grad.get(name, True)
 
@@ -240,7 +238,6 @@ class FedRepUpdateStrategy(_LayerTrainingState, ModelUpdateStrategy):
         local_layer_names: Patterns for identifying local layers
         local_epochs: Number of epochs for local layer training
         is_personalizing: Flag indicating if in personalization phase
-        original_epochs: Original number of training epochs
 
     Example:
         >>> from plato.trainers.composable import ComposableTrainer
@@ -283,7 +280,6 @@ class FedRepUpdateStrategy(_LayerTrainingState, ModelUpdateStrategy):
         self.local_layer_names = local_layer_names
         self.local_epochs = local_epochs
         self.is_personalizing = False
-        self.original_epochs = None
         self._last_processed_epoch = None
         self._original_requires_grad = {}
 
@@ -365,7 +361,7 @@ class FedRepUpdateStrategy(_LayerTrainingState, ModelUpdateStrategy):
             raise ValueError(
                 "Training context must provide a model for layer freezing."
             )
-        for name, param in model.named_parameters():
+        for name, param in model.named_parameters(remove_duplicate=False):
             if any(layer_name in name for layer_name in self.global_layer_names):
                 param.requires_grad = False
 
@@ -376,7 +372,7 @@ class FedRepUpdateStrategy(_LayerTrainingState, ModelUpdateStrategy):
             raise ValueError(
                 "Training context must provide a model for layer activation."
             )
-        for name, param in model.named_parameters():
+        for name, param in model.named_parameters(remove_duplicate=False):
             if any(layer_name in name for layer_name in self.global_layer_names):
                 param.requires_grad = self._original_requires_grad.get(name, True)
 
@@ -387,7 +383,7 @@ class FedRepUpdateStrategy(_LayerTrainingState, ModelUpdateStrategy):
             raise ValueError(
                 "Training context must provide a model for layer freezing."
             )
-        for name, param in model.named_parameters():
+        for name, param in model.named_parameters(remove_duplicate=False):
             if any(layer_name in name for layer_name in self.local_layer_names):
                 param.requires_grad = False
 
@@ -398,7 +394,7 @@ class FedRepUpdateStrategy(_LayerTrainingState, ModelUpdateStrategy):
             raise ValueError(
                 "Training context must provide a model for layer activation."
             )
-        for name, param in model.named_parameters():
+        for name, param in model.named_parameters(remove_duplicate=False):
             if any(layer_name in name for layer_name in self.local_layer_names):
                 param.requires_grad = self._original_requires_grad.get(name, True)
 

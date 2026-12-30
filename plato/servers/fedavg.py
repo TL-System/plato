@@ -6,6 +6,7 @@ import asyncio
 import logging
 import math
 import os
+from typing import TYPE_CHECKING
 
 from plato.algorithms import registry as algorithms_registry
 from plato.config import Config
@@ -21,6 +22,9 @@ from plato.servers.strategies.base import AggregationStrategy, visit_time
 from plato.trainers import registry as trainers_registry
 from plato.trainers.strategies.testing import format_score, metric_for
 from plato.utils import fonts
+
+if TYPE_CHECKING:
+    from plato.datasources.base import DataSource
 
 
 def check_target(settings: dict, metric: str) -> float | None:
@@ -126,15 +130,20 @@ class Server(base.Server):
         if self.do_test:
             self._load_test_data()
 
-    def _load_test_data(self) -> None:
-        """Open the data for the tests of this server."""
+    def require_datasource(self) -> "DataSource":
+        """Open the source on first use, including for training statistics."""
         if self.datasource is None:
             self.datasource = (
                 datasources_registry.get(client_id=0)
                 if self.custom_datasource is None
                 else self.custom_datasource()
             )
-        self.testset = self.datasource.get_test_set()
+        return super().require_datasource()
+
+    def _load_test_data(self) -> None:
+        """Open the data for the tests of this server."""
+        datasource = self.require_datasource()
+        self.testset = datasource.get_test_set()
         sampler = getattr(Config().data, "testset_sampler", None)
         if self.edge_id and sampler:
             # IID takes a one-based partition number. Full-pool samplers know
@@ -143,10 +152,10 @@ class Server(base.Server):
             if sampler == "iid":
                 index = workers.edge_ids().index(self.edge_id) + 1
             self.testset_sampler = samplers_registry.get(
-                self.datasource, index, testing=True
+                datasource, index, testing=True
             )
         elif hasattr(Config().data, "testset_size"):
-            self.testset_sampler = all_inclusive.Sampler(self.datasource, testing=True)
+            self.testset_sampler = all_inclusive.Sampler(datasource, testing=True)
 
     def init_trainer(self) -> None:
         """Setting up the global model, trainer, and algorithm."""
