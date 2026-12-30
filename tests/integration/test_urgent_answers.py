@@ -90,6 +90,65 @@ def test_answer_keeps_the_report_of_the_requested_client(worker):
     assert report.training_time == original.training_time
 
 
+@pytest.mark.parametrize("method", ["diff_privacy", "gan"])
+def test_answer_for_first_client_during_second_clients_training(
+    method, tmp_path, monkeypatch
+):
+    config = build_minimal_config(trainer_type=method)
+    config["clients"]["comm_simulation"] = False
+    config["server"]["request_update"] = True
+    config["trainer"]["epochs"] = 2
+    answers = []
+
+    class Request(TrainerCallback):
+        def on_train_epoch_end(self, trainer, config, **kwargs):
+            assert trainer.context.model is trainer.model is client.algorithm.model
+            if trainer.client_id == 2 and trainer.current_epoch == 1:
+                active, connection = trainer.model, client.sio
+                try:
+                    answers.append(ask(client, 1))
+                finally:
+                    client.sio = connection
+                assert trainer.model is active and trainer.client_id == 2
+
+    if method == "gan":
+        from plato.algorithms import fedavg_gan
+        from plato.trainers import gan
+        from plato.trainers.strategies.testing import DefaultTestingStrategy
+        from tests.trainers.test_private_training import TinyGAN
+
+        monkeypatch.setattr(gan, "GANTestingStrategy", DefaultTestingStrategy)
+        parts = dict(
+            model=TinyGAN,
+            algorithm=fedavg_gan.Algorithm,
+            datasource=lambda: FakeDatasource(input_dim=2),
+        )
+
+        def wrap(_):
+            model = TinyGAN()
+            return model.generator.state_dict(), model.discriminator.state_dict()
+
+    else:
+        pytest.importorskip("opacus", reason="Private training requires Opacus")
+        config["trainer"]["dp_epsilon"] = 50.0
+        parts = dict(model=lambda: torch.nn.Linear(4, 2), datasource=FakeDatasource)
+
+        def wrap(weights):
+            return weights
+
+    with configure_environment(config, runtime_root=tmp_path):
+        torch.manual_seed(17)
+        client = simple.Client(trainer_callbacks=[Request], **parts)
+        _, first = train(client, 1, 1.0, wrap=wrap)
+        _, second = train(client, 2, 2.0, wrap=wrap)
+        ((report, answer),) = answers
+        assert report.client_id == 1 and report.update_response
+        torch.testing.assert_close(answer, first, rtol=0, atol=0)
+        torch.testing.assert_close(client.algorithm.extract_weights(), second)
+        if method == "diff_privacy":
+            assert set(answer) == set(second) == {"weight", "bias"}
+
+
 def test_two_workers_can_clear_the_same_snapshots(worker, monkeypatch):
     train(worker, 1, 1.0)
     root = Path(Config.params["model_path"])

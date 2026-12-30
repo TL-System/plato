@@ -94,7 +94,7 @@ class ClientObserver:
 
     def on_inbound_processed(self, client: Any, data: Any) -> None:
         model = client.trainer.model
-        assert model is client.algorithm.model
+        assert model is client.trainer.context.model is client.algorithm.model
         assert {
             key: list(value.shape) for key, value in model.state_dict().items()
         } == {key: list(value.shape) for key, value in data.items()}
@@ -376,7 +376,7 @@ def configured_trainer(module: Any) -> None:
     snapshot.weight.detach().fill_(7)
     assert (algorithm.extract_weights(snapshot)["weight"] == 7).all()
     assert (algorithm.extract_weights()["weight"] == 1).all()
-    assert algorithm.model is trainer.model
+    assert algorithm.model is trainer.model is trainer.context.model
     emit("success")
 
 

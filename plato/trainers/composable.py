@@ -162,21 +162,12 @@ class ComposableTrainer(base.Trainer):
         self.context.client_id = self.client_id
         self.context.session_id = Config().params.get("session_id")
 
-        # Initialize model
         if model is None:
-            module: Any = models_registry.get()
-        elif isinstance(model, nn.Module):
-            # Model instance passed directly
-            module = model
-        elif callable(model):
-            # Model factory/constructor passed
-            module = model()
+            self.model = models_registry.get()
+        elif callable(model) and not isinstance(model, nn.Module):
+            self.model = model()
         else:
-            module = model
-
-        self.model = module
-        self._has_torch_model = isinstance(module, nn.Module)
-        self.context.model = module
+            self.model = model
 
         # Initialize strategies with defaults
         self.loss_strategy = loss_strategy or DefaultLossCriterionStrategy()
@@ -218,11 +209,12 @@ class ComposableTrainer(base.Trainer):
 
     def _require_model(self) -> nn.Module:
         """Return the underlying model, ensuring it is available."""
-        if not getattr(self, "_has_torch_model", False):
+        model = self.model
+        if not isinstance(model, nn.Module):
             raise RuntimeError(
                 "ComposableTrainer model has not been initialised correctly."
             )
-        return cast(nn.Module, self.model)
+        return model
 
     @staticmethod
     def _persisted_test_state_keys() -> tuple[str, ...]:
@@ -748,8 +740,9 @@ class ComposableTrainer(base.Trainer):
         self.context.state["num_samples"] = count_samples(sampler, trainset)
 
         # Create optimizer using strategy
-        model = self._require_model()
-        self.optimizer = self.optimizer_strategy.create_optimizer(model, self.context)
+        self.optimizer = self.optimizer_strategy.create_optimizer(
+            self._require_model(), self.context
+        )
         self.context.state["optimizer"] = self.optimizer
 
         # Create LR scheduler using strategy
@@ -758,9 +751,7 @@ class ComposableTrainer(base.Trainer):
         )
 
         # Move model to device
-        model = self._require_model()
-        model.to(self.device)
-        model.train()
+        self._require_model().to(self.device).train()
         if (saved := self.context.state.pop("saved_optimizer", None)) is not None:
             restore_optimizer(self.optimizer, saved)
 
@@ -790,7 +781,6 @@ class ComposableTrainer(base.Trainer):
 
             # Training steps
             batches_seen = False
-            model = self._require_model()
             for batch_id, batch in enumerate(self.train_loader):
                 # A loader without labels yields only the examples.
                 if not isinstance(batch, (list, tuple)):
@@ -819,7 +809,7 @@ class ComposableTrainer(base.Trainer):
                 state.pop("optimizer_step_completed", None)
                 state.pop("step_loss", None)
                 loss = self.training_step_strategy.training_step(
-                    model=model,
+                    model=self._require_model(),
                     optimizer=self.optimizer,
                     examples=examples,
                     labels=labels,
@@ -841,7 +831,9 @@ class ComposableTrainer(base.Trainer):
 
             if batches_seen:
                 loss = self.training_step_strategy.finalize(
-                    model=model, optimizer=self.optimizer, context=self.context
+                    model=self._require_model(),
+                    optimizer=self.optimizer,
+                    context=self.context,
                 )
                 if state.pop("optimizer_step_completed", False) and loss is not None:
                     self._complete_update(loss)
@@ -1072,31 +1064,6 @@ class ComposableTrainer(base.Trainer):
 
         return accuracy
 
-    def obtain_model_update(self, config, trainset, sampler):
-        """
-        Obtain model updates from training.
-
-        Returns model weights and any additional payload from strategies.
-        """
-        # Perform training
-        self.train_model(config, trainset, sampler)
-
-        # Get model weights
-        model = self._require_model()
-        model_update = copy.deepcopy(model.state_dict())
-
-        # Get additional payload from model update strategy
-        additional_payload = self.model_update_strategy.get_update_payload(self.context)
-
-        # Combine model update with additional payload
-        if additional_payload:
-            return {
-                "model_update": model_update,
-                **additional_payload,
-            }
-        else:
-            return model_update
-
     def _snapshot_at_time(self, client_id, requested_time) -> str:
         """Return the last snapshot finished before a time, or the first epoch's."""
         root = Config().params["model_path"]
@@ -1144,6 +1111,12 @@ class ComposableTrainer(base.Trainer):
             pretrained = deserialize_tree(checkpoint.read())
         # Preserve injected architecture and current model/device/mode.
         model = copy.deepcopy(self._require_model())
+        if self.is_private:
+            from opacus import GradSampleModule
+
+            # Snapshots use plain keys. Leave the live optimizer's hooks alone.
+            if isinstance(model, GradSampleModule):
+                model = model.to_standard_module()
         model.load_state_dict(pretrained, strict=True)
         logging.info("[Client #%s] Responding with snapshot %s.", client_id, filename)
         return model

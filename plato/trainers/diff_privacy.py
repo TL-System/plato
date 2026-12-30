@@ -67,8 +67,7 @@ class DifferentialPrivacyCallback(TrainerCallback):
     """
 
     def on_train_run_start(self, trainer, config, **kwargs):
-        """Synchronize the plain model before PrivacyEngine wraps it."""
-        trainer.context.model = trainer.model
+        """Clear any saved weights before PrivacyEngine wraps the model."""
         trainer.model_state_dict = None
 
     def on_train_run_end(self, trainer, config, **kwargs):
@@ -80,7 +79,6 @@ class DifferentialPrivacyCallback(TrainerCallback):
         """
         if isinstance(trainer.model, GradSampleModule):
             trainer.model = trainer.model.to_standard_module()
-        trainer.context.model = trainer.model
         trainer.model_state_dict = None
 
         logging.info(
@@ -419,7 +417,6 @@ class Trainer(ComposableTrainer):
         if len(errors) > 0:
             fixed_model = ModuleValidator.fix(model)
             self.model = fixed_model
-            self.context.model = fixed_model
             errors = ModuleValidator.validate(fixed_model, strict=False)
             assert len(errors) == 0
             logging.info("Model validated and fixed for differential privacy.")
@@ -457,11 +454,8 @@ class Trainer(ComposableTrainer):
             # Refused and empty rounds never get an optimizer.
             if self.optimizer is not None:
                 self._accounting.save()
-            if isinstance(self.context.model, GradSampleModule):
-                self.model = self.context.model.to_standard_module()
-            elif isinstance(self.model, GradSampleModule):
+            if isinstance(self.model, GradSampleModule):
                 self.model = self.model.to_standard_module()
-            self.context.model = self.model
             self.model_state_dict = None
             self._require_model().zero_grad(set_to_none=True)
             self.context.state["optimizer_step_completed"] = False
@@ -486,7 +480,7 @@ class Trainer(ComposableTrainer):
         self.run_history.reset()
         self._loss_tracker.reset()
 
-        # Callbacks: train run start (wraps model with GradSampleModule)
+        # Run-start callbacks see the plain model.
         self.callback_handler.call_event("on_train_run_start", self, config)
 
         # Strategy hook: on_train_start
@@ -516,13 +510,8 @@ class Trainer(ComposableTrainer):
         train_loader = self.context.state["train_loader"]
         max_physical_batch_size = self.context.state["max_physical_batch_size"]
 
-        # Update model reference (it's now wrapped by privacy engine)
-        if not isinstance(self.context.model, nn.Module):
-            raise RuntimeError(
-                "Differential privacy optimizer did not return a valid model instance."
-            )
-        self.model = self.context.model
-        model = self.context.model
+        # The optimizer strategy installed the wrapped model.
+        model = self._require_model()
 
         # Create LR scheduler using strategy
         self.lr_scheduler = create_scheduler(

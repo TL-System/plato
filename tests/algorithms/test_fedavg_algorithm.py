@@ -73,6 +73,59 @@ def _clone_state_dict(model: torch.nn.Module) -> OrderedDict[str, torch.Tensor]:
     )
 
 
+def test_algorithm_cannot_keep_its_own_model():
+    algorithm = _algorithm_for(torch.nn.Linear(2, 1))
+    with pytest.raises(AttributeError, match="model.*no setter"):
+        setattr(algorithm, "model", torch.nn.Linear(2, 1))
+
+
+def test_load_and_extract_follow_the_training_context(temp_config):
+    from plato.trainers.composable import ComposableTrainer
+
+    original = torch.nn.Linear(2, 1)
+    before = _clone_state_dict(original)
+    trainer = ComposableTrainer(model=original)
+    algorithm = FedAvgAlgorithm(trainer)
+    replacement = torch.nn.Linear(2, 1)
+    trainer.context.model = replacement
+    assert trainer.model is algorithm.model is replacement
+
+    snapshot = torch.nn.Linear(2, 1)
+    weights = algorithm.extract_weights(snapshot)
+    torch.testing.assert_close(weights, snapshot.state_dict())
+    algorithm.load_weights(weights)
+    torch.testing.assert_close(replacement.state_dict(), weights)
+    torch.testing.assert_close(original.state_dict(), before)
+    assert algorithm.model is replacement
+
+
+def test_snapshot_supplies_its_own_weights_and_size_limit():
+    algorithm = FedAvgAlgorithm(trainer=None)
+    snapshot = torch.nn.Linear(2, 1)
+    torch.testing.assert_close(
+        algorithm.extract_weights(snapshot), snapshot.state_dict()
+    )
+    setattr(snapshot, "plato_max_payload_size_mb", 0.000001)
+    with pytest.raises(ValueError, match="payload size"):
+        algorithm.extract_weights(snapshot)
+    assert algorithm.model is None
+
+
+def test_mlx_snapshot_and_live_model_without_native_arrays():
+    from plato.algorithms import mlx_fedavg
+    from plato.trainers.mlx import ComposableMLXTrainer, MLXTrainingContext
+
+    trainer = object.__new__(ComposableMLXTrainer)
+    trainer.context = MLXTrainingContext()
+    trainer.model = SimpleNamespace(parameters=lambda: {"w": torch.tensor([1])})
+    algorithm = mlx_fedavg.Algorithm(trainer)
+    snapshot = trainer.model
+    trainer.model = SimpleNamespace(parameters=lambda: {"w": torch.tensor([2])})
+    assert algorithm.extract_weights(snapshot)["w"].item() == 1
+    assert algorithm.extract_weights()["w"].item() == 2
+    assert trainer.context.model is trainer.model is algorithm.model
+
+
 def test_adapter_payload_extract_load_round_trip():
     """A custom selector exchanges only the adapter and loads it safely."""
     torch.manual_seed(1)
