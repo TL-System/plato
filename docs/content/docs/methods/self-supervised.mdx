@@ -97,7 +97,7 @@ share these settings.
 
 <Setting name="trainer.encoder_name" type="text" required>
 
-The encoder, such as `resnet_18` or `resnet_50`. Use
+The encoder: `resnet_18`, `resnet_50`, `lenet5`, or a VGG network such as `vgg_16`. Use
 [`parameters.encoder`](/configuration/parameters#encoder) to override the choice of
 first layers.
 
@@ -321,7 +321,8 @@ How the distance to a prototype is measured.
 
 </Setting>
 
-**Limits.** The divergence for the server always uses 10 clusters, whatever `n_clusters` says.
+**Limits.** The divergence for the server always uses 10 clusters, whatever `n_clusters` says. Each
+client therefore needs at least 10 samples.
 
 ## Check the Lightly installation
 
