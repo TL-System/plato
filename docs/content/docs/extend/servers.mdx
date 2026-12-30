@@ -395,6 +395,10 @@ The server checks the result as it does for a [strategy](#client-selection).
 
 Called once for each selected client before the model is sent. Add your values to the dictionary
 `server_response` and return it. Keep the entries that are there.
+When extending `fedavg_personalized`, call
+`super().customize_server_response(server_response, client_id)`. It adds
+`personalization_round` so that a client with its own private trainer can
+refuse the extra round before it starts training.
 
 </Method>
 
@@ -500,25 +504,32 @@ default, the server asks a client that is older than
 ## Change what the weights are
 
 The aggregation works on a dictionary of tensors. The **algorithm** makes this dictionary from the
-model and loads it back. Write one if only a part of the model shall travel. This one leaves out
-everything that is not trained, for example the frozen layers of a pretrained model:
+model and loads it back. For a PEFT model, use [`fedavg_lora`](/guides/lora#adapter).
+For a selection of your own, override `_weight_names`. This example sends only
+trainable parameters. A shared parameter appears once.
 
 ```py
 from plato.algorithms import fedavg as fedavg_algorithm
 
 
 class TrainedOnly(fedavg_algorithm.Algorithm):
-    def extract_weights(self, model=None):
-        model = model or self.require_model()
-        trained = {name for name, p in model.named_parameters() if p.requires_grad}
-        weights = super().extract_weights(model)
-        return {name: w for name, w in weights.items() if name in trained}
+    def _weight_names(self, model, state_dict):
+        return (name for name, p in model.named_parameters() if p.requires_grad)
 ```
 
 Pass the class to both sides: `simple.Client(algorithm=TrainedOnly)` and
 `fedavg.Server(algorithm=TrainedOnly)`. Tensors that are not sent keep the values that they have
 in the client's process. They must therefore be the same in every process, as with a pretrained model. If they differ
 between clients, save them for each client, as the [personalized methods](/methods/personalized) do.
+
+<Method name="_weight_names(model, state_dict)">
+
+Returns the names to copy from the state dictionary before FedAvg checks the
+size of the payload. The default refuses a PEFT model and the old attributes
+`plato_finetune_mode` and `plato_trainable_parameter_names`. If you replace
+this method or `extract_weights`, you decide which tensors may leave the client.
+
+</Method>
 
 <Method name="extract_weights(model=None)">
 

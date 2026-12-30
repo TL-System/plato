@@ -308,6 +308,8 @@ it calls `teardown(context)` on the payload strategy.
 
 Called first in each round, with the server's message as a dictionary. The trainer and the algorithm have
 the number of the client, and the trainer has the round. Returns nothing.
+Call `super().process_server_response(context, server_response)` to keep the
+check for the extra round announced by `fedavg_personalized`.
 
 </Method>
 
@@ -324,6 +326,12 @@ Sets `context.datasource`. The default keeps the data source, unless it is
 Creates the trainer, the algorithm, the processors and the sampler. In the first round it is called once more
 before `process_server_response`, without data. To choose a sampler in code, call `super().configure(context)`
 and then set `context.sampler`, if `context.datasource` is there.
+
+The default checks [private training](/configuration/trainer#differential-privacy)
+on the trainer it creates or reuses. If you replace this method or change the
+trainer afterwards, call `check_private_training` from `plato.trainers.base`
+on the final trainer. Pass `personalization=True` if the server's message
+includes `personalization_round`.
 
 </Method>
 
