@@ -34,6 +34,7 @@ class _CheckImports(TrainerCallback):
     def on_train_run_end(self, trainer, config, **kwargs):
         assert mp.parent_process() is not None
         _plain()
+        Path("training-checked").touch()
 
 
 def _client():
@@ -56,7 +57,7 @@ def _client():
     assert isinstance(models.get(model_type="lenet5"), nn.Identity)
     models.registered_models["lenet5"] = lenet
     config.args.id = 1
-    config.trainer.epochs = 1
+    config.trainer.update(epochs=1, max_concurrency=1)
     config.data.update(download=False, partition_size=2)
     client = clients.get(trainer_callbacks=[_CheckImports])
     assert "torchvision" not in sys.modules
@@ -66,11 +67,13 @@ def _client():
     _plain()
 
     client.require_trainer().train(client.datasource.get_train_set(), client.sampler)
+    assert Path("training-checked").exists()
     _plain()
 
     from plato.datasources import registry as data
 
-    assert data.registered_datasources["LoRA"].DataSource
+    config.data.datasource = "LoRA"
+    assert data.registered_datasources[config.data.datasource].DataSource
     assert {"datasets", "transformers"} <= sys.modules.keys()
     config.parameters.lora = {"r": 2, "target_modules": ["q_proj"]}
     from transformers import Qwen3Config, Qwen3ForCausalLM
@@ -86,6 +89,7 @@ def _client():
             head_dim=8,
         )
     ).save_pretrained("tiny")
+    assert "peft" not in sys.modules
     models.get(model_type="huggingface", model_name="tiny")
     assert "peft" in sys.modules
 
