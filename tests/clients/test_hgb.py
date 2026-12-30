@@ -83,13 +83,13 @@ def new_client(example):
 
 def assign(client, client_id, z, current_round=1):
     """Prepare a client as the arrival of a server response does."""
-    context, lifecycle = client._context, client.lifecycle_strategy
-    context.client_id, context.current_round = client_id, current_round
-    lifecycle.process_server_response(context, {"z": z})
-    lifecycle.load_data(context)
-    lifecycle.configure(context)
-    lifecycle.allocate_data(context)
-    return context
+    client.client_id, client.current_round = client_id, current_round
+    lifecycle = client.lifecycle_strategy
+    lifecycle.process_server_response(client, {"z": z})
+    lifecycle.load_data(client)
+    lifecycle.configure(client)
+    lifecycle.allocate_data(client)
+    return client
 
 
 def play(client, weights, client_id, z=EQUAL, current_round=1):
@@ -356,6 +356,20 @@ def test_order_of_arrival_does_not_change_the_result(example, config, enabled):
         assert other_z == z
         for name, weight in other_weights.items():
             assert torch.equal(weight, weights[name]), name
+
+
+def test_resumed_run_continues_with_the_weights_of_the_losses(example, config):
+    def new_server():
+        return example("server").Server(model=example("model").Model)
+
+    with config.enter():
+        server = new_server()
+        server.z = z = dict(zip(EQUAL, (0.1, 0.2, 0.7)))
+        server.save_extra(3)
+        resumed = new_server()
+        assert resumed.z == EQUAL
+        resumed.load_extra(3)
+        assert resumed.z == z
 
 
 def test_result_does_not_depend_on_the_process(example, config):

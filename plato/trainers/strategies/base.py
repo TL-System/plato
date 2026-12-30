@@ -22,6 +22,8 @@ import torch
 import torch.nn as nn
 from torch.optim.lr_scheduler import LRScheduler
 
+from plato.trainers.tracking import RunHistory
+
 
 class TrainingContext:
     """
@@ -41,6 +43,7 @@ class TrainingContext:
         current_round: Current federated learning round number (1-indexed)
         current_global_round: Global round on a cross-silo leaf, otherwise zero
         config: Training configuration dictionary
+        run_history: Measures of this training, the same object as the trainer's
         state: Dictionary for strategies to share arbitrary state data
 
     Example:
@@ -60,6 +63,7 @@ class TrainingContext:
         self.current_round: int = 0
         self.current_global_round: int = 0
         self.config: dict[str, Any] = {}
+        self.run_history = RunHistory()
         self.state: dict[str, Any] = {}
 
     def __repr__(self) -> str:
@@ -258,6 +262,15 @@ class TrainingStepStrategy(Strategy):
     def optimizer_steps_per_epoch(self, batches: int) -> int:
         """Return the expected number of updates for a complete epoch."""
         return batches
+
+    def finalize(
+        self,
+        model: nn.Module,
+        optimizer: torch.optim.Optimizer,
+        context: TrainingContext,
+    ) -> torch.Tensor | None:
+        """Take a pending update after the last batch of an epoch, if there is one."""
+        return None
 
     @abstractmethod
     def training_step(

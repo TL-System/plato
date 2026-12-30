@@ -98,7 +98,8 @@ def test_devices_get_the_server_session_before_initialization(tmp_path):
                 datasource=data,
                 lifecycle_strategy=Lifecycle(),
             )
-            client.start_client = partial(client._payload_to_arrive, response)
+            core = client._require_composable()
+            client.start_client = partial(core.on_payload_to_arrive, response)
             client_launcher.run(response["id"], None, client=client)
             assert seen == [
                 ("trainer", session_id),
@@ -120,9 +121,10 @@ def test_standalone_custom_client_waits_for_its_assignment(tmp_path, monkeypatch
         def connect(client):
             assert client.trainer is None
             response = {"id": 1, "current_round": 1, "session_id": "assigned"}
+            core = client._require_composable()
             with pytest.raises(ValueError, match="device identity"):
-                asyncio.run(client._payload_to_arrive({**response, "id": 2}))
-            asyncio.run(client._payload_to_arrive(response))
+                asyncio.run(core.on_payload_to_arrive({**response, "id": 2}))
+            asyncio.run(core.on_payload_to_arrive(response))
             assert Config.params["session_id"] == "assigned"
             assert isinstance(client.trainer, custom_client.Trainer)
 
@@ -146,7 +148,7 @@ def test_edge_forwards_central_session_to_its_clients(tmp_path):
         Config.args.id, Config.args.port = 3, 8003
         local = make_server(fedavg_cs.Server)
         client = edge.Client(local)
-        asyncio.run(client._payload_to_arrive(response))
+        asyncio.run(client._require_composable().on_payload_to_arrive(response))
         assert assignment(local, 1)["session_id"] == session_id
 
 
@@ -206,15 +208,12 @@ def test_running_device_forgets_its_state_only_for_a_new_run(
 
         def assign(session_id):
             response = {"id": 1, "current_round": 1, "session_id": session_id}
-            asyncio.run(client._payload_to_arrive(response))
+            asyncio.run(client._require_composable().on_payload_to_arrive(response))
             trainer = client.require_trainer()
             # Nothing may still use the trainer of an earlier run.
-            assert client._context.algorithm.trainer is trainer
-            assert client._context.trainer is client.trainer is trainer
-            assert client.algorithm is client._context.algorithm
+            assert client.algorithm.trainer is trainer
             assert hook_trainers[-1] is trainer
-            context = client._context
-            for pipeline in (context.inbound_processor, context.outbound_processor):
+            for pipeline in (client.inbound_processor, client.outbound_processor):
                 assert all(p.trainer is trainer for p in pipeline.processors)
             return trainer
 
@@ -239,38 +238,38 @@ def test_split_learning_device_forgets_its_layers_in_a_new_run(tmp_path):
         client = split_learning.Client(
             model=lambda: torch.nn.Linear(2, 2), datasource=FakeDatasource
         )
-        strategy, context = client.training_strategy, client._context
+        strategy = client.training_strategy
         assert isinstance(strategy, SplitLearningTrainingStrategy)
 
         def layers_after_prompt(session_id):
             response = {"id": 1, "current_round": 1, "session_id": session_id}
-            asyncio.run(client._payload_to_arrive(response))
+            asyncio.run(client._require_composable().on_payload_to_arrive(response))
             weight = client.require_trainer().model.weight
             built = weight.detach().clone()
-            strategy._load_context(context, context.state["split_learning"])
+            strategy._load_context(client, client.state["split_learning"])
             return weight, built
 
         weight, _ = layers_after_prompt("first")
         torch.nn.init.constant_(weight, 5.0)
-        strategy._save_context(context, context.state["split_learning"])
-        client.iter_left = 1
+        strategy._save_context(client, client.state["split_learning"])
+        client.state["split_learning"]["iter_left"] = 1
         weight, _ = layers_after_prompt("first")
         assert torch.equal(weight, torch.full((2, 2), 5.0))
-        strategy._save_context(context, context.state["split_learning"])
+        strategy._save_context(client, client.state["split_learning"])
 
         weight, built = layers_after_prompt("second")
         assert torch.equal(weight, built)
-        assert client.iter_left == 3
+        assert client.state["split_learning"]["iter_left"] == 3
 
 
 def test_worker_keeps_its_trainer_across_logical_clients(tmp_path):
     with configure_environment(build_minimal_config(), runtime_root=tmp_path):
         client = simple.Client(datasource=FakeDatasource)
-        client._context.comm_simulation = client.comm_simulation = False
+        client.comm_simulation = False
         trainers = set()
         for client_id in (1, 2, 1):
             response = {"id": client_id, "current_round": 1, "session_id": "run"}
-            asyncio.run(client._payload_to_arrive(response))
+            asyncio.run(client._require_composable().on_payload_to_arrive(response))
             trainer = client.require_trainer()
             assert trainer.client_id == client_id
             trainers.add(trainer)
@@ -341,7 +340,7 @@ def test_server_simulated_writer_to_actual_supplied_filename_reader(tmp_path):
             reporting_strategy=InMemoryReportingStrategy(),
             communication_strategy=NoOpCommunicationStrategy(),
         )
-        asyncio.run(client._payload_to_arrive(response))
+        asyncio.run(client._require_composable().on_payload_to_arrive(response))
         assert client.server_payload is not None
         for key, value in client.server_payload.items():
             torch.testing.assert_close(value, expected[key])
@@ -386,7 +385,6 @@ def _personalized_round(algorithm, round_id):
 def _personalized_upload(algorithm, early=False):
     context = ClientContext()
     context.client_id = algorithm.client_id
-    context.owner = SimpleNamespace(outbound_ready=lambda *_: None)
     context.algorithm = algorithm
     payload = algorithm.extract_weights()
     report = SimpleNamespace(update_response=early)

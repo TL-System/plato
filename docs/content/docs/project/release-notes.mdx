@@ -107,8 +107,35 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
   the simulated time. Before, it often held the last epoch. Results change with
   `server.request_update = true`. Its report has the training time up to the request, the accuracy `nan`
   and no training loss.
+- The [context of a client strategy](/extend/clients#the-context) is the client itself. In your own code,
+  replace `context.owner` by `context` and `client._context` by `client`. Your client class must not
+  use the names of the context, such as `state`, for its own attributes.
+- Override `customize_report` instead of setting `context.report_customizer`. An edge client calls it once
+  in each round, not twice.
+- When `process_server_response` runs, the trainer and the algorithm already have the number of the new client,
+  and the trainer has its round. In `outbound_ready`, `client.latest_report` is the report that is sent.
+- `simple.Client` no longer has `_load_data`, `_allocate_data`, `_load_payload` and `_train`. Call the
+  strategies, for example `client.training_strategy.train(client)`. The split learning client keeps its
+  progress only in `client.state["split_learning"]`.
 - [FedUnlearning](/methods/unlearning#fedunlearning) clients report the numbers of their samples only
   with `server.mia_eval = true`.
+- A [loader](/extend/trainers#data-loader) may give examples without labels. The training step then
+  gets `labels = None`, and examples can be a dictionary with tensors.
+- A training step can record [its own measures](/extend/trainers#the-run-history) with
+  `context.run_history`. They stay on the client.
+- [Schedules that follow the loss](/configuration/trainer#global_lr_scheduler), such as
+  `ReduceLROnPlateau`, use the mean loss of each epoch. Before, they used the loss of the last batch.
+  Results change. [Private training](/configuration/trainer#differential-privacy) works as before.
+- The [classifier of a self-supervised run](/configuration/algorithm#personalization) has its own schedule
+  for its own epochs, and can have none. Results change for a cosine schedule without `T_max` if its
+  epochs differ from `trainer.epochs`.
+- With the trainer `HuggingFace`, mini-batches without a target token no longer change the weights when
+  [`gradient_accumulation_steps`](/configuration/trainer#gradient_accumulation_steps) is 1, and they
+  do not count in the training loss.
+- Callbacks of Hugging Face that ask for a stop, a log, a test or a save at the end of an epoch get it
+  there, not after the next optimizer step.
+- In your own [training step](/extend/trainers#training-step) that covers several batches, put its loss in
+  `context.state["step_loss"]`. In a callback for the end of a step, `local_optimizer_steps` includes that step.
 - A [selection strategy](/extend/servers#client-selection) draws from `context.rng`, for example with
   `context.rng.sample(clients_pool, clients_count)`. `context.state["prng_state"]` and the server's
   `prng_state` no longer exist. Without `server.random_seed`, the selection does not follow

@@ -32,6 +32,14 @@ def _past_epochs(context: TrainingContext) -> int:
     )
 
 
+def _latest_loss(context: TrainingContext) -> Any:
+    """Return the mean loss of a finished epoch, else the loss of the last step.
+
+    Private training provides no epoch loss, because it is private data.
+    """
+    return context.state.get("epoch_loss", context.state.get("last_loss"))
+
+
 def create_scheduler(
     strategy: LRSchedulerStrategy,
     optimizer: torch.optim.Optimizer,
@@ -113,10 +121,10 @@ class DefaultLRSchedulerStrategy(LRSchedulerStrategy):
                     if in_steps
                     else context.current_epoch
                 ),
-                metric=context.state.get("last_loss"),
+                metric=_latest_loss(context),
             )
         elif isinstance(scheduler, torch.optim.lr_scheduler.ReduceLROnPlateau):
-            scheduler.step(context.state["last_loss"])
+            scheduler.step(_latest_loss(context))
         else:
             super().step(scheduler, context)
 
@@ -169,11 +177,12 @@ class CosineAnnealingLRSchedulerStrategy(LRSchedulerStrategy):
         )
 
 
-class ReduceLROnPlateauSchedulerStrategy(LRSchedulerStrategy):
+class ReduceLROnPlateauSchedulerStrategy(DefaultLRSchedulerStrategy):
     """
     Reduce learning rate when a metric has stopped improving.
 
-    Note: This scheduler requires manual stepping with validation metrics.
+    The metric is the training loss of each epoch, or of each optimizer step with
+    `trainer.local_steps_per_round`.
 
     Args:
         mode: 'min' or 'max' - whether lower or higher metric is better
@@ -230,23 +239,6 @@ class ReduceLROnPlateauSchedulerStrategy(LRSchedulerStrategy):
             min_lr=self.min_lr,
             eps=self.eps,
         )
-
-    def step(
-        self,
-        scheduler: LRScheduler | None,
-        context: TrainingContext,
-    ) -> None:
-        """
-        Step with validation metric.
-
-        Note: For ReduceLROnPlateau, you need to provide a metric.
-        This implementation uses the last train loss from context.
-        For validation loss, override this method.
-        """
-        if scheduler is not None:
-            # Get metric from context (default to last train loss)
-            metric = context.state.get("last_loss", 0.0)
-            scheduler.step(metric)
 
 
 class WarmupSchedulerStrategy(LRSchedulerStrategy):

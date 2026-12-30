@@ -89,7 +89,7 @@ def server():
 
 def client(client_id, trainer=QuadraticTrainer):
     c = feddyn_client.create_client(model=ScalarModel, trainer=trainer)
-    c.client_id = c._context.client_id = client_id
+    c.client_id = client_id
     c.configure()
     return c
 
@@ -122,20 +122,19 @@ class Capture:
 def local(c, assignment, target, count):
     response, payload = assignment
     i, round_id = response["id"], response["current_round"]
-    c.client_id = c._context.client_id = i
-    c.current_round = c._context.current_round = round_id
+    c.client_id = i
+    c.current_round = round_id
     c.configure()
-    context = c._context
-    c.lifecycle_strategy.process_server_response(context, response)
-    context.trainset = TensorDataset(
+    c.lifecycle_strategy.process_server_response(c, response)
+    c.trainset = TensorDataset(
         torch.ones(count, 1).double(),
         torch.full((count, 1), target, dtype=torch.double),
     )
-    context.sampler = torch.utils.data.SequentialSampler(context.trainset)
+    c.sampler = torch.utils.data.SequentialSampler(c.trainset)
     capture = Capture()
     asyncio.run(
         c.payload_strategy.handle_server_payload(
-            context,
+            c,
             serialize_tree(payload),
             training=c.training_strategy,
             reporting=c.reporting_strategy,
@@ -734,7 +733,7 @@ def test_actual_local_schema_buffer_and_count_mutation_rolls_back(tmp_path, fiel
         s.init_trainer()
         s._ensure_session()
         c = feddyn_client.create_client(model=MixedModel, trainer=QuadraticTrainer)
-        c.client_id = c._context.client_id = 1
+        c.client_id = 1
         c.configure()
         baseline = copy.deepcopy(c.trainer.model.state_dict())
         identities = {n: id(p) for n, p in c.trainer.model.named_parameters()}
@@ -869,10 +868,10 @@ def test_realized_partition_count_uses_sampler_not_global_backing_data(
     with configure_environment(config, runtime_root=tmp_path):
         s, c = server(), client(1)
         response, payload = dispatch(s, [1])[1]
-        c.current_round = c._context.current_round = 1
-        c.trainer.current_round = 1
-        c.lifecycle_strategy.process_server_response(c._context, response)
-        c.training_strategy.load_payload(c._context, payload)
+        c.current_round = 1
+        c.share_identity()
+        c.lifecycle_strategy.process_server_response(c, response)
+        c.training_strategy.load_payload(c, payload)
         data = TensorDataset(torch.ones(100, 1).double(), torch.zeros(100, 1).double())
 
         class Partition:
@@ -969,7 +968,7 @@ def test_optimizer_parameter_identity_and_static_full_state(
         s._ensure_session()
         assignments = dispatch(s, [1])
         c = feddyn_client.create_client(model=MixedModel, trainer=QuadraticTrainer)
-        c.client_id = c._context.client_id = 1
+        c.client_id = 1
         c.configure()
         trainer = c.trainer
         params = [trainer.model.b, trainer.model.a]

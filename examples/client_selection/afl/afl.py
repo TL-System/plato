@@ -10,13 +10,19 @@ Goetz et al., "Active Federated Learning", 2019.
 https://arxiv.org/pdf/1909.12641.pdf
 """
 
-import afl_client
 import afl_server
+from afl_callbacks import AFLPreTrainingLossCallback
+from afl_client import AFLReportingStrategy
+
+from plato.clients import simple
 
 
 def main():
     """A Plato federated learning training session using the AFL algorithm."""
-    client = afl_client.create_client()
+    client = simple.Client(
+        trainer_callbacks=[AFLPreTrainingLossCallback],
+        reporting_strategy=AFLReportingStrategy(),
+    )
     server = afl_server.Server()
     server.run(client)
 

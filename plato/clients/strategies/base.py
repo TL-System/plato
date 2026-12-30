@@ -1,7 +1,7 @@
 """
 Base strategy interfaces for the composable client architecture.
 
-This module defines the shared `ClientContext` container and the abstract
+This module defines `ClientContext`, which every client extends, and the abstract
 strategy interfaces of a client. `ComposableClient` calls the strategies.
 """
 
@@ -9,75 +9,85 @@ from __future__ import annotations
 
 import time
 from abc import ABC, abstractmethod
-from typing import Any, Dict, Optional, Tuple
+from typing import Any
 
 
 class ClientContext:
-    """
-    Shared context passed between client strategies during execution.
+    """What the strategies of a client share.
 
-    The context allows strategies to:
-    - Access common client state (IDs, trainer, datasource, processors, etc.)
-    - Share transient data via the `state` dictionary
-    - Exchange communication metadata such as socket clients or timers
-
-    Attributes capture the state managed today by `plato.clients.base.Client`
-    and `plato.clients.simple.Client`. They will be populated by the upcoming
-    composable client implementation.
+    The client itself is the context: `plato.clients.base.Client` extends this class.
+    Strategies read and set these fields, and keep values of their own in `state`.
     """
+
+    client_id: int = 0
+    current_round: int = 0
+    # Set at the clients of an edge server, where current_round starts over.
+    current_global_round: int = 0
+    # The edge server for which this client works.
+    server: Any = None
+    edge_server_id: int | None = None
+
+    # The parts that the constructor of the client received
+    custom_model: Any = None
+    custom_datasource: Any = None
+    custom_algorithm: Any = None
+    custom_trainer: Any = None
+    trainer_callbacks: Any = None
+
+    # The parts in use, and the data of the client that the process plays now
+    model: Any = None
+    datasource: Any = None
+    algorithm: Any = None
+    trainer: Any = None
+    trainset: Any = None
+    testset: Any = None
+    sampler: Any = None
+    testset_sampler: Any = None
+
+    outbound_processor: Any = None
+    inbound_processor: Any = None
+    callback_handler: Any = None
+
+    comm_simulation: bool = True
+    sio: Any = None
+    s3_client: Any = None
+    server_payload: Any = None
+    processing_time: float = 0.0
+    latest_report: Any = None
 
     def __init__(self) -> None:
-        self.owner: Any | None = None
-        self.client_id: int = 0
-        self.current_round: int = 0
-        self.current_global_round: int = 0
-
-        # Data and learning stack
-        self.datasource: Any = None
-        self.custom_datasource: Any | None = None
-        self.trainer: Any = None
-        self.custom_trainer: Any | None = None
-        self.trainer_callbacks: Any | None = None
-        self.algorithm: Any = None
-        self.custom_algorithm: Any | None = None
-        self.model: Any = None
-        self.custom_model: Any | None = None
-
-        # Dataset partitions
-        self.trainset: Any = None
-        self.testset: Any = None
-        self.sampler: Any = None
-        self.testset_sampler: Any = None
-
-        # Payload processors and callbacks
-        self.outbound_processor: Any = None
-        self.inbound_processor: Any = None
-        self.callback_handler: Any = None
-        self.reporting_callback: Any | None = None
-        self.report_customizer: Any | None = None
-
-        # Communication artefacts
-        self.comm_simulation: bool = True
-        self.sio: Any = None
-        self.s3_client: Any = None
-        self.server_payload: Any = None
         self.chunks: list[bytes] = []
-
-        # Runtime measurements
-        self.processing_time: float = 0.0
-        self.latest_report: Any = None
-
-        # Shared dictionaries for strategies
         self.state: dict[str, Any] = {}
-        self.metadata: dict[str, Any] = {}
-        self.timers: dict[str, float] = {}
         self.processor_kwargs: dict[str, Any] = {}
 
     def __repr__(self) -> str:
-        """Return a readable identifier for logging/debugging."""
-        if self.owner is not None:
-            return repr(self.owner)
-        return f"ClientContext(client_id={self.client_id}, round={self.current_round})"
+        return f"Client #{self.client_id}"
+
+    def share_identity(self) -> None:
+        """Give the trainer and the algorithm the number and the round of the client."""
+        if self.trainer is not None:
+            # The number comes last: it tells the strategies of the trainer.
+            self.trainer.current_round = self.current_round
+            self.trainer.current_global_round = self.current_global_round
+            self.trainer.set_client_id(self.client_id)
+        if self.algorithm is not None:
+            self.algorithm.set_client_id(self.client_id)
+
+    def inbound_received(self, inbound_processor: Any) -> None:
+        """
+        Override this method to complete additional tasks before the inbound processors start to
+        process the data received from the server.
+        """
+
+    def outbound_ready(self, report: Any, outbound_processor: Any) -> None:
+        """
+        Override this method to complete additional tasks before the outbound processors start
+        to process the data to be sent to the server.
+        """
+
+    def customize_report(self, report: Any) -> Any:
+        """Customizes the report with any additional information."""
+        return report
 
 
 class ClientStrategy(ABC):
@@ -164,7 +174,7 @@ class PayloadStrategy(ClientStrategy):
         self.outbound_ready(context, report, payload)
         if context.callback_handler is not None:
             context.callback_handler.call_event(
-                "on_outbound_ready", context.owner or context, report, processor
+                "on_outbound_ready", context, report, processor
             )
 
         tic = time.perf_counter()

@@ -92,22 +92,22 @@ def _run_single_partition(tmp_path, spawn, observer=None):
         if observer is not None:
             c.trainer.callback_handler.add_callback(observer)
         response, payload = dispatch(s, [1])[1]
-        c.current_round = c._context.current_round = response["current_round"]
-        c.lifecycle_strategy.process_server_response(c._context, response)
-        c.training_strategy.load_payload(c._context, payload)
-        context = c._context
-        context.trainset = TensorDataset(
+        c.current_round = response["current_round"]
+        c.share_identity()
+        c.lifecycle_strategy.process_server_response(c, response)
+        c.training_strategy.load_payload(c, payload)
+        c.trainset = TensorDataset(
             torch.ones(100, 1).double(), torch.zeros(100, 1).double()
         )
 
-        context.sampler = SingleDrawPartition()
-        report, weights = asyncio.run(c.training_strategy.train(context))
-        assert context.sampler.calls == 1
+        c.sampler = SingleDrawPartition()
+        report, weights = asyncio.run(c.training_strategy.train(c))
+        assert c.sampler.calls == 1
         assert report.num_samples == weights[1]["num_samples"] == 2
         assert c.trainer.model_update_strategy.result["num_samples"] == 2
         assert weights[0]["theta"].item() == pytest.approx(1.622, abs=1e-12)
         return {
-            "calls": context.sampler.calls,
+            "calls": c.sampler.calls,
             "report_count": report.num_samples,
             "worker_count": c.trainer.model_update_strategy.result["num_samples"],
             "endpoint": weights[0]["theta"].item(),

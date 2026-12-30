@@ -272,7 +272,8 @@ def test_unlearning_filters_the_assigned_partition(
             },
             client_id,
         )
-        asyncio.run(client._payload_to_arrive(response))
+        core = client._require_composable()
+        asyncio.run(core.on_payload_to_arrive(response))
         return sorted(client.sampler.get())
 
     server.current_round = 1

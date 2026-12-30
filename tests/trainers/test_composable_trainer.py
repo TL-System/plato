@@ -27,6 +27,7 @@ from plato.trainers.strategies.base import (
     LossCriterionStrategy,
     ModelUpdateStrategy,
     TrainingContext,
+    TrainingStepStrategy,
 )
 from tests.integration.utils import build_minimal_config, configure_environment
 
@@ -322,6 +323,94 @@ class TestComposableTrainerContext:
         # Should have seen multiple epochs and batches
         assert len(strategy.epochs_seen) == simple_config["epochs"]
         assert len(strategy.batches_seen) > 0
+
+
+class Rows(torch.utils.data.Dataset):
+    """Rows of any type for the default loader."""
+
+    def __init__(self, rows):
+        self.rows = rows
+
+    def __len__(self):
+        return len(self.rows)
+
+    def __getitem__(self, index):
+        return self.rows[index]
+
+
+class ScoreStep(TrainingStepStrategy):
+    """Train on batches without labels and record a measure of this client."""
+
+    def __init__(self):
+        self.examples = []
+
+    def training_step(
+        self, model, optimizer, examples, labels, loss_criterion, context
+    ):
+        assert labels is None
+        self.examples.append(examples)
+        optimizer.zero_grad()
+        inputs = examples if torch.is_tensor(examples) else examples["x"]
+        loss = model(inputs).square().mean()
+        loss.backward()
+        optimizer.step()
+        context.run_history.update_metric("score", loss.item())
+        return loss
+
+
+class TestBatchesWithoutLabels:
+    """Loaders may yield one item instead of examples and labels."""
+
+    ROWS = {
+        "tuple": [(torch.ones(4) * i,) for i in range(3)],
+        "tensor": [torch.ones(4) * i for i in range(3)],
+        "dictionary": [
+            {"name": str(i), "x": torch.ones(4) * i, "extra": {"y": torch.ones(1)}}
+            for i in range(3)
+        ],
+    }
+
+    @pytest.mark.parametrize("kind", ROWS)
+    def test_epoch_loss_counts_the_rows(self, temp_config, kind):
+        temp_config.trainer.update(batch_size=2, epochs=1)
+        step = ScoreStep()
+        trainer = ComposableTrainer(nn.Linear(4, 1), training_step_strategy=step)
+        trainer.train(Rows(self.ROWS[kind]), None)
+        first, second = trainer.run_history.get_metric_values("score")
+        assert trainer.run_history.get_latest_metric("train_loss") == pytest.approx(
+            (2 * first + second) / 3
+        )
+        assert trainer.context.state["local_optimizer_steps"] == 2
+
+    def test_dictionaries_move_to_the_device(self):
+        from plato.trainers.composable import to_device
+
+        batch = {"name": ["a"], "x": torch.ones(1), "extra": {"y": torch.ones(1)}}
+        moved = to_device(batch, torch.device("meta"))
+        assert moved["name"] == ["a"]
+        assert moved["x"].device.type == moved["extra"]["y"].device.type == "meta"
+        assert batch["x"].device.type == "cpu"
+
+    def test_unknown_size_stops_before_the_model_changes(self, temp_config):
+        temp_config.trainer.update(batch_size=2, epochs=1)
+        model = nn.Linear(4, 1)
+        before = model.weight.detach().clone()
+        step = ScoreStep()
+        trainer = ComposableTrainer(model, training_step_strategy=step)
+        with pytest.raises(ValueError, match="number of rows"):
+            trainer.train(Rows([{"name": "a"}, {"name": "b"}]), None)
+        assert not step.examples and torch.equal(model.weight, before)
+
+    @pytest.mark.parametrize("workers", [None, 1])
+    def test_own_measures_return_to_the_client(self, temp_config, workers):
+        temp_config.trainer.update(batch_size=2, epochs=1)
+        if workers is not None:
+            temp_config.trainer["max_concurrency"] = workers
+        trainer = ComposableTrainer(nn.Linear(4, 1), training_step_strategy=ScoreStep())
+        for _ in range(2):
+            trainer.train(Rows(self.ROWS["tuple"]), None)
+            assert len(trainer.run_history.get_metric_values("score")) == 2
+            assert trainer.context.run_history is trainer.run_history
 
 
 class TestComposableTrainerCallbacks:

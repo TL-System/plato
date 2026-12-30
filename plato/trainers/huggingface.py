@@ -266,10 +266,13 @@ class HuggingFaceTrainingStepStrategy(TrainingStepStrategy):
         )
 
     def setup(self, context: TrainingContext) -> None:
-        """Ensure gradient accumulation state is initialized."""
-        context.state.setdefault("grad_accum_counter", 0)
-        context.state.setdefault("grad_accum_loss_total", 0.0)
-        context.state.setdefault("grad_accum_loss_count", 0)
+        """Start with an empty window."""
+        context.state["grad_accum_counter"] = 0
+        context.state["grad_accum_loss_total"] = 0.0
+        context.state["grad_accum_loss_count"] = 0
+
+    def on_train_start(self, context: TrainingContext) -> None:
+        self.setup(context)
 
     def get_accumulation_steps(self, context: TrainingContext) -> int:
         """Return configured gradient accumulation steps."""
@@ -285,15 +288,6 @@ class HuggingFaceTrainingStepStrategy(TrainingStepStrategy):
     def optimizer_steps_per_epoch(self, batches: int) -> int:
         """Account for accumulation, including a partial final window."""
         return math.ceil(batches / max(self.gradient_accumulation_steps, 1))
-
-    def _average_gradients(self, optimizer, context: TrainingContext) -> None:
-        """Average the summed gradients over the window's target tokens."""
-        tokens = context.state.get("grad_accum_loss_count", 0)
-        if self.get_accumulation_steps(context) > 1 and tokens > 0:
-            for group in optimizer.param_groups:
-                for parameter in group["params"]:
-                    if parameter.grad is not None:
-                        parameter.grad.div_(tokens)
 
     def training_step(
         self,
@@ -319,78 +313,50 @@ class HuggingFaceTrainingStepStrategy(TrainingStepStrategy):
         labels_tensor = batch_inputs.get("labels")
         loss = _resolve_hf_loss(outputs, labels_tensor)
 
+        targets = 1
+        if labels_tensor is not None:
+            targets = int(labels_tensor[..., 1:].ne(-100).sum())
         # The model returns a mean over its own target tokens. Weight it by their
         # number, so that a window gives the gradient of one large batch.
         # Dividing only once, at the step, also keeps small gradients from being
         # lost in a frozen 16-bit base.
-        weight = 1
-        if accum_steps > 1 and labels_tensor is not None:
-            weight = int(labels_tensor[..., 1:].ne(-100).sum())
+        weight = targets if accum_steps > 1 else min(targets, 1)
 
-        loss_detached = loss.detach()
+        state = context.state
+        loss_detached = None
         # Without target tokens the mean is NaN, and there is nothing to learn.
         if weight > 0:
             (loss * weight).backward()
-            context.state["grad_accum_loss_total"] = (
-                context.state.get("grad_accum_loss_total", 0.0)
-                + loss_detached.item() * weight
-            )
-            context.state["grad_accum_loss_count"] = (
-                context.state.get("grad_accum_loss_count", 0) + weight
-            )
+            loss_detached = loss.detach()
+            state["grad_accum_loss_total"] += loss_detached.item() * weight
+            state["grad_accum_loss_count"] += weight
 
-        counter += 1
-        context.state["grad_accum_counter"] = counter
-
-        should_step = counter >= accum_steps
-        if not should_step and context.state.get("is_last_batch", False):
-            should_step = counter > 0
-
-        trainer = context.state.get("hf_trainer")
-
-        if should_step:
-            self._average_gradients(optimizer, context)
-            if trainer is not None:
-                trainer._hf_on_pre_optimizer_step()
-
-            optimizer.step()
-
-            if trainer is not None:
-                trainer._hf_on_optimizer_step()
-
-            optimizer.zero_grad()
-
-            loss_total = context.state.get("grad_accum_loss_total", 0.0)
-            loss_count = context.state.get("grad_accum_loss_count", 0)
-            # A window without target tokens has no loss; 0 would look perfect.
-            context.state["hf_loss_for_step"] = (
-                loss_total / loss_count if loss_count else math.nan
-            )
-            context.state["grad_accum_loss_total"] = 0.0
-            context.state["grad_accum_loss_count"] = 0
-            context.state["optimizer_step_completed"] = True
-            context.state["hf_optimizer_step_index"] = (
-                context.state.get("hf_optimizer_step_index", 0) + 1
-            )
-            context.state["grad_accum_counter"] = 0
-        else:
-            context.state["optimizer_step_completed"] = False
+        state["grad_accum_counter"] = counter + 1
+        state["optimizer_step_completed"] = False
+        if counter + 1 >= accum_steps or state.get("is_last_batch", False):
+            state["step_loss"] = self.finalize(model, optimizer, context)
 
         return loss_detached
 
     def finalize(self, model, optimizer, context: TrainingContext):
-        """
-        Flush any remaining accumulated gradients (e.g., partial final micro-batch).
+        """Update the weights from the batches of a full or a partial window.
 
-        Returns a detached loss tensor representative of the accumulated step
-        when a step is executed, otherwise None.
+        Returns the mean loss of the window, or None if it has no target tokens.
+        Such a window changes nothing.
         """
-        counter = int(context.state.get("grad_accum_counter", 0))
-        if counter == 0:
-            context.state["optimizer_step_completed"] = False
+        weight = context.state["grad_accum_loss_count"]
+        total = context.state["grad_accum_loss_total"]
+        self.setup(context)
+        context.state["optimizer_step_completed"] = weight > 0
+        if weight == 0:
             return None
 
-        self._average_gradients(optimizer, context)
+        if self.get_accumulation_steps(context) > 1:
+            for group in optimizer.param_groups:
+                for parameter in group["params"]:
+                    if parameter.grad is not None:
+                        parameter.grad.div_(weight)
+
         trainer = context.state.get("hf_trainer")
         if trainer is not None:
             trainer._hf_on_pre_optimizer_step()
@@ -401,24 +367,7 @@ class HuggingFaceTrainingStepStrategy(TrainingStepStrategy):
             trainer._hf_on_optimizer_step()
 
         optimizer.zero_grad()
-
-        loss_total = context.state.get("grad_accum_loss_total", 0.0)
-        loss_count = context.state.get("grad_accum_loss_count", 0)
-        average_loss = loss_total / loss_count if loss_count else math.nan
-        context.state["hf_loss_for_step"] = average_loss
-        context.state["grad_accum_loss_total"] = 0.0
-        context.state["grad_accum_loss_count"] = 0
-        context.state["grad_accum_counter"] = 0
-        context.state["optimizer_step_completed"] = True
-        context.state["hf_optimizer_step_index"] = (
-            context.state.get("hf_optimizer_step_index", 0) + 1
-        )
-
-        if context.device is not None:
-            loss_tensor = torch.tensor(average_loss, device=context.device)
-        else:
-            loss_tensor = torch.tensor(average_loss)
-        return loss_tensor.detach()
+        return torch.tensor(total / weight, dtype=torch.float64)
 
 
 class HuggingFaceTestingStrategy(TestingStrategy):
@@ -538,9 +487,7 @@ class HuggingFaceCallbackBridge(PlatoTrainerCallback):
             self._trainer._hf_on_step_begin(batch)
 
     def on_train_step_end(self, trainer, config, batch, loss, **kwargs):
-        if not trainer.context.state.get("optimizer_step_completed", True):
-            return
-        self._trainer._hf_on_step_end(batch, loss)
+        self._trainer._hf_on_step_end(loss)
         self._trainer._hf_handle_control_flags()
 
 
@@ -556,7 +503,7 @@ class Trainer(ComposableTrainer):
         self._hf_bridge: HuggingFaceCallbackBridge | None = None
         self._hf_state = TrainerState()
         self._hf_control = TrainerControl()
-        self._hf_steps_per_epoch: int | None = None
+        self._hf_epoch_first_step = 0
         self._gradient_checkpointing_prepared = False
 
         parser = HfArgumentParser(cast(Any, TrainingArguments))
@@ -673,9 +620,6 @@ class Trainer(ComposableTrainer):
         if model_path and sub_dir:
             os.makedirs(os.path.join(model_path, sub_dir), exist_ok=True)
         self.context.state["hf_trainer"] = self
-        self.context.state["grad_accum_counter"] = 0
-        self.context.state["grad_accum_loss_total"] = 0.0
-        self.context.state["grad_accum_loss_count"] = 0
         self._hf_pending_keys = (
             "save",
             "evaluate",
@@ -743,7 +687,8 @@ class Trainer(ComposableTrainer):
         if seed is not None:
             self.training_args.seed = int(seed)
             torch.manual_seed(int(seed) + self.client_id)
-        self.training_args.num_train_epochs = config["epochs"]
+        # With local_steps_per_round, the training loop sets the epochs later.
+        self.training_args.num_train_epochs = config.get("epochs", 1)
         self.training_args.per_device_train_batch_size = config["batch_size"]
         accum_steps = config.get(
             "gradient_accumulation_steps", self._gradient_accumulation_steps
@@ -761,16 +706,11 @@ class Trainer(ComposableTrainer):
                 "gradient_accumulation_steps",
                 accum_steps,
             )
-        self.context.state["grad_accum_counter"] = 0
-        self.context.state["grad_accum_loss_total"] = 0.0
-        self.context.state["grad_accum_loss_count"] = 0
-        self.context.state["hf_optimizer_step_index"] = 0
         if self._hf_callbacks:
             self._hf_state = TrainerState()
             self._hf_control = TrainerControl()
             self._hf_state.num_train_epochs = config.get("epochs", 1)
             self._hf_state.max_steps = 0
-            self._hf_steps_per_epoch = None
             self._hf_pending_actions = {key: False for key in self._hf_pending_keys}
             self._hf_pending_log_data = None
         self._prepare_model_for_training()
@@ -945,32 +885,21 @@ class Trainer(ComposableTrainer):
         self._hf_handle_control_flags()
 
     def _hf_update_training_metadata(self):
-        if self.train_loader is None:
+        steps = self.context.state.get("optimizer_updates_per_epoch")
+        if not steps:
             return
-        if self._hf_steps_per_epoch is None:
-            try:
-                steps = len(self.train_loader)
-            except TypeError:
-                steps = None
-            if steps:
-                get_steps = getattr(
-                    self.training_step_strategy, "get_accumulation_steps", None
-                )
-                if callable(get_steps):
-                    accum_steps = get_steps(self.context)
-                    if accum_steps > 0:
-                        steps = math.ceil(steps / accum_steps)
-                self._hf_steps_per_epoch = steps
-                self._hf_state.max_steps = (
-                    self.context.config.get("local_steps_per_round")
-                    or steps * self._hf_state.num_train_epochs
-                )
-                batch_size = getattr(self.train_loader, "batch_size", None)
-                self._hf_state.train_batch_size = batch_size
+        config = self.context.config
+        self.training_args.num_train_epochs = config["epochs"]
+        self._hf_state.num_train_epochs = config["epochs"]
+        self._hf_state.max_steps = (
+            config.get("local_steps_per_round") or steps * config["epochs"]
+        )
+        self._hf_state.train_batch_size = getattr(self.train_loader, "batch_size", None)
 
     def _hf_on_epoch_begin(self):
         self._hf_control._new_epoch()
         self._hf_update_training_metadata()
+        self._hf_epoch_first_step = self._hf_state.global_step
         current_epoch = max(self.current_epoch - 1, 0)
         self._hf_state.epoch = float(current_epoch)
         model = self._require_model()
@@ -1031,24 +960,16 @@ class Trainer(ComposableTrainer):
             lr_scheduler=self.lr_scheduler,
         )
 
-    def _hf_on_step_end(self, batch_index: int, loss: torch.Tensor):
+    def _hf_on_step_end(self, loss: torch.Tensor):
         model = self._require_model()
-        if self._hf_steps_per_epoch:
-            step_index = self.context.state.get("hf_optimizer_step_index")
-            if step_index is None:
-                progress = (batch_index + 1) / self._hf_steps_per_epoch
-            else:
-                progress = step_index / self._hf_steps_per_epoch
-            progress = min(progress, 1.0)
-            self._hf_state.epoch = float(self.current_epoch - 1 + progress)
         self._hf_state.global_step += 1
-        loss_override = self.context.state.pop("hf_loss_for_step", None)
-        if loss_override is not None:
-            loss_value = float(loss_override)
-        else:
-            loss_value = loss.item() if hasattr(loss, "item") else float(loss)
+        steps = self.context.state.get("optimizer_updates_per_epoch")
+        if steps:
+            taken = self._hf_state.global_step - self._hf_epoch_first_step
+            self._hf_state.epoch = self.current_epoch - 1 + min(taken / steps, 1.0)
+        loss_value = loss.item()
         log_entry = {
-            "loss": float(loss_value),
+            "loss": loss_value,
             "step": self._hf_state.global_step,
             "epoch": self._hf_state.epoch,
         }
@@ -1110,16 +1031,19 @@ class Trainer(ComposableTrainer):
             self._hf_pending_actions["stop_epoch"] = True
             control.should_training_stop = False
 
-    def _consume_control_flags(self):
-        if not self._hf_callbacks:
-            return {}
-
-        actions = {
-            key: bool(self._hf_pending_actions.get(key))
-            for key in self._hf_pending_keys
-        }
+    def _answer_requests(self) -> None:
+        """Save, evaluate, log or stop, as the Hugging Face callbacks asked."""
+        # What they ask for while this runs waits for the next update or epoch.
+        actions = self._hf_pending_actions
         self._hf_pending_actions = {key: False for key in self._hf_pending_keys}
-        return actions
+        if actions["save"]:
+            self.save_model()
+        if actions["evaluate"]:
+            self._handle_control_evaluate()
+        if actions["log"]:
+            self._handle_control_log()
+        self._stop_epoch |= actions["stop_epoch"]
+        self._stop_training |= actions["stop_training"]
 
     def _handle_control_evaluate(self):
         metrics = {}

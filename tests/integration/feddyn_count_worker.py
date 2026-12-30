@@ -45,9 +45,10 @@ def scenario(root, mode):
         assert (assignment[1][1]["expected_count_or_null"] is None) == (
             mode == "uniform"
         )
-        c.current_round = c._context.current_round = 1
-        c.lifecycle_strategy.process_server_response(c._context, assignment[0])
-        c.training_strategy.load_payload(c._context, assignment[1])
+        c.current_round = 1
+        c.share_identity()
+        c.lifecycle_strategy.process_server_response(c, assignment[0])
+        c.training_strategy.load_payload(c, assignment[1])
         baseline = copy.deepcopy(c.trainer.model.state_dict())
         parameter_ids = [id(p) for p in c.trainer.model.parameters()]
         prior_dispatch = copy.deepcopy(c.trainer.model_update_strategy.dispatch)

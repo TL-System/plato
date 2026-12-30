@@ -31,13 +31,13 @@ from plato.trainers.basic import Trainer as BasicTrainer
 from plato.trainers.strategies.base import (
     DataLoaderStrategy,
     LossCriterionStrategy,
-    LRSchedulerStrategy,
     ModelUpdateStrategy,
     OptimizerStrategy,
     TestingStrategy,
     TrainingContext,
     TrainingStepStrategy,
 )
+from plato.trainers.strategies.lr_scheduler import DefaultLRSchedulerStrategy
 
 
 class SSLSamples(UserList):
@@ -256,30 +256,24 @@ class SSLOptimizerStrategy(OptimizerStrategy):
             return optimizers.get(model)
 
 
-class SSLLRSchedulerStrategy(LRSchedulerStrategy):
-    """
-    LR scheduler strategy for SSL with dual-phase support.
-    """
+class SSLLRSchedulerStrategy(DefaultLRSchedulerStrategy):
+    """Use the configured schedule, and the head's own one in its phase."""
 
     def create_scheduler(self, optimizer, context: TrainingContext):
         """Create LR scheduler based on current training phase."""
-        current_round = context.current_round
+        if context.current_round <= Config().trainer.rounds:
+            return super().create_scheduler(optimizer, context)
 
-        # Personalization phase
-        if current_round > Config().trainer.rounds:
-            lr_scheduler_name = Config().algorithm.personalization.lr_scheduler
-            lr_params = Config().parameters.personalization.learning_rate._asdict()
-            return lr_schedulers.get(
-                optimizer,
-                lr_scheduler=lr_scheduler_name,
-                lr_params=lr_params,
-            )
-        # SSL training phase
-        else:
-            config = Config().trainer._asdict()
-            # Remove 'optimizer' from config to avoid conflict with positional argument
-            config.pop("optimizer", None)
-            return lr_schedulers.get(optimizer, **config)
+        name = getattr(Config().algorithm.personalization, "lr_scheduler", None)
+        if name is None:
+            return None
+        params = getattr(Config().parameters.personalization, "learning_rate", None)
+        return lr_schedulers.get(
+            optimizer,
+            lr_scheduler=name,
+            lr_params={} if params is None else params._asdict(),
+            trainer_config=context.config,
+        )
 
 
 class SSLLocalStateStrategy(ModelUpdateStrategy):
@@ -559,7 +553,7 @@ class SSLTrainRunStartCallback(TrainerCallback):
     """
     Callback to handle train run start for SSL trainer.
 
-    Configures batch size and epochs for personalization phase,
+    Gives the personalization phase its own batch size, epochs and schedule,
     and moves local layers to device.
     """
 
@@ -573,6 +567,7 @@ class SSLTrainRunStartCallback(TrainerCallback):
             # Set config for personalization
             config["batch_size"] = Config().algorithm.personalization.batch_size
             config["epochs"] = Config().algorithm.personalization.epochs
+            config["global_lr_scheduler"] = False
 
             # Move local layers to device and set to train mode
             if self.local_layers is not None:

@@ -106,9 +106,10 @@ def scenario(root, defect):
         strategy = c.trainer.model_update_strategy
         # Bind the actual downlink once so failed training can be compared to
         # the same immutable dispatch, rather than a construction-time state.
-        c.current_round = c._context.current_round = 1
-        c.lifecycle_strategy.process_server_response(c._context, assignment[0])
-        c.training_strategy.load_payload(c._context, assignment[1])
+        c.current_round = 1
+        c.share_identity()
+        c.lifecycle_strategy.process_server_response(c, assignment[0])
+        c.training_strategy.load_payload(c, assignment[1])
         baseline = copy.deepcopy(c.trainer.model.state_dict())
         original_dispatch = copy.deepcopy(strategy.dispatch)
         c.trainer.defect = defect

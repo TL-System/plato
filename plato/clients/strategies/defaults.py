@@ -53,10 +53,8 @@ class DefaultLifecycleStrategy(LifecycleStrategy):
 
     def load_data(self, context: ClientContext) -> None:
         """Generate and cache the datasource for the client."""
-        custom_datasource = getattr(context, "custom_datasource", None)
-
         should_reload = bool(
-            getattr(context, "datasource", None) is None
+            context.datasource is None
             or (hasattr(Config().data, "reload_data") and Config().data.reload_data)
         )
 
@@ -65,10 +63,10 @@ class DefaultLifecycleStrategy(LifecycleStrategy):
 
         LOGGER.info("[%s] Loading its data source...", context)
 
-        if custom_datasource is None:
+        if context.custom_datasource is None:
             context.datasource = datasources_registry.get(client_id=context.client_id)
         else:
-            context.datasource = custom_datasource()
+            context.datasource = context.custom_datasource()
 
         LOGGER.info(
             "[%s] Dataset size: %s",
@@ -78,35 +76,26 @@ class DefaultLifecycleStrategy(LifecycleStrategy):
 
     def configure(self, context: ClientContext) -> None:
         """Instantiate trainer, algorithm, and payload processors."""
-        custom_model = getattr(context, "custom_model", None)
-        custom_trainer = getattr(context, "custom_trainer", None)
-        custom_algorithm = getattr(context, "custom_algorithm", None)
-
-        if context.model is None and custom_model is not None:
-            context.model = custom_model
+        if context.model is None:
+            context.model = context.custom_model
 
         if context.trainer is None:
-            if custom_trainer is None:
+            if context.custom_trainer is None:
                 context.trainer = trainers_registry.get(
                     model=context.model, callbacks=context.trainer_callbacks
                 )
             else:
-                context.trainer = custom_trainer(
+                context.trainer = context.custom_trainer(
                     model=context.model, callbacks=context.trainer_callbacks
                 )
 
-        if context.trainer is not None:
-            context.trainer.set_client_id(context.client_id)
-
         if context.algorithm is None:
-            if custom_algorithm is None:
+            if context.custom_algorithm is None:
                 context.algorithm = algorithms_registry.get(trainer=context.trainer)
             else:
-                context.algorithm = custom_algorithm(trainer=context.trainer)
+                context.algorithm = context.custom_algorithm(trainer=context.trainer)
 
-        if context.algorithm is not None:
-            context.algorithm.set_client_id(context.client_id)
-
+        context.share_identity()
         self.configure_processors(context)
 
         if context.datasource is None:
@@ -170,9 +159,6 @@ class DefaultPayloadStrategy(PayloadStrategy):
             transfer.close()
         context.chunks.clear()
         context.server_payload = None
-        if context.owner is not None:
-            context.owner.chunks = context.chunks
-            context.owner.server_payload = None
 
     def teardown(self, context: ClientContext) -> None:
         self._clear_transfer(context)
@@ -193,11 +179,8 @@ class DefaultPayloadStrategy(PayloadStrategy):
             raise
 
     def inbound_received(self, context: ClientContext) -> None:
-        """Call the hook of the owning client."""
-        owner = context.owner
-        inbound_processor = context.inbound_processor
-        if owner is not None:
-            owner.inbound_received(inbound_processor)
+        """Call the hook of the client."""
+        context.inbound_received(context.inbound_processor)
 
     def outbound_ready(
         self,
@@ -205,11 +188,8 @@ class DefaultPayloadStrategy(PayloadStrategy):
         report: Any,
         outbound_payload: Any,
     ) -> None:
-        """Call the outbound hook of the owning client."""
-        owner = context.owner
-        outbound_processor = context.outbound_processor
-        if owner is not None:
-            owner.outbound_ready(report, outbound_processor)
+        """Call the outbound hook of the client."""
+        context.outbound_ready(report, context.outbound_processor)
 
     async def commit_chunk_group(
         self,
@@ -278,13 +258,12 @@ class DefaultPayloadStrategy(PayloadStrategy):
     ) -> None:
         """Run inbound processing, training, reporting, and outbound send."""
         callbacks = context.callback_handler
-        owner = context.owner or context
         inbound_processor = context.inbound_processor
 
         self.inbound_received(context)
 
         if callbacks is not None:
-            callbacks.call_event("on_inbound_received", owner, inbound_processor)
+            callbacks.call_event("on_inbound_received", context, inbound_processor)
 
         tic = time.perf_counter()
         if inbound_processor is not None:
@@ -303,7 +282,7 @@ class DefaultPayloadStrategy(PayloadStrategy):
             return
 
         if callbacks is not None:
-            callbacks.call_event("on_inbound_processed", owner, processed_inbound)
+            callbacks.call_event("on_inbound_processed", context, processed_inbound)
 
         report = reporting.build_report(context, report)
         await self.send(context, report, outbound_payload, communication)
@@ -327,9 +306,6 @@ class DefaultTrainingStrategy(TrainingStrategy):
             )
         )
 
-        if hasattr(context.trainer, "current_round"):
-            context.trainer.current_round = context.current_round
-            context.trainer.current_global_round = context.current_global_round
         training_time = await asyncio.to_thread(
             context.trainer.train, context.trainset, context.sampler
         )
@@ -401,11 +377,7 @@ class DefaultReportingStrategy(ReportingStrategy):
     answers_early = True
 
     def build_report(self, context: ClientContext, report: Any) -> Any:
-        customizer = context.report_customizer
-        final_report = report
-        if callable(customizer):
-            final_report = customizer(report)
-
+        final_report = context.customize_report(report)
         context.latest_report = final_report
         # One simulated worker trains many clients before an urgent request.
         context.state.setdefault("reports", {})[context.client_id] = final_report
@@ -471,7 +443,7 @@ class DefaultCommunicationStrategy(CommunicationStrategy):
         metadata: dict[str, Any] = {"id": client_id}
 
         if context.s3_client is not None:
-            server_id = getattr(context.owner, "edge_server_id", None) or 0
+            server_id = context.edge_server_id or 0
             s3_key = (
                 f"client_payload_{client_id}_{server_id}_{context.current_round}_"
                 f"{uuid.uuid4().hex}"

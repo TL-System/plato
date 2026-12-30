@@ -27,8 +27,8 @@ import os
 import pickle
 import time
 import uuid
-from collections import OrderedDict
-from collections.abc import Callable
+from collections import OrderedDict, UserList
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, List, Optional, Union, cast
 
@@ -75,6 +75,34 @@ from plato.utils.checkpoint_paths import (
     checkpoint_sidecar,
     snapshot_details,
 )
+
+
+def to_device(batch: Any, device: Any) -> Any:
+    """Move a tensor, a dictionary of tensors or any other part of a batch."""
+    if hasattr(batch, "to"):
+        return batch.to(device)
+    if isinstance(batch, Mapping):
+        return {key: to_device(value, device) for key, value in batch.items()}
+    return batch
+
+
+def _first_tensor(batch: Any) -> torch.Tensor | None:
+    if isinstance(batch, Mapping):
+        batch = list(batch.values())
+    if isinstance(batch, (list, tuple, UserList)):
+        return next((t for t in map(_first_tensor, batch) if t is not None), None)
+    return batch if isinstance(batch, torch.Tensor) else None
+
+
+def _count_rows(examples: Any, labels: Any) -> int:
+    """Return the rows of a batch, from its labels if it has any."""
+    tensor = _first_tensor(examples if labels is None else labels)
+    if tensor is None or tensor.ndim == 0:
+        raise ValueError(
+            "Cannot tell the number of rows in a batch. Its labels, or its examples "
+            "if it has no labels, need a tensor with one entry per row."
+        )
+    return tensor.size(0)
 
 
 class ComposableTrainer(base.Trainer):
@@ -173,7 +201,7 @@ class ComposableTrainer(base.Trainer):
         self.callback_handler = CallbackHandler(self.callbacks)
 
         # Initialize tracking
-        self.run_history = tracking.RunHistory()
+        self.run_history = self.context.run_history
         self._loss_tracker = tracking.LossTracker()
 
         # Training state
@@ -183,6 +211,8 @@ class ComposableTrainer(base.Trainer):
         self.optimizer = None
         self.lr_scheduler = None
         self.current_epoch = 0
+        self._stop_epoch = False
+        self._stop_training = False
         self.training_start_time = time.perf_counter()
         self.model_state_dict = None
 
@@ -469,11 +499,73 @@ class ComposableTrainer(base.Trainer):
             state["optimizer"] = optimizer_state
         store.save(state)
 
-    def _finish_optimizer_step(self, config) -> None:
-        """Count one completed update. Schedules in steps advance here."""
-        self.context.state["local_optimizer_steps"] += 1
-        if config.get("local_steps_per_round"):
-            self.lr_scheduler_strategy.step(self.lr_scheduler, self.context)
+    def _answer_requests(self) -> None:
+        """Do what callbacks asked for, after an update and after an epoch.
+
+        Trainers with such callbacks override this. To stop, they set
+        `_stop_epoch` or `_stop_training`.
+        """
+
+    def _complete_update(self, loss: torch.Tensor) -> None:
+        """Finish one optimizer step, whichever way it was taken."""
+        context, state = self.context, self.context.state
+        state["optimizer_step_completed"] = True
+        state["local_optimizer_steps"] += 1
+        state["last_loss"] = loss.item()
+        self.optimizer_strategy.on_optimizer_step(
+            cast(torch.optim.Optimizer, self.optimizer), context
+        )
+        self.model_update_strategy.after_step(context)
+        # Callbacks still see the learning rate of this step.
+        self.callback_handler.call_event(
+            "on_train_step_end",
+            self,
+            context.config,
+            batch=state["current_batch"],
+            loss=loss,
+        )
+        if context.config.get("local_steps_per_round"):
+            self.lr_scheduler_strategy.step(self.lr_scheduler, context)
+        state.pop("optimizer_step_completed", None)
+        self._answer_requests()
+
+    def _complete_epoch(self, batches_seen: bool, updates: int) -> None:
+        """Finish one epoch in which the optimizer took this many steps."""
+        config, state = self.context.config, self.context.state
+        loss = self._loss_tracker.average
+        if batches_seen and not self._loss_tracker.running_count:
+            loss = math.nan  # No batch had a loss. Zero would look perfect.
+
+        state["epoch_loss"] = loss
+
+        local_steps = config.get("local_steps_per_round")
+        steps = state["local_optimizer_steps"]
+        if not local_steps:
+            if updates:
+                self.lr_scheduler_strategy.step(self.lr_scheduler, self.context)
+        elif not batches_seen and state["num_samples"] == 0:
+            self._stop_training = True
+        elif steps > local_steps or updates == 0:
+            raise ValueError(
+                f"[Client #{self.client_id}] Training cannot take exactly "
+                f"local_steps_per_round = {local_steps} optimizer steps. It has "
+                f"taken {steps}, with {updates} in this epoch."
+            )
+        elif steps == local_steps:
+            self._stop_training = True
+
+        # Simulate client's speed
+        if (
+            self.client_id != 0
+            and hasattr(Config().clients, "speed_simulation")
+            and Config().clients.speed_simulation
+        ):
+            self.simulate_sleep_time()
+
+        self._save_epoch()
+        self.run_history.update_metric("train_loss", loss)
+        self.callback_handler.call_event("on_train_epoch_end", self, config)
+        self._answer_requests()
 
     def train_process(self, config, trainset, sampler, **kwargs):
         """The training process in a federated learning workload."""
@@ -568,7 +660,6 @@ class ComposableTrainer(base.Trainer):
             raise
         finally:
             self.context.state.pop("complete_optimizer_step", None)
-            self.context.state.pop("optimizer_step_hooks_handled", None)
 
     def _train_model(self, config, trainset, sampler, **kwargs):
         """The main training loop using strategies."""
@@ -654,9 +745,6 @@ class ComposableTrainer(base.Trainer):
         self.context.state["num_samples"] = count_samples(
             sampler, trainset, loader=self.train_loader
         )
-        self.context.state["grad_accum_counter"] = 0
-        self.context.state["grad_accum_loss_total"] = 0.0
-        self.context.state["grad_accum_loss_count"] = 0
 
         # Create optimizer using strategy
         model = self._require_model()
@@ -675,36 +763,45 @@ class ComposableTrainer(base.Trainer):
         if (saved := self.context.state.pop("saved_optimizer", None)) is not None:
             restore_optimizer(self.optimizer, saved)
 
+        def compute_loss(outputs, labels):
+            return self.loss_strategy.compute_loss(outputs, labels, self.context)
+
         # Training epochs
         epochs = itertools.count(1) if local_steps else range(1, config["epochs"] + 1)
-        training_stop_requested = False
+        self._stop_training = False
         try:
             total_batches = len(self.train_loader)
         except (TypeError, AttributeError):
             total_batches = None
+        state = self.context.state
+        # Steps that update the model more than once per batch call this themselves.
+        state["complete_optimizer_step"] = self._complete_update
 
         for self.current_epoch in epochs:
-            steps_before_epoch = self.context.state["local_optimizer_steps"]
+            steps_before_epoch = state["local_optimizer_steps"]
             self.context.current_epoch = self.current_epoch
             self._loss_tracker.reset()
-            self.context.state["hf_optimizer_step_index"] = 0
+            self._stop_epoch = False
+            state.pop("epoch_loss", None)
 
             # Callbacks: epoch start
             self.callback_handler.call_event("on_train_epoch_start", self, config)
 
             # Training steps
             batches_seen = False
-            last_batch_id = -1
             model = self._require_model()
-            for batch_id, (examples, labels) in enumerate(self.train_loader):
-                # Store current batch in context
-                self.context.state["current_batch"] = batch_id
+            for batch_id, batch in enumerate(self.train_loader):
+                # A loader without labels yields only the examples.
+                if not isinstance(batch, (list, tuple)):
+                    batch = (batch,)
+                examples, labels = batch if len(batch) != 1 else (*batch, None)
+                rows = _count_rows(examples, labels)
+
                 batches_seen = True
-                last_batch_id = batch_id
-                is_last_batch = (
+                state["current_batch"] = batch_id
+                state["is_last_batch"] = (
                     total_batches is not None and batch_id == total_batches - 1
                 )
-                self.context.state["is_last_batch"] = is_last_batch
 
                 # Callbacks: step start
                 self.callback_handler.call_event(
@@ -714,186 +811,45 @@ class ComposableTrainer(base.Trainer):
                 # Strategy hook: before_step
                 self.model_update_strategy.before_step(self.context)
 
-                # Move data to device
-                examples = examples.to(self.device)
-                if labels is not None:
-                    labels = labels.to(self.device)
-
-                # Create loss criterion callable
-                def compute_loss(outputs, labels_inner):
-                    return self.loss_strategy.compute_loss(
-                        outputs, labels_inner, self.context
-                    )
-
                 # Perform training step using strategy
-                self.context.state.pop("optimizer_step_completed", None)
-                self.context.state.pop("optimizer_step_hooks_handled", None)
-
-                def complete_optimizer_step(step_loss):
-                    # Dispatch at each actual update so schedulers can affect
-                    # the next update of a multi-update training strategy.
-                    self.context.state["optimizer_step_completed"] = True
-                    self.context.state["optimizer_step_hooks_handled"] = True
-                    self.context.state["last_loss"] = step_loss.item()
-                    current_optimizer = self.optimizer
-                    if current_optimizer is None:
-                        raise RuntimeError("Optimizer is missing after a training update.")
-                    self.optimizer_strategy.on_optimizer_step(current_optimizer, self.context)
-                    self.model_update_strategy.after_step(self.context)
-                    self.callback_handler.call_event(
-                        "on_train_step_end", self, config, batch=batch_id, loss=step_loss
-                    )
-                    self._finish_optimizer_step(config)
-
-                self.context.state["complete_optimizer_step"] = complete_optimizer_step
-                try:
-                    loss = self.training_step_strategy.training_step(
-                        model=model,
-                        optimizer=self.optimizer,
-                        examples=examples,
-                        labels=labels,
-                        loss_criterion=compute_loss,
-                        context=self.context,
-                    )
-                finally:
-                    self.context.state.pop("complete_optimizer_step", None)
-
-                # Track loss
-                self._loss_tracker.update(loss, labels.size(0))
-
-                # Store last loss in context
-                self.context.state["last_loss"] = loss.item()
-                optimizer_step_done = bool(
-                    self.context.state.get("optimizer_step_completed", True)
-                )
-
-                if optimizer_step_done:
-                    if not self.context.state.pop("optimizer_step_hooks_handled", False):
-                        complete_optimizer_step(loss)
-                    self.context.state.pop("optimizer_step_completed", None)
-                    self.context.state.pop("optimizer_step_hooks_handled", None)
-
-                    control_actions = {}
-                    if hasattr(self, "_consume_control_flags"):
-                        control_actions = self._consume_control_flags()
-
-                    if control_actions.get("save"):
-                        self.save_model()
-
-                    if control_actions.get("evaluate") and hasattr(
-                        self, "_handle_control_evaluate"
-                    ):
-                        self._handle_control_evaluate()
-
-                    if control_actions.get("log") and hasattr(
-                        self, "_handle_control_log"
-                    ):
-                        self._handle_control_log()
-
-                    if control_actions.get("stop_training"):
-                        training_stop_requested = True
-                        break
-
-                    if control_actions.get("stop_epoch"):
-                        break
-
-                    if (
-                        local_steps
-                        and self.context.state["local_optimizer_steps"] >= local_steps
-                    ):
-                        break
-
-            finalize_loss = None
-            finalize_step_done = False
-            finalize_callable = getattr(self.training_step_strategy, "finalize", None)
-            if batches_seen and callable(finalize_callable):
-                finalize_loss = finalize_callable(
+                examples = to_device(examples, self.device)
+                labels = to_device(labels, self.device)
+                steps_before = state["local_optimizer_steps"]
+                state.pop("optimizer_step_completed", None)
+                state.pop("step_loss", None)
+                loss = self.training_step_strategy.training_step(
                     model=model,
                     optimizer=self.optimizer,
+                    examples=examples,
+                    labels=labels,
+                    loss_criterion=compute_loss,
                     context=self.context,
                 )
-                finalize_step_done = (
-                    bool(self.context.state.get("optimizer_step_completed", False))
-                    and finalize_loss is not None
-                )
-            if finalize_step_done:
-                self.optimizer_strategy.on_optimizer_step(self.optimizer, self.context)
-                self.model_update_strategy.after_step(self.context)
-                self.callback_handler.call_event(
-                    "on_train_step_end",
-                    self,
-                    config,
-                    batch=last_batch_id,
-                    loss=finalize_loss,
-                )
-                if finalize_loss is None:
-                    last_loss_value = 0.0
-                elif hasattr(finalize_loss, "item"):
-                    last_loss_value = float(finalize_loss.item())
-                else:
-                    last_loss_value = float(finalize_loss)
-                self.context.state["last_loss"] = last_loss_value
-                self.context.state.pop("optimizer_step_completed", None)
-                self._finish_optimizer_step(config)
-
-                control_actions = {}
-                if hasattr(self, "_consume_control_flags"):
-                    control_actions = self._consume_control_flags()
-
-                if control_actions.get("save"):
-                    self.save_model()
-
-                if control_actions.get("evaluate") and hasattr(
-                    self, "_handle_control_evaluate"
+                if loss is not None:
+                    self._loss_tracker.update(loss, rows)
+                if (
+                    state.pop("optimizer_step_completed", True)
+                    and state["local_optimizer_steps"] == steps_before
                 ):
-                    self._handle_control_evaluate()
+                    self._complete_update(state.pop("step_loss", loss))
 
-                if control_actions.get("log") and hasattr(self, "_handle_control_log"):
-                    self._handle_control_log()
+                if self._stop_epoch or self._stop_training:
+                    break
+                if local_steps and state["local_optimizer_steps"] >= local_steps:
+                    break
 
-                if control_actions.get("stop_training"):
-                    training_stop_requested = True
-
-                if control_actions.get("stop_epoch"):
-                    # No batches remain, but respect control flag.
-                    pass
-
-            self.context.state.pop("is_last_batch", None)
-            self.context.state.pop("hf_optimizer_step_index", None)
-
-            # LR scheduler step
-            steps = self.context.state["local_optimizer_steps"]
-            if not local_steps:
-                if batches_seen:
-                    self.lr_scheduler_strategy.step(self.lr_scheduler, self.context)
-            elif not batches_seen and self.context.state["num_samples"] == 0:
-                training_stop_requested = True
-            elif steps > local_steps or steps == steps_before_epoch:
-                raise ValueError(
-                    f"[Client #{self.client_id}] Training cannot take exactly "
-                    f"local_steps_per_round = {local_steps} optimizer steps. It has "
-                    f"taken {steps}, with {steps - steps_before_epoch} in this epoch."
+            if batches_seen:
+                loss = self.training_step_strategy.finalize(
+                    model=model, optimizer=self.optimizer, context=self.context
                 )
-            elif steps == local_steps:
-                training_stop_requested = True
+                if state.pop("optimizer_step_completed", False) and loss is not None:
+                    self._complete_update(loss)
+            state.pop("is_last_batch", None)
 
-            # Simulate client's speed
-            if (
-                self.client_id != 0
-                and hasattr(Config().clients, "speed_simulation")
-                and Config().clients.speed_simulation
-            ):
-                self.simulate_sleep_time()
-
-            self._save_epoch()
-
-            # Update metrics
-            self.run_history.update_metric("train_loss", self._loss_tracker.average)
-
-            # Callbacks: epoch end
-            self.callback_handler.call_event("on_train_epoch_end", self, config)
-
-            if training_stop_requested:
+            self._complete_epoch(
+                batches_seen, state["local_optimizer_steps"] - steps_before_epoch
+            )
+            if self._stop_training:
                 break
 
         # Strategy hook: on_train_end

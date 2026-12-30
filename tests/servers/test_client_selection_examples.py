@@ -16,6 +16,7 @@ from plato.clients import simple
 from plato.config import Config
 from plato.servers.strategies.base import ServerContext
 from tests.integration.utils import build_minimal_config, configure_environment
+from tests.test_utils.fakes import train
 
 EXAMPLES = Path(__file__).resolve().parents[2] / "examples/client_selection"
 
@@ -61,12 +62,12 @@ def test_reused_worker_reports_utility_for_each_visit(tmp_path, monkeypatch, nam
         )
         client.configure()
         # Zero logits give a loss of log(2) for every row.
-        client._context.trainset = torch.utils.data.TensorDataset(
+        client.trainset = torch.utils.data.TensorDataset(
             torch.zeros(2, 2), torch.tensor([0, 1])
         )
         for indices in ([0, 1], [1]):
-            client._context.sampler = indices
-            report, _ = asyncio.run(client._train())
+            client.sampler = indices
+            report, _ = asyncio.run(train(client))
             expected = len(indices) * math.log(2)
             assert report.statistical_utility == pytest.approx(expected)
 

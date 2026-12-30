@@ -240,7 +240,7 @@ def test_fallible_end_hook_rejects_before_acceptance_and_releases_ownership(
         assert "optimizer_step_hooks_handled" not in trainer.context.state
         monkeypatch.setattr(strategy, "on_train_cleanup", original_cleanup)
         for client_id in (2, 1):
-            client.client_id = client._context.client_id = client_id
+            client.client_id = client_id
             client.configure()
         reconstructed = restore_controls(create_client(1).trainer, 2)
         if existing:

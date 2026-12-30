@@ -12,11 +12,7 @@ https://arxiv.org/pdf/1909.12641.pdf
 
 import logging
 import math
-from collections.abc import Iterable
 
-from afl_callbacks import AFLPreTrainingLossCallback
-
-from plato.clients import simple
 from plato.clients.strategies.base import ClientContext
 from plato.clients.strategies.defaults import DefaultReportingStrategy
 
@@ -39,40 +35,3 @@ class AFLReportingStrategy(DefaultReportingStrategy):
             total_loss / math.sqrt(num_samples) if num_samples > 0 else 0.0
         )
         return report
-
-
-def _ensure_pretraining_callback(
-    trainer_callbacks: Iterable | None,
-) -> list:
-    """Ensure AFL's pre-training loss callback is present once."""
-    callbacks_list = list(trainer_callbacks) if trainer_callbacks else []
-    if not any(
-        cb == AFLPreTrainingLossCallback
-        or getattr(cb, "__class__", None) == AFLPreTrainingLossCallback
-        for cb in callbacks_list
-    ):
-        callbacks_list.append(AFLPreTrainingLossCallback)
-    return callbacks_list
-
-
-def create_client(
-    *,
-    model=None,
-    datasource=None,
-    algorithm=None,
-    trainer=None,
-    callbacks=None,
-    trainer_callbacks: Iterable | None = None,
-):
-    """Build an AFL client configured with valuation hooks."""
-    callbacks_list = _ensure_pretraining_callback(trainer_callbacks)
-
-    return simple.Client(
-        model=model,
-        datasource=datasource,
-        algorithm=algorithm,
-        trainer=trainer,
-        callbacks=callbacks,
-        trainer_callbacks=callbacks_list,
-        reporting_strategy=AFLReportingStrategy(),
-    )

@@ -91,7 +91,7 @@ class MaskCryptCallback(ClientCallback):
             )
 
             encrypt_processor = model_encrypt.Processor(
-                mask=client.final_mask,
+                mask=client.state["maskcrypt"]["final_mask"],
                 client_id=client.client_id,
                 trainer=client.trainer,
                 name="model_encrypt",

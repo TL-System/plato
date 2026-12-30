@@ -174,26 +174,23 @@ class GradientAccumulationStepStrategy(_StandardStep):
 
         # Update weights every N steps
         if self.current_step == self.accumulation_steps:
-            optimizer.step()
-            optimizer.zero_grad(set_to_none=True)
-            self.current_step = 0
-            self._loss_total = None
-            context.state["optimizer_step_completed"] = True
+            context.state["step_loss"] = self.finalize(model, optimizer, context)
 
         # Return unscaled loss for logging
         return loss
 
     def finalize(self, model, optimizer, context) -> torch.Tensor | None:
-        """Flush a pending window once at the epoch boundary."""
+        """Update the weights from the batches of a full or a partial window."""
         context.state["optimizer_step_completed"] = False
         if self.current_step == 0:
             return None
         if self._loss_total is None:
             raise RuntimeError("Pending accumulation window has no recorded loss")
         scale = self.accumulation_steps / self.current_step
-        for parameter in model.parameters():
-            if parameter.grad is not None:
-                parameter.grad.mul_(scale)
+        if scale != 1:
+            for parameter in model.parameters():
+                if parameter.grad is not None:
+                    parameter.grad.mul_(scale)
         loss = self._loss_total / self.current_step
         optimizer.step()
         optimizer.zero_grad(set_to_none=True)
@@ -591,15 +588,11 @@ class ValidateBeforeStepStrategy(TrainingStepStrategy):
 
     def finalize(self, model, optimizer, context) -> torch.Tensor | None:
         """Validate and forward any pending accumulated update."""
-        finalize = getattr(self.base_strategy, "finalize", None)
-        if not callable(finalize):
-            context.state["optimizer_step_completed"] = False
-            return None
         handle = optimizer.register_step_pre_hook(
             lambda *_: self._check_gradients(model)
         )
         try:
-            return finalize(model, optimizer, context)
+            return self.base_strategy.finalize(model, optimizer, context)
         finally:
             handle.remove()
 

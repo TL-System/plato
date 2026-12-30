@@ -29,7 +29,6 @@ def test_default_client_payload_cleanup_and_retry(temp_config, kind):
         context = ClientContext()
         context.client_id = 7
         context.comm_simulation = False
-        context.owner = SimpleNamespace(chunks=[], server_payload=None)
         strategy = DefaultPayloadStrategy()
         strategy.reset_payload(context)
         if kind == "valid":
@@ -40,7 +39,7 @@ def test_default_client_payload_cleanup_and_retry(temp_config, kind):
             await strategy.accumulate_chunk(context, b"x")
             await asyncio.sleep(0.06)
             assert context.server_payload is None
-            assert context.owner.chunks == []
+            assert context.chunks == []
         else:
             with pytest.raises((ValueError, pickle.UnpicklingError)):
                 if kind == "oversize":
