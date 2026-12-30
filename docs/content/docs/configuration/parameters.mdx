@@ -5,7 +5,7 @@ description: "Arguments for the model, the optimizer, the schedule, the loss and
 section: parameters
 ---
 
-This section passes arguments to what `[trainer]` names. Every run with PyTorch needs it, because the optimizer needs its arguments.
+This section passes arguments to what `[trainer]` names. What you leave out has the default of the model or the library: `SGD` in PyTorch, for example, has a learning rate of 0.001. The section is required with [`trainer.lr_scheduler`](/configuration/trainer#lr_scheduler) and with MLX, whose optimizers need a `learning_rate`.
 
 ```toml
 [parameters.model]

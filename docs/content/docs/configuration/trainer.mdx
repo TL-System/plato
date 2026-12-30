@@ -126,7 +126,7 @@ The training loop.
 
 <Setting name="model_name" type="text" required>
 
-The model. A program that passes its own model does not need it. Set the number of outputs with [`parameters.model.num_classes`](/configuration/parameters#model).
+The model. A program that passes its own model needs a name here too, because Plato uses it for the files of the model. Set the number of outputs with [`parameters.model.num_classes`](/configuration/parameters#model).
 
 | Value | Model |
 | --- | --- |
@@ -177,7 +177,7 @@ loss and gradients.
 
 <Setting name="loss_criterion" type="text" default="CrossEntropyLoss">
 
-The loss. Its arguments are in [`[parameters.loss_criterion]`](/configuration/parameters#loss_criterion). FedProx, pFedGraph and FedDyn add their own term to this loss. The MLX trainer ignores the setting.
+The loss. Its arguments are in [`[parameters.loss_criterion]`](/configuration/parameters#loss_criterion). FedProx, pFedGraph and FedDyn add their own term to this loss. The trainers `HuggingFace`, `gan` and `mlx` ignore the setting and use a loss of their own.
 
 - PyTorch: `CrossEntropyLoss`, `L1Loss`, `MSELoss`, `BCELoss`, `BCEWithLogitsLoss`, `NLLLoss`, `PoissonNLLLoss`, `HingeEmbeddingLoss`, `MarginRankingLoss`, `TripletMarginLoss`, `KLDivLoss`.
 - Lightly, for self-supervised learning with the extra `ssl`: `NTXentLoss`, `NegativeCosineSimilarity`, `BarlowTwinsLoss`, `DCLLoss`, `DCLWLoss`, `DINOLoss`, `PMSNCustomLoss`, `PMSNLoss`, `TiCoLoss`, `VICRegLoss`, `VICRegLLoss`, `MSNLoss`.
@@ -372,6 +372,7 @@ receives the sample count, timing and any client test score without added noise.
 In a simulation under one operating system account, the server and clients
 can read each other's files, including data, models and privacy accounts.
 Anyone with access to the shared log can see each client's cumulative spend.
+The report to the server omits it.
 Keep raw losses out of logs and reports you write in callbacks. For example,
 AFL sends a score based on a loss it computes separately. DP-SGD does not
 protect that score.
@@ -401,9 +402,8 @@ error names the client and shows its spend so far, the projected total and
 the budget.
 
 Each client keeps its account in `private/<session ID>/diff_privacy/` under
-[`server.model_path`](/configuration/server#model_path). Its log shows the
-cumulative spend. Its report to the server omits it. Changing workers or
-[resuming a run](/configuration/server#checkpoint_path) keeps that spend.
+[`server.model_path`](/configuration/server#model_path). Changing workers or
+[resuming a run](/configuration/server#checkpoint_path) keeps its spend.
 Repeated steps count again, including after
 [FedUnlearning](/methods/unlearning#fedunlearning) restores an earlier model.
 
@@ -444,12 +444,12 @@ The largest number of samples that are in memory at once. A larger batch is comp
 
 <Setting name="create_graph" type="true or false" default="false">
 
-Whether the backward pass of the PyTorch trainers can itself be differentiated. Only a loss or a method that uses second derivatives needs it. It takes more memory.
+Whether the backward pass can itself be differentiated. Only a loss or a method that uses second derivatives needs it. It takes more memory. The trainers `HuggingFace`, `gan`, `mlx` and `split_learning` ignore it.
 
 </Setting>
 
 <Setting name="retain_graph" type="true or false" default="same as `create_graph`">
 
-Whether the graph is kept after the backward pass.
+Whether the graph is kept after the backward pass. The same trainers ignore it, and so do `diff_privacy` and `self_supervised_learning`, which keep the graph only with `create_graph = true`.
 
 </Setting>

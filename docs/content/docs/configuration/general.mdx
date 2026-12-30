@@ -34,7 +34,7 @@ Give two runs at the same time different base folders, or at least different che
 
 What the server does when a local worker process crashes. With `true`, the run stops with an error and a nonzero exit status.
 
-With `false`, the remaining workers train the clients that are not finished. This needs [`trainer.max_concurrency`](/configuration/trainer#max_concurrency), because only then do workers take over other clients. A failure that Plato cannot recover from still ends the run. This includes a worker that exits before registering, even when you resume a run.
+With `false`, the remaining workers train the clients that are not finished. This needs [`trainer.max_concurrency`](/configuration/trainer#max_concurrency), because only then do workers take over other clients. A failure that Plato cannot recover from still ends the run. This includes a worker that exits before registering, even when you resume a run. In [cross-silo training](/configuration/algorithm#cross-silo-training), a lost worker always ends the run.
 
 Clients that you start yourself on other machines follow one rule for both values: the server keeps the finished updates, drops the unfinished work of a lost device, and aggregates when the other clients of the round are done. If none is left, [`server.device_wait_timeout`](/configuration/server#device_wait_timeout) applies.
 

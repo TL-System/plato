@@ -16,7 +16,7 @@ type = "fedavg"
 
 <Setting name="type" type="text" required>
 
-What a client takes out of its model to send, and how the server puts the updates into the global model. You can leave it out only with `framework = "mlx"`. It is also the default for [`server.type`](/configuration/server#type) and [`clients.type`](/configuration/clients#type).
+What a client takes out of its model to send, and how the server puts the updates into the global model. It is also the default for [`server.type`](/configuration/server#type) and [`clients.type`](/configuration/clients#type). You can leave it out only if you set `framework = "mlx"` and `server.type`.
 
 | Value | Algorithm |
 | --- | --- |

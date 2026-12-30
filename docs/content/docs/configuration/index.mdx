@@ -67,7 +67,7 @@ Plato downloads MNIST, trains for three rounds and writes a results file with on
 
 Two more sections exist: [`[general]`](/configuration/general/) sets the folder for all files, and [`[evaluation]`](/configuration/evaluation/) runs benchmarks for language models.
 
-`[clients]`, `[server]`, `[data]`, `[trainer]` and `[algorithm]` are required. Training with PyTorch also needs `[parameters]`. If a required section is missing, the run stops with an `AttributeError` that names it.
+`[clients]`, `[server]`, `[data]`, `[trainer]` and `[algorithm]` are required. If one is missing, the run stops with an `AttributeError` that names it. Training with PyTorch also works without [`[parameters]`](/configuration/parameters/), but the model and the optimizer then use their own defaults.
 
 <Callout type="warn" title="Check the spelling of settings">
 Plato ignores a setting that it does not know and uses the default. If the name looks like a misspelled setting, such as `random_sede`, Plato logs a warning at startup. It does not check the names in nested tables, such as `[parameters.optimizer]` or `[algorithm.personalization]`.

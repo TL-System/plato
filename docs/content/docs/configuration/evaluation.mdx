@@ -108,6 +108,4 @@ Whether to show a progress bar.
 Plato adds these columns when the first results arrive. You do not have to list them in [`results.types`](/configuration/results#types), but if you do, their order is fixed.
 
 - `evaluation_primary_value`: the result that `primary_metric` names.
-- `evaluation_ifeval_avg`, `evaluation_hellaswag`, `evaluation_arc_easy`, `evaluation_arc_challenge`, `evaluation_piqa`: one result for each benchmark. `evaluation_ifeval_avg` is the average of the strict and the loose score per prompt.
-- `evaluation_arc_avg`: the average of the two ARC benchmarks.
-- More detailed results of Lighteval, such as `evaluation_ifeval_prompt_level_strict_acc` or `evaluation_arc_challenge_acc_stderr`.
+- The scores of the benchmarks, such as `evaluation_hellaswag`, and more detailed results of Lighteval. [Read the scores](/guides/lighteval#read-the-scores) explains them.

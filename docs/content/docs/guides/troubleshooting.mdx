@@ -60,6 +60,12 @@ installs the packages of the example. The command for each example is in
 FEMNIST has test data for the server only. Set
 [`clients.do_test = false`](/configuration/clients#do_test).
 
+### Cannot resume
+
+`--resume` continues only a run of the same method, from the same folder, that has finished at least
+one round. [`server.checkpoint_path`](/configuration/server#checkpoint_path) lists the conditions. To
+start again from the first round, leave out `--resume`.
+
 ## The run stops
 
 ### CUDA out of memory
@@ -108,6 +114,12 @@ left, and none came back within
 [`server.device_wait_timeout`](/configuration/server#device_wait_timeout) seconds, 60 by default. Start
 clients again sooner, or raise the time.
 
+### Client … has spent epsilon
+
+In [private training](/configuration/trainer#dp_epsilon), the next round would put this client over
+its privacy budget. The run stops before the client trains. Keep the model from the last finished
+round, or raise `trainer.dp_epsilon` and continue with `--resume`.
+
 ### A client loses its connection
 
 Check first whether the client failed or ran out of memory. A slow transfer can also delay its
@@ -148,8 +160,7 @@ Plato keeps data sets, models, checkpoints and results in the folder `runtime`, 
 [`general.base_path`](/configuration/general#base_path) or you use `-b`. If a data set was
 only partly downloaded, delete its folder in `runtime/data` and start the run again.
 
-`uv run cleanup.py` empties every folder named `runtime` in the repository and deletes the Python
-caches.
+`uv run cleanup.py` deletes every folder named `runtime` in the repository and the Python caches.
 
 <Callout type="warn" title="This also deletes your results">
 
