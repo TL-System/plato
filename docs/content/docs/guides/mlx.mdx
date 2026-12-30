@@ -59,9 +59,9 @@ framework = "mlx"
 framework = "mlx"
 ```
 
-If you send updates over the network with
-[`clients.comm_simulation = false`](/configuration/clients#comm_simulation), keep the two processors
-of the example: `safetensor_encode` for the clients and `safetensor_decode` for the server.
+Plato uses safetensors by default, including for
+[network transfers](/configuration/clients#comm_simulation). You can omit
+`safetensor_encode` and `safetensor_decode` from your config.
 
 ### Optimizer
 
