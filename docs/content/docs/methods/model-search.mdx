@@ -25,7 +25,9 @@ If no client trained it in this round, the server keeps its previous value.
 
 All four methods read these settings. In every round, the server draws a new budget for each
 client that it selects, at random between the minimum and the maximum. A client can therefore
-get a small model in one round and a large one in the next.
+get a small model in one round and a large one in the next. For HeteroFL, FedRolex and
+AnyCostFL, `server.random_seed` seeds these draws. With `--resume`, the server continues
+from the next draw after the last completed round.
 
 <Setting name="parameters.limitation" type="table">
 

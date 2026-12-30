@@ -237,6 +237,50 @@ def test_retained_width_round(tmp_path: Path, family: str) -> None:
     assert any(e["event"] == "aggregation_oracle" for e in result["events"])
 
 
+@pytest.mark.parametrize("family", ["anycostfl", "fedrolex", "heterofl"])
+def test_resume_replays_client_limits(temp_config, monkeypatch, family):
+    import random
+
+    import numpy as np
+    import torch
+
+    from plato.config import ConfigNode
+
+    monkeypatch.syspath_prepend(str(REPOSITORY / "examples/model_search" / family))
+    module = importlib.import_module(f"{family}_server")
+    temp_config.server.do_test = False
+    temp_config.trainer.rounds = 2
+    temp_config.parameters.limitation = ConfigNode(
+        activated=True, min_size=1, max_size=20, min_flops=30, max_flops=100
+    )
+
+    def make_server():
+        server = module.Server(model=lambda: torch.nn.Linear(2, 1))
+        server.configure()
+        # Observe the limits before the search rounds them to model widths.
+        server.algorithm.choose_rate = lambda limits, model: limits
+        return server
+
+    def limits(server):
+        server.current_round += 1
+        return [server.customize_server_response({}, i)["rate"] for i in (2, 1)]
+
+    random.seed(17)
+    np.random.seed(17)
+    server = make_server()
+    first = limits(server)
+    server.save_to_checkpoint()
+    second = limits(server)
+    assert first != second and second[0] != second[1]
+    assert all(1 <= size <= 20 and 30 <= cost <= 100 for size, cost in second)
+
+    random.seed(99)
+    np.random.seed(99)
+    resumed = make_server()
+    resumed._resume_from_checkpoint()
+    assert limits(resumed) == second
+
+
 def test_heterofl_updates_batch_statistics_without_testing(temp_config, monkeypatch):
     import torch
     from torch.utils.data import TensorDataset
