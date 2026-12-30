@@ -1,6 +1,9 @@
 """Network-free random native Qwen3 coverage; not pretrained qualification."""
 
+import asyncio
 import json
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 import torch
@@ -51,8 +54,27 @@ def test_fedavg_lora_requires_adapter_parameters(tmp_path):
         Model.get()
 
 
-@pytest.mark.parametrize("rename", [False, True])
-def test_adapter_name_mismatch_rejected_before_loading_any_weights(tmp_path, rename):
+@pytest.mark.parametrize("file_transfer", [False, True])
+def test_plain_fedavg_refuses_peft_before_the_first_assignment(tmp_path, file_transfer):
+    from plato.servers import registry
+
+    config = reference_config(create_tiny_qwen3(tmp_path / "model"))
+    config["algorithm"]["type"] = "fedavg"
+    config["clients"]["comm_simulation"] = file_transfer
+    config["server"]["do_test"] = False
+    with configure_environment(config, runtime_root=tmp_path):
+        server = registry.get()
+        server.configure()
+        emit = AsyncMock()
+        server.sio = SimpleNamespace(emit=emit)
+        with pytest.raises(ValueError, match=r'algorithm\.type = "fedavg_lora"'):
+            asyncio.run(server.register_client("worker", 1))
+        emit.assert_not_awaited()
+        assert not list((tmp_path / "checkpoints").glob("*.pkl"))
+
+
+@pytest.mark.parametrize("problem", ["missing", "renamed", "shape"])
+def test_adapter_mismatch_rejected_before_loading_any_weights(tmp_path, problem):
     from plato.algorithms.lora import Algorithm
     from plato.models.huggingface import Model
     from plato.trainers.huggingface import Trainer
@@ -63,13 +85,51 @@ def test_adapter_name_mismatch_rejected_before_loading_any_weights(tmp_path, ren
         original = algorithm.extract_weights()
         incoming = {key: value + 1 for key, value in original.items()}
         name, tensor = incoming.popitem()
-        if rename:
+        if problem == "renamed":
             incoming[f"other.{name}"] = tensor
-        with pytest.raises(ValueError, match="adapter parameter names"):
+        elif problem == "shape":
+            incoming[name] = tensor[:-1]
+        reason = "shape mismatch" if problem == "shape" else "adapter parameter names"
+        with pytest.raises(ValueError, match=reason):
             algorithm.load_weights(incoming)
         torch.testing.assert_close(
             algorithm.extract_weights(), original, rtol=0, atol=0
         )
+
+
+@pytest.mark.parametrize("expanded", [False, True])
+def test_adapter_snapshot_matches_peft_without_exporting(
+    tmp_path, monkeypatch, expanded
+):
+    from safetensors.torch import load_file
+
+    from plato.models.huggingface import Model
+    from plato.serialization.safetensor import deserialize_tree
+    from plato.trainers.huggingface import Trainer
+
+    config = reference_config(create_tiny_qwen3(tmp_path / "model"))
+    if expanded:
+        del config["parameters"]["lora"]["task_type"]
+    with configure_environment(config):
+        model = Model.get()
+        if expanded:
+            model.resize_token_embeddings(320, mean_resizing=False)
+        trainer = Trainer(model=model)
+        export = tmp_path / "peft"
+        model.save_pretrained(export, save_embedding_layers=expanded)
+        expected = load_file(export / "adapter_model.safetensors")
+        settings = json.loads((export / "adapter_config.json").read_text())
+
+        def forbidden(*args, **kwargs):
+            pytest.fail("A round or worker snapshot must not export a PEFT directory.")
+
+        monkeypatch.setattr(model, "save_pretrained", forbidden)
+        trainer.save_model("round.safetensors", str(tmp_path))
+        actual = deserialize_tree((tmp_path / "round.safetensors").read_bytes())
+        torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+        metadata = json.loads((tmp_path / "round.safetensors.hf").read_text())
+        assert metadata["adapter_config"] == settings
+        assert not model.active_peft_config.inference_mode
 
 
 def test_final_server_save_loads_directly_with_peft(tmp_path):

@@ -13,15 +13,20 @@ from plato.algorithms.fedavg import Algorithm as FedAvgAlgorithm
 
 
 class AdapterToyModel(torch.nn.Module):
-    """Toy model exposing generic adapter-mode payload metadata."""
+    """Toy model with a custom adapter."""
 
     def __init__(self) -> None:
         super().__init__()
         self.backbone = torch.nn.Linear(4, 4)
         self.adapter = torch.nn.Linear(4, 4, bias=False)
         self.register_buffer("token_count", torch.tensor([7], dtype=torch.int64))
-        self.plato_finetune_mode = "adapter"
-        self.plato_trainable_parameter_names = ("adapter.weight",)
+
+
+class AdapterAlgorithm(FedAvgAlgorithm):
+    """An application can choose its own tensors."""
+
+    def _weight_names(self, model, state_dict):
+        return ["adapter.weight"]
 
 
 class DtypeToyModel(torch.nn.Module):
@@ -55,9 +60,11 @@ class TiedToyModel(torch.nn.Module):
         self.decoder.weight = self.encoder.weight
 
 
-def _algorithm_for(model: torch.nn.Module) -> FedAvgAlgorithm:
+def _algorithm_for(
+    model: torch.nn.Module, algorithm: type[FedAvgAlgorithm] = FedAvgAlgorithm
+) -> FedAvgAlgorithm:
     trainer = cast(Any, SimpleNamespace(model=model))
-    return FedAvgAlgorithm(trainer=trainer)
+    return algorithm(trainer=trainer)
 
 
 def _clone_state_dict(model: torch.nn.Module) -> OrderedDict[str, torch.Tensor]:
@@ -67,10 +74,10 @@ def _clone_state_dict(model: torch.nn.Module) -> OrderedDict[str, torch.Tensor]:
 
 
 def test_adapter_payload_extract_load_round_trip():
-    """Adapter mode should exchange only trainable tensors and load them safely."""
+    """A custom selector exchanges only the adapter and loads it safely."""
     torch.manual_seed(1)
     source_model = AdapterToyModel()
-    source_algorithm = _algorithm_for(source_model)
+    source_algorithm = _algorithm_for(source_model, AdapterAlgorithm)
 
     payload = source_algorithm.extract_weights()
     assert list(payload.keys()) == ["adapter.weight"]
@@ -79,7 +86,7 @@ def test_adapter_payload_extract_load_round_trip():
     target_model = AdapterToyModel()
     before = _clone_state_dict(target_model)
 
-    target_algorithm = _algorithm_for(target_model)
+    target_algorithm = _algorithm_for(target_model, AdapterAlgorithm)
     target_algorithm.load_weights(payload)
 
     after = target_model.state_dict()
@@ -198,12 +205,19 @@ def test_tied_tensor_is_averaged_once():
     assert torch.equal(state["decoder.weight"], state["encoder.weight"])
 
 
-def test_tied_adapter_tensor_is_sent_once():
-    """Adapter mode keeps the first trainable name of a shared tensor."""
-    model = cast(Any, TiedToyModel())
-    model.plato_finetune_mode = "adapter"
-    model.plato_trainable_parameter_names = ("decoder.weight", "encoder.weight")
-    assert list(_algorithm_for(model).extract_weights()) == ["decoder.weight"]
+@pytest.mark.parametrize(
+    "name,value",
+    [
+        ("plato_finetune_mode", "adapter"),
+        ("plato_trainable_parameter_names", ("decoder.weight", "encoder.weight")),
+    ],
+)
+def test_fedavg_refuses_old_adapter_markers(name, value):
+    """Ignoring an old marker could disclose the entire backbone."""
+    model = TiedToyModel()
+    setattr(model, name, value)
+    with pytest.raises(ValueError, match="_weight_names"):
+        _algorithm_for(model).extract_weights()
 
 
 def test_equal_but_separate_tensors_are_all_sent():

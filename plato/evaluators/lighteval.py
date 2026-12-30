@@ -16,6 +16,7 @@ import torch
 from plato.config import Config
 from plato.evaluators import registry
 from plato.evaluators.base import EvaluationInput, EvaluationResult, Evaluator
+from plato.utils.huggingface import is_peft_model
 
 LIGHTEVAL_EVALUATOR = "lighteval"
 CUSTOM_TASKS_MODULE = "plato.evaluators.lighteval_tasks"
@@ -283,11 +284,11 @@ def _resolve_model_reference(
     request: EvaluationInput, export_dir: str
 ) -> LightevalModelReference:
     model = request.model
-    if hasattr(model, "merge_and_unload"):
+    if is_peft_model(model):
         # A LoRA model saves only its adapter, which Lighteval cannot load. Merging
         # changes the model, so use a copy; it is freed on return.
         model = copy.deepcopy(model)
-        base = model.get_base_model()
+        base: Any = model.get_base_model()
         layers = base.get_input_embeddings(), base.get_output_embeddings()
         embedding, head = (getattr(layer, "base_layer", layer) for layer in layers)
         if head.weight is embedding.weight and layers != (embedding, head):

@@ -166,9 +166,7 @@ def validate_runtime(checkpoint_directory: Path) -> dict:
     algorithm = Algorithm(trainer)
     initial = algorithm.extract_weights()
     assert initial and all("lora_" in key for key in initial)
-    live = get_peft_model_state_dict(
-        algorithm._peft_base(model), save_embedding_layers=False
-    )
+    live = get_peft_model_state_dict(model.base_model, save_embedding_layers=False)
     for key, tensor in initial.items():
         assert tensor.device.type == "cpu" and not tensor.requires_grad
         assert tensor.data_ptr() != live[key].data_ptr(), "Mutable CPU payload alias."
