@@ -47,7 +47,7 @@ max_concurrency = 1
 # The target accuracy
 target_accuracy = 0.95
 
-# Number of epoches for local training in each communication round
+# Number of epochs for local training in each communication round
 epochs = 4
 batch_size = 10
 optimizer = "SGD"

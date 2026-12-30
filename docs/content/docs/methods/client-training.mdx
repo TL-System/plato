@@ -192,8 +192,9 @@ model, so this method needs more memory and twice the download traffic.
 
 With `--resume`, the server continues after the last completed round. It needs the
 [checkpoint folder](/configuration/server#checkpoint_path) and the same settings and data. The file
-`extra_<round>_feddyn.pth` there has the model, the histories of all clients and the random states. To start from a model that you already have, call `warm_start_model(weights)` of the
-FedDyn server in your own script; there is no option for this on the command line.
+`extra_<round>_feddyn.pth` there has the histories of all clients. To start from a model that you
+already have, call `warm_start_model(weights)` of the FedDyn server in your own script; there is no
+option for this on the command line.
 
 ## MOON
 

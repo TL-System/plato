@@ -62,7 +62,7 @@ The folder has eight config files with names such as `untrained_eval_delta.toml`
 | --- | --- |
 | `untrained` or `pretrained` | For a new model, or for a [trained model](#attack-a-trained-model) |
 | `eval` or `train` | The mode of the model while the client trains. In `eval` mode, batch normalization does not use the statistics of the batch, which helps the attack. |
-| `delta` | The server compares weight updates after several steps on eight images. Without `delta`, it compares the gradients of one step on one image. |
+| `delta` | The server compares weight updates from eight images, after five steps with `untrained` and one step with `pretrained`. Without `delta`, it compares the gradients of one step on one image. |
 
 ### Attack a trained model
 
@@ -288,7 +288,7 @@ defense. With 0, every step is protected.
 
 <Setting name="algorithm.phi" type="number, percent" default="none">
 
-The share of the gradients that can get noise. The examples use 40.
+The share of the gradients that can get noise. `fishing.toml` uses 10, the other examples 40.
 
 </Setting>
 
@@ -301,7 +301,7 @@ The share of the gradients that are set to zero, smallest first. The examples us
 <Setting name="algorithm.noise_base" type="number" default="none">
 
 The Gaussian noise has a standard deviation of this value times the variance of the layer's weights (at
-most 1), so it is usually much smaller than this value. The examples use 0.8.
+most 1), so it is usually much smaller than this value. `fishing.toml` uses 0.1, the other examples 0.8.
 
 </Setting>
 
@@ -391,7 +391,8 @@ uv run --package gradient-leakage-attacks examples/gradient_leakage_attacks/dlg.
 </MethodInfo>
 
 This config file has no defense. To see how well one protects the image, set
-[`algorithm.defense`](#defenses).
+[`algorithm.defense`](#defenses). For `Outpost`, also delete the line
+[`noise_random_seed`](#outpost), which makes the noise the same in every round.
 
 <Setting name="algorithm.fishing" type="true or false" default="false">
 

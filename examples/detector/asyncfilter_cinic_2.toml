@@ -25,7 +25,7 @@ attacker_ids = "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20"
 [clients.simulation_distribution]
 distribution = "zipf"
 
-# zipf is used.
+# The parameter of the zipf distribution
 s = 1.2
 
 [server]
@@ -48,7 +48,6 @@ datasource = "CINIC10"
 # Where the dataset is located
 data_path = "data/CINIC-10"
 
-#
 download_url = "http://iqua.ece.toronto.edu/baochun/CINIC-10.tar.gz"
 
 # Number of samples in each partition
@@ -76,7 +75,7 @@ target_accuracy = 0.88
 # The machine learning model
 model_name = "vgg_16"
 
-# Number of epoches for local training in each communication round
+# Number of epochs for local training in each communication round
 epochs = 5
 batch_size = 128
 optimizer = "SGD"

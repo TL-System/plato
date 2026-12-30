@@ -37,7 +37,7 @@ type = "fedavg_personalized"
 
 [algorithm.personalization]
 
-# the ratio of clients participanting in training
+# The share of the clients that take part in training
 participating_client_ratio = 1.0
 
 # ResNet-18 training params

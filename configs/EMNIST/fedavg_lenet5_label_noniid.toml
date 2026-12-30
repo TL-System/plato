@@ -31,7 +31,7 @@ partition_size = 11280
 # IID or non-IID?
 sampler = "label_quantity_noniid"
 
-# per client classes size
+# The number of classes for each client
 per_client_classes_size = 5
 
 # The random seed for sampling data
@@ -54,7 +54,7 @@ target_accuracy = 0.95
 # The machine learning model
 model_name = "lenet5"
 
-# Number of epoches for local training in each communication round
+# Number of epochs for local training in each communication round
 epochs = 5
 batch_size = 32
 optimizer = "SGD"

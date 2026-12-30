@@ -31,7 +31,8 @@ partition_size = 11280
 # IID or non-IID?
 sampler = "mixed_label_quantity_noniid"
 
-# per client classes size
+# How many clients have exactly the anchor classes, how many classes each client
+# has, and how many anchor classes the other clients keep
 consistent_clients_size = 1
 anchor_classes = [2, 3, 9]
 per_client_classes_size = 3
@@ -57,7 +58,7 @@ target_accuracy = 0.95
 # The machine learning model
 model_name = "lenet5"
 
-# Number of epoches for local training in each communication round
+# Number of epochs for local training in each communication round
 epochs = 5
 batch_size = 32
 optimizer = "SGD"

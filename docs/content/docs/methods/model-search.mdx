@@ -18,8 +18,9 @@ All four examples train on CIFAR-10. HeteroFL, FedRolex and AnyCostFL work with
 `trainer.model_name = "resnet18"` only. SysHeteroFL always uses its own family of ResNets,
 whatever `trainer.model_name` says.
 
-In all four methods, the server averages each weight over the clients that trained it.
-If no client trained it in this round, the server keeps its previous value.
+In all four methods, the server averages each weight over the clients that trained it. Every
+client counts the same, whatever its number of samples. If no client trained a weight in this
+round, the server keeps its previous value.
 
 ## Set what a client can afford [#budget]
 
@@ -33,9 +34,9 @@ from the next draw after the last completed round.
 
 <Setting name="activated" type="true or false" default="false">
 
-With `true`, the budget decides what a client trains. With `false`, HeteroFL, FedRolex and AnyCostFL ignore the budget. They give each client a random
-width: all channels, or 1/2, 1/4, 1/8 or 1/16 of them. The HeteroFL example uses `false`.
-SysHeteroFL needs `true`.
+With `true`, the budget decides what a client trains. With `false`, HeteroFL, FedRolex and
+AnyCostFL ignore the budget. They give each client a random width: all channels, or 1/2, 1/4,
+1/8 or 1/16 of them. The HeteroFL example uses `false`. SysHeteroFL needs `true`.
 
 </Setting>
 
@@ -90,7 +91,7 @@ The example trains for 400 rounds with 10 of 100 clients in each round. With
 `parameters.limitation.activated = true`, a client gets the largest of the five widths that fits
 its budget. If none fits, it gets the smallest.
 
-<Setting name="parameters.model" type="table">
+<Setting name="parameters.model" type="table" required>
 
 The arguments of the global model.
 
@@ -109,7 +110,7 @@ batch, also in tests. The HeteroFL example uses `true` for the global model.
 
 </Setting>
 
-<Setting name="parameters.client_model" type="table">
+<Setting name="parameters.client_model" type="table" required>
 
 The arguments of the clients' models.
 
@@ -153,7 +154,7 @@ The example trains for 400 rounds with 5 of 50 clients in each round. It draws a
 from 0.21 to 64 MiB and a cost budget from 2.3 to 800. With `parameters.client_model.track = true`,
 the smallest model takes about 0.205 MiB. Each client gets the widest model that fits both
 limits, with 1/16, 1/8, 1/4, 1/2 or all of the channels. For example, a client with 3 MiB and a
-cost budget of 40 trains a quarter of the channels.
+cost budget of 40 trains a quarter of the channels. If no width fits, the run stops with an error.
 
 The tables `parameters.model` and `parameters.client_model` are the same as in
 [HeteroFL](#heterofl).
@@ -183,6 +184,7 @@ uv run --package anycostfl examples/model_search/anycostfl/anycostfl.py -c examp
 The example draws a size budget from 11 to 64 MiB and a cost budget from 134 to 800. The server
 searches for the widest model that fits both limits. These budgets give clients between half and
 all of the channels, including widths such as 3/4. Smaller budgets can give narrower models.
+If no width fits, the run stops with an error.
 
 **Differences from the paper.** Plato has only the shrinking of the model. It does not have the
 compression of the updates, and it does not choose the width of each client from its delay and

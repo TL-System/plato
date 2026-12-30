@@ -24,7 +24,6 @@ datasource = "CINIC10"
 # Where the dataset is located
 data_path = "data/CINIC-10"
 
-#
 download_url = "https://iqua.ece.toronto.edu/baochun/CINIC-10.tar.gz"
 
 # Number of samples in each partition
@@ -50,7 +49,7 @@ target_accuracy = 0.88
 # The machine learning model
 model_name = "vgg_16"
 
-# Number of epoches for local training in each communication round
+# Number of epochs for local training in each communication round
 epochs = 1
 batch_size = 128
 optimizer = "SGD"
