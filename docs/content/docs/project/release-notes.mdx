@@ -7,6 +7,10 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
 
 ## After 2.1.0
 
+- LeNet-5, multilayer and ResNet look up each layer on the model. If you
+  replace a layer, assign it directly, for example to `model.conv1`.
+  Remove any updates to `layerdict`. The cut names and checkpoint keys
+  stay the same. LeNet-5 now also accepts `forward_from(activations)`.
 - [Registries](/extend#choose-your-class-in-a-config-file) load implementations
   on first use. A LeNet-5 run on MNIST no longer loads Hugging Face or timm
   in each worker. Assign a client class directly to `registered_clients`.
