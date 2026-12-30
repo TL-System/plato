@@ -61,6 +61,3 @@ class Algorithm(ABC):
     @abstractmethod
     def load_weights(self, weights):
         """Loads the model weights passed in as a parameter."""
-
-    async def aggregate_weights(self, baseline_weights, weights_received, **kwargs):
-        """Aggregates the weights received into baseline weights (optional)."""

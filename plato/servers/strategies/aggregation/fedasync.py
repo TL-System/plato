@@ -6,12 +6,10 @@ Supports staleness-aware mixing for asynchronous federated learning.
 
 from __future__ import annotations
 
-import asyncio
 import logging
+from collections import OrderedDict
 from types import SimpleNamespace
-from typing import Any, cast
 
-from plato.algorithms.base import Algorithm
 from plato.config import Config
 from plato.servers.strategies.base import AggregationStrategy, ServerContext
 
@@ -33,14 +31,6 @@ class FedAsyncAggregationStrategy(AggregationStrategy):
         self.staleness_func_params = staleness_func_params or {}
 
     def setup(self, context: ServerContext) -> None:
-        aggregate = getattr(type(context.algorithm), "aggregate_weights", None)
-        if aggregate is Algorithm.aggregate_weights:
-            logging.warning(
-                "FedAsync needs an algorithm that overrides aggregate_weights. "
-                "The server will average updates like FedAvg."
-            )
-            return
-
         server_config = getattr(Config(), "server", None)
 
         if server_config is None:
@@ -50,11 +40,7 @@ class FedAsyncAggregationStrategy(AggregationStrategy):
             return
 
         mixing_value = getattr(server_config, "mixing_hyperparameter", None)
-        if mixing_value is None:
-            logging.warning(
-                "FedAsync: Variable mixing hyperparameter is required for the FedAsync server."
-            )
-        else:
+        if mixing_value is not None:
             try:
                 mixing_value = float(mixing_value)
             except (TypeError, ValueError):
@@ -101,37 +87,6 @@ class FedAsyncAggregationStrategy(AggregationStrategy):
             self.staleness_func_type = staleness_type
             self.staleness_func_params = params
 
-    async def aggregate_deltas(
-        self,
-        updates: list[SimpleNamespace],
-        deltas_received: list[dict],
-        context: ServerContext,
-    ) -> dict:
-        """Fallback delta aggregation using weighted averaging."""
-        total_samples = sum(update.report.num_samples for update in updates)
-
-        trainer = getattr(context, "trainer", None)
-        if trainer is None or not hasattr(trainer, "zeros"):
-            raise AttributeError(
-                "FedAsync requires the trainer to provide a 'zeros' method."
-            )
-        zeros_fn = trainer.zeros
-
-        avg_update = {
-            name: zeros_fn(delta.shape) for name, delta in deltas_received[0].items()
-        }
-
-        for i, delta in enumerate(deltas_received):
-            num_samples = updates[i].report.num_samples
-            weight = num_samples / total_samples if total_samples > 0 else 0.0
-
-            for name, value in delta.items():
-                avg_update[name] += value * weight
-
-            await asyncio.sleep(0)
-
-        return avg_update
-
     async def aggregate_weights(
         self,
         updates: list[SimpleNamespace],
@@ -143,22 +98,14 @@ class FedAsyncAggregationStrategy(AggregationStrategy):
         if not updates:
             return baseline_weights
 
-        algorithm = getattr(context, "algorithm", None)
-        if algorithm is None or not hasattr(algorithm, "aggregate_weights"):
-            raise AttributeError(
-                "FedAsync requires an algorithm with 'aggregate_weights'."
-            )
-
-        algorithm = cast(Any, algorithm)
-
-        weights = baseline_weights
+        weights = OrderedDict(baseline_weights)
         for update, received in zip(updates, weights_received, strict=True):
             mixing = self.mixing_hyperparam
             if self.adaptive_mixing:
                 mixing *= self._staleness_function(getattr(update, "staleness", 0))
-            weights = await algorithm.aggregate_weights(
-                weights, [received], mixing=mixing
-            )
+            # Omitted private layers keep their previous values.
+            for name, weight in received.items():
+                weights[name] = weights[name] * (1 - mixing) + weight * mixing
 
         return weights
 
