@@ -36,7 +36,6 @@ simulate_wall_time = true
 
 # checkpoint_path: results/test/checkpoint
 # model_path: results/test/model
-inbound_processors = ["model_decompress"]
 
 # CIFAR-10 non-iid distribution
 [data]

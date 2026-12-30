@@ -9,6 +9,16 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
 
 - Added [Favor](/methods/client-selection#favor), which trains a Double DQN agent to
   select clients on non-IID MNIST, together with a K-Center baseline.
+- List [processors](/configuration/clients#outbound_processors) on the sender.
+  You can remove matching `inbound_processors` lists. A conflicting list
+  stops the run before training. Keep a receiving list for
+  [custom processors](/extend/clients#processors) and both client steps for
+  [encrypted FedAvg](/methods/homomorphic-encryption#fedavg-he).
+- Use `model_compress` on the sender in place of `compress` and `decompress`.
+  Plato packs the payload with safetensors before compression. If you build
+  a pipeline in Python, pass encoded bytes to `model_compress` and decode
+  the bytes from `model_decompress`. Matching lists give the same model
+  values as before. Message sizes and simulated transfer times can change.
 - In your own server, use `training_started` to check whether enough workers
   have registered to start training. It replaces checks of `current_round`
   and `resumed_session`. The [startup hook](/extend/servers) runs once per start,
@@ -17,8 +27,8 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
   with `server_payload(client_id)`. Use the argument in place of
   `self.selected_client_id`. Call `super().server_payload(client_id)` if you
   need the global weights. Plato deletes simulated transfers after reading
-  them and counts the bytes it transferred. The reported MB stay the same
-  for the built-in payloads.
+  them and counts the bytes it transferred. For the same encoded payload,
+  the reported MB stay the same.
 - A custom [aggregation strategy](/extend/servers#aggregation-strategies)
   must implement `aggregate_weights` or `aggregate_deltas`. If you always
   return weights, remove the empty delta method. Keep each report with its

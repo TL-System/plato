@@ -21,9 +21,6 @@ port = 8000
 random_seed = 1
 simulate_wall_time = true
 
-# Processors for inbound data payloads
-inbound_processors = ["model_decompress"]
-
 [data]
 include = "mnist_iid.toml"
 
