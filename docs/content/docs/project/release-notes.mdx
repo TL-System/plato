@@ -19,6 +19,8 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
 - Server [evaluators](/extend/evaluators) see the current round. Set
   `evaluation.type` to a registered name before training. Remove the
   `[evaluation]` section when using MLX.
+- [Knot and FedUnlearning](/methods/unlearning) can save and restore models
+  with a slash in the name. Knot stores cluster weights as Safetensors.
 - Added [Hierarchical Gradient Blending](/methods/multi-modal), which trains one model on
   several kinds of input, with an example for two motion sensors.
 - Removed 15

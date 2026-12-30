@@ -117,12 +117,7 @@ class Server(mia_server.Server):
                 # Loading the saved model on the server for starting the retraining phase
                 checkpoint_path = Config.params["checkpoint_path"]
 
-                model_name = (
-                    Config().trainer.model_name
-                    if hasattr(Config().trainer, "model_name")
-                    else "custom"
-                )
-                filename = f"checkpoint_{model_name}_{self.current_round}.safetensors"
+                filename = self._model_checkpoint(self.current_round)
                 trainer = getattr(self, "trainer", None)
                 load_model = getattr(trainer, "load_model", None)
                 if not callable(load_model):

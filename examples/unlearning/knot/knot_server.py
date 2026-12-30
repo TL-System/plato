@@ -6,10 +6,10 @@ federated unlearning.
 import copy
 import logging
 import math
-import os
 import random
 from collections import deque
 from numbers import Real
+from pathlib import Path
 from typing import Any
 
 import fedunlearning_server
@@ -22,9 +22,11 @@ from numpy.linalg import norm
 
 from plato.clients.transport import TransportLimits
 from plato.config import Config
+from plato.serialization.safetensor import deserialize_tree, serialize_tree
 from plato.servers.strategies.aggregation.fedavg import FedAvgAggregationStrategy
 from plato.trainers.strategies.testing import metric_for
 from plato.utils import fonts
+from plato.utils.checkpoint_paths import checkpoint_name, checkpoint_path
 
 
 class KnotAggregationStrategy(FedAvgAggregationStrategy):
@@ -310,36 +312,14 @@ class Server(fedunlearning_server.Server):
         # and the clients requesting retraining has been selected before, the retraining
         # phase starts.
 
-        # Make sure that the model at round 0 is loaded at round 3, if we
-        # have activated the optimized clustering algorithm
+        # Optimized clustering starts training from the original weights.
         if (
             hasattr(Config().server, "do_optimized_clustering")
             and Config().server.do_optimized_clustering
             and self.current_round == 2
         ):
             for cluster_id in range(self.num_clusters):
-                # Loading the saved model on the server for starting the retraining phase
-                checkpoint_path = Config.params["checkpoint_path"]
-
-                model_name = (
-                    Config().trainer.model_name
-                    if hasattr(Config().trainer, "model_name")
-                    else "custom"
-                )
-
-                # Loading the model from round 0
-                rollback_round = 0
-                filename = f"checkpoint_{model_name}_{rollback_round}_{cluster_id}.pth"
-
-                self._load_model(cluster_id, filename, checkpoint_path)
-
-                logging.info(
-                    fonts.colourize(
-                        f"[Server #{os.getpid()}] Cluster #{cluster_id}: Round #0 "
-                        f"model reloaded from {filename}.",
-                        colour="green",
-                    )
-                )
+                self._restore_cluster(0, cluster_id)
 
         if not self.initialize_optimization:
             self.earliest_round = {
@@ -379,31 +359,8 @@ class Server(fedunlearning_server.Server):
                         )
 
                 if cluster_id in self.rollback_round:
-                    # Loading the saved model on the server for starting the retraining phase
-                    checkpoint_path = Config.params["checkpoint_path"]
-
-                    model_name = (
-                        Config().trainer.model_name
-                        if hasattr(Config().trainer, "model_name")
-                        else "custom"
-                    )
-
-                    # When the current_round matches the data deletion round, load the model from
-                    # `rollback_round`.
-                    rollback_round = self.rollback_round[cluster_id]
-                    filename = (
-                        f"checkpoint_{model_name}_{rollback_round}_{cluster_id}.pth"
-                    )
-
-                    self._load_model(cluster_id, filename, checkpoint_path)
+                    self._restore_cluster(self.rollback_round[cluster_id], cluster_id)
                     self.clustered_test_accuracy[cluster_id] = math.nan
-
-                    logging.info(
-                        "[Server #%d] Model in cluster #%s's retraining phase loaded from %s.",
-                        os.getpid(),
-                        cluster_id,
-                        filename,
-                    )
 
         # wrap_up can save the final model before another round is aggregated.
         if self.current_round == data_deletion_round and self.rollback_round:
@@ -429,27 +386,28 @@ class Server(fedunlearning_server.Server):
 
         return logged_items
 
+    @staticmethod
+    def _cluster_checkpoint(round_number: int, cluster_id: int) -> Path:
+        """Use the same model name for saving, clustering and rollback."""
+        model_name = getattr(Config().trainer, "model_name", "custom")
+        filename = checkpoint_name(
+            "checkpoint", model_name, round_number, cluster_id, suffix=".safetensors"
+        )
+        return Path(checkpoint_path(Config.params["checkpoint_path"], filename))
+
+    def _restore_cluster(self, round_number: int, cluster_id: int) -> None:
+        path = self._cluster_checkpoint(round_number, cluster_id)
+        model = self._require_algorithm().models[cluster_id]
+        model.load_state_dict(deserialize_tree(path.read_bytes()))
+        logging.info("[%s] Cluster #%d reloaded from %s.", self, cluster_id, path)
+
     def save_to_checkpoint(self) -> None:
         """Save the global and cluster models for rollback during this run."""
         super().save_to_checkpoint()
-
-        for cluster_id in range(self.num_clusters):
-            checkpoint_path = Config.params["checkpoint_path"]
-
-            model_name = (
-                Config().trainer.model_name
-                if hasattr(Config().trainer, "model_name")
-                else "custom"
-            )
-            filename = f"checkpoint_{model_name}_{self.current_round}_{cluster_id}.pth"
-            logging.info(
-                "[%s] Saving the checkpoint for cluster #%s to %s/%s.",
-                self,
-                cluster_id,
-                checkpoint_path,
-                filename,
-            )
-            self._save_model(cluster_id, filename, checkpoint_path)
+        for cluster_id, model in self._require_algorithm().models.items():
+            path = self._cluster_checkpoint(self.current_round, cluster_id)
+            path.write_bytes(serialize_tree(model.state_dict()))
+            logging.info("[%s] Cluster #%d saved to %s.", self, cluster_id, path)
 
     async def wrap_up(self) -> None:
         """Record the best cluster once, before checking the stopping condition."""
@@ -471,42 +429,6 @@ class Server(fedunlearning_server.Server):
             return None
         limit = getattr(Config().trainer, f"{target}_std")
         return target if numpy.std(history) < limit else None
-
-    def _load_model(self, cluster_id, filename=None, location=None):
-        """Loading pre-trained model weights before retraining from a file."""
-        model_path = Config().params["model_path"] if location is None else location
-        model_name = Config().trainer.model_name
-
-        if filename is not None:
-            model_path = f"{model_path}/{filename}"
-        else:
-            model_path = f"{model_path}/{model_name}.pth"
-
-        logging.info("[Server #%d] Loading a model from %s.", os.getpid(), model_path)
-
-        model = self._require_algorithm().models[cluster_id]
-        model.load_state_dict(torch.load(model_path), strict=True)
-
-    def _save_model(self, cluster_id, filename=None, location=None):
-        """Saving the model to a file."""
-        model_path = Config().params["model_path"] if location is None else location
-        model_name = Config().trainer.model_name
-
-        try:
-            if not os.path.exists(model_path):
-                os.makedirs(model_path)
-        except FileExistsError:
-            pass
-
-        if filename is not None:
-            model_path = f"{model_path}/{filename}"
-        else:
-            model_path = f"{model_path}/{model_name}.pth"
-
-        model = self._require_algorithm().models[cluster_id]
-        torch.save(model.state_dict(), model_path)
-
-        logging.info("[Server #%d] Model saved to %s.", os.getpid(), model_path)
 
     def _init_cluster_states(self):
         """Initialize the basic dictionaries of the clusters and clients."""
@@ -592,17 +514,9 @@ class Server(fedunlearning_server.Server):
         trainer = self._require_trainer()
         algorithm = self._require_algorithm()
 
-        model_name = (
-            Config().trainer.model_name
-            if hasattr(Config().trainer, "model_name")
-            else "custom"
-        )
-        filename = f"checkpoint_{model_name}_{self.current_round - 2}_0.pth"
-        checkpoint_path = Config.params["checkpoint_path"]
-        model_path = f"{checkpoint_path}/{filename}"
-
+        path = self._cluster_checkpoint(self.current_round - 2, 0)
         initial_model = copy.deepcopy(trainer.model)
-        initial_model.load_state_dict(torch.load(model_path))
+        initial_model.load_state_dict(deserialize_tree(path.read_bytes()))
 
         initial = torch.zeros(0)
         for __, weight in algorithm.extract_weights(initial_model).items():

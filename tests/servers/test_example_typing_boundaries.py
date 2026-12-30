@@ -199,6 +199,8 @@ def test_fedunlearning_retrains_before_stopping_at_target(
     Config().clients.clients_requesting_deletion = [1]
     Config().server.do_test = False
     Config().trainer.rounds = 5
+    if metric == "perplexity":
+        Config().trainer.model_name = "org/tiny-model"
     setattr(Config().trainer, f"target_{metric}", score)
     server = module.Server(model=lambda: torch.nn.Linear(1, 1))
     server.init_trainer()
@@ -407,6 +409,7 @@ class TiedModel(torch.nn.Module):
 
 @pytest.mark.parametrize("optimized", [False, True])
 def test_knot_trains_tied_models(knot_module, optimized):
+    Config().trainer.model_name = "org/tiny-model"
     server = configured_knot_server(knot_module, optimized, TiedModel)
     knot_module.solver.solve = lambda *_: [[0, 1], [1, 0]]
     # Optimized clustering trains one shared model for the first two rounds.
