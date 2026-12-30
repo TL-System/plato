@@ -219,6 +219,30 @@ def test_private_client_without_rows_does_not_train(private_config):
         torch.testing.assert_close(payload[name], value)
 
 
+def test_an_empty_round_leaves_every_account_alone(private_config):
+    """One trainer plays both clients, so it can hold the account of another one."""
+    client = private_client([0, 1, 2, 3, 4, 5])
+
+    def play_round(client_id, current_round, rows):
+        client.client_id, client.current_round, client.sampler = (
+            client_id, current_round, rows,
+        )
+        client.share_identity()
+        asyncio.run(train(client))
+        files = Path(Config.params["model_path"]).rglob("*_accountant.json")
+        return {file.name: file.read_bytes() for file in files}
+
+    first = play_round(1, 1, client.sampler)
+    assert len(first) == 1
+    assert sum(entry[2] for entry in spent()) == 2
+    kept = play_round(2, 2, [])
+    assert {name: kept[name] for name in first} == first and sum(entry[2] for entry in spent()) == 2
+    kept = play_round(1, 3, [])
+    assert {name: kept[name] for name in first} == first and sum(entry[2] for entry in spent()) == 2
+    play_round(1, 4, [0, 1, 2, 3, 4, 5])
+    assert sum(entry[2] for entry in spent()) == 4
+
+
 def test_a_client_counts_a_pytorch_sampler(temp_config):
     client = simple.Client()
     client.client_id = client.current_round = 1
