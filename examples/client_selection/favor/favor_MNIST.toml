@@ -1,0 +1,54 @@
+[clients]
+type = "simple"
+total_clients = 100
+per_round = 10
+do_test = false
+
+[server]
+address = "127.0.0.1"
+port = 8000
+do_test = true
+random_seed = 1
+checkpoint_path = "checkpoints/favor_eval"
+model_path = "models/favor_eval"
+
+[data]
+datasource = "Torchvision"
+dataset_name = "MNIST"
+download = true
+data_path = "data"
+partition_size = 600
+sampler = "all_inclusive"
+dominant_share = 0.8
+random_seed = 1
+
+[trainer]
+type = "basic"
+rounds = 400
+max_concurrency = 3
+target_accuracy = 0.99
+epochs = 5
+batch_size = 10
+optimizer = "SGD"
+model_name = "favor_mnist"
+
+[algorithm]
+type = "fedavg"
+
+[results]
+types = "round, accuracy, elapsed_time"
+result_path = "results/favor/eval"
+
+[parameters.optimizer]
+lr = 0.01
+momentum = 0.5
+weight_decay = 0.0
+
+[server.favor]
+selection = "favor"
+mode = "eval"
+agent_path = "favor/agent"
+pca_components = 100
+hidden_units = 512
+reward_base = 64.0
+discount = 0.99
