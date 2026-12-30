@@ -1,0 +1,54 @@
+[clients]
+type = "simple"
+total_clients = 100
+per_round = 10
+do_test = false
+
+[server]
+address = "127.0.0.1"
+port = 9200
+do_test = true
+synchronous = true
+random_seed = 1
+
+# Oort settings for compare.py
+step_window = 10
+penalty = 2
+exploration_factor = 0.3
+desired_duration = 100000
+
+[server.favor2]
+server_images = 10000
+contact_batches = 10
+
+[data]
+datasource = "Torchvision"
+dataset_name = "FashionMNIST"
+download = true
+partition_size = 600
+sampler = "noniid"
+concentration = 0.1
+random_seed = 1
+
+[trainer]
+type = "basic"
+model_name = "lenet5"
+rounds = 80
+max_concurrency = 5
+epochs = 5
+batch_size = 10
+optimizer = "SGD"
+
+[algorithm]
+type = "fedavg"
+
+[parameters.model]
+num_classes = 10
+
+[parameters.optimizer]
+lr = 0.01
+momentum = 0.5
+weight_decay = 0.0
+
+[results]
+types = "round, accuracy, elapsed_time"

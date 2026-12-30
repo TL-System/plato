@@ -17,6 +17,7 @@ from torch import nn
 from torch.utils.data import SequentialSampler, TensorDataset
 
 from plato.clients import simple
+from plato.config import Config
 from plato.models.lenet5 import Model
 from plato.samplers import dirichlet
 from plato.serialization.safetensor import deserialize_tree
@@ -558,3 +559,22 @@ def test_train_and_reload_on_server_images(temp_config, monkeypatch):
         assert settings["server_images"] == 60
         assert settings["fit_steps"] == 4
     torch.testing.assert_close(load_agent().state_dict(), load_file(path))
+
+
+@pytest.mark.parametrize("dataset", ["MNIST", "FashionMNIST"])
+def test_shipped_run_uses_seeded_lenet_and_matching_agent(tmp_path, dataset):
+    from client_selection.favor2.favor2 import start_model
+    from favor2_server import Server
+
+    cfg = Config.load(EXAMPLE / f"favor2_{dataset}_lenet5.toml", base=tmp_path)
+    cfg.server.do_test = False
+    model = start_model()
+    server = Server(model=model)
+    server.configure()
+    torch.manual_seed(cfg.server.random_seed)
+    torch.testing.assert_close(server.server_payload(1), Model().state_dict())
+    assert cfg.clients.total_clients == 100 and cfg.clients.per_round == 10
+    assert cfg.data.concentration == 0.1 and cfg.data.partition_size == 600
+    assert cfg.trainer.batch_size == 10 and cfg.trainer.epochs == 5
+    assert cfg.parameters.optimizer.lr == 0.01
+    assert cfg.parameters.optimizer.momentum == 0.5
