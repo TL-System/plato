@@ -1,5 +1,6 @@
 """Batched local SGD for the simulated clients of the Favor 2 server."""
 
+import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
@@ -135,7 +136,8 @@ class Simulator:
         runs, devices, size = partitions.shape
         rows = torch.arange(runs, device=self.device).repeat_interleave(devices)
         settings = self.settings
-        steps = settings.contact_batches * settings.batch_size if contact else size
+        per_epoch = math.ceil(size / settings.batch_size)
+        steps = settings.contact_batches if contact else settings.epochs * per_epoch
         chunks = []
         for ids, own in zip(rows.split(100), partitions.flatten(0, 1).split(100)):
             state = {key: value[ids] for key, value in start.items()}
@@ -147,11 +149,12 @@ class Simulator:
             optimizer = torch.optim.SGD(
                 parameters, lr=settings.lr, momentum=settings.momentum
             )
-            for _ in range(1 if contact else settings.epochs):
+            for completed in range(0, steps, per_epoch):
                 order = torch.rand(
                     own.shape, device=self.device, generator=generator
                 ).argsort(1)
-                indices = own.gather(1, order[:, :steps])
+                limit = (steps - completed) * settings.batch_size
+                indices = own.gather(1, order[:, :limit])
                 for batch in indices.split(settings.batch_size, 1):
                     optimizer.zero_grad()
                     output = self.predict(state, self.images[batch])

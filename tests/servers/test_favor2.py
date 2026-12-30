@@ -88,7 +88,7 @@ def test_greedy_group(devices, classes, k):
         agent.pick(x, devices + 1)
 
 
-@pytest.mark.parametrize("batches", [10, 3])
+@pytest.mark.parametrize("batches", [10, 3, 13])
 def test_first_contact_sends_only_the_last_layer_change(temp_config, batches):
     from favor2_client import ContactTraining
 
@@ -109,7 +109,8 @@ def test_first_contact_sends_only_the_last_layer_change(temp_config, batches):
     reference = deepcopy(client.trainer.model)
     initial = nn.utils.parameters_to_vector(reference.fc5.parameters()).detach()
     optimizer = torch.optim.SGD(reference.parameters(), lr=0.01, momentum=0.5)
-    for offset in range(0, 10 * batches, 10):
+    for step in range(batches):
+        offset = (step * 10) % len(images)
         optimizer.zero_grad()
         loss = nn.functional.cross_entropy(
             reference(images[offset : offset + 10]), labels[offset : offset + 10]
@@ -397,13 +398,19 @@ def practice_model():
     )
 
 
-def test_vectorized_sgd_matches_independent_models():
+@pytest.mark.parametrize("contact", [False, True])
+def test_vectorized_sgd_matches_independent_models(contact):
     from favor2_simulator import Settings, Simulator
 
     images = torch.randn(60, 4, generator=torch.Generator().manual_seed(0))
     labels = torch.arange(60) % 3
     settings = Settings(
-        total_clients=3, per_round=2, partition_size=8, batch_size=4, epochs=2
+        total_clients=3,
+        per_round=2,
+        partition_size=8,
+        batch_size=4,
+        epochs=2,
+        contact_batches=3,
     )
     sim = Simulator(practice_model, images, labels, settings)
     seeds = range(10000, 10002)
@@ -412,7 +419,7 @@ def test_vectorized_sgd_matches_independent_models():
     assert own.shape == (2, 3, 8)
     assert own.max() < 48
     assert all(row.unique().numel() == 8 for row in own.flatten(0, 1))
-    trained = sim.train(start, own, torch.Generator().manual_seed(5))
+    trained = sim.train(start, own, torch.Generator().manual_seed(5), contact=contact)
     generator = torch.Generator().manual_seed(5)
     orders = [torch.rand(2, 3, 8, generator=generator).argsort(-1) for _ in range(2)]
     for run, seed in enumerate(seeds):
@@ -423,13 +430,15 @@ def test_vectorized_sgd_matches_independent_models():
                 model.state_dict(), {key: value[run] for key, value in start.items()}
             )
             optimizer = torch.optim.SGD(model.parameters(), lr=0.01, momentum=0.5)
-            for epoch in orders:
-                for batch in own[run, device, epoch[run, device]].split(4):
-                    optimizer.zero_grad()
-                    nn.functional.cross_entropy(
-                        model(images[batch]), labels[batch]
-                    ).backward()
-                    optimizer.step()
+            # Two batches per epoch. A three-batch contact needs a new shuffle.
+            order = torch.cat([epoch[run, device] for epoch in orders])
+            steps = settings.contact_batches if contact else 4
+            for batch in own[run, device, order].split(4)[:steps]:
+                optimizer.zero_grad()
+                nn.functional.cross_entropy(
+                    model(images[batch]), labels[batch]
+                ).backward()
+                optimizer.step()
             for key, value in model.state_dict().items():
                 torch.testing.assert_close(trained[key][run, device], value)
 
