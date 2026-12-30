@@ -18,7 +18,7 @@ random_seed = 1
 
 <Setting name="type" type="text" default="same as `algorithm.type`">
 
-The kind of server, which decides how the updates of the clients become the next global model.
+The kind of server, which decides how the updates of the clients become the next global model. With `algorithm.type = "mlx_fedavg"`, set this to `fedavg`: no server has that name.
 
 | Value | Server |
 | --- | --- |
@@ -113,12 +113,7 @@ uv run plato.py -c my-run.toml -r
 
 The run continues after the last finished round and writes a new results file. If all rounds are done, Plato logs a warning and stops. You can raise `trainer.rounds` to continue. If the saved score already meets the [target](/configuration/trainer#when-to-stop), change or remove the target to continue. If the run stopped while it saved the final model, `-r` saves it. Encrypted runs cannot be resumed.
 
-For [private training](/configuration/trainer#dp_epsilon), `--resume` keeps
-each client's saved spend, including work after the last checkpoint. Extra and
-repeated steps count again. If a whole round would put a client over
-`trainer.dp_epsilon`, Plato stops before that client trains. The results and
-checkpoint of the last finished round stay in place. Keep that model or, if
-you accept a larger budget, raise `trainer.dp_epsilon` and resume.
+In private training, a resumed run keeps the privacy budget that each client has spent, also in work after the last checkpoint. [`trainer.dp_epsilon`](/configuration/trainer#dp_epsilon) says what happens when the budget runs out.
 
 A new run with the same model and the same folder takes the place of the earlier one, also before its first round is finished. Then `-r` stops with an error.
 

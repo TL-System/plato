@@ -1144,15 +1144,11 @@ class ComposableMLXTrainer(base.Trainer):
                 )
             self.context.current_epoch = self.current_epoch
             self._loss_tracker.reset()
-            self.context.state["grad_accum_counter"] = 0
-
             self.callback_handler.call_event("on_train_epoch_start", self, config)
-            batches_seen = False
-            last_batch_id = -1
+            last_batch_id = None
 
             for batch_id, (examples, labels) in enumerate(self.train_loader):
                 self.context.state["current_batch"] = batch_id
-                batches_seen = True
                 last_batch_id = batch_id
 
                 self.callback_handler.call_event(
@@ -1217,15 +1213,19 @@ class ComposableMLXTrainer(base.Trainer):
                     training_stop_requested = True
                     break
 
-            finalize_loss = None
             finalize_callable = getattr(self.training_step_strategy, "finalize", None)
-            if batches_seen and callable(finalize_callable):
+            if last_batch_id is not None and callable(finalize_callable):
                 finalize_loss = finalize_callable(
                     model=self.model,
                     optimizer=self.optimizer,
                     context=self.context,
                 )
                 if finalize_loss is not None:
+                    self.context.state["last_loss"] = float(
+                        finalize_loss.item()
+                        if hasattr(finalize_loss, "item")
+                        else finalize_loss
+                    )
                     self.optimizer_strategy.on_optimizer_step(
                         self.optimizer,
                         self.context,
@@ -1238,13 +1238,8 @@ class ComposableMLXTrainer(base.Trainer):
                         batch=last_batch_id,
                         loss=finalize_loss,
                     )
-                    self.context.state["last_loss"] = float(
-                        finalize_loss.item()
-                        if hasattr(finalize_loss, "item")
-                        else finalize_loss
-                    )
 
-            if batches_seen:
+            if last_batch_id is not None:
                 self.lr_scheduler_strategy.step(self.lr_scheduler, self.context)
 
             if (

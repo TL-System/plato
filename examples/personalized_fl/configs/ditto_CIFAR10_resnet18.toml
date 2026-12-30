@@ -35,12 +35,12 @@ include = "basic_resnet18.toml"
 # Aggregation algorithm
 type = "fedavg_personalized"
 
-# the chosen of lambda derives from
-# the appendix D.2 of the paper and
-# from the https://github.com/lgcollins/FedRep
+# The value of lambda comes from
+# Appendix D.2 of the paper and
+# https://github.com/lgcollins/FedRep
 ditto_lambda = 1.0
 
-# the ratio of clients participanting in training
+# The share of the clients that take part in training
 [algorithm.personalization]
 participating_client_ratio = 1.0
 

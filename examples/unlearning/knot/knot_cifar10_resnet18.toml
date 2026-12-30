@@ -12,14 +12,13 @@ type = "simple"
 speed_simulation = true
 max_sleep_time = 30
 
-# Should clients really go to sleep, or should we just simulate the sleep times? The sleep_simulation is true only when speed_simulation is true
+# Only add the delay to the reported training time, instead of sleeping?
 sleep_simulation = false
 
 # If we are simulating client training times, what is the average training time?
 avg_training_time = 20
 random_seed = 1
 
-# ------------------- Need modification -------------------
 # The total number of clients
 total_clients = 100
 
@@ -27,9 +26,8 @@ total_clients = 100
 per_round = 30
 
 # The round to remove the local data by clients
-# If do_optimized_clustering is true, it needs to add 2.
-# For example, if you want to do the data deletion after round 2
-# You should set it as round 4.
+# With do_optimized_clustering = true, clusters start in round 3,
+# so this must be 4 or later
 data_deletion_round = 5
 
 # The clients which need to delete their local data samples
@@ -50,7 +48,7 @@ random_seed = 1
 ping_timeout = 36000
 ping_interval = 36000
 
-# Should we operate in sychronous mode?
+# Should we operate in synchronous mode?
 synchronous = false
 do_test = true
 
@@ -59,14 +57,13 @@ do_clustered_test = true
 
 staleness_bound = 1000
 
-# ------------------- Need modification -------------------
-# The window size that accuracy of each cluster should reach
+# The number of rounds in which the best cluster must be stable before training stops early
 window_size = 3
 
-# The minimum arrival clients that all clusters can aggregrate
+# The minimum number of clients that must report before aggregation begins
 minimum_clients_aggregated = 15
 
-# optimization clustering method
+# Group similar clients with an optimizer? This needs a Mosek license
 do_optimized_clustering = false
 
 # The total number of clusters
@@ -94,20 +91,17 @@ type = "basic"
 # The machine learning model
 model_name = "resnet_18"
 
-# Number of epoches for local training in each communication round
+# Number of epochs for local training in each communication round
 epochs = 5
 batch_size = 10
 optimizer = "SGD"
 lr_scheduler = "LambdaLR"
 global_lr_scheduler = true
 
-# ------------------- Need modification -------------------
 # The maximum number of training rounds
 rounds = 70
 
 # The maximum number of clients running concurrently
-# Always cacluate by 20G(GPU space on the sim)/size_per_client
-# (client size should always lower than 4G)
 max_concurrency = 7
 
 # The target accuracy

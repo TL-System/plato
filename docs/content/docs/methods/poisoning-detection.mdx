@@ -145,7 +145,9 @@ results of FLTrust.
 
 </Callout>
 
-**Limits.** `krum` and `multi-krum` always assume two attackers. `trimmed-mean` and `bulyan` use the
+**Limits.** `krum` and `multi-krum` always assume two attackers. `krum` needs at least six updates in
+a round: with four or five, every update gets the same score. `multi-krum` needs at least seven, and
+does the same as `krum` with fewer. `trimmed-mean` and `bulyan` use the
 number of clients in `clients.attacker_ids`, a number that a real server does not know. None of the
 rules looks at the number of samples of a client.
 
@@ -166,7 +168,7 @@ The attack, written exactly as in this table. Without it, there is no attack.
 | `LIE` | Each attacker's own update, shifted down by a multiple of the standard deviation of the attackers' updates. |
 | `Min-Max` | One shared update, moved from the attackers' average against the direction of training. Its distance to each original update stays within the largest distance between two original updates. |
 | `Min-Sum` | One shared update, moved in the same direction as in `Min-Max`, with a limit on the sum of squared distances to the original updates. |
-| `Gassian_attack` | Their updates plus random noise with a standard deviation of 1. The name is spelled this way. |
+| `Gassian_attack` | Their updates plus random noise with a standard deviation of 1, the same for all of them. The name is spelled this way. |
 | `Lambda_attack` | Their updates minus their average update times `clients.lambada_value`. |
 | `Fang` | Updates against the direction of training that Krum still accepts. |
 | `Oblivion-lie`, `Oblivion-minmax`, `Oblivion-minsum` | The first three attacks, aimed at the weights that matter most for what the model has learned. |

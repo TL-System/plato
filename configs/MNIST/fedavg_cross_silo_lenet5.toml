@@ -52,7 +52,7 @@ target_accuracy = 0.95
 # The machine learning model
 model_name = "lenet5"
 
-# Number of epoches for local training in each communication round
+# Number of epochs for local training in each communication round
 epochs = 2
 batch_size = 10
 optimizer = "SGD"
@@ -69,7 +69,7 @@ cross_silo = true
 total_silos = 2
 
 # The number of local aggregation rounds on edge servers before sending
-# aggreagted weights to the central server
+# aggregated weights to the central server
 local_rounds = 4
 
 [parameters]

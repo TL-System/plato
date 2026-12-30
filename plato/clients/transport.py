@@ -42,7 +42,7 @@ def socket_parts(payload: Any) -> Iterator[bytes]:
 
 def payload_path(client_id: int, *, upload: bool) -> Path:
     """Path of a simulated transfer between the server and this logical client."""
-    model = getattr(Config().trainer, "model_name", "custom")
+    model = Config().trainer.model_name
     parts = (model, "client", client_id) if upload else (model, client_id)
     name = checkpoint_name(*parts, suffix=".pkl")
     return Path(checkpoint_path(Config().params["checkpoint_path"], name))

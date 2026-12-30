@@ -36,6 +36,13 @@ def test_gan_extracts_only_the_networks_it_sends(temp_config, network):
         else:
             assert weights is None
 
+    setattr(model, "plato_max_payload_size_mb", 1 / 1024**2)
+    if network == "none":
+        assert server.server_payload(1) == (None, None)
+    else:
+        with pytest.raises(ValueError, match="payload size"):
+            server.server_payload(1)
+
 
 class DummyTrainer:
     def __init__(self):

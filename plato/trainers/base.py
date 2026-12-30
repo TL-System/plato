@@ -47,7 +47,9 @@ def stop_for_privacy_budget(message: str) -> Never:
     raise ValueError(message)
 
 
-def check_private_training(trainer: Any, *, personalization: bool = False) -> None:
+def check_private_training(
+    trainer: Any, *, personalization: bool = False, loss_report: str | None = None
+) -> None:
     """Check the trainer a factory actually returned against the requested run."""
     settings = Config().trainer
     if settings.get("type") == "diff_privacy":
@@ -57,6 +59,11 @@ def check_private_training(trainer: Any, *, personalization: bool = False) -> No
             (f"trainer.{key}" for key in settings if key.startswith("dp_")), None
         )
     private = getattr(trainer, "is_private", False)
+    if loss_report and (private or requested):
+        raise ValueError(
+            f"{loss_report} cannot use private training because its score "
+            "reveals training loss outside the privacy budget."
+        )
     if personalization and (private or requested):
         raise ValueError(
             "fedavg_personalized cannot use private training. The privacy budget "

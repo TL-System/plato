@@ -57,7 +57,7 @@ uv run clipped_average.py -c configs/MNIST/fedavg_lenet5_noniid.toml
 ```
 
 In each round the log has a line such as `Largest change of a weight: 0.602`, followed by the accuracy
-of the global model. In our run on a CPU, it reached 96.4% after three rounds.
+of the global model. In three runs on a CPU, it passed the target of 94% after three or four rounds.
 
 Always write these methods in a strategy. Plato does not call `aggregate_weights`
 or `aggregate_deltas` on the server or the algorithm.
@@ -155,7 +155,7 @@ class HighestLoss(ClientSelectionStrategy):
 
     def on_reports_received(self, updates, context):
         for update in updates:
-            self.losses[update.client_id] = update.report.train_loss
+            self.losses[update.client_id] = round(update.report.train_loss, 3)
         logging.info("Losses after round %d: %s", context.current_round, self.losses)
 
 
@@ -257,9 +257,10 @@ The server holds the global model and tests it, so give it the same `model`, `tr
 `algorithm` as the client. In cross-silo training, the central server is
 `plato.servers.fedavg_cs.Server`. It takes an aggregation strategy, but no selection strategy.
 
-In your own server or algorithm, initialize extra attributes in `__init__`.
-For example, MaskCrypt sets `self.final_mask` to `None` until the clients agree
-on a mask. Code that reads this attribute needs the MaskCrypt server.
+In your own server or algorithm, set extra attributes in `__init__`, after `super().__init__(...)`.
+The attributes `trainer` and `algorithm` of a server are `None` until [`init_trainer`](#methods-to-override) has run.
+`self.require_trainer()` and `self.require_algorithm()` return the same objects, or raise an error if they are not
+there yet. A type checker accepts these without a test for `None`.
 
 ### Setup of a strategy
 
@@ -303,7 +304,10 @@ A callback watches the server without changing it. Write a subclass of `ServerCa
 the methods you need, and pass it to any server:
 
 ```py
+import logging
+
 from plato.callbacks.server import ServerCallback
+from plato.servers import fedavg
 
 
 class ShowClients(ServerCallback):
@@ -312,7 +316,9 @@ class ShowClients(ServerCallback):
         logging.info("Round %d used clients %s", server.current_round, clients)
 
 
-server = fedavg.Server(callbacks=[ShowClients])
+if __name__ == "__main__":
+    server = fedavg.Server(callbacks=[ShowClients])
+    server.run()
 ```
 
 `server.add_callbacks([...])` adds further ones later. The same class can be added only once.
@@ -337,6 +343,9 @@ with other servers and together with other strategies.
 This server writes the mean training loss of the clients into the results file:
 
 ```py
+from plato.servers import fedavg
+
+
 class Server(fedavg.Server):
     def get_logged_items(self):
         items = super().get_logged_items()
@@ -358,6 +367,9 @@ A server can send its clients more than the model. Each client receives the dict
 `customize_server_response` returns:
 
 ```py
+from plato.servers import fedavg
+
+
 class Server(fedavg.Server):
     def customize_server_response(self, server_response, client_id):
         server_response["mu"] = 0.1 / self.current_round
@@ -395,12 +407,18 @@ Call `super().training_will_start()` so the central server starts the clients of
 
 Selects the clients for the free places. The default asks the [selection strategy](#client-selection),
 which is the better place for a method of your own. Override this to change what any strategy selects.
-This server never selects a client again that it has blocked:
+This server never selects the clients 4 and 7:
 
 ```py
-def choose_clients(self, clients_pool, clients_count):
-    allowed = [client for client in clients_pool if client not in self.blocked]
-    return super().choose_clients(allowed, min(clients_count, len(allowed)))
+from plato.servers import fedavg
+
+
+class Server(fedavg.Server):
+    blocked = {4, 7}
+
+    def choose_clients(self, clients_pool, clients_count):
+        allowed = [client for client in clients_pool if client not in self.blocked]
+        return super().choose_clients(allowed, min(clients_count, len(allowed)))
 ```
 
 The server checks the result as it does for a [strategy](#client-selection).
@@ -426,10 +444,18 @@ Call `super().server_payload(client_id)` for a copy of the global weights.
 If you already have a model for the client, you can skip that copy.
 
 ```py
-def server_payload(self, client_id):
-    if client_id in self.client_models:
-        return self.client_models[client_id]
-    return super().server_payload(client_id)
+from plato.servers import fedavg
+
+
+class Server(fedavg.Server):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.client_models = {}
+
+    def server_payload(self, client_id):
+        if client_id in self.client_models:
+            return self.client_models[client_id]
+        return super().server_payload(client_id)
 ```
 
 </Method>
@@ -490,17 +516,24 @@ server calls this after each round. Get the path of each file from
 Loads what `save_extra` saved. The server calls this before it loads the model. If something is
 wrong with a file, raise an error.
 
-```python
-def save_extra(self, round_number):
-    path = self.extra_path(round_number, "momentum.safetensors")
-    path.write_bytes(serialize_tree(self.momentum))
+```py
+from plato.serialization.safetensor import deserialize_tree, serialize_tree
+from plato.servers import fedavg
 
-def load_extra(self, round_number):
-    path = self.extra_path(round_number, "momentum.safetensors")
-    self.momentum = deserialize_tree(path.read_bytes())
+
+class Server(fedavg.Server):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.momentum = {}
+
+    def save_extra(self, round_number):
+        path = self.extra_path(round_number, "momentum.safetensors")
+        path.write_bytes(serialize_tree(self.momentum))
+
+    def load_extra(self, round_number):
+        path = self.extra_path(round_number, "momentum.safetensors")
+        self.momentum = deserialize_tree(path.read_bytes())
 ```
-
-Both functions are in `plato.serialization.safetensor`.
 
 </Method>
 
@@ -551,8 +584,7 @@ between clients, save them for each client, as the [personalized methods](/metho
 <Method name="_weight_names(model, state_dict)">
 
 Returns the names to copy from the state dictionary before FedAvg checks the
-size of the payload. The default refuses a PEFT model and the old attributes
-`plato_finetune_mode` and `plato_trainable_parameter_names`. If you replace
+size of the payload. The default returns all names, a shared tensor once, and refuses a PEFT model. If you replace
 this method or `extract_weights`, you decide which tensors may leave the client.
 
 </Method>

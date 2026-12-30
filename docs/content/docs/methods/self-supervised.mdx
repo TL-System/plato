@@ -93,11 +93,13 @@ share these settings.
   [`parameters.personalization`](/configuration/parameters#personalization). The examples share
   these in `ssl_personalization.toml` and `resnet18_pers_params.toml`.
 - **The trainer** is `trainer.type = "self_supervised_learning"`.
+- **The clients test, not the server.** Set `clients.do_test = true` and
+  `server.do_test = false`. The server cannot test the encoder.
 - **The encoder and its heads** use the settings below.
 
 <Setting name="trainer.encoder_name" type="text" required>
 
-The encoder, such as `resnet_18` or `resnet_50`. Use
+The encoder: `resnet_18`, `resnet_50`, `lenet5`, or a VGG network such as `vgg_16`. Use
 [`parameters.encoder`](/configuration/parameters#encoder) to override the choice of
 first layers.
 
@@ -207,6 +209,8 @@ uv run --extra ssl examples/ssl/fedema/fedema.py -c examples/ssl/configs/fedema_
 
 The share is the distance between the two encoders times a scale, and at most 1. A client that takes
 part for the first time starts from the global model.
+
+The log has the share of each client as `beta`.
 
 <Setting name="algorithm.encoder_layer_names" type="list of names" required>
 
@@ -321,7 +325,8 @@ How the distance to a prototype is measured.
 
 </Setting>
 
-**Limits.** The divergence for the server always uses 10 clusters, whatever `n_clusters` says.
+**Limits.** The divergence for the server always uses 10 clusters, whatever `n_clusters` says. Each
+client therefore needs at least 10 samples.
 
 ## Check the Lightly installation
 

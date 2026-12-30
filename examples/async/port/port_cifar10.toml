@@ -16,7 +16,7 @@ do_test = false
 speed_simulation = true
 max_sleep_time = 30
 
-# Should clients really go to sleep, or should we just simulate the sleep times?
+# Only add the delay to the reported training time, instead of sleeping?
 sleep_simulation = false
 
 # If we are simulating client training times, what is the average training time?
@@ -34,7 +34,7 @@ port = 8000
 ping_timeout = 36000
 ping_interval = 36000
 
-# Should we operate in sychronous mode?
+# Should we operate in synchronous mode?
 synchronous = false
 
 # Should we simulate the wall-clock time on the server? Useful if max_concurrency is specified
@@ -94,7 +94,7 @@ max_concurrency = 5
 # The target accuracy
 target_accuracy = 0.75
 
-# Number of epoches for local training in each communication round
+# Number of epochs for local training in each communication round
 epochs = 5
 batch_size = 128
 optimizer = "SGD"

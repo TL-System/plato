@@ -114,6 +114,42 @@ def test_fedema_mixes_only_the_clients_own_snapshot(temp_config, monkeypatch):
     assert exchange(1, 2.0) == 4.0
 
 
+def test_fedema_distance_ignores_batch_norm_buffers(temp_config, monkeypatch):
+    monkeypatch.syspath_prepend(str(EXAMPLES / "ssl/fedema"))
+    monkeypatch.delitem(sys.modules, "utils", raising=False)
+    server_module = importlib.import_module("fedema_server")
+    callback = importlib.import_module("fedema_callback")
+    temp_config.algorithm.encoder_layer_names = ["encoder"]
+    temp_config.algorithm.adaptive_divergence_scale = True
+    temp_config.algorithm.divergence_scale_tau = 0.5
+
+    model = torch.nn.Module()
+    encoder = torch.nn.BatchNorm1d(1)
+    model.encoder = encoder
+    model.momentum_encoder = copy.deepcopy(encoder)
+    local = copy.deepcopy(model.state_dict())
+    local["encoder.weight"] += 0.03
+    local["encoder.bias"] += 0.04
+    local["encoder.running_mean"] += 5
+    local["encoder.running_var"] += 10
+    local["encoder.num_batches_tracked"] += 100
+    local["momentum_encoder.weight"] += 20
+
+    trainer = ComposableTrainer(model=model)
+    server = server_module.Server(model=model)
+    server.algorithm = fedavg.Algorithm(trainer)
+    report = SimpleNamespace(client_id=1)
+    server.weights_aggregated([SimpleNamespace(report=report, payload=local)])
+    # The distance is sqrt(0.03² + 0.04²) = 0.05, so the scale is 0.5 / 0.05.
+    scale = server.server_payload(1)[1]
+    torch.testing.assert_close(scale, torch.tensor(10.0))
+
+    trainer.context.state["fedema_scale"] = scale
+    state = callback.FedEMAState(torch.nn.Identity())
+    state.load_private_state({"model": local, "head": {}}, trainer.context)
+    torch.testing.assert_close(encoder.bias, torch.tensor([0.02]))
+
+
 def test_fedema_measures_each_client_once_after_its_first_round(
     temp_config, monkeypatch
 ):

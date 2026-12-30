@@ -44,7 +44,7 @@ max_concurrency = 4
 # The target accuracy
 target_accuracy = 1.0
 
-# Number of epoches for local training in each communication round
+# Number of epochs for local training in each communication round
 epochs = 1
 batch_size = 8
 optimizer = "SGD"
@@ -57,8 +57,8 @@ model_name = "resnet_18"
 # Aggregation algorithm
 type = "fedavg"
 
-# # Data reconstruction related configurations
-# Choose from DLG (default), iDLG, csDLG
+# Data reconstruction
+# Choose from DLG, iDLG, csDLG
 attack_method = "csDLG"
 
 # For calculating the loss between dummy and target gradients/updates
@@ -110,8 +110,9 @@ use_updates = true
 # The number of times the attack will be attempted
 trials = 1
 
-# # Defense related
-# Choose from GradDefense, Soteria, GC (model compression), DP (differential privacy), Outpost (ours)...
+# Defense
+# Choose from GradDefense, Soteria, GC (gradient compression), DP (differential privacy),
+# Outpost, or no
 defense = "no"
 
 # for Outpost
@@ -160,5 +161,4 @@ result_path = "results/delta_matching/resnet18_cifar100/pretrained_eval"
 # Write the following parameter(s) into a CSV
 types = "round, accuracy, elapsed_time, round_time"
 
-# rows: 4
 cols = 2

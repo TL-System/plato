@@ -18,7 +18,7 @@ per_round = 3
 speed_simulation = true
 max_sleep_time = 30
 
-# Should clients really go to sleep, or should we just simulate the sleep times? The sleep_simulation is true only when speed_simulation is true
+# Only add the delay to the reported training time, instead of sleeping?
 sleep_simulation = true
 
 # If we are simulating client training times, what is the average training time?
@@ -51,7 +51,6 @@ clusters = 5
 do_test = true
 do_clustered_test = true
 
-#
 window_size = 2
 
 [data]
@@ -73,10 +72,6 @@ random_seed = 1
 # The type of the trainer
 type = "basic"
 
-# type: diff_privacy
-# dp_epsilon: 2
-# dp_delta: 0.00001
-# dp_max_grad_norm: 1
 # The maximum number of training rounds
 rounds = 100
 
@@ -87,7 +82,7 @@ max_concurrency = 2
 target_accuracy = 0.6
 target_accuracy_std = 0.01
 
-# Number of epoches for local training in each communication round
+# Number of epochs for local training in each communication round
 epochs = 5
 batch_size = 32
 optimizer = "SGD"

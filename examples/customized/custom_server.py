@@ -14,11 +14,9 @@ from functools import partial
 
 import torch
 from torch import nn
-from torchvision.datasets import MNIST
 from torchvision.transforms import ToTensor
 
-from plato.config import Config
-from plato.datasources import base
+from plato.datasources import torchvision
 from plato.samplers.sampler_utils import torch_sampler
 from plato.servers import fedavg
 from plato.trainers.composable import ComposableTrainer
@@ -52,18 +50,12 @@ class CustomServer(fedavg.Server):
         logging.info("A custom server has been initialized.")
 
 
-class DataSource(base.DataSource):
-    """A custom datasource with custom training and validation datasets."""
+class DataSource(torchvision.DataSource):
+    """Load MNIST with the same download guard and transforms as the client."""
 
     def __init__(self):
-        super().__init__()
-
-        data_dir = Config().params["data_path"]
-        self.trainset = MNIST(
-            data_dir, train=True, download=True, transform=ToTensor()
-        )
-        self.testset = MNIST(
-            data_dir, train=False, download=True, transform=ToTensor()
+        super().__init__(
+            dataset_name="MNIST", train_transform=ToTensor(), test_transform=ToTensor()
         )
 
 

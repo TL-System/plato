@@ -34,9 +34,6 @@ random_seed = 1
 # Should we simulate the wall-clock time on the server? Useful if max_concurrency is specified
 simulate_wall_time = true
 
-# checkpoint_path: results/test/checkpoint
-# model_path: results/test/model
-
 # CIFAR-10 non-iid distribution
 [data]
 include = "cifar10_noniid.toml"
@@ -50,7 +47,7 @@ include = "basic_resnet18.toml"
 # Aggregation algorithm
 type = "fedavg_personalized"
 
-# the ratio of clients participanting in training
+# The share of the clients that take part in training
 [algorithm.personalization]
 participating_client_ratio = 1.0
 

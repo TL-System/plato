@@ -15,8 +15,8 @@ decide what such a late update is worth.
 
 [How Plato works](/how-plato-works/) explains asynchronous training and the simulated clock, and the
 [server settings](/configuration/server/) describe when the server aggregates. An update is $s$ rounds late if the server
-has aggregated $s$ times after it sent the model to this client. FedAvg and most methods compare a late model with the current global model. Only FedBuff compares it with the
-model that the client received.
+has aggregated $s$ times after it sent the model to this client. FedAvg and most methods compare a late model with
+the current global model. Only FedBuff compares it with the model that the client received.
 
 To compare with FedAvg in asynchronous training, use this config file:
 
@@ -57,8 +57,7 @@ The example trains LeNet-5 on MNIST until the accuracy is 98%, for at most 20 ro
 
 To use FedAsync in your own [server](/extend/servers#aggregation-strategies),
 pass `aggregation_strategy=FedAsyncAggregationStrategy()` to `fedavg.Server`.
-Keep the default algorithm. If several reports arrive together, the strategy
-mixes them in order. A weight missing from a report keeps its current value.
+Keep the default algorithm.
 
 <Setting name="server.mixing_hyperparameter" type="number between 0 and 1" default="0.9">
 
@@ -105,8 +104,8 @@ How many rounds late an update may be before its weight falls, for `hinge`.
 </Setting>
 
 In the MNIST example, the server aggregates after every report. The CIFAR-10 example has no simulated clock, so the server looks for
-reports every `server.periodic_interval` seconds. If it finds several, it mixes them in one after another, each with its own weight. If a
-client keeps some layers private, the global model keeps its own values for them.
+reports every `server.periodic_interval` seconds. If it finds several, it mixes them in one after another, each with its own weight. A
+weight that is missing from a report, for example of a private layer, keeps its value in the global model.
 
 **Differences from the paper.** In the paper, the clients also have a penalty for moving away from the global model, as in
 [FedProx](/methods/client-training#fedprox). In Plato, they train without it.
@@ -186,11 +185,10 @@ where $n_i / n$ is the client's share of the samples, $\alpha$ is `server.stalen
 between the client's change and the last change of the global model. Plato measures the change of a client from the current global model. $\Omega$ is `server.staleness_bound`, which must be larger than 0; if it is missing, the formula uses 10. The server then
 scales the weights so that their sum is 1.
 
-With `server.request_update = true`, the server asks a client that is more than `server.staleness_bound` rounds late for its model, and does not wait
-until the client is done. The client sends the model of the last epoch that it had finished at this simulated time, or the model of its first epoch if it
-had finished none. The server uses this model and drops no client. This setting needs `server.synchronous = false` and
-`server.simulate_wall_time = true`, and the server ignores it otherwise. It also works with FedBuff, FedAvg and most other methods. A method that
-needs the end of the training stops at the start with a message that names it.
+The example sets [`server.request_update = true`](/configuration/server#request_update). The server then asks a client that is more than
+`server.staleness_bound` rounds late for its model, and does not wait until the client is done. The client sends the model of the last epoch that
+it had finished before this simulated time, or of its first epoch if it had finished none. The server uses this model and drops no client. The setting also works with FedBuff, FedAvg and most
+other methods.
 
 The [client settings](/configuration/clients/) `speed_simulation`, `avg_training_time`, `max_sleep_time` and `simulation_distribution` decide how slow the
 simulated clients are.
@@ -202,6 +200,4 @@ has finished.
 **Checkpoints.** Keep the [round checkpoints](/configuration/server#checkpoint_path),
 including when you resume. To weight an update that is at least two rounds late,
 Port compares the current model with the checkpoint from two rounds ago.
-It reads that checkpoint once for all such updates in the round. If the file
-is missing, the run stops. In the first two rounds, all updates get the highest
-similarity.
+If the file is missing, the run stops.

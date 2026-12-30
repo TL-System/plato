@@ -82,7 +82,8 @@ Client 1: norm 7.28
 ```
 
 The global model learns more slowly than without the limit, because each change is cut to
-length 1. In our run on a CPU, its accuracy was 83.6% after five rounds.
+length 1. In two runs on a CPU, its accuracy was 83.6% and 95.5% after five rounds. This config file sets no
+[`server.random_seed`](/configuration/server#random_seed), so each run selects other clients.
 
 Three parts work together:
 
@@ -145,11 +146,16 @@ Some methods need the end of the training, for example to report how many steps 
 `build_report` of its own. If yours is also right for an earlier epoch, say so:
 
 ```py
-class ReportBattery(DefaultReportingStrategy):
+import shutil
+
+from plato.clients.strategies import DefaultReportingStrategy
+
+
+class ReportFreeSpace(DefaultReportingStrategy):
     answers_early = True
 
     def build_report(self, context, report):
-        report.battery = read_battery()
+        report.free_space = shutil.disk_usage(".").free
         return super().build_report(context, report)
 ```
 
@@ -235,7 +241,10 @@ A strategy can give arguments to a processor: set `context.processor_kwargs["rou
 A callback acts at three points without replacing a strategy. It can change the lists of processors:
 
 ```py
+import logging
+
 from plato.callbacks.client import ClientCallback
+from plato.clients import simple
 
 
 class ShowProcessors(ClientCallback):
@@ -243,8 +252,11 @@ class ShowProcessors(ClientCallback):
         logging.info("%s sends through %s", client, outbound_processor.processors)
 
 
-client = simple.Client(callbacks=[ShowProcessors])
+if __name__ == "__main__":
+    client = simple.Client(callbacks=[ShowProcessors])
 ```
+
+`client.add_callbacks([...])` adds further ones later. The same class can be added only once.
 
 | Method | When it is called |
 | --- | --- |
@@ -286,7 +298,8 @@ object. The trainer is called with the arguments `model` and `callbacks`. What y
 
 For [cross-silo training](/methods/cross-silo), pass the parts of the edge servers too:
 `server.run(client, edge_server, edge_client)`. There, `edge_client` and `edge_server` are
-functions or classes that create the object. `examples/three_layer_fl/tempo/` shows this.
+functions or classes that create the object. Plato calls `edge_server()` and then
+`edge_client(server=...)` with the result. `examples/three_layer_fl/tempo/` shows this.
 
 ### The context
 
@@ -295,7 +308,8 @@ class therefore read and set the same attributes:
 
 | Attribute | Content |
 | --- | --- |
-| `client_id`, `current_round` | whom the process plays, and the round |
+| `client_id`, `current_round` | whom the process plays, and the round. On a cross-silo client this is the local round |
+| `current_global_round` | the global round on a cross-silo client, otherwise 0 |
 | `custom_model` | the `model` argument passed to the client |
 | `trainer`, `algorithm` | created before the first `process_server_response`. Read or replace the model through `context.trainer.model` |
 | `datasource`, `trainset`, `testset` | the data; `testset` only with [`clients.do_test`](/configuration/clients#do_test) |
@@ -463,6 +477,11 @@ A subclass of `simple.Client` is enough for a small change at one of these point
 after `super().__init__(...)`:
 
 ```py
+import platform
+
+from plato.clients import simple
+
+
 class Client(simple.Client):
     def customize_report(self, report):
         report.device_name = platform.node()

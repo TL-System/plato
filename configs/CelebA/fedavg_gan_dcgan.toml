@@ -64,7 +64,7 @@ max_concurrency = 3
 # The machine learning model
 model_name = "dcgan"
 
-# Number of epoches for local training in each communication round
+# Number of epochs for local training in each communication round
 epochs = 5
 batch_size = 128
 optimizer = "Adam"
