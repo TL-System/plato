@@ -33,7 +33,6 @@ do_test = true
 random_seed = 1
 checkpoint_path = "results/test/checkpoint"
 model_path = "results/test/model"
-inbound_processors = ["model_decompress"]
 
 [data]
 

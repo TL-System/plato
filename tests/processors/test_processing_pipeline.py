@@ -9,11 +9,35 @@ import torch
 from plato.processors import (
     model_compress,
     model_decompress,
+    model_deepcopy,
     model_quantize,
     pipeline,
+    safetensor_decode,
+    safetensor_encode,
     structured_pruning,
     unstructured_pruning,
 )
+from plato.utils.zstd_helpers import get_zstd
+
+
+def test_replacing_steps_around_the_codec_keeps_other_processors():
+    """A callback can reuse a pipeline for another client and phase."""
+    extra = model_deepcopy.Processor(name="metadata", client_id=1)
+    replacement = model_deepcopy.Processor(name="metadata", client_id=2)
+    first = model_deepcopy.Processor(name="first")
+    encode = safetensor_encode.Processor()
+    decode = safetensor_decode.Processor()
+    compress = model_compress.Processor(name="model_compress")
+    decompress = model_decompress.Processor(name="model_decompress")
+    send = pipeline.Processor([first, encode, compress])
+    receive = pipeline.Processor([decompress, decode, first])
+    for pipe in (send, receive):
+        pipe.set_at_codec(extra)
+        pipe.set_at_codec(replacement)
+    assert send.processors == [first, replacement, encode, compress]
+    assert receive.processors == [decompress, decode, replacement, first]
+    receive.set_at_codec(remove=("metadata",))
+    assert receive.processors == [decompress, decode, first]
 
 
 def test_quantize_then_compress_pipeline_roundtrip():
@@ -27,11 +51,14 @@ def test_quantize_then_compress_pipeline_roundtrip():
     compress = model_compress.Processor(
         name="compress", client_id=1, compression_level=3
     )
-    pipe = pipeline.Processor([quant, compress])
+    encode = safetensor_encode.Processor()
+    pipe = pipeline.Processor([quant, encode, compress])
 
     compressed = pipe.process(state)
+    assert get_zstd().decompress(compressed) == encode.process(quant.process(state))
     decompressor = model_decompress.Processor(name="decompress", client_id=1)
-    roundtrip = decompressor.process(compressed)
+    receive = pipeline.Processor([decompressor, safetensor_decode.Processor()])
+    roundtrip = receive.process(compressed)
 
     assert roundtrip["weight"].dtype == torch.bfloat16
     assert torch.allclose(

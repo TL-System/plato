@@ -24,6 +24,8 @@ import torch
 
 from plato.processors import model
 
+DEFAULT_LEVEL = 64
+
 
 def check_level(quantization_level: Any) -> int:
     """Returns a valid number of levels, or raises an error."""
@@ -40,7 +42,7 @@ class Processor(model.Processor):
     Implements a Processor to quantize model parameters with QSGD.
     """
 
-    def __init__(self, quantization_level: int = 64, **kwargs) -> None:
+    def __init__(self, quantization_level: int = DEFAULT_LEVEL, **kwargs) -> None:
         super().__init__(**kwargs)
         self.quantization_level = check_level(quantization_level)
         self.generator: torch.Generator | None = None

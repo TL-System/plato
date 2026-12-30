@@ -16,7 +16,7 @@ class Processor(base.Processor):
     def process(self, data: Any) -> Any:
         if data is None:
             return None
-        # A sender that lists only other processors, such as pruning, does not encode.
+        # A custom pipeline may already have unpacked the payload.
         if not isinstance(data, (bytes, bytearray, memoryview)):
             return data
         return deserialize_tree(data) if len(data) else None
