@@ -20,9 +20,8 @@ from plato.config import Config
 
 def main() -> None:
     """Run one federated learning session (or one Favor training episode)."""
-    seed = getattr(Config().server, "random_seed", None)
-    if seed is not None:
-        torch.manual_seed(int(seed))
+    seed = getattr(Config().server, "random_seed", 1)
+    torch.manual_seed(1 if seed is None else int(seed))
 
     client = simple.Client(
         model=Model,

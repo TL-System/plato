@@ -704,4 +704,3 @@ def test_startup_checks_and_train_script_guard(temp_config, monkeypatch):
         make_server({}, alg_overrides={"cross_silo": True})
     with pytest.raises(ValueError, match="server.do_test = true"):
         make_server({}, server_overrides={"do_test": False})
-
