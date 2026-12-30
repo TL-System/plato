@@ -32,6 +32,7 @@ from plato.datasources import base
 from plato.utils.huggingface import (
     artifact_identity,
     dataset_kwargs,
+    missing_split,
     pretrained_kwargs,
 )
 
@@ -94,17 +95,11 @@ def _dataset_cache_path(
     return os.path.join(data_path, f"{prefix}__{digest}")
 
 
-def _resolve_split_name(
-    dataset: Mapping[str, Any], preferred: str, *, fallback: str | None = None
-) -> str:
-    """Resolve a split name with an optional fallback when absent."""
-    if preferred in dataset:
-        return preferred
-    if fallback is not None and fallback in dataset:
-        return fallback
-    available = ", ".join(sorted(str(name) for name in dataset.keys()))
-    raise KeyError(
-        f"Dataset split '{preferred}' not available. Available splits: {available}."
+def _has_answer(messages: Any) -> bool:
+    """Whether a conversation can teach the model to answer."""
+    # Whatever is no list gets its error where the conversation is used.
+    return not isinstance(messages, list) or any(
+        message.get("role") == "assistant" for message in messages
     )
 
 
@@ -170,7 +165,7 @@ def _normalize_chat_template_output(
 class DataSource(base.DataSource):
     """A data source for HuggingFace datasets supporting multiple preprocessing modes."""
 
-    def __init__(self, **kwargs):
+    def __init__(self, data_files: Mapping[str, Any] | None = None, **kwargs):
         super().__init__()
 
         data_cfg = Config().data
@@ -181,7 +176,7 @@ class DataSource(base.DataSource):
         preprocessing_mode = getattr(data_cfg, "preprocessing_mode", "corpus_lm")
 
         logging.info("Dataset: %s", dataset_name)
-        load_kwargs = dataset_kwargs(data_cfg)
+        load_kwargs = dataset_kwargs(data_cfg, data_files)
 
         saved_data_path = _dataset_cache_path(
             Config().params["data_path"],
@@ -244,36 +239,36 @@ class DataSource(base.DataSource):
                 "HuggingFace datasource expects a dataset mapping keyed by split name."
             )
         dataset_mapping = cast(Mapping[str, Any], self.dataset)
-        self.train_split_name = _resolve_split_name(dataset_mapping, train_split_name)
-        self.validation_split_name = _resolve_split_name(
-            dataset_mapping,
-            requested_validation_split,
-            fallback="test" if requested_validation_split == "validation" else None,
+        self.train_split_name = train_split_name
+        self.validation_split_name = requested_validation_split
+        if requested_validation_split == "validation" and (
+            "validation" not in dataset_mapping and "test" in dataset_mapping
+        ):
+            self.validation_split_name = "test"
+        self.missing_trainset = missing_split(
+            dataset_mapping, train_split_name, "data.train_split"
+        )
+        self.missing_testset = missing_split(
+            dataset_mapping, requested_validation_split, "data.validation_split"
         )
 
-        self.trainset = self.preprocess_split(dataset_mapping[self.train_split_name])
-        if self.preprocessing_mode == "corpus_lm" and not self.trainset:
+        if train_split_name in dataset_mapping:
+            self.trainset = self.preprocess_split(dataset_mapping[train_split_name])
+        if (
+            self.preprocessing_mode == "corpus_lm"
+            and self.trainset is not None
+            and not self.trainset
+        ):
             raise ValueError(
                 f"Corpus packing produced no training blocks of {self.block_size} "
                 "tokens. Each map batch drops its incomplete block, so several "
                 "processes can leave a small corpus with none. Try "
                 "preprocessing_num_proc = 1 or a smaller block_size."
             )
-        self.testset = self.preprocess_split(
-            dataset_mapping[self.validation_split_name]
-        )
-
-    def num_train_examples(self):
-        return len(self.require_trainset())
-
-    def num_test_examples(self):
-        return len(self.require_testset())
-
-    def get_train_set(self):
-        return self.require_trainset()
-
-    def get_test_set(self):
-        return self.require_testset()
+        if self.validation_split_name in dataset_mapping:
+            self.testset = self.preprocess_split(
+                dataset_mapping[self.validation_split_name]
+            )
 
     @staticmethod
     def input_shape():
@@ -419,6 +414,19 @@ class DataSource(base.DataSource):
             raise AttributeError(
                 "Tokenizer must expose apply_chat_template() for chat_sft preprocessing."
             )
+
+        if self.label_strategy == "assistant_only":
+            answered = dataset_split.filter(
+                _has_answer, input_columns=[self.messages_field]
+            )
+            if unanswered := len(dataset_split) - len(answered):
+                logging.warning(
+                    "Left out %d of %d conversations without a message of the "
+                    "assistant. They have nothing to learn or to test.",
+                    unanswered,
+                    len(dataset_split),
+                )
+                dataset_split = answered
 
         return dataset_split.with_transform(
             self._tokenize_chat_batch, columns=[self.messages_field]

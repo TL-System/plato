@@ -38,8 +38,13 @@ def pretrained_kwargs(*, revision: str, cache_dir: str | None) -> dict[str, Any]
     return kwargs
 
 
-def dataset_kwargs(data_config: Any) -> dict[str, Any]:
-    """Resolve optional dataset config, revision and local split files."""
+def dataset_kwargs(
+    data_config: Any, data_files: Mapping[str, Any] | None = None
+) -> dict[str, Any]:
+    """Resolve optional dataset config, revision and local split files.
+
+    The files given here take the place of `data.data_files`.
+    """
     kwargs: dict[str, Any] = {}
     for config_key, argument in (
         ("dataset_config", "name"),
@@ -48,12 +53,22 @@ def dataset_kwargs(data_config: Any) -> dict[str, Any]:
         value = getattr(data_config, config_key, None)
         if value is not None:
             kwargs[argument] = value
-    data_files = getattr(data_config, "data_files", None)
+    if data_files is None:
+        data_files = getattr(data_config, "data_files", None)
     if data_files is not None:
         if not isinstance(data_files, Mapping):
-            raise TypeError("data.data_files must map split names to local files.")
+            raise TypeError("data_files must map split names to local files.")
         kwargs["data_files"] = dict(data_files)
     return kwargs
+
+
+def missing_split(dataset: Mapping[str, Any], name: str, setting: str) -> str:
+    """Name the split that is needed, and the setting that selects it."""
+    available = ", ".join(sorted(map(str, dataset)))
+    return (
+        f"The dataset has no split '{name}' ({setting}), which this run needs. "
+        f"Available splits: {available}."
+    )
 
 
 def adapter_save_embeddings(model: Any) -> bool:
