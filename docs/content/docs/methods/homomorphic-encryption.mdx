@@ -65,11 +65,10 @@ uv run plato.py -c configs/MNIST/fedavg_lenet5_he.toml
 
 </MethodInfo>
 
-After each round, the server prints `Average client accuracy`. To encrypt another run with
-`algorithm.type = "fedavg"`, replace these settings in its config file and add any
-that are missing. In the [quick start](/quickstart), the empty list below removes
-`model_decompress` because the clients no longer compress their uploads.
-The server requires both `do_test` values shown here.
+After each round, the server prints `Average client accuracy`. To encrypt another
+run with `algorithm.type = "fedavg"`, replace or add the settings below.
+Remove any `inbound_processors` line from `[server]`. The clients encrypt
+their uploads and decrypt the averages. The server never decrypts an update.
 
 ```toml title="Settings for encrypted updates"
 [clients]
@@ -80,8 +79,10 @@ outbound_processors = ["model_encrypt"]
 [server]
 type = "fedavg_he"
 do_test = false
-inbound_processors = []
 ```
+
+Plato never adds either encryption step. If one is missing or either
+`do_test` value differs, the server stops before it starts any clients.
 
 **What the server sees.**
 
@@ -130,6 +131,8 @@ uv run examples/secure_aggregation/maskcrypt/maskcrypt.py -c examples/secure_agg
 
 For ResNet-18 and CIFAR-10, use `maskcrypt_CIFAR10_resnet18.toml` from the same folder. The
 [keys](#keys) are the same as above, and so are the required values of `do_test`.
+Leave out `model_encrypt` and `model_decrypt`. MaskCrypt chooses when to
+use them in each pair of rounds.
 
 One training step takes two rounds. In an odd round, the clients train and send their
 proposals. In the even round that follows, the same clients send the trained weights,

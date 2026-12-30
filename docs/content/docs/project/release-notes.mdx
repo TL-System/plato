@@ -7,6 +7,16 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
 
 ## After 2.1.0
 
+- List [processors](/configuration/clients#outbound_processors) on the sender.
+  You can remove matching `inbound_processors` lists. A conflicting list
+  stops the run before training. Keep a receiving list for
+  [custom processors](/extend/clients#processors) and both client steps for
+  [encrypted FedAvg](/methods/homomorphic-encryption#fedavg-he).
+- Use `model_compress` on the sender in place of `compress` and `decompress`.
+  Plato packs the payload with safetensors before compression. If you build
+  a pipeline in Python, pass encoded bytes to `model_compress` and decode
+  the bytes from `model_decompress`. Matching lists give the same model
+  values as before. Message sizes and simulated transfer times can change.
 - For a [PEFT adapter](/guides/lora#adapter), use `algorithm.type = "fedavg_lora"`
   and `[parameters.lora]`. Plain FedAvg stops before sending the frozen model.
   Remove `plato_finetune_mode` and `plato_trainable_parameter_names`. For your

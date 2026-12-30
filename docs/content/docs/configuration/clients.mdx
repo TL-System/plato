@@ -73,49 +73,78 @@ In the other rounds they report `nan`, which cannot reach a target. The last rou
 
 ## Processors for the model
 
-A processor changes the model before it is sent or after it is received. The server has the same two settings in [its own section](/configuration/server#outbound_processors).
+A processor changes a payload on its way between a client and the server.
+List the steps on the side that sends it. To compress only the uploads, add
+one setting to `[clients]`.
+
+```toml
+[clients]
+outbound_processors = ["model_compress"]
+```
+
+The client packs the update with safetensors and compresses the bytes.
+The server decompresses them and unpacks the update. To compress downloads
+as well, put the same line in [`[server]`](/configuration/server#outbound_processors).
 
 <Setting name="outbound_processors" type="list of names" default="a list with `safetensor_encode`">
 
-The processors that a client applies to its update before sending, in this order. Your list replaces the default.
+The steps a client applies to its update. They run in the order you give,
+with two exceptions. Plato always puts `safetensor_encode` after the model
+steps and runs `model_compress` last if you asked for compression.
 
 </Setting>
 
-<Setting name="inbound_processors" type="list of names" default="a list with `safetensor_decode`">
+<Setting name="inbound_processors" type="list of names" default="from the server's outbound processors">
 
-The processors that a client applies to the model that it receives, in this order. Your list replaces the default.
+Plato undoes the server's steps in reverse order. It skips steps without an
+inverse. For example, the weights removed by pruning stay zero.
+
+You can write the list yourself. It must undo the same steps in the same
+order. You can leave out `safetensor_decode`. Plato checks both directions
+before training starts. If the lists disagree, remove the receiving list
+unless you use [a custom processor](/extend/clients#processors) or
+[homomorphic encryption](/methods/homomorphic-encryption).
 
 </Setting>
 
-What one side does, the other side has to undo. If a client lists a processor from the first column in `outbound_processors`, list its partner in the server's `inbound_processors`, and the other way round.
+The second column shows what Plato runs on the receiving side.
 
 | To send | To receive | Effect |
 | --- | --- | --- |
 | `safetensor_encode` | `safetensor_decode` | Packs the weights in the safetensors format. |
-| `model_compress` | `model_decompress` | Compresses the weights with Zstandard. It must be the last processor to send and the first to receive. |
+| `model_compress` | `model_decompress` | Compresses the packed payload with Zstandard. It works for weights and features. |
 | `model_quantize` | `model_dequantize` | Sends 16-bit values (bfloat16) and restores 32-bit values. |
 | `model_quantize_qsgd` | `model_dequantize_qsgd` | Sends 4 or 8 bits for each value with QSGD. See [`quantization_level`](#quantization_level). |
 | `unstructured_pruning` | none | Sets the smallest 20% of the weights to zero, counted over all layers together. |
 | `structured_pruning` | none | Sets the smallest 20% of the columns of each layer to zero. |
-| `model_encrypt` | `model_decrypt` | Encrypts the weights for [homomorphic encryption](/methods/homomorphic-encryption/). Only clients can decrypt, and they need the key. |
 | `model_deepcopy` | none | Copies the weights, so that later processors do not change the client's model. |
-| `compress` | `decompress` | Compresses one array, or a list of features and labels, with Zstandard. For a method that sends features, not for a model. |
 
-The two pruning processors treat the weights of `Conv2d` and `Linear` layers that are in the payload. If there are none, they log a warning and change nothing. The share of 20% is fixed. Zeros save traffic only when `model_compress` follows:
+Plato never adds `model_encrypt` or `model_decrypt`. For encrypted FedAvg,
+list both [on the client](/methods/homomorphic-encryption#fedavg-he).
+
+The pruning processors use the weights of `Conv2d` and `Linear` layers in
+the payload. If there are none, they log a warning and change nothing.
+Combine pruning with compression to save traffic.
 
 ```toml
 [clients]
 outbound_processors = ["unstructured_pruning", "model_compress"]
-
-[server]
-inbound_processors = ["model_decompress"]
 ```
 
 <Setting name="quantization_level" type="integer from 2 to 128" default="64">
 
 The number of levels to which `model_quantize_qsgd` rounds the size of a value. Fewer levels give smaller updates and larger rounding errors. With 8 levels or fewer, two values share one byte. With more, each value takes one byte.
 
-Tensors with fewer than two dimensions, such as biases, are sent without rounding. The receiver reads the level from the message, so set it only in the section that sends. Any other number stops the server at startup, and a device that you start yourself when it is first selected.
+Tensors with fewer than two dimensions, such as biases, travel without
+rounding. Set the level only on the sender. The receiver reads it from
+the message. A conflicting level on the receiver stops the run at startup.
+If both sides send with QSGD, each chooses its own level.
+
+```toml
+[clients]
+outbound_processors = ["model_quantize_qsgd"]
+quantization_level = 8
+```
 
 </Setting>
 

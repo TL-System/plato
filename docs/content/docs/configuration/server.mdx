@@ -129,13 +129,30 @@ Each new run has a random session ID. It is the name of the run's folder in `pri
 
 <Setting name="outbound_processors" type="list of names" default="a list with `safetensor_encode`">
 
-The processors that the server applies to the model before sending it to the clients, in this order. Your list replaces the default. The [table of processors](/configuration/clients#processors-for-the-model) shows what they do and which partner the clients need.
+The steps the server applies before sending a model. For example, to round
+the weights and compress the download, use these [processors](/configuration/clients#processors-for-the-model).
+
+```toml
+[server]
+outbound_processors = ["model_quantize", "model_compress"]
+```
+
+Plato packs the rounded weights before compressing them. The clients
+decompress the bytes, unpack the weights and convert them to 32-bit values.
+You can leave out `clients.inbound_processors`.
 
 </Setting>
 
-<Setting name="inbound_processors" type="list of names" default="a list with `safetensor_decode`">
+<Setting name="inbound_processors" type="list of names" default="from the clients' outbound processors">
 
-The processors that the server applies to an update that it receives, in this order. Your list replaces the default. An update that they cannot read stops the run.
+The server undoes [the clients' steps](/configuration/clients#outbound_processors)
+in reverse order. A list you write must agree with those steps. If a client
+uses [a processor of your own](/extend/clients#processors), write the list
+here even if it is empty.
+
+In [cross-silo training](/methods/cross-silo), each edge uses the server
+settings when talking to its clients and the client settings when talking
+to the central server.
 
 </Setting>
 
