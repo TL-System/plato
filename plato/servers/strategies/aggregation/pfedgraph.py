@@ -59,14 +59,7 @@ def _flatten_weight_diff(
 
 
 class PFedGraphAggregationStrategy(AggregationStrategy):
-    """
-    Aggregation strategy for pFedGraph.
-
-    This strategy:
-    - Updates the collaboration graph based on cosine similarity of model updates
-    - Aggregates client weights using graph-based coefficients
-    - Stores per-client aggregated weights on the server
-    """
+    """Average the selected models with each client's projected coefficients."""
 
     def __init__(
         self,
@@ -83,24 +76,15 @@ class PFedGraphAggregationStrategy(AggregationStrategy):
         self.similarity_metric = similarity_metric
         self.similarity_layers = list(similarity_layers) if similarity_layers else None
         self.eps = eps
-        self.graph_matrix: torch.Tensor | None = None
         self.initial_weights: dict[str, torch.Tensor] | None = None
-        self.total_clients = 0
 
     def setup(self, context: ServerContext) -> None:
-        server = getattr(context, "server", None)
-        if server is not None:
-            self.total_clients = getattr(server, "total_clients", 0)
-
         algorithm = getattr(context, "algorithm", None)
         if algorithm is not None and hasattr(algorithm, "extract_weights"):
             baseline = algorithm.extract_weights()
             self.initial_weights = {
                 name: tensor.detach().cpu().clone() for name, tensor in baseline.items()
             }
-
-        if self.total_clients > 0:
-            self.graph_matrix = self._init_graph_matrix(self.total_clients)
 
     async def aggregate_weights(
         self,
@@ -126,17 +110,6 @@ class PFedGraphAggregationStrategy(AggregationStrategy):
                 for name, tensor in baseline_weights.items()
             }
 
-        if self.graph_matrix is None:
-            total_clients = (
-                getattr(server, "total_clients", 0) or self.total_clients or 0
-            )
-            if total_clients <= 0:
-                total_clients = max(update.client_id for update in updates)
-            self.graph_matrix = self._init_graph_matrix(total_clients)
-            self.total_clients = total_clients
-
-        # Plato client IDs start at one. Only graph indices are zero-based.
-        selected_indices = [update.client_id - 1 for update in updates]
         total_samples = sum(update.report.num_samples for update in updates)
         if total_samples <= 0:
             sample_weights = torch.full(
@@ -155,17 +128,12 @@ class PFedGraphAggregationStrategy(AggregationStrategy):
             for weights in weights_received
         ]
 
-        diff_matrix = self._compute_difference_matrix(weights_cpu)
-        self._update_graph_rows(selected_indices, diff_matrix, sample_weights)
-
-        aggregated_weights = [
-            self._weighted_average(
-                weights_cpu,
-                self.graph_matrix[index, selected_indices],
-                baseline_weights,
+        aggregated_weights = []
+        for row in self._compute_difference_matrix(weights_cpu):
+            coefficients = _project_to_simplex(sample_weights - row / (2 * self.alpha))
+            aggregated_weights.append(
+                self._weighted_average(weights_cpu, coefficients, baseline_weights)
             )
-            for index in selected_indices
-        ]
         server.update_client_model(aggregated_weights, updates)
 
         server.total_samples = total_samples
@@ -173,18 +141,6 @@ class PFedGraphAggregationStrategy(AggregationStrategy):
         return self._weighted_average(
             aggregated_weights, sample_weights, baseline_weights
         )
-
-    def _init_graph_matrix(self, total_clients: int) -> torch.Tensor:
-        if total_clients <= 1:
-            return torch.ones((total_clients, total_clients), dtype=torch.float32)
-
-        graph = torch.full(
-            (total_clients, total_clients),
-            1.0 / (total_clients - 1),
-            dtype=torch.float32,
-        )
-        graph[torch.arange(total_clients), torch.arange(total_clients)] = 0.0
-        return graph
 
     def _resolve_similarity_layers(self) -> Sequence[str] | None:
         if self.similarity_layers:
@@ -221,24 +177,6 @@ class PFedGraphAggregationStrategy(AggregationStrategy):
                 diff_matrix[j, i] = diff
 
         return diff_matrix
-
-    def _update_graph_rows(
-        self,
-        selected_indices: list[int],
-        diff_matrix: torch.Tensor,
-        sample_weights: torch.Tensor,
-    ) -> None:
-        graph = self.graph_matrix
-        if graph is None:
-            raise RuntimeError("pFedGraph graph matrix has not been initialised.")
-
-        for row_idx, index in enumerate(selected_indices):
-            difference_vector = diff_matrix[row_idx]
-            candidate = sample_weights - difference_vector / (2.0 * self.alpha)
-            projected = _project_to_simplex(candidate)
-
-            graph[index, :] = 0.0
-            graph[index, selected_indices] = projected
 
     @staticmethod
     def _weighted_average(
