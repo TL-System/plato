@@ -213,7 +213,7 @@ In asynchronous mode, how many rounds a client may be behind. If one is further 
 
 <Setting name="periodic_interval" type="number of seconds" default="5">
 
-In asynchronous mode without `simulate_wall_time`, how often the server checks whether it can aggregate.
+In asynchronous mode without `simulate_wall_time`, how often the server checks whether it can aggregate. Use a finite, positive number of seconds.
 
 </Setting>
 
@@ -264,7 +264,7 @@ With `disable_clients = true`, how long the server waits for a device after a ro
 
 <Setting name="ping_interval" type="number of seconds" default="25">
 
-The time between two pings that check whether a client is still connected.
+The time between two pings that check whether a client is still connected. This interval and `ping_timeout` must both be finite and positive.
 
 </Setting>
 

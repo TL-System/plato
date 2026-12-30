@@ -65,7 +65,7 @@ The data set `FEMNIST` and the client `split_learning` refuse `true`.
 
 <Setting name="test_interval" type="number of rounds" default="none">
 
-With `do_test = true`, clients test only in rounds that are a multiple of this number. Without it, they test in every round. In cross-silo training, the rounds of the edge server count.
+Set a positive integer. With `do_test = true`, clients test only in rounds that are a multiple of this number. Without it, they test in every round. In cross-silo training, the rounds of the edge server count.
 
 In the other rounds they report `nan`, which cannot reach a target. The last round of a run is tested only if it is a multiple, except for the final round of the server `fedavg_personalized`, which is always tested.
 
@@ -187,13 +187,13 @@ It needs `avg_training_time` and cannot be combined with [`trainer.local_steps_p
 
 <Setting name="avg_training_time" type="number of seconds" default="none">
 
-The training time of one epoch without the delay. It must be zero or greater. It is required with `sleep_simulation = true`, because the measured time is then not used.
+The training time of one epoch without the delay. It must be finite and at least zero. It is required with `sleep_simulation = true`, because the measured time is then not used.
 
 </Setting>
 
 <Setting name="max_sleep_time" type="number of seconds" default="60">
 
-The longest delay. Plato sets negative draws to zero and caps larger draws at this limit, both for sleeping and for reporting training time.
+The longest delay. It must be finite and at least zero. Plato sets negative draws to zero and caps larger draws at this limit, both for sleeping and for reporting training time.
 
 </Setting>
 
@@ -205,7 +205,7 @@ The seed for the delays. [FedALA](/methods/personalized#fedala) also uses it, to
 
 <Setting name="simulation_distribution" type="table">
 
-The distribution of the delays.
+The distribution of the delays. Give `mean`, `sd`, `low` and `high` as finite numbers of seconds, each at least zero.
 
 <Setting name="distribution" type="text" default="pareto" values="pareto, normal, zipf, uniform">
 
@@ -286,6 +286,6 @@ A device that loses the connection and does not reconnect exits with a nonzero s
 
 <Setting name="shutdown_delay" type="number of seconds" default="1.0">
 
-How long a client waits before it stops after the server has closed the connection.
+How long a client waits before it stops after the server has closed the connection. Use a finite number of seconds, at least zero.
 
 </Setting>
