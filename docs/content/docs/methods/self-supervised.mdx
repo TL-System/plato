@@ -210,6 +210,11 @@ uv run --extra ssl examples/ssl/fedema/fedema.py -c examples/ssl/configs/fedema_
 The share is the distance between the two encoders times a scale, and at most 1. A client that takes
 part for the first time starts from the global model.
 
+The distance also counts the statistics and the batch counters of batch normalization, which are
+much larger than the differences between the weights. As soon as the clients have trained in different
+numbers of rounds, the share is usually 1: a client then goes on with its own last model. The log
+has the share of each client as `beta`.
+
 <Setting name="algorithm.encoder_layer_names" type="list of names" required>
 
 The layers in which the distance is measured. Each entry must be a complete part of a parameter name
