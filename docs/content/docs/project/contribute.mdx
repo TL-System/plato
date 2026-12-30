@@ -75,7 +75,8 @@ The first needs a Mac with Apple silicon, see [Train with MLX](/guides/mlx). The
 ### The weekly qualification
 
 The workflow **PyTorch Full Qualification** runs on GitHub every Monday. It tests an installation without optional packages,
-all core tests, Lighteval, the [self-supervised methods](/methods/self-supervised) with Lightly, and the image
+all core tests, the [client selection](/methods/client-selection) of Pisces and Polaris, Lighteval, the
+[self-supervised methods](/methods/self-supervised) with Lightly, and the image
 metrics of [gradient leakage](/methods/gradient-leakage).
 
 If your change touches one of these, start it yourself: open **Actions**, choose the workflow, then **Run
@@ -109,11 +110,13 @@ bun run dev
 ```
 
 Open `http://localhost:3000/plato/docs/`. The pages follow your changes. Before you send them, build the site and check
-every link and anchor:
+every link and anchor. The last two commands check the code of the site:
 
 ```bash
 bun run build
 bun run check
+bun run lint
+bun run types:check
 ```
 
 `docs/README.md` explains how to write a page and how to describe a setting or a method.
