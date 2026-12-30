@@ -13,11 +13,9 @@ import logging
 import math
 import os
 import pickle
-import tempfile
 from collections.abc import Iterable, Mapping, Sequence
-from contextlib import nullcontext
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, Optional, Tuple, TypeGuard, Union, cast
+from typing import Any, Dict, Optional, Tuple, Union, cast
 
 import torch
 import torch.nn.functional as F
@@ -48,12 +46,13 @@ from plato.utils.checkpoint_paths import (
 )
 from plato.utils.huggingface import (
     adapter_save_embeddings,
+    adapter_settings,
+    adapter_state,
     artifact_identity,
+    is_peft_model,
+    load_adapter_state,
     pretrained_kwargs,
 )
-
-if TYPE_CHECKING:
-    from peft import PeftModel
 
 
 class HuggingFaceBatch(dict):
@@ -591,7 +590,7 @@ class Trainer(ComposableTrainer):
         if callable(embedding_getter):
             embeddings = embedding_getter()
             embedding_size = getattr(embeddings, "num_embeddings", None)
-            if self._is_peft_model(model_instance):
+            if is_peft_model(model_instance):
                 # Unused tokenizer entries must not change the frozen base.
                 # PEFT can wrap an explicitly targeted embedding layer.
                 if embedding_size is None:
@@ -736,29 +735,20 @@ class Trainer(ComposableTrainer):
     def save_model(self, filename=None, location=None):
         """Save PEFT adapters or a full model using Plato's checkpoint contract."""
         model = self._require_model()
-        if self._is_peft_model(model):
-            from safetensors.torch import load_file
-
+        if is_peft_model(model):
             root, path = self._adapter_checkpoint_path(filename, location)
             os.makedirs(os.path.dirname(path), exist_ok=True)
             identity = artifact_identity()
-            # Keep PEFT's directory only for the final server save. Workers and
-            # round snapshots still use Plato's single-file checkpoint below.
             if filename is None and self.client_id == 0:
                 name = checkpoint_name(identity["model_name"], suffix=".adapter")
                 directory = checkpoint_path(root, name)
                 logging.info("Saving PEFT adapter to %s.", directory)
-                export = nullcontext(directory)
-            else:
-                export = tempfile.TemporaryDirectory()
-            with export as export_dir:
                 model.save_pretrained(
-                    export_dir, save_embedding_layers=adapter_save_embeddings(model)
+                    directory, save_embedding_layers=adapter_save_embeddings(model)
                 )
-                state = load_file(os.path.join(export_dir, "adapter_model.safetensors"))
-                adapter_config = json.loads(
-                    Path(export_dir, "adapter_config.json").read_text()
-                )
+            # Keep the key order of a PEFT Safetensors export.
+            state = dict(sorted(adapter_state(model).items()))
+            adapter_config = adapter_settings(model)
             adapter_config["base_model_name_or_path"] = identity["model_name"]
             adapter_config["revision"] = identity["model_revision"]
             with open(path, "wb") as checkpoint:
@@ -779,12 +769,6 @@ class Trainer(ComposableTrainer):
             self._hf_handle_control_flags()
 
     @staticmethod
-    def _is_peft_model(model) -> TypeGuard["PeftModel"]:
-        from peft import PeftModel
-
-        return isinstance(model, PeftModel)
-
-    @staticmethod
     def _adapter_checkpoint_path(filename, location):
         root = Config().params["model_path"] if location is None else location
         name = (
@@ -799,8 +783,6 @@ class Trainer(ComposableTrainer):
 
     @staticmethod
     def _load_adapter(model, root, path):
-        from peft import get_peft_model_state_dict, set_peft_model_state_dict
-
         metadata = json.loads(Path(checkpoint_sidecar(root, path, ".hf")).read_text())
         if metadata["artifacts"] != artifact_identity():
             raise ValueError("Adapter checkpoint model/tokenizer identity mismatch.")
@@ -824,20 +806,12 @@ class Trainer(ComposableTrainer):
                 )
         with open(path, "rb") as checkpoint:
             state = deserialize_tree(checkpoint.read())
-        expected = get_peft_model_state_dict(
-            model, save_embedding_layers=adapter_save_embeddings(model)
-        )
-        if not isinstance(state, dict) or state.keys() != expected.keys():
-            raise ValueError("Adapter checkpoint keys do not match the PEFT model.")
-        for key, tensor in state.items():
-            if tensor.shape != expected[key].shape:
-                raise ValueError(f"Adapter checkpoint shape mismatch: {key}")
-        set_peft_model_state_dict(model, state)
+        load_adapter_state(model, state)
 
     def load_model(self, filename=None, location=None):
         """Restore adapters in place, retaining the frozen pretrained base."""
         model = self._require_model()
-        if not self._is_peft_model(model):
+        if not is_peft_model(model):
             return super().load_model(filename=filename, location=location)
         root, path = self._adapter_checkpoint_path(filename, location)
         self._load_adapter(model, root, path)
@@ -845,7 +819,7 @@ class Trainer(ComposableTrainer):
 
     def obtain_model_at_time(self, client_id, requested_time):
         """Restore an adapter snapshot without altering the active base/model."""
-        if not self._is_peft_model(self._require_model()):
+        if not is_peft_model(self._require_model()):
             return super().obtain_model_at_time(client_id, requested_time)
         root = Config().params["model_path"]
         filename = self._snapshot_at_time(client_id, requested_time)

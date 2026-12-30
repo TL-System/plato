@@ -294,6 +294,8 @@ def test_actual_dp_consecutive_training_exchange_checkpoint_and_accounting(tmp_p
             assert sum(entry[2] for entry in engine.accountant.history) == round_id * 4
             exchanged = Algorithm(trainer).extract_weights()
             assert set(exchanged) == set(initial)
+            # A client with do_test enabled evaluates between local silo rounds.
+            trainer.test(dataset)
             trainer.save_model()
             with torch.no_grad():
                 trainer.model.weight.add_(100)
@@ -369,27 +371,63 @@ def test_actual_dp_physical_batches_only_report_real_updates_and_cleanup(tmp_pat
         assert sum(entry[2] for entry in history) == 9
 
 
-def test_private_schedules_see_no_epoch_loss(temp_config, monkeypatch):
-    """The epoch loss is private data. Only the last batch reaches the schedule."""
+@pytest.mark.parametrize("schedule", ["ReduceLROnPlateau", "timm"])
+@pytest.mark.parametrize("warmup", [False, True])
+def test_private_trainer_refuses_plateau_before_the_first_step(
+    temp_config, schedule, warmup
+):
+    """Loss cannot steer the next private step outside the privacy account."""
+    from plato.trainers.diff_privacy import Trainer
+    from plato.trainers.strategies.lr_scheduler import WarmupSchedulerStrategy
+
+    temp_config.trainer.lr_scheduler = schedule
+    if schedule == "timm":
+        temp_config.parameters.learning_rate = {"sched": "plateau"}
+    trainer = Trainer(model=torch.nn.Linear(2, 2))
+    if warmup:
+        trainer.lr_scheduler_strategy = WarmupSchedulerStrategy(
+            1, 0.0001, trainer.lr_scheduler_strategy
+        )
+    data = TensorDataset(torch.randn(8, 2), torch.arange(8) % 2)
+    with pytest.raises(ValueError, match="Plateau.*private"):
+        trainer.train(data, list(range(8)))
+    assert isinstance(trainer.optimizer_strategy, DPOptimizerStrategy)
+    engine = trainer.optimizer_strategy.privacy_engine
+    assert engine is not None and not engine.accountant.history
+
+
+def test_private_progress_log_omits_batch_loss(temp_config, caplog):
     from plato.trainers.diff_privacy import Trainer
 
-    seen = []
-    step = torch.optim.lr_scheduler.ReduceLROnPlateau.step
-
-    def observed(self, metrics, epoch=None):
-        seen.append(metrics)
-        return step(self, metrics, epoch)
-
-    monkeypatch.setattr(torch.optim.lr_scheduler.ReduceLROnPlateau, "step", observed)
-    temp_config.trainer.update(
-        type="diff_privacy", epochs=2, lr_scheduler="ReduceLROnPlateau"
-    )
     trainer = Trainer(model=torch.nn.Linear(2, 2))
-    data = TensorDataset(torch.randn(8, 2), torch.arange(8) % 2)
-    trainer.train(data, list(range(8)))
-    assert len(seen) == 2 and seen[-1] == trainer.context.state["last_loss"]
-    assert seen[-1] != trainer.run_history.get_latest_metric("train_loss")
-    assert "epoch_loss" not in trainer.context.state
+    trainer.set_client_id(1)
+    with caplog.at_level(logging.INFO):
+        trainer.train(TensorDataset(torch.eye(2), torch.arange(2)), [0, 1])
+    assert "cumulative epsilon" in caplog.text
+    assert "Loss:" not in caplog.text
+
+
+def test_private_worker_and_epoch_snapshots_keep_loss_in_memory(temp_config, tmp_path):
+    from pathlib import Path
+
+    from plato.config import Config
+    from plato.trainers.diff_privacy import Trainer
+    from plato.trainers.tracking import RunHistory
+
+    temp_config.server.request_update = True
+    temp_config.trainer.epochs = 2
+    trainer = Trainer(model=torch.nn.Linear(2, 2))
+    trainer.set_client_id(1)
+    trainer.train(TensorDataset(torch.eye(2), torch.arange(2)), [0, 1])
+    trainer.save_model("worker.safetensors", str(tmp_path))
+    assert len(trainer.run_history.get_metric_values("train_loss")) == 2
+    epochs = list(Path(Config.params["model_path"]).glob("1_*.safetensors.pkl"))
+    assert len(epochs) == 2
+    for path in [tmp_path / "worker.safetensors.pkl", *epochs]:
+        assert path.is_file()
+        history = RunHistory()
+        history.load(str(path))
+        assert "train_loss" not in history.get_metric_names()
 
 
 def test_empty_private_batches_count_as_steps_but_have_no_loss(

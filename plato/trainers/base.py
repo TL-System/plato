@@ -10,6 +10,36 @@ from plato.config import Config
 from plato.utils.checkpoint_paths import checkpoint_name, checkpoint_path
 
 
+def check_private_training(trainer: Any, *, personalization: bool = False) -> None:
+    """Check the trainer a factory actually returned against the requested run."""
+    settings = Config().trainer
+    if settings.get("type") == "diff_privacy":
+        requested = 'trainer.type = "diff_privacy"'
+    else:
+        requested = next(
+            (f"trainer.{key}" for key in settings if key.startswith("dp_")), None
+        )
+    private = getattr(trainer, "is_private", False)
+    if personalization and (private or requested):
+        raise ValueError(
+            "fedavg_personalized cannot use private training. The privacy budget "
+            "does not cover the extra personalization round."
+        )
+    if requested and not private:
+        cls = type(trainer)
+        raise ValueError(
+            f"{requested} requires a private trainer, but the client built "
+            f"{cls.__module__}.{cls.__qualname__}."
+        )
+
+
+def reports_train_loss(trainer: Any) -> bool:
+    """Use the same rule for client reports and shared progress logs."""
+    return not getattr(trainer, "is_private", False) and getattr(
+        trainer, "report_train_loss", True
+    )
+
+
 def simulated_training_time(client_id: int, epochs: int) -> float | None:
     """Return when a client finishes an epoch by `clients.sleep_simulation`.
 
@@ -29,6 +59,7 @@ def simulated_training_time(client_id: int, epochs: int) -> float | None:
 class Trainer(ABC):
     """Base class for all the trainers."""
 
+    is_private = False
     # Trainers with their own loop, a second optimizer or a second phase opt out.
     supports_local_steps = False
 

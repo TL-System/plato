@@ -7,6 +7,23 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
 
 ## After 2.1.0
 
+- For a [PEFT adapter](/guides/lora#adapter), use `algorithm.type = "fedavg_lora"`
+  and `[parameters.lora]`. Plain FedAvg stops before sending the frozen model.
+  Remove `plato_finetune_mode` and `plato_trainable_parameter_names`. For your
+  own selection, override [`_weight_names`](/extend/servers#change-what-the-weights-are).
+  Round and worker checkpoints now come from memory. Adapter values and the
+  final PEFT export stay the same.
+- If you set `trainer.type = "diff_privacy"` or any `trainer.dp_*` key, the
+  client checks the trainer it gets. Remove a conflicting trainer override.
+  Set `is_private = True` on your own trainer only if it implements private training.
+  [Private training](/configuration/trainer#differential-privacy) refuses
+  `fedavg_personalized`, `ReduceLROnPlateau` and timm's `plateau`.
+  Existing private runs keep the same noise and privacy accounting.
+- The private trainer keeps its history in the training process. Its batch loss
+  no longer appears in the shared log. Clients can train again after a local test.
+- LeNet-5, ResNet and VGG now accept empty batches. A private step on an empty
+  batch still adds noise and counts towards the budget. It leaves the last
+  loss and epoch average unchanged.
 - A [testing strategy](/extend/trainers#testing) names its `metric` and sets
   `higher_is_better`. The defaults are `"accuracy"` and `True`. Hugging Face
   callbacks get the score under the strategy's name. Raise an exception if
@@ -21,8 +38,6 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
   `[evaluation]` section when using MLX.
 - [Knot and FedUnlearning](/methods/unlearning) can save and restore models
   with a slash in the name. Knot stores cluster weights as Safetensors.
-- In private training, empty batches no longer overwrite the last loss or
-  enter the epoch average. They still count towards the privacy budget.
 - Added [Hierarchical Gradient Blending](/methods/multi-modal), which trains one model on
   several kinds of input, with an example for two motion sensors.
 - Removed 15
@@ -141,7 +156,7 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
   `context.run_history`. They stay on the client.
 - [Schedules that follow the loss](/configuration/trainer#global_lr_scheduler), such as
   `ReduceLROnPlateau`, use the mean loss of each epoch. Before, they used the loss of the last batch.
-  Results change. [Private training](/configuration/trainer#differential-privacy) works as before.
+  Results change for runs that use these schedules.
 - The [classifier of a self-supervised run](/configuration/algorithm#personalization) has its own schedule
   for its own epochs, and can have none. Results change for a cosine schedule without `T_max` if its
   epochs differ from `trainer.epochs`.

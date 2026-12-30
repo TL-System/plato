@@ -70,6 +70,34 @@ def _build_client(**kwargs):
     )
 
 
+@pytest.mark.parametrize("setting", ["dp_epsilon", "dp_custom"])
+def test_dp_setting_requires_a_private_trainer(temp_config, setting):
+    temp_config.trainer[setting] = 0
+    client = simple.Client(model=torch.nn.Linear(4, 2))
+    with pytest.raises(ValueError, match=rf"trainer\.{setting}.*basic\.Trainer"):
+        client.configure()
+
+
+def test_injected_trainer_cannot_replace_requested_privacy(temp_config):
+    temp_config.trainer.type = "diff_privacy"
+    client = _build_client()
+    with pytest.raises(ValueError, match="diff_privacy.*ComposableTrainer"):
+        client.configure()
+
+
+def test_lifecycle_checks_the_trainer_it_keeps(temp_config):
+    pytest.importorskip("opacus", reason="The base environment omits private training")
+    from plato.trainers.diff_privacy import Trainer
+
+    temp_config.trainer.dp_epsilon = 5
+    client = simple.Client(model=torch.nn.Linear(4, 2), trainer=Trainer)
+    client.configure()
+    assert isinstance(client.trainer, Trainer)
+    client.trainer = ComposableTrainer(model=client.model)
+    with pytest.raises(ValueError, match="dp_epsilon.*ComposableTrainer"):
+        client.configure()
+
+
 STRATEGIES = {
     "lifecycle_strategy": (
         strategies.DefaultLifecycleStrategy,

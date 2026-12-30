@@ -59,6 +59,11 @@ with `model` and `callbacks`. You can replace any of the seven parts below.
 | `testing_strategy` | [testing](#testing) | accuracy |
 
 A trainer class replaces the one that [`trainer.type`](/configuration/trainer#type) selects.
+When the config requests [private training](/configuration/trainer#differential-privacy),
+the client accepts only a trainer with the class attribute `is_private = True`.
+The base class sets it to `False`. Set it to `True` only if your trainer
+implements privacy, including accounting and keeping raw losses local.
+The attribute itself adds no protection.
 
 ## Use a PyTorch loss, optimizer or schedule
 
@@ -610,8 +615,10 @@ them, it logs a warning and goes on. When one asks for a save, the model goes to
 
 `trainer.run_history` collects numbers during one training and is empty at the start of the
 next. Plato adds `train_loss` after each epoch. A strategy can add its own measures, for example with
-`context.run_history.update_metric("margin", margin)`. The history also comes back from a training with its own
-process. It stays on the client: the server gets a value only if your client adds it to its report.
+`context.run_history.update_metric("margin", margin)`. A separate training process
+normally returns its history to the client. With `diff_privacy`, the history stays
+in that process. Its callbacks can read the history there. The parent receives
+an empty history, even for measures of your own.
 
 | Method | What it does |
 | --- | --- |

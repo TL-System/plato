@@ -37,7 +37,11 @@ from plato.processors import registry as processor_registry
 from plato.samplers import registry as samplers_registry
 from plato.samplers.sampler_utils import count_samples
 from plato.trainers import registry as trainers_registry
-from plato.trainers.base import simulated_training_time
+from plato.trainers.base import (
+    check_private_training,
+    reports_train_loss,
+    simulated_training_time,
+)
 from plato.trainers.strategies.testing import format_score
 from plato.utils import fonts
 from plato.utils.checkpoint_paths import checkpoint_name, checkpoint_path
@@ -61,7 +65,9 @@ class DefaultLifecycleStrategy(LifecycleStrategy):
     def process_server_response(
         self, context: ClientContext, server_response: dict[str, Any]
     ) -> None:
-        """Do nothing by default."""
+        """Remember the extra round even for a server supplied in Python."""
+        if final_round := server_response.get("personalization_round"):
+            context.state["personalization_round"] = final_round
 
     def load_data(self, context: ClientContext) -> None:
         """Open the data source, and keep it unless it belongs to another client."""
@@ -100,6 +106,9 @@ class DefaultLifecycleStrategy(LifecycleStrategy):
                     model=context.model, callbacks=context.trainer_callbacks
                 )
 
+        check_private_training(
+            context.trainer, personalization="personalization_round" in context.state
+        )
         check_configured_evaluation(
             getattr(context.trainer, "model", None),
             getattr(context.trainer, "tokenizer", None),
@@ -364,7 +373,7 @@ class DefaultTrainingStrategy(TrainingStrategy):
             training_time=training_time,
             update_response=False,
         )
-        if getattr(context.trainer, "report_train_loss", True):
+        if reports_train_loss(trainer):
             try:
                 report.train_loss = context.trainer.run_history.get_latest_metric(
                     "train_loss"

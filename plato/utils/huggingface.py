@@ -1,11 +1,15 @@
-"""Shared artifact identity for Plato's Hugging Face integrations."""
+"""Artifact identity and adapter state for Plato's Hugging Face integrations."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any
+from typing import TYPE_CHECKING, Any, TypeGuard
 
 from plato.config import Config
+
+if TYPE_CHECKING:
+    from peft import PeftModel
+    from torch import Tensor
 
 
 def artifact_identity(model_name: str | None = None) -> dict[str, str]:
@@ -71,6 +75,15 @@ def missing_split(dataset: Mapping[str, Any], name: str, setting: str) -> str:
     )
 
 
+def is_peft_model(model: Any) -> TypeGuard[PeftModel]:
+    """Recognize a PEFT wrapper without importing PEFT for ordinary models."""
+    if not hasattr(model, "peft_config"):
+        return False
+    from peft import PeftModel
+
+    return isinstance(model, PeftModel)
+
+
 def adapter_save_embeddings(model: Any) -> bool:
     """Preserve resized/targeted embeddings without PEFT's unpinned hub lookup."""
     if getattr(model, "plato_save_embedding_layers", False):
@@ -90,3 +103,50 @@ def adapter_save_embeddings(model: Any) -> bool:
         and match_target_against_key(targets, name)
         for name, _ in model.named_modules()
     )
+
+
+def adapter_state(model: Any, *, for_exchange: bool = False) -> dict[str, Tensor]:
+    """Read the adapter with PEFT's checkpoint names or Plato's shorter wire names."""
+    from peft import get_peft_model_state_dict
+
+    if not is_peft_model(model):
+        raise ValueError("fedavg_lora requires a PEFT model with a LoRA adapter.")
+    return get_peft_model_state_dict(
+        model.base_model if for_exchange else model,
+        save_embedding_layers=adapter_save_embeddings(model),
+    )
+
+
+def load_adapter_state(
+    model: Any, state: Mapping[str, Tensor], *, for_exchange: bool = False
+) -> None:
+    """Check the entire adapter before PEFT can change any parameters."""
+    from peft import set_peft_model_state_dict
+    from torch import Tensor
+
+    expected = adapter_state(model, for_exchange=for_exchange)
+    if not isinstance(state, Mapping) or state.keys() != expected.keys():
+        raise ValueError(
+            "LoRA adapter parameter names do not match the model. "
+            "Check [parameters.lora] on the client and server."
+        )
+    for name, tensor in state.items():
+        if not isinstance(tensor, Tensor) or tensor.shape != expected[name].shape:
+            raise ValueError(f"LoRA adapter shape mismatch for {name}.")
+    set_peft_model_state_dict(model.base_model if for_exchange else model, dict(state))
+
+
+def adapter_settings(model: PeftModel) -> dict[str, Any]:
+    """Match PEFT's export settings without changing the live training config."""
+    settings = model.active_peft_config.to_dict()
+    settings["inference_mode"] = True
+    if settings["task_type"] is None:
+        base = type(model.get_base_model())
+        settings["auto_mapping"] = {
+            "base_model_class": base.__name__,
+            "parent_library": base.__module__,
+        }
+    return {
+        key: list(value) if isinstance(value, set) else value
+        for key, value in sorted(settings.items())
+    }

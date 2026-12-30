@@ -32,6 +32,8 @@ The kind of server, which decides how the updates of the clients become the next
 | `fedavg_gan` | Averages the two networks of a generative adversarial network. See [`network_to_sync`](#network_to_sync). |
 
 **The final round.** After [`trainer.rounds`](/configuration/trainer#rounds) regular rounds, the server `fedavg_personalized` selects every client once, and each trains on its own data. This round does not change the global model.
+This server refuses [private training](/configuration/trainer#differential-privacy)
+because the budget covers only the regular rounds.
 
 - An asynchronous run also waits for every client in this round. Before it starts, the server waits until no client is busy with a regular round. Updates of regular rounds that are not aggregated by then are dropped.
 - There is no time limit. A client that loses its connection is not waited for. With [`general.debug`](/configuration/general#debug)`= true`, a lost local worker stops the run, as in every round.
@@ -109,7 +111,11 @@ The folder for checkpoints, inside [`general.base_path`](/configuration/general#
 uv run plato.py -c my-run.toml -r
 ```
 
-The run continues after the last finished round and writes a new results file. If all rounds are done, Plato logs a warning and stops. Raise `trainer.rounds` to continue. If the saved score already meets the [target](/configuration/trainer#when-to-stop), change or remove the target to continue. If the run stopped while it saved the final model, `-r` saves it. Encrypted runs cannot be resumed.
+The run continues after the last finished round and writes a new results file. If all rounds are done, Plato logs a warning and stops. You can raise `trainer.rounds` to continue. If the saved score already meets the [target](/configuration/trainer#when-to-stop), change or remove the target to continue. If the run stopped while it saved the final model, `-r` saves it. Encrypted runs cannot be resumed.
+
+For [private training](/configuration/trainer#differential-privacy), keep the
+original `trainer.rounds`. Plato counts extra and repeated steps but does
+not stop you from exceeding the budget.
 
 A new run with the same model and the same folder takes the place of the earlier one, also before its first round is finished. Then `-r` stops with an error.
 

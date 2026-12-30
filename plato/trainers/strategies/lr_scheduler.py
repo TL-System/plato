@@ -44,23 +44,34 @@ def create_scheduler(
     strategy: LRSchedulerStrategy,
     optimizer: torch.optim.Optimizer,
     context: TrainingContext,
+    *,
+    private: bool = False,
 ) -> Any:
     """Position a fresh optimizer at the start of this communication round."""
     scheduler = strategy.create_scheduler(optimizer, context)
     offset = _past_epochs(context)
-    if isinstance(scheduler, TimmScheduler) and not isinstance(
-        scheduler, PlateauLRScheduler
+    # Warmup returns a LinearLR and keeps the next schedule for later epochs.
+    after_warmup, owner = scheduler, strategy
+    while isinstance(owner, WarmupSchedulerStrategy):
+        after_warmup, owner = owner._base_scheduler_obj, owner.base_scheduler
+    if isinstance(
+        after_warmup, (torch.optim.lr_scheduler.ReduceLROnPlateau, PlateauLRScheduler)
     ):
+        if private:
+            raise ValueError(
+                "Plateau schedules use raw loss and cannot be used in private training."
+            )
+        if context.config.get("global_lr_scheduler"):
+            raise ValueError(
+                "Plateau schedules need metric history and cannot use "
+                "global_lr_scheduler."
+            )
+        return scheduler
+    if isinstance(scheduler, TimmScheduler):
         scheduler.step(offset)
         return scheduler
     if not context.config.get("global_lr_scheduler"):
         return scheduler
-    if isinstance(
-        scheduler, (torch.optim.lr_scheduler.ReduceLROnPlateau, PlateauLRScheduler)
-    ):
-        raise ValueError(
-            "Plateau schedules need metric history and cannot use global_lr_scheduler."
-        )
     if not isinstance(scheduler, LRScheduler):
         raise ValueError("global_lr_scheduler requires an epoch-based scheduler.")
     if offset:
