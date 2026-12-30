@@ -8,8 +8,9 @@ trainer pattern with custom strategies and callbacks instead of inheritance.
 import json
 import logging
 import os
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from functools import lru_cache
+from typing import Any
 
 import torch
 import torch.nn as nn
@@ -24,6 +25,7 @@ from torch.utils.data import DataLoader, Subset
 from plato.algorithms.private_state import private_state_path
 from plato.callbacks.trainer import TrainerCallback
 from plato.config import Config
+from plato.samplers.sampler_utils import resolve_sampler
 from plato.trainers.composable import ComposableTrainer
 from plato.trainers.strategies.base import (
     DataLoaderStrategy,
@@ -38,9 +40,12 @@ from plato.trainers.strategies.lr_scheduler import create_scheduler
 _noise_multiplier = lru_cache()(get_noise_multiplier)
 
 
-def _distinct(indices: Iterable, client_id: int) -> list:
+def distinct_rows(sampler: Any, client_id: int) -> list | None:
     """Keep each record once: Opacus samples padded copies independently."""
-    indices = list(indices)
+    rows = resolve_sampler(sampler)
+    if rows is None:
+        return None
+    indices = list(getattr(rows, "indices", rows))
     distinct = list(dict.fromkeys(indices))
     if dropped := len(indices) - len(distinct):
         logging.warning(
@@ -89,46 +94,6 @@ class DPDataLoaderStrategy(DataLoaderStrategy):
     (based on the sampler) to enable Opacus poisson sampling.
     """
 
-    @staticmethod
-    def _extract_subset_indices(trainset, sampler):
-        """Resolve sampler into explicit subset indices for Opacus compatibility."""
-        if sampler is None:
-            return None
-
-        # Direct iterable of indices (list, tuple, range, etc.)
-        if isinstance(sampler, (list, tuple, range)):
-            return list(sampler)
-
-        # Plato sampler implementations often expose subset_indices for reuse.
-        if hasattr(sampler, "subset_indices"):
-            return list(sampler.subset_indices)
-
-        # Torch samplers may expose the indices attribute directly.
-        if hasattr(sampler, "indices"):
-            try:
-                return list(sampler.indices)
-            except TypeError:
-                pass
-
-        # Plato sampler objects provide get() -> torch Sampler.
-        if hasattr(sampler, "get"):
-            return DPDataLoaderStrategy._extract_subset_indices(trainset, sampler.get())
-
-        # Torch sampler instance (e.g., SubsetRandomSampler).
-        if isinstance(sampler, torch.utils.data.Sampler):
-            try:
-                return list(iter(sampler))
-            except TypeError:
-                pass
-
-        # Last resort: treat it as an iterable.
-        if isinstance(sampler, Iterable):
-            return list(iter(sampler))
-
-        raise TypeError(
-            f"Unsupported sampler type {type(sampler)!r} for DP data loader."
-        )
-
     def create_train_loader(
         self, trainset, sampler, batch_size: int, context: TrainingContext
     ) -> DataLoader:
@@ -144,10 +109,9 @@ class DPDataLoaderStrategy(DataLoaderStrategy):
         Returns:
             DataLoader without sampler (Opacus will add poisson sampling)
         """
-        indices = self._extract_subset_indices(trainset, sampler)
-
+        indices = distinct_rows(sampler, context.client_id)
         if indices is not None:
-            trainset = Subset(trainset, _distinct(indices, context.client_id))
+            trainset = Subset(trainset, indices)
 
         context.state["num_samples"] = len(trainset)
         return DataLoader(trainset, batch_size=batch_size)
@@ -452,11 +416,9 @@ class Trainer(ComposableTrainer):
         finally:
             self.model_state_dict = previous_state
 
-    def train(self, trainset, sampler, **kwargs) -> float:
-        """Drop repeated records here: the client reports this sampler's size."""
-        if hasattr(sampler, "subset_indices"):
-            sampler.subset_indices = _distinct(sampler.subset_indices, self.client_id)
-        return super().train(trainset, sampler, **kwargs)
+    def partition(self, sampler):
+        """Drop repeated records here, so that the client does not report them."""
+        return distinct_rows(sampler, self.client_id)
 
     def train_model(self, config, trainset, sampler, **kwargs):
         """Train one round with run-wide noise calibration and reusable hooks."""
@@ -483,6 +445,9 @@ class Trainer(ComposableTrainer):
         batch_size = config["batch_size"]
         self.trainset = trainset
         self.sampler = sampler
+        # The callbacks must not find the rows of the client before.
+        self.train_loader = None
+        self.context.state.pop("train_loader", None)
         self.context.config = config
         self._set_run_context()
 
@@ -504,6 +469,10 @@ class Trainer(ComposableTrainer):
 
         # Store train_loader in context
         self.context.state["train_loader"] = self.train_loader
+        if not self.context.state["num_samples"]:
+            # Without a record there is no step, no noise and nothing to account for.
+            self.callback_handler.call_event("on_train_run_end", self, config)
+            return
 
         # Create optimizer using strategy (wraps with PrivacyEngine)
         # This also updates train_loader with poisson sampling

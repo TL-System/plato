@@ -24,6 +24,7 @@ from plato.clients import simple
 from plato.clients.composable import ComposableClientEvents
 from plato.config import Config
 from plato.datasources import torchvision
+from plato.samplers.sampler_utils import torch_sampler
 from plato.trainers.composable import ComposableTrainer
 from plato.trainers.strategies.base import (
     TestingStrategy,
@@ -77,11 +78,11 @@ class MNISTTestingStrategy(TestingStrategy):
         """Evaluate the model with flattened MNIST images."""
         batch_size = config.get("batch_size", 32)
 
-        if sampler is not None and hasattr(sampler, "get") and callable(sampler.get):
-            sampler = sampler.get()
-
         test_loader = torch.utils.data.DataLoader(
-            testset, batch_size=batch_size, shuffle=False, sampler=sampler
+            testset,
+            batch_size=batch_size,
+            shuffle=False,
+            sampler=torch_sampler(sampler),
         )
 
         model.to(context.device)

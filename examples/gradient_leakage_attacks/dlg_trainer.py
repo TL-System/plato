@@ -20,6 +20,7 @@ from utils.helpers import cross_entropy_for_onehot, label_to_onehot
 
 from plato.callbacks.trainer import TrainerCallback
 from plato.config import Config
+from plato.samplers.sampler_utils import torch_sampler
 from plato.trainers.composable import ComposableTrainer
 from plato.trainers.strategies.base import (
     DataLoaderStrategy,
@@ -59,25 +60,11 @@ class DLGDataLoaderStrategy(DataLoaderStrategy):
                 # Store in context for use by other components
                 context.state["sensitivity"] = self.sensitivity
 
-        # Handle different sampler types properly
-        if sampler is not None:
-            if isinstance(sampler, torch.utils.data.Sampler):
-                # It's already a PyTorch Sampler object
-                sampler_obj = sampler
-            elif isinstance(sampler, (list, range)):
-                # It's a list of indices, create SubsetRandomSampler
-                sampler_obj = torch.utils.data.SubsetRandomSampler(sampler)
-            elif hasattr(sampler, "get"):
-                # It's a Plato Sampler, call get() to obtain PyTorch sampler
-                sampler_obj = sampler.get()
-            else:
-                # Unknown type, try to use it directly
-                sampler_obj = sampler
-        else:
-            sampler_obj = None
-
         return torch.utils.data.DataLoader(
-            dataset=trainset, shuffle=False, batch_size=batch_size, sampler=sampler_obj
+            dataset=trainset,
+            shuffle=False,
+            batch_size=batch_size,
+            sampler=torch_sampler(sampler),
         )
 
 
@@ -421,21 +408,11 @@ class DLGTestingStrategy(TestingStrategy):
         # Create test data loader
         batch_size = config.get("batch_size", 32)
 
-        # Handle different sampler types properly
-        if sampler is not None:
-            if isinstance(sampler, torch.utils.data.Sampler):
-                sampler_obj = sampler
-            elif isinstance(sampler, (list, range)):
-                sampler_obj = torch.utils.data.SubsetRandomSampler(sampler)
-            elif hasattr(sampler, "get"):
-                sampler_obj = sampler.get()
-            else:
-                sampler_obj = sampler
-        else:
-            sampler_obj = None
-
         test_loader = torch.utils.data.DataLoader(
-            testset, batch_size=batch_size, shuffle=False, sampler=sampler_obj
+            testset,
+            batch_size=batch_size,
+            shuffle=False,
+            sampler=torch_sampler(sampler),
         )
 
         correct = 0

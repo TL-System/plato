@@ -13,6 +13,7 @@ from calibre_optimizer_strategy import CalibreOptimizerStrategy
 from clustering import kmeans_clustering
 
 from plato.config import Config
+from plato.samplers.sampler_utils import torch_sampler
 from plato.trainers import loss_criterion
 from plato.trainers.composable import ComposableTrainer
 from plato.trainers.self_supervised_learning import (
@@ -175,15 +176,11 @@ class CalibreDivergenceStrategy(ModelUpdateStrategy):
             )
             return
 
-        # Handle Plato Sampler objects that have a get() method
-        if sampler is not None and hasattr(sampler, "get") and callable(sampler.get):
-            sampler = sampler.get()
-
         personalized_train_loader = torch.utils.data.DataLoader(
             dataset=personalized_trainset,
             shuffle=False,
             batch_size=10,
-            sampler=sampler,
+            sampler=torch_sampler(sampler),
         )
 
         logging.info("[Client #%d] Computing the divergence rate.", context.client_id)

@@ -12,6 +12,7 @@ import torch.utils.data as data
 from lightly.data.multi_view_collate import MultiViewCollate
 
 from plato.config import Config
+from plato.samplers.sampler_utils import torch_sampler
 from plato.trainers.strategies.base import DataLoaderStrategy, TrainingContext
 
 
@@ -101,15 +102,11 @@ class CalibreDataLoaderStrategy(DataLoaderStrategy):
         """
         collate_fn = MultiViewCollateWrapper()
 
-        # Handle Plato Sampler objects that have a get() method
-        if hasattr(sampler, "get") and callable(sampler.get):
-            sampler = sampler.get()
-
         return data.DataLoader(
             dataset=trainset,
             shuffle=False,
             batch_size=batch_size,
-            sampler=sampler,
+            sampler=torch_sampler(sampler),
             collate_fn=collate_fn,
         )
 
@@ -136,13 +133,9 @@ class CalibreDataLoaderStrategy(DataLoaderStrategy):
         if personalized_trainset is not None:
             trainset = personalized_trainset
 
-        # Handle Plato Sampler objects that have a get() method
-        if hasattr(sampler, "get") and callable(sampler.get):
-            sampler = sampler.get()
-
         return data.DataLoader(
             dataset=trainset,
             shuffle=False,
             batch_size=batch_size,
-            sampler=sampler,
+            sampler=torch_sampler(sampler),
         )

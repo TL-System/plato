@@ -12,42 +12,8 @@ from typing import Any
 
 import numpy as np
 
+from plato.samplers.sampler_utils import count_samples
 from plato.utils import fonts
-
-
-def resolve_num_samples(trainer):
-    """Best-effort estimate of the number of samples available for training."""
-    sampler = getattr(trainer, "sampler", None)
-
-    if sampler is not None:
-        if hasattr(sampler, "num_samples"):
-            try:
-                return sampler.num_samples()
-            except TypeError:
-                pass
-        if hasattr(sampler, "__len__"):
-            try:
-                return len(sampler)
-            except TypeError:
-                pass
-
-    train_loader = getattr(trainer, "train_loader", None)
-    if train_loader is not None:
-        dataset = getattr(train_loader, "dataset", None)
-        if dataset is not None and hasattr(dataset, "__len__"):
-            try:
-                return len(dataset)
-            except TypeError:
-                pass
-
-    trainset = getattr(trainer, "trainset", None)
-    if trainset is not None and hasattr(trainset, "__len__"):
-        try:
-            return len(trainset)
-        except TypeError:
-            pass
-
-    return None
 
 
 class TrainerCallback(ABC):
@@ -109,11 +75,8 @@ class LogProgressCallback(TrainerCallback):
         """
         Event called at the start of training run.
         """
-        num_samples = resolve_num_samples(trainer)
-        if num_samples is not None:
-            message = f"Loading the dataset with size {num_samples}."
-        else:
-            message = "Loading the dataset."
+        num_samples = count_samples(trainer.sampler, trainer.trainset)
+        message = f"Loading the dataset with size {num_samples}."
 
         if trainer.client_id == 0:
             logging.info(

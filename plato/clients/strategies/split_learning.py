@@ -15,7 +15,11 @@ from typing import Any, Dict, Tuple
 
 from plato.clients.strategies.base import ClientContext, TrainingStrategy
 from plato.config import Config
-from plato.samplers.sampler_utils import shuffle_for_round
+from plato.samplers.sampler_utils import (
+    count_samples,
+    shuffle_for_round,
+    torch_sampler,
+)
 from plato.utils import fonts
 
 
@@ -72,9 +76,7 @@ class SplitLearningTrainingStrategy(TrainingStrategy):
         weights = state["contexts"].get(context.client_id, state["original_weights"])
         context.algorithm.load_weights(weights)
 
-        sampler = context.sampler
-        if sampler is not None and hasattr(sampler, "get"):
-            sampler = sampler.get()
+        sampler = torch_sampler(context.sampler)
         shuffle_for_round(sampler, context.current_round)
         state["static_sampler"] = sampler
 
@@ -101,12 +103,9 @@ class SplitLearningTrainingStrategy(TrainingStrategy):
             context.trainset, state["static_sampler"]
         )
 
-        sampler = context.sampler
-        num_samples = sampler.num_samples() if sampler is not None else 0
-
         report = SimpleNamespace(
             client_id=context.client_id,
-            num_samples=num_samples,
+            num_samples=count_samples(context.sampler, context.trainset),
             accuracy=0,
             training_time=training_time,
             comm_time=time.time(),
@@ -121,9 +120,9 @@ class SplitLearningTrainingStrategy(TrainingStrategy):
     ) -> tuple[Any, Any]:
         """Start a turn, also if the server gave up the last one."""
         state["iter_left"] = state["iterations"]
-        sampler = context.sampler
-        num_samples = sampler.num_samples() if sampler is not None else 0
-        context.trainer.start_turn(context.current_round, num_samples)
+        context.trainer.start_turn(
+            context.current_round, count_samples(context.sampler, context.trainset)
+        )
         self._load_context(context, state)
         report, features = self._extract_features(context, state)
         return report, features
@@ -141,13 +140,10 @@ class SplitLearningTrainingStrategy(TrainingStrategy):
         state["iter_left"] -= 1
         iterations = state["iterations"]
 
-        sampler = context.sampler
-        num_samples = sampler.num_samples() if sampler is not None else 0
-
         if state["iter_left"] == 0:
             report = SimpleNamespace(
                 client_id=context.client_id,
-                num_samples=num_samples,
+                num_samples=count_samples(context.sampler, context.trainset),
                 accuracy=0,
                 training_time=training_time,
                 comm_time=time.time(),

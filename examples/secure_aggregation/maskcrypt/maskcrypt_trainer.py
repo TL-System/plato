@@ -43,14 +43,7 @@ class GradientComputationCallback(TrainerCallback):
         trainer.model.to(trainer.device)
         trainer.model.train()
 
-        # Get total number of samples
-        if hasattr(trainer.sampler, "num_samples"):
-            total_samples = trainer.sampler.num_samples()
-        elif hasattr(trainer.sampler, "__len__"):
-            total_samples = len(trainer.sampler)
-        else:
-            # If we can't get the sampler length, compute from dataset
-            total_samples = len(trainer.train_loader.dataset)
+        total_samples = trainer.context.state["num_samples"]
 
         # Compute gradients over the entire training set
         for idx, (examples, labels) in enumerate(trainer.train_loader):

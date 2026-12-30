@@ -24,6 +24,7 @@ from plato.callbacks.trainer import TrainerCallback
 from plato.config import Config
 from plato.datasources import feature
 from plato.samplers import all_inclusive
+from plato.samplers.sampler_utils import torch_sampler
 from plato.trainers import optimizers
 from plato.trainers.composable import ComposableTrainer
 from plato.trainers.strategies.base import (
@@ -173,15 +174,11 @@ class SplitLearningTestingStrategy(TestingStrategy):
             Test accuracy as float
         """
         batch_size = config["batch_size"]
-        sampler_obj = None
-        if sampler is not None:
-            if hasattr(sampler, "get"):
-                sampler_obj = sampler.get()
-            else:
-                sampler_obj = sampler
-
         test_loader = torch.utils.data.DataLoader(
-            testset, batch_size=batch_size, shuffle=False, sampler=sampler_obj
+            testset,
+            batch_size=batch_size,
+            shuffle=False,
+            sampler=torch_sampler(sampler),
         )
 
         correct = 0
