@@ -2,7 +2,6 @@
 
 from typing import cast
 
-from plato.algorithms.fedavg import Algorithm as FedAvg
 from plato.algorithms.fedavg_gan import Algorithm as GAN
 from plato.config import Config
 from plato.servers import fedavg
@@ -43,10 +42,10 @@ class Server(fedavg.Server):
         if network == "none":
             return None, None
 
-        # GAN uses the same FedAvg extraction for each of its two networks.
         algorithm = cast(GAN, self.require_algorithm())
+        model = algorithm.require_model()
         if network == "generator":
-            return FedAvg.extract_weights(algorithm, algorithm.generator), None
+            return algorithm._copy_weights(model.generator, owner=model), None
         if network == "discriminator":
-            return None, FedAvg.extract_weights(algorithm, algorithm.discriminator)
+            return None, algorithm._copy_weights(model.discriminator, owner=model)
         raise ValueError(f"Unknown value to attribute network_to_sync: {network}")
