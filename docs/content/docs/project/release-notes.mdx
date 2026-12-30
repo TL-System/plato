@@ -32,9 +32,16 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
   Set `is_private = True` on your own trainer only if it implements private training.
   [Private training](/configuration/trainer#differential-privacy) refuses
   `fedavg_personalized`, `ReduceLROnPlateau` and timm's `plateau`.
-  Existing private runs keep the same noise and privacy accounting.
+- Before each round, the private trainer checks the whole round against
+  [`trainer.dp_epsilon`](/configuration/trainer#dp_epsilon). It stops the run
+  if a client would exceed its budget. Extra or repeated rounds can end a
+  run early. Keep the last finished model or, where supported, resume with
+  a higher budget. No code change is needed.
+- The private trainer uses slightly more noise for some batch counts that
+  Opacus rounds down, such as 93 to 92, so the planned run fits the budget.
 - The private trainer keeps its history in the training process. Its batch loss
-  no longer appears in the shared log. Clients can train again after a local test.
+  no longer appears in the shared log. Clients can train again after a local
+  test, including a test in `on_train_epoch_end`.
 - LeNet-5, ResNet and VGG now accept empty batches. A private step on an empty
   batch still adds noise and counts towards the budget. It leaves the last
   loss and epoch average unchanged.

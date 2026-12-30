@@ -313,6 +313,20 @@ def test_simulation_failure_reaches_caller(tmp_path, case, reason):
     ), result
 
 
+@pytest.mark.slow
+def test_private_retry_reports_the_budget_after_worker_disconnect(tmp_path):
+    """Client 2 saves its spend and crashes just before sending its update."""
+    result = run_probe(tmp_path / "retry", "socket_crash", private=True, timeout=120)
+    assert not result["timed_out"] and not result["forced"], result
+    assert not result["survivors"] and result["returncode"] > 0, result
+    assert sum(
+        e["event"] == "client_trained" and e["client_id"] == 2
+        for e in result["events"]
+    ) == 1
+    last = result["stderr"].splitlines()[-1]
+    assert "Client #2" in last and "dp_epsilon" in last and "resume" in last, result
+
+
 def test_simulation_survives_blocked_server_loop(tmp_path):
     result = run_probe(tmp_path / "slow", "socket_slow_test", timeout=60)
     assert not result["timed_out"] and not result["forced"], result
