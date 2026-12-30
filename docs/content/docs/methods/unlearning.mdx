@@ -188,9 +188,15 @@ The number of rounds in which the best cluster's score must be stable before tra
 
 Required with `trainer.target_accuracy`. Training stops early when the best
 cluster reaches or exceeds the target accuracy and the standard deviation over
-the last `server.window_size` rounds is below this value. For language models,
-use `trainer.target_perplexity` and `trainer.target_perplexity_std`. Perplexity
-must be at or below its target.
+the last `server.window_size` rounds is below this value.
+
+</Setting>
+
+<Setting name="trainer.target_perplexity_std" type="number" default="none">
+
+The same for language models. Required with
+[`trainer.target_perplexity`](/configuration/trainer#target_perplexity). The
+perplexity must be at or below its target.
 
 </Setting>
 
