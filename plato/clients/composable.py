@@ -402,6 +402,7 @@ class ComposableClient:
         client.processing_time = 0.0
 
         report = client.reporting_strategy.early_report(client, requested_time)
+        client.latest_report = report
         model = client.trainer.obtain_model_at_time(client_id, requested_time)
         payload = client.training_strategy.payload(client, model, report)
         report.comm_time = time.time()

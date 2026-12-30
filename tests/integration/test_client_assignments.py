@@ -129,6 +129,7 @@ def test_early_answer_leaves_the_playing_client_alone(simulated):
     class Client(simple.Client):
         def outbound_ready(self, report, outbound_processor):
             answering.append((self.client_id, self.current_round))
+            assert self.latest_report is report and report.client_id == self.client_id
             self.note = report
 
     client = start(Client)
