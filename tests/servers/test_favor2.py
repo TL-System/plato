@@ -7,6 +7,7 @@ from copy import deepcopy
 from pathlib import Path
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 import torch
 from safetensors.torch import load_file, save_file
@@ -15,6 +16,7 @@ from torch.utils.data import SequentialSampler, TensorDataset
 
 from plato.clients import simple
 from plato.models.lenet5 import Model
+from plato.samplers import dirichlet
 from plato.serialization.safetensor import deserialize_tree
 from tests.test_utils.fakes import FakeDatasource, FakeModel, train
 
@@ -295,3 +297,42 @@ def test_contact_then_two_rounds(small_run, monkeypatch):
     (results,) = Path(config.params["result_path"]).glob("*.csv")
     with results.open() as file:
         assert [row["round"] for row in csv.DictReader(file)] == ["1", "2"]
+
+
+def test_every_partition_excludes_server_images(temp_config, monkeypatch):
+    from favor2_data import DataSource
+
+    class NumberedImages:
+        classes = list(range(10))
+
+        def __init__(self, root, train, transform, download):
+            self.data = torch.arange(60_000 if train else 10_000)
+            self.targets = self.data % 10
+
+        def __len__(self):
+            return len(self.data)
+
+    monkeypatch.setattr("torchvision.datasets.MNIST", NumberedImages)
+    temp_config.clients.total_clients = 100
+    temp_config.data.update(
+        dataset_name="MNIST", download=False, concentration=0.1, partition_size=600
+    )
+    permutation = np.random.default_rng(0).permutation(60_000)
+    source = DataSource()
+    images = source.get_train_set().data
+    held = DataSource(server=True).get_train_set().data
+    np.testing.assert_array_equal(held, permutation[:10_000])
+    np.testing.assert_array_equal(images, permutation[10_000:])
+    np.testing.assert_array_equal(source.targets(), images % 10)
+    np.testing.assert_array_equal(source.get_test_set().data, np.arange(10_000))
+    forbidden = set(held.tolist())
+    for client_id in range(1, 101):
+        sampled = list(dirichlet.Sampler(source, client_id, testing=False).get())
+        assert len(set(sampled)) == len(sampled) == 600
+        assert forbidden.isdisjoint(images[sampled].tolist())
+
+    temp_config.server.favor2 = {"server_images": 500}
+    np.testing.assert_array_equal(DataSource().get_train_set().data, permutation[500:])
+    temp_config.server.favor2["server_images"] = 60_000
+    with pytest.raises(ValueError, match="server_images"):
+        DataSource()
