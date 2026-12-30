@@ -632,6 +632,48 @@ def test_lgfedavg_two_real_updates_dispatch_timm_between_passes(tmp_path, monkey
         assert "complete_optimizer_step" not in trainer.context.state
 
 
+def test_each_way_to_finish_an_update_looks_the_same_to_callbacks(temp_config):
+    """A full window, the last partial one, and two updates of one batch."""
+    from plato.trainers.strategies.algorithms.lgfedavg_strategy import (
+        LGFedAvgStepStrategy,
+    )
+
+    temp_config.trainer.update(epochs=1, batch_size=1, local_steps_per_round=4)
+    temp_config.trainer["lr_scheduler"] = "StepLR"
+    temp_config.parameters.learning_rate = temp_config.node_from_dict(
+        {"step_size": 1, "gamma": 0.5}
+    )
+
+    class Observe(TrainerCallback):
+        def __init__(self):
+            self.seen = []
+
+        def on_train_step_end(self, trainer, config, batch, loss, **kwargs):
+            state = trainer.context.state
+            assert state["last_loss"] == loss.item()
+            rate = trainer.optimizer.param_groups[0]["lr"]
+            self.seen.append((batch, state["local_optimizer_steps"], rate))
+
+    def run(step, rows):
+        observer = Observe()
+        trainer = ComposableTrainer(
+            model=torch.nn.Sequential(torch.nn.Linear(2, 2), torch.nn.Linear(2, 2)),
+            callbacks=[observer],
+            training_step_strategy=step,
+        )
+        trainer.train(
+            TensorDataset(torch.randn(rows, 2), torch.arange(rows) % 2), None
+        )
+        return observer.seen
+
+    # Each callback sees its own update counted, and the rate that it used.
+    counts, rates = [1, 2, 3, 4], [0.1, 0.05, 0.025, 0.0125]
+    windows = run(GradientAccumulationStepStrategy(2), 3)
+    assert windows == list(zip([1, 2, 1, 2], counts, rates, strict=True))
+    passes = run(LGFedAvgStepStrategy(["0."], ["1."]), 2)
+    assert passes == list(zip([0, 0, 1, 1], counts, rates, strict=True))
+
+
 @pytest.mark.parametrize("fused", [False, True])
 def test_real_grad_scaler_overflow_does_not_dispatch_optimizer_update(tmp_path, fused):
     """Qualify real CPU scaler completion; CUDA execution needs GPU hardware."""

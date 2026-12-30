@@ -13,6 +13,11 @@ from plato.trainers import lr_schedulers
 from plato.trainers.basic import TrainerWithTimmScheduler
 from plato.trainers.composable import ComposableTrainer
 from plato.trainers.split_learning import Trainer as SplitTrainer
+from plato.trainers.strategies import (
+    GradientAccumulationStepStrategy,
+    ReduceLROnPlateauSchedulerStrategy,
+)
+from plato.trainers.strategies.base import LossCriterionStrategy
 from tests.integration.utils import configure_environment
 
 
@@ -240,3 +245,73 @@ def test_split_learning_does_not_count_batch_exchanges_as_epochs():
 def test_refuse_incompatible_schedules(temp_config, name, params, reason):
     with pytest.raises(ValueError, match=reason):
         _applied_rates(temp_config, name, params, True)
+
+
+class GivenLosses(LossCriterionStrategy):
+    """Return one given loss after the other."""
+
+    def __init__(self, losses):
+        self.losses = iter(losses)
+
+    def compute_loss(self, outputs, labels, context):
+        return 0 * outputs.sum() + next(self.losses)
+
+
+def _plateau_rates(
+    config, losses, *, strategy=None, name="ReduceLROnPlateau", **options
+):
+    """Train on batches of two rows and one row, and return the rate of each batch."""
+    config.trainer.update(batch_size=2, epochs=3, lr_scheduler=name, **options)
+    params = {"patience": 0, "factor": 0.5}
+    if name == "timm":
+        params = {"sched": "plateau", "patience_epochs": 0, "decay_rate": 0.5}
+        params["warmup_epochs"] = 0
+    config.parameters.learning_rate = config.node_from_dict(params)
+    config.parameters.optimizer = config.node_from_dict({"lr": 0.1})
+    rates = []
+
+    class Recorder(TrainerCallback):
+        def on_train_step_start(self, trainer, config, batch, **kwargs):
+            rates.append(_current_lr(trainer.optimizer))
+
+    trainer = ComposableTrainer(
+        model=torch.nn.Linear(2, 2),
+        callbacks=[Recorder()],
+        loss_strategy=GivenLosses(losses),
+        lr_scheduler_strategy=strategy,
+        training_step_strategy=GradientAccumulationStepStrategy(
+            2 if "local_steps_per_round" in options else 1
+        ),
+    )
+    data = TensorDataset(torch.ones(3, 2), torch.tensor([0, 1, 0]))
+    trainer.train(data, [0, 1, 2])
+    return rates
+
+
+@pytest.mark.parametrize(
+    "name, strategy",
+    [
+        ("ReduceLROnPlateau", None),
+        (
+            "ReduceLROnPlateau",
+            ReduceLROnPlateauSchedulerStrategy(patience=0, factor=0.5),
+        ),
+        ("timm", None),
+    ],
+)
+def test_plateau_follows_the_mean_loss_of_each_epoch(temp_config, name, strategy):
+    # The means are 2, 1.3 and 1. The loss of the last row alone rises.
+    falling = [3.0, 0.0, 1.5, 1.0, 0.5, 2.0]
+    rates = _plateau_rates(temp_config, falling, name=name, strategy=strategy)
+    assert rates == pytest.approx([0.1] * 6)
+    # The means are 1, 1.3 and 2. The loss of the last row alone falls.
+    rising = [0.5, 2.0, 1.5, 1.0, 3.0, 0.0]
+    rates = _plateau_rates(temp_config, rising, name=name, strategy=strategy)
+    assert rates == pytest.approx([0.1, 0.1, 0.1, 0.1, 0.05, 0.05])
+
+
+def test_plateau_in_steps_follows_the_mean_loss_of_each_step(temp_config):
+    # One update for the two batches of an epoch, with the means 1.5, 1.25, 1.
+    losses = [3.0, 0.0, 1.5, 1.0, 0.0, 2.0]
+    rates = _plateau_rates(temp_config, losses, local_steps_per_round=3)
+    assert rates == pytest.approx([0.1] * 6)
