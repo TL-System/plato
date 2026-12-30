@@ -8,10 +8,14 @@ from abc import ABC, abstractmethod
 from collections.abc import Generator
 from contextlib import contextmanager
 from tempfile import NamedTemporaryFile
-from typing import Any, Never, Optional
+from typing import TYPE_CHECKING, Any, Never
 
 from plato.config import Config
 from plato.utils.checkpoint_paths import checkpoint_name, checkpoint_path
+
+if TYPE_CHECKING:
+    from plato.trainers.mlx import MLXTrainingContext
+    from plato.trainers.strategies.base import TrainingContext
 
 _PRIVACY_STOP = "PLATO_PRIVACY_STOP_FILE"
 
@@ -96,6 +100,11 @@ class Trainer(ABC):
     # Trainers with their own loop, a second optimizer or a second phase opt out.
     supports_local_steps = False
 
+    if TYPE_CHECKING:
+        # Each backend creates its own context. The base never replaces it.
+        @property
+        def context(self) -> TrainingContext | MLXTrainingContext: ...
+
     def __init__(self):
         self._check_local_steps()
         self.device = Config().device()
@@ -140,10 +149,6 @@ class Trainer(ABC):
                 "clients.sleep_simulation does not support "
                 "trainer.local_steps_per_round. It computes training times from epochs."
             )
-
-    def __getattr__(self, name: str) -> Any:
-        """Allow dynamic trainer attributes for runtime-extended implementations."""
-        raise AttributeError(f"{type(self).__name__} has no attribute {name!r}.")
 
     def set_client_id(self, client_id):
         """Setting the client ID."""

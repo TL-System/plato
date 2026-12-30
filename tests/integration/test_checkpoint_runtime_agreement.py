@@ -245,7 +245,9 @@ def test_split_learning_device_forgets_its_layers_in_a_new_run(tmp_path):
         def layers_after_prompt(session_id):
             response = {"id": 1, "current_round": 1, "session_id": session_id}
             asyncio.run(client._require_composable().on_payload_to_arrive(response))
-            weight = client.require_trainer().model.weight
+            model = client.require_trainer().model
+            assert isinstance(model, torch.nn.Linear)
+            weight = model.weight
             built = weight.detach().clone()
             strategy._load_context(client, client.state["split_learning"])
             return weight, built

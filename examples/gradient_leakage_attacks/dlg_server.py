@@ -24,7 +24,7 @@ import os
 import shutil
 from collections import OrderedDict
 from copy import deepcopy
-from typing import Any, Optional, cast
+from typing import Any, Optional
 
 import matplotlib.gridspec as gridspec
 import matplotlib.pyplot as plt
@@ -45,7 +45,7 @@ from utils.helpers import cross_entropy_for_onehot
 from utils.helpers import total_variation as TV
 from utils.modules import PatchedModule
 
-from plato.algorithms.base import Algorithm as BaseAlgorithm
+from plato.algorithms.fedavg import Algorithm as FedAvgAlgorithm
 from plato.config import Config
 from plato.servers import fedavg
 from plato.servers.strategies.aggregation.fedavg import FedAvgAggregationStrategy
@@ -190,20 +190,20 @@ class Server(fedavg.Server):
             raise ValueError("Trainer is not configured for the server.")
         return trainer
 
-    def _require_algorithm(self) -> BaseAlgorithm:
-        """Ensure an algorithm instance is available."""
+    def _require_algorithm(self) -> FedAvgAlgorithm:
+        """Return the FedAvg algorithm that computes client deltas."""
         algorithm = self.algorithm
-        if algorithm is None:
-            raise ValueError("Algorithm is not configured for the server.")
+        if not isinstance(algorithm, FedAvgAlgorithm):
+            raise ValueError("DLG requires a FedAvg algorithm.")
         return algorithm
 
     def _require_model(self) -> torch.nn.Module:
         """Ensure the trainer has an attached model."""
         trainer = self._require_trainer()
         model = getattr(trainer, "model", None)
-        if model is None:
+        if not isinstance(model, torch.nn.Module):
             raise ValueError("Trainer model is not configured.")
-        return cast(torch.nn.Module, model)
+        return model
 
     def weights_received(self, weights_received):
         """

@@ -30,8 +30,7 @@ class Algorithm(fedavg.Algorithm):
             # The client's assignment arrives after the broadcast is loaded.
             # Restore the selected keys when training starts, alongside any
             # other state the trainer must carry between visits.
-            if not isinstance(trainer, ComposableTrainer):
-                raise TypeError("Private layers require a composable trainer.")
+            trainer = self._private_trainer()
             cls = type(trainer)
             name = f"{cls.__module__}.{cls.__qualname__}"
             strategy = trainer.model_update_strategy
@@ -39,6 +38,12 @@ class Algorithm(fedavg.Algorithm):
                 trainer.model_update_strategy = CompositeUpdateStrategy(
                     [LocalLayersStrategy(name), strategy]
                 )
+
+    def _private_trainer(self) -> ComposableTrainer:
+        trainer = self.require_trainer()
+        if not isinstance(trainer, ComposableTrainer):
+            raise TypeError("Private layers require a composable trainer.")
+        return trainer
 
     def _weight_names(
         self, model: Module, state_dict: Mapping[str, torch.Tensor]
@@ -58,7 +63,7 @@ class Algorithm(fedavg.Algorithm):
         if filename is None:
             if local_layers is not None:
                 raise ValueError("A manual layer export requires a filename.")
-            store = self.require_trainer()._private_state()
+            store = self._private_trainer()._private_state()
             if store is None or not store.path.is_file():
                 raise RuntimeError("No accepted private layers for this round.")
             return
