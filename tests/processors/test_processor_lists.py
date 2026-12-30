@@ -2,7 +2,7 @@
 
 import asyncio
 import random
-from itertools import combinations
+from itertools import permutations
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -18,7 +18,6 @@ from plato.servers import fedavg
 from tests.integration.utils import build_minimal_config, configure_environment
 from tests.test_utils.fakes import FakeDatasource, FakeModel
 
-# Put the model operations first, then the two steps that accept packed values.
 STOCK = {
     "base": None,
     "model_deepcopy": None,
@@ -29,13 +28,18 @@ STOCK = {
     "safetensor_encode": "safetensor_decode",
     "model_compress": "model_decompress",
 }
+INVALID_PAIRS = {
+    ("model_quantize_qsgd", "model_quantize"),
+    ("model_quantize_qsgd", "structured_pruning"),
+    ("model_quantize_qsgd", "unstructured_pruning"),
+}
 
 
 @pytest.mark.parametrize(
     "sender,receiver", [("Client", "Server"), ("Server", "Client")]
 )
 @pytest.mark.parametrize(
-    "steps", [(), *combinations(STOCK, 1), *combinations(STOCK, 2)], ids="-".join
+    "steps", [(), *permutations(STOCK, 1), *permutations(STOCK, 2)], ids="-".join
 )
 def test_stock_steps_match_explicit_pipelines_bit_for_bit(
     temp_config, sender, receiver, steps
@@ -48,11 +52,21 @@ def test_stock_steps_match_explicit_pipelines_bit_for_bit(
     section = temp_config.clients if sender == "Client" else temp_config.server
     section.outbound_processors = list(steps)
     section.quantization_level = 7
+    if steps in INVALID_PAIRS:
+        # The first step produces bytes, so the second would fail after training.
+        with pytest.raises(
+            ValueError, match=rf"put {steps[1]} before model_quantize_qsgd"
+        ):
+            registry.get("Server")
+        return
     send, _ = registry.get(sender, trainer=trainer, **ids[sender])
     _, receive = registry.get(receiver, trainer=trainer, **ids[receiver])
 
     # Build the fully spelled-out pipelines directly, without registry.get.
-    outbound = [name for name in STOCK if name in steps or name == "safetensor_encode"]
+    outbound = [s for s in steps if s not in ("safetensor_encode", "model_compress")]
+    outbound.append("safetensor_encode")
+    if "model_compress" in steps:
+        outbound.append("model_compress")
     inbound = [inverse for name in reversed(outbound) if (inverse := STOCK[name])]
     expected = net.state_dict()
     random.seed(17)

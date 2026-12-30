@@ -110,17 +110,24 @@ def _direction(sender: str, receiver: str) -> tuple[list[str], list[str]]:
         elif step not in _SEND_ONLY:
             custom = step
 
-    # Each sender owns its level. If both send QSGD they may choose independently.
-    level = getattr(source, "quantization_level", model_quantize_qsgd.DEFAULT_LEVEL)
-    if (
-        "model_quantize_qsgd" in steps
-        and "model_quantize_qsgd" not in getattr(target, "outbound_processors", [])
-        and getattr(target, "quantization_level", level) != level
-    ):
-        raise ValueError(
-            f"QSGD uses {sender}.quantization_level, so remove "
-            f"{receiver}.quantization_level."
-        )
+    if "model_quantize_qsgd" in steps:
+        # QSGD replaces weight tensors with packed bytes.
+        for step in steps[steps.index("model_quantize_qsgd") + 1 :]:
+            if step in ("model_quantize", "structured_pruning", "unstructured_pruning"):
+                raise ValueError(
+                    f"In {sender}.outbound_processors, put {step} before "
+                    "model_quantize_qsgd."
+                )
+        # If both send QSGD they may choose their levels independently.
+        level = getattr(source, "quantization_level", model_quantize_qsgd.DEFAULT_LEVEL)
+        if (
+            "model_quantize_qsgd" not in getattr(target, "outbound_processors", [])
+            and getattr(target, "quantization_level", level) != level
+        ):
+            raise ValueError(
+                f"QSGD uses {sender}.quantization_level, so remove "
+                f"{receiver}.quantization_level."
+            )
 
     if written is None:
         if custom:

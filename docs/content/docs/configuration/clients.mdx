@@ -138,7 +138,9 @@ The number of levels to which `model_quantize_qsgd` rounds the size of a value. 
 Tensors with fewer than two dimensions, such as biases, travel without
 rounding. Set the level only on the sender. The receiver reads it from
 the message. A conflicting level on the receiver stops the run at startup.
-If both sides send with QSGD, each chooses its own level.
+If both sides send with QSGD, each chooses its own level. Put pruning
+and `model_quantize` before `model_quantize_qsgd`. They need tensors and
+QSGD turns the weights into bytes.
 
 ```toml
 [clients]
