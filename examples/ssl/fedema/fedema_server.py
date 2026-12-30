@@ -5,7 +5,8 @@ Implementation of the server for the FedEMA.
 import logging
 import os
 
-from utils import extract_encoder, get_parameters_diff
+from torch import Tensor
+from utils import encoder_distance
 
 from plato.config import Config
 from plato.servers import fedavg_personalized as personalized_server
@@ -26,7 +27,7 @@ class Server(personalized_server.Server):
         )
 
         # Set the lambda used in the paper
-        self.clients_divg_scale = {
+        self.clients_divg_scale: dict[int, float | Tensor] = {
             client_id: 0.0 for client_id in range(1, self.total_clients + 1)
         }
 
@@ -59,45 +60,16 @@ class Server(personalized_server.Server):
         ]
 
         if self.adaptive_divg_scale and new_updates:
-            # Compute the divergence scale based on the distance between
-            # the updated local model and the aggregated global model
-            encoder_layer_names = Config().algorithm.encoder_layer_names
-
             logging.info("[Server #%d] Computing divergence scales.", os.getpid())
 
             algorithm_model = getattr(self.algorithm, "model", None)
             if algorithm_model is None:
                 raise RuntimeError("FedEMA server requires an algorithm model.")
-            aggregated_state = algorithm_model.state_dict()
-
+            tau = getattr(Config().algorithm, "divergence_scale_tau", 0.7)
             for client_update in new_updates:
-                client_parameters = client_update.payload
                 client_id = client_update.report.client_id
-
-                aggregated_encoder = extract_encoder(
-                    aggregated_state, encoder_layer_names
-                )
-
-                client_encoder = extract_encoder(
-                    model_layers=client_parameters,
-                    encoder_layer_names=encoder_layer_names,
-                )
-
-                # Compute L2 norm between the aggregated encoder
-                # and client encoder
-                l2_distance = get_parameters_diff(
-                    parameter_a=aggregated_encoder,
-                    parameter_b=client_encoder,
-                )
-
-                if not hasattr(Config().algorithm, "divergence_scale_tau"):
-                    tau = 0.7
-                else:
-                    tau = Config().algorithm.divergence_scale_tau
-                client_divg_scale = tau / l2_distance
-
-                # Assign the divergence scale to the client
-                self.clients_divg_scale[client_id] = client_divg_scale
+                distance = encoder_distance(algorithm_model, client_update.payload)
+                self.clients_divg_scale[client_id] = tau / distance
 
     def server_payload(self, client_id: int) -> list:
         """Insert the divergence scale into the server payload."""

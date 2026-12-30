@@ -2,40 +2,24 @@
 Tools used by the FedEMA algorithm.
 """
 
-from collections import OrderedDict
+from collections.abc import Mapping
 
 import torch
 
-
-def extract_encoder(model_layers, encoder_layer_names):
-    """Extract the encoder layers from the model layers."""
-    return OrderedDict(
-        [
-            (name, param)
-            for name, param in model_layers.items()
-            if any(
-                param_name in name.strip().split(".")
-                for param_name in encoder_layer_names
-            )
-        ]
-    )
+from plato.config import Config
 
 
-def get_parameters_diff(parameter_a: OrderedDict, parameter_b: OrderedDict):
-    """Get the difference between two sets of parameters."""
-    # Compute the divergence between encoders of local and global models
-    l2_distance: torch.Tensor | None = None
-    for (_, param_local), (_, param_global) in zip(
-        parameter_a.items(), parameter_b.items()
-    ):
-        diff = param_local - param_global
-        term = torch.sum(diff**2)
-        l2_distance = term if l2_distance is None else l2_distance + term
-
-    if l2_distance is None:
-        return torch.tensor(0.0)
-
-    return torch.sqrt(l2_distance)
+def encoder_distance(
+    global_model: torch.nn.Module, local_layers: Mapping[str, torch.Tensor]
+) -> torch.Tensor:
+    """Measure one L2 distance over encoder parameters, excluding buffers."""
+    layers = set(Config().algorithm.encoder_layer_names)
+    squared_distance = torch.zeros(())
+    for name, parameter in global_model.named_parameters():
+        if layers.intersection(name.split(".")):
+            diff = parameter.detach().cpu() - local_layers[name]
+            squared_distance += diff.square().sum()
+    return squared_distance.sqrt()
 
 
 def update_parameters_moving_average(
