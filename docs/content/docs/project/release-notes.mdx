@@ -47,7 +47,7 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
 - [Servers](/extend/servers#methods-to-override) call `training_will_start` once per start. Replace `customize_server_payload` with `server_payload(client_id)` and call `super().server_payload(client_id)` for weights. Replace `save_to_checkpoint` overrides with `save_extra(round_number)` and `load_extra(round_number)`.
 - Replace `_select_clients_with_strategy` with `super().choose_clients(pool, count)`. [Selectors](/extend/servers#client-selection) use `context.rng` in place of `context.state["prng_state"]` and return up to `count` distinct available IDs.
 - Move mixing from the algorithm to [`aggregate_weights` or `aggregate_deltas`](/extend/servers#aggregation-strategies) on the strategy. Keep each report with its weights in order. Put [edge setup](/methods/cross-silo) on the server. Set test flags before construction.
-- Set [`trainer.model`](/extend/servers#change-what-the-weights-are) to replace a model. Assign layers directly on it. In `extract_weights(model)`, read the supplied model without keeping it. Override `_weight_names` to send a subset.
+- A model supplied in Python defaults to the name `custom`. Set [`trainer.model`](/extend/servers#change-what-the-weights-are) to replace a model. Assign layers directly on it. In `extract_weights(model)`, read the supplied model without keeping it. Override `_weight_names` to send a subset.
 - [Register client classes](/extend#choose-your-class-in-a-config-file) in `registered_clients` without `_simple_like_factory`. Pass strategies to [`simple.Client`](/extend/clients#put-a-strategy-into-a-client) in place of `_configure_composable`.
 - Use [`context`](/extend/clients#the-context) in place of `context.owner` and reserve its fields. `context.custom_model` is the constructor argument. `context.trainer.model` is the live model. Build processors in [`configure_processors`](/extend/clients#lifecycle). Let [`send`](/extend/clients#payload) set `comm_time`.
 - Move payload creation from `train` to [`payload(context, model, report)`](/extend/clients#training). Replace `obtain_model_at_time` with the synchronous [`early_report(context, requested_time)`](/extend/clients#reporting). For [early replies](/extend/clients#answer-before-the-training-ends), set `answers_early = True` on compatible `train` and `build_report` strategies.
@@ -59,12 +59,12 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
 
 | Previous setting | What to use now |
 | --- | --- |
-| `trainer.lr` | [`parameters.optimizer.lr`](/configuration/parameters#optimizer) |
+| `trainer.lr`, unused `trainer.input_dim` and `trainer.num_classes` | Put `lr` under [`parameters.optimizer`](/configuration/parameters#optimizer) and the dimensions of `multilayer` under [`parameters.model`](/configuration/parameters#model). |
 | `compress` and `decompress` | Set `outbound_processors = ["model_compress"]` on the sender. Plato infers `model_decompress`. In Python, encode before compression and decode after decompression. |
 | `trainer.target_*` for another metric | Keep only the matching target, such as `target_fid` for GAN, or omit it to run all rounds. |
 | [PEFT](/guides/lora#adapter) with plain FedAvg | `algorithm.type = "fedavg_lora"` and `[parameters.lora]` |
 | `[evaluation]` on MLX, `server.request_update` on MLX or across silos | Remove the unsupported setting. |
-
+| Unused `server.defence_type` | Choose a [filter](/methods/poisoning-detection) with `server.detector_type` or an [averaging rule](/methods/poisoning-detection#robust-averaging) with `server.secure_aggregation_type`. |
 ## 2.1.0
 
 - If a [selection strategy](/extend/servers#client-selection) chooses too few clients to finish a round, the run stops with an error that names the strategy.

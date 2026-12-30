@@ -9,7 +9,6 @@ from collections import OrderedDict
 from collections.abc import Mapping
 
 import attacks as attack_registry
-import defences
 import detectors as defence_registry
 import numpy as np
 from aggregations import (

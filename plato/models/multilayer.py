@@ -6,8 +6,6 @@ Reference: https://www.comp.nus.edu.sg/~reza/files/Shokri-SP2019.pdf
 
 import torch.nn as nn
 
-from plato.config import Config
-
 
 class Model(nn.Module):
     """The Multi-Layer Perception model.
@@ -51,13 +49,3 @@ class Model(nn.Module):
         for name in self.layers[self.layers.index(cut_layer) + 1 :]:
             x = getattr(self, name)(x)
         return x
-
-    @staticmethod
-    def get_model(*args):
-        """Obtaining an instance of this model."""
-        if hasattr(Config().trainer, "num_classes"):
-            return Model(
-                input_dim=Config().trainer.input_dim,
-                num_classes=Config().trainer.num_classes,
-            )
-        return Model()
