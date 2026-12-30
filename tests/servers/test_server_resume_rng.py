@@ -121,6 +121,24 @@ def select(server):
     return server.choose_clients(POPULATION, 2)
 
 
+def test_unnamed_model_needs_a_constructor_and_gets_a_checkpoint(tmp_path):
+    from plato.clients.transport import payload_path
+    from plato.servers import fedavg
+
+    config = runtime_config(False, 17)
+    del config["trainer"]["model_name"]
+    with configure_environment(config, runtime_root=tmp_path):
+        server = fedavg.Server(model=lambda: torch.nn.Linear(2, 1))
+        server.configure()
+        server.current_round = 1
+        server.save_to_checkpoint()
+        folder = tmp_path / "checkpoints" / "custom"
+        assert (folder / "checkpoint_custom_1.safetensors").is_file()
+        assert payload_path(1, upload=False) == folder / "custom_1.pkl"
+        with pytest.raises(ValueError, match=r"Set trainer\.model_name or supply"):
+            fedavg.Server().configure()
+
+
 def test_fresh_and_resumed_sessions_in_one_checkpoint_folder(tmp_path):
     with configure_environment(runtime_config(False, 17), runtime_root=tmp_path):
         first = make_server()
