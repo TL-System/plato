@@ -101,8 +101,7 @@ def configured_knot_server(
 
 
 def knot_payload(server, client_id):
-    server.selected_client_id = client_id
-    payload = server.customize_server_payload(server.algorithm.extract_weights())
+    payload = server.server_payload(client_id)
     return payload["weight"].item()
 
 
@@ -417,8 +416,7 @@ def test_knot_trains_tied_models(knot_module, optimized):
         server.current_round = current_round
         server.updates = []
         for client_id in (1, 2):
-            server.selected_client_id = client_id
-            sent = server.customize_server_payload(server.algorithm.extract_weights())
+            sent = server.server_payload(client_id)
             assert list(sent) == ["wte.weight"]
             update = knot_update(client_id, 0.0)
             update.payload = {"wte.weight": sent["wte.weight"] + client_id}
@@ -485,8 +483,7 @@ def test_knot_trains_all_clients_twice_with_fewer_workers(
     sent, rounds = [], []
 
     async def send(sid, client_id):
-        server.selected_client_id = client_id
-        server.customize_server_payload(server.algorithm.extract_weights())
+        server.server_payload(client_id)
         sent.append((server.current_round, client_id))
 
     async def aggregate():
@@ -696,4 +693,4 @@ def test_feddf_rejects_incompatible_aggregation_strategy(feddf_modules):
     )
     server.aggregation_strategy = FedAvgAggregationStrategy()
     with pytest.raises(TypeError, match="FedDFAggregationStrategy"):
-        server.customize_server_payload({})
+        server.server_payload(1)

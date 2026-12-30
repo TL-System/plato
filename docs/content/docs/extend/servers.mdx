@@ -405,11 +405,19 @@ refuse the extra round before it starts training.
 
 </Method>
 
-<Method name="customize_server_payload(payload)">
+<Method name="server_payload(client_id)">
 
-Called right after it, also once for each client, with the weights that will be sent. Returns what
-is sent instead. The weights are a copy, so you can change them without changing the global model.
-`self.selected_client_id` tells which client they are for.
+Return what to send to this client. Plato calls this method after
+`customize_server_response`, then runs the outbound processors once.
+Call `super().server_payload(client_id)` for a copy of the global weights.
+If you already have a model for the client, you can skip that copy.
+
+```py
+def server_payload(self, client_id):
+    if client_id in self.client_models:
+        return self.client_models[client_id]
+    return super().server_payload(client_id)
+```
 
 </Method>
 

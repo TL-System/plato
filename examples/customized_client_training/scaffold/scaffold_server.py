@@ -208,11 +208,11 @@ class Server(fedavg.Server):
         self.server_control_variate = self._pending_control_variate
         self._pending_control_variate = None
 
-    def customize_server_payload(self, payload):
+    def server_payload(self, client_id: int) -> list:
         """Send independent trainable-parameter controls with the full model state."""
         self.server_control_variate = self._controls()
         return [
-            payload,
+            super().server_payload(client_id),
             OrderedDict(
                 (name, value.clone())
                 for name, value in self.server_control_variate.items()

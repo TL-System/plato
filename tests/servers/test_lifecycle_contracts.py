@@ -167,6 +167,7 @@ def test_fedbuff_preserves_uniform_research_weighting(temp_config):
 
 @pytest.mark.parametrize("delay, mixed", [(1, False), (1, True), (2, True)])
 def test_fedbuff_measures_late_updates_from_the_sent_model(temp_config, delay, mixed):
+    from plato.serialization.safetensor import deserialize_tree
     from plato.servers import fedavg
 
     Config().server.synchronous = False
@@ -193,7 +194,7 @@ def test_fedbuff_measures_late_updates_from_the_sent_model(temp_config, delay, m
             client_id=client_id,
             staleness=server.current_round - started,
             report=SimpleNamespace(num_samples=samples),
-            payload={"weight": sent["weight"] + change},
+            payload={"weight": deserialize_tree(sent)["weight"] + change},
         )
 
     asyncio.run(server._select_clients())

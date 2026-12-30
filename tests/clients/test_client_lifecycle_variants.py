@@ -90,14 +90,14 @@ def dummy_client(
 def test_simulated_server_payload_limit_precedes_deserialization(
     dummy_client, tmp_path, monkeypatch
 ):
-    from plato.clients import composable
+    from plato.clients import transport
 
     client, _, _ = dummy_client
     Config().server.max_payload_bytes = 32
     payload = tmp_path / "oversized.pkl"
     payload.write_bytes(b"x" * 33)
     monkeypatch.setattr(
-        composable, "load_pickle", lambda data: pytest.fail("parsed oversized file")
+        transport, "load_pickle", lambda data: pytest.fail("parsed oversized file")
     )
     with pytest.raises(ValueError, match="Simulated server payload exceeds byte limit"):
         asyncio.run(client._require_composable().on_payload_to_arrive({

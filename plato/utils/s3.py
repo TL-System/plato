@@ -131,8 +131,8 @@ class S3:
             ) as response:
                 return response.status_code, response.content
 
-    def send_to_s3(self, object_key, object_to_send) -> None:
-        """Sends an object to an S3-compatible object storage service if the key is unused."""
+    def send_to_s3(self, object_key: str, object_to_send: Any) -> int:
+        """Return the bytes uploaded, or zero if this key was already in use."""
         key = self._object_key(object_key)
         try:
             # Does the object key exist already in S3?
@@ -140,7 +140,8 @@ class S3:
         except ClientError as error:
             if not self._is_missing(error):
                 raise
-            self.put_to_s3(object_key, object_to_send)
+            return self.put_to_s3(object_key, object_to_send)
+        return 0
 
     def receive_from_s3(self, object_key) -> Any:
         """Retrieves an object from an S3-compatible object storage service.
@@ -169,8 +170,8 @@ class S3:
             f"Error occurred receiving data: request status code = {status_code}"
         )
 
-    def put_to_s3(self, object_key, object_to_put) -> None:
-        """Uploads an object regardless of whether the key already exists."""
+    def put_to_s3(self, object_key: str, object_to_put: Any) -> int:
+        """Upload an object even if the key exists. Return the bytes written."""
         object_key = self._object_key(object_key)
         try:
             data = pickle.dumps(object_to_put)
@@ -185,6 +186,7 @@ class S3:
                 raise ValueError(
                     f"Error occurred sending data: status code = {status_code}"
                 ) from None
+            return len(data)
 
         except ClientError as error:
             raise ValueError(f"Error occurred sending data to S3: {error}") from error

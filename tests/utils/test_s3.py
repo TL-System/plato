@@ -2,10 +2,12 @@
 
 import asyncio
 import pickle
+import sys
 import threading
 import time
 from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from urllib.parse import parse_qs, unquote, urlparse
@@ -121,6 +123,64 @@ def storage(service, prefix=""):
     )
 
 
+@pytest.mark.parametrize("transport", ["file", "s3", "socket"])
+def test_count_the_encoded_payload_without_serializing_it_again(
+    temp_config, service, transport
+):
+    from plato.clients.strategies.base import ClientContext
+    from plato.clients.strategies.defaults import DefaultCommunicationStrategy
+    from plato.servers import fedavg
+
+    class Payload:
+        calls = 0
+
+        def __reduce__(self):
+            # Encoding the decoded value would give a different byte count.
+            self.calls += 1
+            return bytes, (4096,)
+
+    async def scenario():
+        server = fedavg.Server()
+        server.clients = {"worker": 1}
+        server.current_round = 1
+        server.selected_clients = [1]
+        server.training_clients = {1: {"starting_round": 1}}
+        server._assign_client("worker", 1)
+        client = ClientContext()
+        client.client_id = client.current_round = 1
+        server.comm_simulation = client.comm_simulation = transport == "file"
+        if transport == "s3":
+            server.s3_client = client.s3_client = storage(service)
+        down, up = Payload(), Payload()
+        server.algorithm = SimpleNamespace(extract_weights=lambda: down)
+        sio = AsyncMock()
+        server.sio = client.sio = sio
+        await server._send_assignment("worker", 1)
+        assert down.calls == 1
+        if transport == "file":
+            response = sio.emit.await_args.args[1]["response"]
+            raw = Path(response["payload_filename"]).read_bytes()
+        elif transport == "s3":
+            raw = service.objects[sio.emit.await_args.args[1]["s3_key"]]
+        else:
+            raw = sio.emit.await_args_list[1].args[1]["data"]
+        expected = sys.getsizeof(raw) / 1024**2
+        assert server.comm_overhead == expected
+        communication = DefaultCommunicationStrategy()
+        await communication.send_report_and_payload(
+            client, SimpleNamespace(client_id=1), up
+        )
+        assert up.calls == 1
+        if transport == "file":
+            server.process_client_info = AsyncMock()
+            report = sio.emit.await_args.args[1]["report"]
+            await server._client_report_arrived("worker", 1, report)
+            assert server.client_payload["worker"] == bytes(4096)
+            assert server.comm_overhead == 2 * expected
+
+    asyncio.run(scenario())
+
+
 def test_personalized_s3_models_survive_other_sends_in_the_same_round(
     temp_config, service
 ):
@@ -135,7 +195,6 @@ def test_personalized_s3_models_survive_other_sends_in_the_same_round(
         sio = AsyncMock()
         server.sio = sio
         server.s3_client = storage(service)
-        server.algorithm = SimpleNamespace(extract_weights=dict)
         client = ClientContext()
         client.comm_simulation = False
         client.s3_client = server.s3_client
@@ -144,7 +203,6 @@ def test_personalized_s3_models_survive_other_sends_in_the_same_round(
         transfers = []
         # A local round number can recur at an edge, even for the same client.
         for cid, weight in [(1, 10), (2, 20), (1, 30)]:
-            server.selected_client_id = cid
             server.client_models[cid] = {"w": weight}
             await server._send_assignment("worker", cid)
             key = sio.emit.await_args.args[1]["s3_key"]
@@ -156,6 +214,7 @@ def test_personalized_s3_models_survive_other_sends_in_the_same_round(
             payload = await strategy.finalise_inbound_payload(client, cid, s3_key=key)
             assert payload == {"w": weight}
         assert len(service.objects) == 3
+        assert sum(service.calls["PUT", key] for _, key, _ in transfers) == 3
 
         for cid, current_round in [(2, 2), (1, 3)]:
             client.client_id = cid
@@ -219,10 +278,11 @@ def test_s3_upload_belongs_to_the_assigned_round_even_at_an_edge(temp_config, se
 def test_put_send_receive_list_delete_use_one_namespace(service, prefix):
     client = storage(service, prefix)
     expected = (prefix.strip("/") + "/" if prefix.strip("/") else "") + "model"
-    client.send_to_s3("model", {"weight": [1, 2]})
+    size = client.send_to_s3("model", {"weight": [1, 2]})
     assert set(service.objects) == {expected}
+    assert size == len(service.objects[expected])
     assert client.receive_from_s3("model") == {"weight": [1, 2]}
-    client.send_to_s3("model", {"weight": [3]})
+    assert client.send_to_s3("model", {"weight": [3]}) == 0
     assert client.receive_from_s3("model") == {"weight": [1, 2]}
     client.put_to_s3("model", {"weight": [4]})
     assert client.receive_from_s3("model") == {"weight": [4]}

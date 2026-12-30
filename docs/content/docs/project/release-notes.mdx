@@ -11,6 +11,12 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
   have registered to start training. It replaces checks of `current_round`
   and `resumed_session`. The [startup hook](/extend/servers) runs once per start,
   including on `--resume`.
+- Replace `customize_server_payload(payload)` in your [server](/extend/servers)
+  with `server_payload(client_id)`. Use the argument in place of
+  `self.selected_client_id`. Call `super().server_payload(client_id)` if you
+  need the global weights. Plato deletes simulated transfers after reading
+  them and counts the bytes it transferred. The reported MB stay the same
+  for the built-in payloads.
 - For a [PEFT adapter](/guides/lora#adapter), use `algorithm.type = "fedavg_lora"`
   and `[parameters.lora]`. Plain FedAvg stops before sending the frozen model.
   Remove `plato_finetune_mode` and `plato_trainable_parameter_names`. For your

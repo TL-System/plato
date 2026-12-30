@@ -103,14 +103,10 @@ def dispatch(s, ids):
     s.selected_clients = list(ids)
     result = {}
     for i in ids:
-        s.selected_client_id = i
         response = s.customize_server_response(
             {"id": i, "current_round": s.current_round}, i
         )
-        result[i] = (
-            response,
-            s.customize_server_payload(s.algorithm.extract_weights()),
-        )
+        result[i] = response, s.server_payload(i)
     return result
 
 

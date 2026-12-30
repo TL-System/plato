@@ -205,10 +205,12 @@ class Server(fedavg.Server):
             },
         }
 
-    def customize_server_payload(self, payload):
-        record = self.dispatches.get(self.selected_client_id)
+    def server_payload(self, client_id: int) -> list:
+        """Send an independent copy of this client's dispatch and check the cloud."""
+        record = self.dispatches.get(client_id)
         if record is None:
             raise ValueError("FedDyn payload needs its assigned dispatch.")
+        payload = super().server_payload(client_id)
         full = validate_tensors(payload, record["baseline"], "outbound cloud")
         if any(not torch.equal(v, record["baseline"][k]) for k, v in full.items()):
             raise ValueError("FedDyn cloud changed during round dispatch.")

@@ -75,9 +75,8 @@ class Server(fedavg_he.Server):
             )
         return self.last_selected_clients
 
-    def customize_server_payload(self, payload):
-        """Customize the server payload before sending to the client."""
-        if self.current_round % 2 != 0:
-            return self.encrypted_model
-        else:
-            return self.final_mask
+    def server_payload(self, client_id: int) -> Any:
+        """Alternate the encrypted model and the agreed mask."""
+        if self.current_round % 2:
+            return super().server_payload(client_id)
+        return self.final_mask

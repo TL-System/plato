@@ -255,8 +255,7 @@ def test_pfedgraph_continues_with_the_models_of_its_clients(runs):
     torch.testing.assert_close(
         server.aggregation_strategy.initial_weights, initial, rtol=0, atol=0
     )
-    server.selected_client_id = 10
-    assert server.customize_server_payload("global") is server.client_models[10]
+    assert server.server_payload(10) is server.client_models[10]
 
 
 DILOCO = {
