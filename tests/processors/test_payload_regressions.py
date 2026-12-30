@@ -22,6 +22,7 @@ from plato.processors import (
     structured_pruning,
     unstructured_pruning,
 )
+from plato.serialization.safetensor import deserialize_tree
 from plato.servers import fedavg
 from tests.integration.utils import build_minimal_config, configure_environment
 
@@ -157,7 +158,7 @@ def test_qsgd_level_is_configured_only_where_the_payload_is_sent(sender, receive
         encoded = registry.get(user, **ids)[0].process({"w": tensor})
         user, ids = users[receiver]
         restored = registry.get(user, **ids)[1].process(encoded)["w"]
-    assert len(encoded["w"]) == 14 + 15
+    assert len(deserialize_tree(encoded)["w"]) == 14 + 15
     codes = restored * 7
     torch.testing.assert_close(codes, codes.round())
     assert (restored - tensor).abs().max() <= (1 + 1e-5) / 7
@@ -259,7 +260,7 @@ def test_client_rejects_unknown_processor_at_configuration():
     "name",
     ["model_deepcopy", "model_quantize", "structured_pruning", "unstructured_pruning"],
 )
-def test_default_receiver_reads_a_payload_without_safetensors(name, sender, receiver):
+def test_default_receiver_reads_an_implicitly_encoded_payload(name, sender, receiver):
     config = build_minimal_config()
     section = "clients" if sender == "Client" else "server"
     config[section]["outbound_processors"] = [name]
@@ -271,9 +272,11 @@ def test_default_receiver_reads_a_payload_without_safetensors(name, sender, rece
         _, inbound = registry.get(receiver, trainer=trainer, **ids[receiver])
         sent = outbound.process(model.state_dict())
         received = inbound.process(sent)
+    packed = deserialize_tree(sent)
     assert received.keys() == model.state_dict().keys()
     for key, value in received.items():
-        assert torch.equal(value, sent[key])
+        assert torch.equal(value, packed[key])
+        assert value.dtype == model.state_dict()[key].dtype
 
 
 @pytest.mark.parametrize("processor", [structured_pruning, unstructured_pruning])
