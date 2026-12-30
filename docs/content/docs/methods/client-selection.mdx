@@ -157,7 +157,7 @@ Folder under `general.base_path` (or an absolute path) where the agent's Safeten
 
 </Setting>
 
-<Setting name="episodes" type="integer" default="25">
+<Setting name="episodes" type="integer" default="40">
 
 Number of sequential episodes started by `train_agent.py` when `--episodes` is not given. This default is ours.
 
@@ -181,44 +181,44 @@ Exponential base $\Xi$ in the reward $\Xi^{\omega_t - \Omega} - 1$.
 
 </Setting>
 
-<Setting name="discount" type="number from 0 to 1" default="0.99">
+<Setting name="discount" type="number from 0 to 1" default="0.8">
 
 Discount factor $\gamma$ in the Double DQN target and episode return. Not specified in the paper; this default is ours.
 
 </Setting>
 
-<Setting name="lr" type="number" default="0.0001">
+<Setting name="lr" type="number" default="0.0003">
 
 Adam learning rate for the online Q-network. Not specified in the paper; this default is ours.
 
 </Setting>
 
-<Setting name="target_update_steps" type="integer" default="100">
+<Setting name="target_update_steps" type="integer" default="200">
 
 Number of gradient updates between copies of the online network into the frozen target network ($M$). Not specified in the paper; this default is ours.
 
 </Setting>
 
-<Setting name="random_rounds" type="integer" default="50">
+<Setting name="random_rounds" type="integer" default="100">
 
 Number of initial training rounds across episodes that select devices uniformly at random before softmax sampling and Q-network updates begin. Not
 specified in the paper; this default is ours.
 
 </Setting>
 
-<Setting name="replay_capacity" type="integer" default="2000">
+<Setting name="replay_capacity" type="integer" default="5000">
 
 Maximum number of transitions kept in the replay memory. Not specified in the paper; this default is ours.
 
 </Setting>
 
-<Setting name="replay_batch_size" type="integer" default="32">
+<Setting name="replay_batch_size" type="integer" default="64">
 
 Number of transitions sampled per Double DQN gradient step. Not specified in the paper; this default is ours.
 
 </Setting>
 
-<Setting name="updates_per_round" type="integer" default="1">
+<Setting name="updates_per_round" type="integer" default="4">
 
 Number of Double DQN gradient updates performed after each training round once warm-up finishes. Not specified in the paper; this default is ours.
 

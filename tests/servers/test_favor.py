@@ -678,7 +678,7 @@ def test_startup_checks_and_train_script_guard(temp_config, monkeypatch):
     with pytest.raises(ValueError, match="replay_batch_size"):
         favor_agent.FavorAgent(replay_capacity=4, replay_batch_size=8)
 
-    assert train_agent.resolve_episodes({"mode": "train"}, None) == 25
+    assert train_agent.resolve_episodes({"mode": "train"}, None) == 40
     with pytest.raises(ValueError, match="mode = 'train'"):
         train_agent.resolve_episodes({"mode": "eval"}, None)
 

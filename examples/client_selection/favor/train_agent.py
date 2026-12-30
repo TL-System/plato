@@ -21,7 +21,7 @@ def resolve_episodes(favor_cfg: Any, override: int | None) -> int:
         raise ValueError(
             f"train_agent.py requires server.favor.mode = 'train', got {mode!r}."
         )
-    episodes = override if override is not None else int(favor_cfg.get("episodes", 25))
+    episodes = override if override is not None else int(favor_cfg.get("episodes", 40))
     if episodes <= 0:
         raise ValueError("episodes must be positive.")
     return episodes
