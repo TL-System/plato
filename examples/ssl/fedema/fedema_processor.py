@@ -4,13 +4,9 @@ import logging
 from collections.abc import Mapping
 from typing import Any
 
-from utils import (
-    extract_encoder,
-    get_parameters_diff,
-    update_parameters_moving_average,
-)
+from torch import nn
+from utils import encoder_distance, update_parameters_moving_average
 
-from plato.config import Config
 from plato.processors import base
 
 
@@ -58,15 +54,13 @@ class GlobalLocalDivergenceProcessor(base.Processor):
 
 
 def mix_weights(
-    client_id: int, global_layers: dict, local_layers: dict, scale: float
+    client_id: int, global_model: nn.Module, local_layers: dict, scale: float
 ) -> dict:
     """Mix the two models according to the distance between their encoders."""
-    encoder_layer_names = Config().algorithm.encoder_layer_names
-    local = extract_encoder(local_layers, encoder_layer_names)
-    received = extract_encoder(global_layers, encoder_layer_names)
-    distance = get_parameters_diff(parameter_a=local, parameter_b=received)
+    distance = encoder_distance(global_model, local_layers)
     beta = min(float(distance * scale), 1.0)
     logging.info("[Client #%d] Mixing FedEMA models with beta %.3f.", client_id, beta)
+    global_layers = {k: v.cpu() for k, v in global_model.state_dict().items()}
     return update_parameters_moving_average(
         previous_parameters=local_layers, current_parameters=global_layers, beta=beta
     )

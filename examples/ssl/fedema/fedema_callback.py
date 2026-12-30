@@ -34,10 +34,9 @@ class FedEMAState(SSLLocalStateStrategy):
             return
         if context.model is None:
             raise ValueError("FedEMA requires a model.")
-        received = {k: v.cpu() for k, v in context.model.state_dict().items()}
         context.model.load_state_dict(
             fedema_processor.mix_weights(
-                context.client_id, received, state["model"], scale
+                context.client_id, context.model, state["model"], scale
             )
         )
 
