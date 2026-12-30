@@ -1,6 +1,4 @@
-"""
-Callback for adding the divergence rate to the payload.
-"""
+"""Attach the client's divergence rate to the update before encoding."""
 
 import calibre_processor
 
@@ -8,22 +6,13 @@ from plato.callbacks.client import ClientCallback
 
 
 class CalibreCallback(ClientCallback):
-    """
-    A client callback that adds the divergence rate computed locally to the
-    payload sent to the server.
-    """
+    """Send the divergence measured at the end of training."""
 
-    # The divergence is measured at the end of the training.
     answers_early = False
 
-    def on_outbound_ready(self, client, report, outbound_processor):
-        """
-        Insert a AddDivergenceRateProcessor to the list of outbound processors.
-        """
-        send_payload_processor = calibre_processor.AddDivergenceRateProcessor(
-            client_id=client.client_id,
-            trainer=client.trainer,
-            name="AddDivergenceRateProcessor",
+    def on_outbound_ready(self, client, report, outbound_processor) -> None:
+        outbound_processor.set_at_codec(
+            calibre_processor.AddDivergenceRateProcessor(
+                client.client_id, client.trainer
+            )
         )
-
-        outbound_processor.processors.insert(0, send_payload_processor)
