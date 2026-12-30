@@ -3,7 +3,7 @@ A MaskCrypt server with selective homomorphic encryption support.
 """
 
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import Any
 
 from maskcrypt_algorithm import Algorithm as MaskCryptAlgorithm
 
@@ -24,9 +24,11 @@ class MaskCryptAggregationStrategy(FedAvgHEAggregationStrategy):
     ) -> dict:
         if context.current_round % 2:
             server = context.server
-            if server is None:
-                raise RuntimeError("MaskCrypt requires a server context.")
-            algorithm = cast(MaskCryptAlgorithm, server.require_algorithm())
+            if not isinstance(server, Server):
+                raise RuntimeError("MaskCrypt requires a MaskCrypt server.")
+            algorithm = server.require_algorithm()
+            if not isinstance(algorithm, MaskCryptAlgorithm):
+                raise TypeError("MaskCrypt requires a MaskCrypt algorithm.")
             server.final_mask = algorithm.build_consensus_mask(weights_received)
             return baseline_weights
         return await super().aggregate_weights(
@@ -55,6 +57,7 @@ class Server(fedavg_he.Server):
             aggregation_strategy=MaskCryptAggregationStrategy(),
         )
         self.last_selected_clients = []
+        self.final_mask: list[int] | None = None
 
     def configure(self) -> None:
         """Require a weight upload after every mask proposal."""
@@ -79,4 +82,6 @@ class Server(fedavg_he.Server):
         """Alternate the encrypted model and the agreed mask."""
         if self.current_round % 2:
             return super().server_payload(client_id)
+        if self.final_mask is None:
+            raise RuntimeError("MaskCrypt has not agreed on a mask yet.")
         return self.final_mask

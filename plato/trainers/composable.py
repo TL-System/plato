@@ -136,6 +136,7 @@ class ComposableTrainer(base.Trainer):
         ... )
     """
 
+    context: TrainingContext
     supports_local_steps = True
 
     def __init__(

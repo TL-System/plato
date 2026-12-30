@@ -633,6 +633,10 @@ an empty history, even for measures of your own.
 If your method does not fit into this loop, for example because it trains two models in turn, override the loop
 itself. Write a subclass of `plato.trainers.basic.Trainer`, whose parts all follow the config file.
 
+Call `super().__init__(model=model, callbacks=callbacks)` before you use
+`self.model`. The parent trainer creates `self.context`, which holds the model.
+Set your own attributes before a strategy or callback reads them.
+
 If you train a copy, set `self.model = trained_copy`. The strategies, the algorithm
 and the next save all use that model. If you replace the model before training,
 create the optimizer **after** you replace it. An optimizer keeps the parameters

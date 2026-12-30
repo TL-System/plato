@@ -247,14 +247,18 @@ class Server(base.Server):
             self.updates, baseline_weights, weights_received, self.context
         )
         if updated_weights is None:
-            deltas_received = algorithm.compute_weight_deltas(
-                baseline_weights, weights_received
-            )
+            compute_deltas = getattr(algorithm, "compute_weight_deltas", None)
+            update_weights = getattr(algorithm, "update_weights", None)
+            if not callable(compute_deltas) or not callable(update_weights):
+                raise TypeError(
+                    "Delta aggregation needs compute_weight_deltas and update_weights."
+                )
+            deltas_received = compute_deltas(baseline_weights, weights_received)
             self._validate_aggregation_inputs(deltas_received, baseline_weights)
             deltas = await strategy.aggregate_deltas(
                 self.updates, deltas_received, self.context
             )
-            updated_weights = algorithm.update_weights(deltas)
+            updated_weights = update_weights(deltas)
 
         algorithm.load_weights(updated_weights)
         self.total_samples = sum(update.report.num_samples for update in self.updates)

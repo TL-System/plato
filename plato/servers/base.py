@@ -14,7 +14,7 @@ import time
 from abc import abstractmethod
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 import numpy as np
@@ -56,6 +56,7 @@ from plato.utils.checkpoint_paths import (
 
 if TYPE_CHECKING:
     from plato.algorithms.base import Algorithm
+    from plato.datasources.base import DataSource
     from plato.trainers.base import Trainer
 
 
@@ -189,6 +190,7 @@ class Server:
         }
         self.algorithm = None
         self.trainer = None
+        self.datasource: DataSource | None = None
         self.accuracy = math.nan
         self.accuracy_std = 0
         self.reports = {}
@@ -267,10 +269,6 @@ class Server:
     def __repr__(self):
         return f"Server #{os.getpid()}"
 
-    def __getattr__(self, name: str) -> Any:
-        """Allow subclasses to inject dynamic attributes at runtime."""
-        raise AttributeError(f"{type(self).__name__} has no attribute {name!r}.")
-
     def _require_sio(self) -> socketio.AsyncServer:
         """Return the socket.io server, ensuring it is configured."""
         if self.sio is None:
@@ -297,7 +295,7 @@ class Server:
             )
         return self.algorithm
 
-    def require_datasource(self) -> Any:
+    def require_datasource(self) -> "DataSource":
         """Return the datasource instance, ensuring it is available."""
         if self.datasource is None:
             raise RuntimeError("Datasource has not been initialised on the server.")
@@ -430,11 +428,10 @@ class Server:
             if hasattr(Config().server, "s3_endpoint_url"):
                 self.s3_client = s3.S3()
 
-            web_module = cast(Any, web)
-            app = web_module.Application()
+            app = web.Application()
             self.sio.attach(app)
             app.on_shutdown.append(self._shutdown)
-            web_module.run_app(
+            web.run_app(
                 app,
                 host=Config().server.address,
                 port=port,

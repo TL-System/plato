@@ -843,6 +843,8 @@ class SimpleDataLoader(Iterable[tuple[Any, Any]]):
 class ComposableMLXTrainer(base.Trainer):
     """Composable trainer implementation backed by MLX runtime primitives."""
 
+    context: MLXTrainingContext
+
     def __init__(
         self,
         model: mx_nn.Module | Callable[[], mx_nn.Module] | None = None,

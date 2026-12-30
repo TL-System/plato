@@ -72,6 +72,10 @@ create it.
 - Write `aggregate_weights` if it works on the **trained weights**. Your result becomes
   the global model. If it returns `None`, Plato calls `aggregate_deltas` instead.
 
+For `aggregate_deltas`, the algorithm must implement `compute_weight_deltas`
+and `update_weights`. The [FedAvg algorithm](#change-what-the-weights-are)
+provides both.
+
 Base the class on `FedAvgAggregationStrategy` if you want to keep its average for a part of the
 work, as above. Base it on `AggregationStrategy` from `plato.servers.strategies.base` to start from nothing.
 
@@ -252,6 +256,10 @@ of classes or objects. What you leave out comes from the config file.
 The server holds the global model and tests it, so give it the same `model`, `trainer` and
 `algorithm` as the client. In cross-silo training, the central server is
 `plato.servers.fedavg_cs.Server`. It takes an aggregation strategy, but no selection strategy.
+
+In your own server or algorithm, initialize extra attributes in `__init__`.
+For example, MaskCrypt sets `self.final_mask` to `None` until the clients agree
+on a mask. Code that reads this attribute needs the MaskCrypt server.
 
 ### Setup of a strategy
 
