@@ -44,7 +44,7 @@ def worker(tmp_path):
 def sent(worker, action):
     """Run one handler and return the report and weights that it uploads."""
     emit = AsyncMock()
-    worker.sio = worker._composable.context.sio = SimpleNamespace(sid="a", emit=emit)
+    worker.sio = SimpleNamespace(sid="a", emit=emit)
     asyncio.run(action())
     events = [call.args for call in emit.await_args_list]
     report = next(data["report"] for name, data in events if name == "client_report")
@@ -148,7 +148,7 @@ class Witness(ClientCallback):
 def test_early_answer_belongs_to_the_client_and_the_moment(slow_worker, moment, epoch):
     original, _ = train(slow_worker, 1, 1.0)
     train(slow_worker, 2, 50.0, current_round=2)
-    kept = pickle.dumps(slow_worker._context.state["reports"][1])
+    kept = pickle.dumps(slow_worker.state["reports"][1])
     active = {k: v.clone() for k, v in slow_worker.trainer.model.state_dict().items()}
 
     time_per_epoch = original.training_time / EPOCHS
@@ -177,7 +177,7 @@ def test_early_answer_belongs_to_the_client_and_the_moment(slow_worker, moment, 
 
     # The worker is still the second client, with its own model and reports.
     assert (slow_worker.client_id, slow_worker.current_round) == (2, 2)
-    assert pickle.dumps(slow_worker._context.state["reports"][1]) == kept
+    assert pickle.dumps(slow_worker.state["reports"][1]) == kept
     for name, value in slow_worker.trainer.model.state_dict().items():
         assert value.equal(active[name])
 
@@ -288,7 +288,7 @@ def test_both_answers_take_the_same_steps(method, tmp_path, monkeypatch):
             model=lambda: torch.nn.Linear(4, 2), datasource=FakeDatasource, **strategies
         )
         recorder = Recorder(client)
-        strategy, built = client._composable.training_strategy, []
+        strategy, built = client.training_strategy, []
         build = strategy.payload
 
         def payload_and_time(*args):

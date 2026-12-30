@@ -22,7 +22,6 @@ from torchvision.transforms import ToTensor
 
 from plato.clients import simple
 from plato.clients.composable import ComposableClientEvents
-from plato.clients.strategies import DefaultLifecycleStrategy
 from plato.config import Config
 from plato.datasources import torchvision
 from plato.trainers.composable import ComposableTrainer
@@ -122,32 +121,6 @@ class Trainer(ComposableTrainer):
         )
 
 
-class CustomLifecycleStrategy(DefaultLifecycleStrategy):
-    """Lifecycle strategy that wires custom model, datasource, and trainer factories."""
-
-    def __init__(
-        self,
-        *,
-        model_factory,
-        datasource_factory,
-        trainer_factory,
-    ):
-        super().__init__()
-        self._model_factory = model_factory
-        self._datasource_factory = datasource_factory
-        self._trainer_factory = trainer_factory
-
-    def configure(self, context) -> None:
-        context.custom_model = self._model_factory
-        context.custom_trainer = self._trainer_factory
-        logging.info("Configuring a customized client instance.")
-        super().configure(context)
-
-    def load_data(self, context) -> None:
-        context.custom_datasource = self._datasource_factory
-        super().load_data(context)
-
-
 def _ensure_client_id(client, default_id=1):
     """Ensure a client identifier is configured."""
     if client.client_id is not None:
@@ -158,7 +131,6 @@ def _ensure_client_id(client, default_id=1):
         default_id,
     )
     client.client_id = default_id
-    client._context.client_id = default_id
 
 
 def _run_client(client):
@@ -230,16 +202,7 @@ def main():
         nn.ReLU(),
         nn.Linear(128, 10),
     )
-    datasource = DataSource
-    trainer = Trainer
-
-    client = simple.Client(
-        lifecycle_strategy=CustomLifecycleStrategy(
-            model_factory=model,
-            datasource_factory=datasource,
-            trainer_factory=trainer,
-        ),
-    )
+    client = simple.Client(model=model, datasource=DataSource, trainer=Trainer)
     _ensure_client_id(client)
 
     try:

@@ -83,13 +83,13 @@ def new_client(example):
 
 def assign(client, client_id, z, current_round=1):
     """Prepare a client as the arrival of a server response does."""
-    context, lifecycle = client._context, client.lifecycle_strategy
-    context.client_id, context.current_round = client_id, current_round
-    lifecycle.process_server_response(context, {"z": z})
-    lifecycle.load_data(context)
-    lifecycle.configure(context)
-    lifecycle.allocate_data(context)
-    return context
+    client.client_id, client.current_round = client_id, current_round
+    lifecycle = client.lifecycle_strategy
+    lifecycle.process_server_response(client, {"z": z})
+    lifecycle.load_data(client)
+    lifecycle.configure(client)
+    lifecycle.allocate_data(client)
+    return client
 
 
 def play(client, weights, client_id, z=EQUAL, current_round=1):

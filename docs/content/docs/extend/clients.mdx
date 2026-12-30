@@ -137,7 +137,7 @@ flowchart TD
 With [`server.request_update`](/configuration/server#request_update), the server can ask a slow client for
 the model of an earlier epoch. The client answers with the last steps of the diagram: `payload` gets the model
 of that epoch, then come `outbound_ready`, the callbacks, the processors and the upload. The `context` that
-these steps get has the number and the round of the client that answers. Its trainer may have trained another
+these steps get is a copy of the client with the number and the round of the one that answers. Its trainer may have trained another
 client since then. Keep what `payload` needs in `context.state`, as the program above does.
 
 Some methods need the end of the training, for example to report how many steps it took. They refuse
@@ -274,7 +274,8 @@ functions or classes that create the object. `examples/three_layer_fl/tempo/` sh
 
 ### The context
 
-All strategies of a client share one `context`:
+The `context` of a strategy is the client itself. A strategy, a callback and a method of your own client
+class therefore read and set the same attributes:
 
 | Attribute | Content |
 | --- | --- |
@@ -285,7 +286,10 @@ All strategies of a client share one `context`:
 | `outbound_processor`, `inbound_processor` | the processors, as objects with a list `processors` |
 | `latest_report` | the last report |
 | `state` | a dictionary for your own values |
-| `owner` | the client object |
+| `server` | for an edge client, its edge server |
+
+Plato uses these names and the others in `plato.clients.strategies.ClientContext`. Give the attributes of your
+own client class different names.
 
 One process plays several clients in turn, and `context.state` stays when the client
 changes. Use the client ID as a key there. For values that must last for the whole run, use
@@ -302,7 +306,8 @@ it calls `teardown(context)` on the payload strategy.
 
 <Method name="process_server_response(context, server_response)">
 
-Called first in each round, with the server's message as a dictionary. Returns nothing.
+Called first in each round, with the server's message as a dictionary. The trainer and the algorithm have
+the number of the client, and the trainer has the round. Returns nothing.
 
 </Method>
 
@@ -428,7 +433,8 @@ Calls the two in this order. The server expects the report first.
 
 ## Write a subclass
 
-A subclass of `simple.Client` is enough for a small change at one of these points:
+A subclass of `simple.Client` is enough for a small change at one of these points. Set your own attributes
+after `super().__init__(...)`:
 
 ```py
 class Client(simple.Client):

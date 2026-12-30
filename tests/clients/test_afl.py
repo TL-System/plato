@@ -9,7 +9,9 @@ import pytest
 import torch
 from torch.utils.data import SequentialSampler, TensorDataset
 
+from plato.clients import simple
 from tests.integration.utils import build_minimal_config, configure_environment
+from tests.test_utils.fakes import train
 
 
 @pytest.mark.parametrize("spawn", [False, True])
@@ -30,11 +32,19 @@ def test_afl_values_uneven_batches_before_training(tmp_path, monkeypatch, spawn)
         loss = torch.nn.functional.cross_entropy(model(inputs), labels, reduction="sum")
         expected = loss.item()
 
-        client = importlib.import_module("afl_client").create_client(model=model)
+        client = simple.Client(
+            model=model,
+            trainer_callbacks=[
+                importlib.import_module("afl_callbacks").AFLPreTrainingLossCallback
+            ],
+            reporting_strategy=importlib.import_module(
+                "afl_client"
+            ).AFLReportingStrategy(),
+        )
         client.configure()
-        client._context.trainset = TensorDataset(inputs, labels)
-        client._context.sampler = SequentialSampler(client._context.trainset)
-        report, _ = asyncio.run(client._train())
+        client.trainset = TensorDataset(inputs, labels)
+        client.sampler = SequentialSampler(client.trainset)
+        report, _ = asyncio.run(train(client))
 
         assert report.num_samples == len(labels)
         assert report.train_loss != pytest.approx(expected / len(labels))

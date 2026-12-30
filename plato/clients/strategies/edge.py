@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import time
 from types import SimpleNamespace
-from typing import Any, Tuple
+from typing import Any
 
 from plato.clients.strategies.base import ClientContext, TrainingStrategy
 from plato.clients.strategies.defaults import DefaultLifecycleStrategy
@@ -25,9 +25,8 @@ class EdgeLifecycleStrategy(DefaultLifecycleStrategy):
         self, context: ClientContext, server_response: dict
     ) -> None:
         """Propagate global round metadata to the edge server."""
-        owner = context.owner
-        if owner is not None and "current_global_round" in server_response:
-            owner.server.current_global_round = server_response["current_global_round"]
+        if "current_global_round" in server_response:
+            context.server.current_global_round = server_response["current_global_round"]
 
     def load_data(self, context: ClientContext) -> None:
         """Edge clients do not load local datasets."""
@@ -37,13 +36,10 @@ class EdgeLifecycleStrategy(DefaultLifecycleStrategy):
 
     def configure_processors(self, context: ClientContext) -> None:
         """Create the processors with the trainer of the edge server."""
-        owner = context.owner
-        if owner is None:
-            raise RuntimeError("EdgeLifecycleStrategy requires an owning client.")
         context.outbound_processor, context.inbound_processor = processor_registry.get(
             "Client",
             client_id=context.client_id,
-            trainer=owner.server.trainer,
+            trainer=context.server.trainer,
         )
 
 
@@ -51,17 +47,10 @@ class EdgeTrainingStrategy(TrainingStrategy):
     """Training strategy that orchestrates aggregation on the edge server."""
 
     def load_payload(self, context: ClientContext, server_payload: Any) -> None:
-        owner = context.owner
-        if owner is None:
-            raise RuntimeError("EdgeTrainingStrategy requires an owning client.")
-        owner.server.algorithm.load_weights(server_payload)
+        context.server.algorithm.load_weights(server_payload)
 
     async def train(self, context: ClientContext) -> tuple[Any, Any]:
-        owner = context.owner
-        if owner is None:
-            raise RuntimeError("EdgeTrainingStrategy requires an owning client.")
-
-        server = owner.server
+        server = context.server
 
         training_start_time = time.perf_counter()
         server.new_global_round_begins.set()
@@ -99,8 +88,6 @@ class EdgeTrainingStrategy(TrainingStrategy):
             edge_server_comm_time=edge_server_comm_time,
         )
 
-        customized_report = owner.customize_report(report)
         server.comm_overhead = 0
-        context.latest_report = customized_report
 
-        return customized_report, weights
+        return report, weights

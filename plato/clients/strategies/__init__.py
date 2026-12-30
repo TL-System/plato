@@ -1,7 +1,7 @@
 """
 Client strategies for the composable client architecture.
 
-This package exposes the shared context, base strategy interfaces, and the
+This package exposes the context that every client extends, base strategy interfaces, and the
 default implementations.
 """
 

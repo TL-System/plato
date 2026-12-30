@@ -107,6 +107,16 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
   the simulated time. Before, it often held the last epoch. Results change with
   `server.request_update = true`. Its report has the training time up to the request, the accuracy `nan`
   and no training loss.
+- The [context of a client strategy](/extend/clients#the-context) is the client itself. In your own code,
+  replace `context.owner` by `context` and `client._context` by `client`. Your client class must not
+  use the names of the context, such as `state`, for its own attributes.
+- Override `customize_report` instead of setting `context.report_customizer`. An edge client calls it once
+  in each round, not twice.
+- When `process_server_response` runs, the trainer and the algorithm already have the number of the new client,
+  and the trainer has its round. In `outbound_ready`, `client.latest_report` is the report that is sent.
+- `simple.Client` no longer has `_load_data`, `_allocate_data`, `_load_payload` and `_train`. Call the
+  strategies, for example `client.training_strategy.train(client)`. The split learning client keeps its
+  progress only in `client.state["split_learning"]`.
 - [FedUnlearning](/methods/unlearning#fedunlearning) clients report the numbers of their samples only
   with `server.mia_eval = true`.
 - A [loader](/extend/trainers#data-loader) may give examples without labels. The training step then

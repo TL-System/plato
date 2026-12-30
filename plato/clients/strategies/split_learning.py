@@ -72,7 +72,7 @@ class SplitLearningTrainingStrategy(TrainingStrategy):
         weights = state["contexts"].get(context.client_id, state["original_weights"])
         context.algorithm.load_weights(weights)
 
-        sampler = getattr(context, "sampler", None)
+        sampler = context.sampler
         if sampler is not None and hasattr(sampler, "get"):
             sampler = sampler.get()
         shuffle_for_round(sampler, context.current_round)
@@ -92,7 +92,7 @@ class SplitLearningTrainingStrategy(TrainingStrategy):
 
         logging.warning(
             fonts.colourize(
-                f"[{context.owner}] Started split learning in round "
+                f"[{context}] Started split learning in round "
                 f"#{round_number}/{iterations} (Global round {context.current_round})."
             )
         )

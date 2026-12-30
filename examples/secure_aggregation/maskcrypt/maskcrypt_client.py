@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import os
 import time
-from typing import Any, Dict, Tuple
+from typing import Any
 
 import maskcrypt_utils
 from maskcrypt_algorithm import Algorithm as MaskCryptAlgorithm
@@ -43,26 +43,16 @@ class MaskCryptTrainingStrategy(DefaultTrainingStrategy):
         state = self._state(context)
         state.setdefault("model_buffer", {})
         state.setdefault("final_mask", None)
-        state.setdefault("checkpoint_path", self.checkpoint_path)
-        state.setdefault("attack_prep_dir", self.attack_prep_dir)
-        state.setdefault("encrypt_ratio", self.encrypt_ratio)
-        state.setdefault("random_mask", self.random_mask)
 
     def load_payload(self, context: ClientContext, server_payload: Any) -> None:
         """Store inbound payload or delegate weight loading based on the round."""
         state = self._state(context)
-        owner = getattr(context, "owner", None)
-
         if context.current_round % 2 != 0:
             state["final_mask"] = None
-            if owner is not None and hasattr(owner, "final_mask"):
-                setattr(owner, "final_mask", None)
             super().load_payload(context, server_payload)
             return
 
         state["final_mask"] = server_payload
-        if owner is not None and hasattr(owner, "final_mask"):
-            setattr(owner, "final_mask", server_payload)
 
     async def train(self, context: ClientContext) -> tuple[Any, Any]:
         """Alternate between mask proposal computation and weight submission."""
@@ -132,46 +122,25 @@ class MaskCryptTrainingStrategy(DefaultTrainingStrategy):
         )
 
 
-class MaskCryptClientProxy(simple.Client):
-    """Client variant exposing MaskCrypt state via a convenient property."""
+def create_client(*, trainer, callbacks) -> simple.Client:
+    """Build a MaskCrypt client from the configuration."""
+    config = Config()
+    encrypt_ratio = config.clients.encrypt_ratio
+    random_mask = config.clients.random_mask
+    attack_prep_dir = (
+        f"{config.data.datasource}_{config.trainer.model_name}_{encrypt_ratio}"
+    )
+    if random_mask:
+        attack_prep_dir += "_random"
 
-    def __init__(
-        self,
-        *,
-        model=None,
-        datasource=None,
-        algorithm=None,
-        trainer=None,
-        callbacks=None,
-    ) -> None:
-        config = Config()
-        self.encrypt_ratio = config.clients.encrypt_ratio
-        self.random_mask = config.clients.random_mask
-        self.attack_prep_dir = (
-            f"{config.data.datasource}_{config.trainer.model_name}_{self.encrypt_ratio}"
-        )
-        if self.random_mask:
-            self.attack_prep_dir += "_random"
-        self.checkpoint_path = config.params["checkpoint_path"]
-
-        super().__init__(
-            model=model,
-            datasource=datasource,
-            algorithm=algorithm or MaskCryptAlgorithm,
-            trainer=trainer,
-            callbacks=callbacks,
-            training_strategy=MaskCryptTrainingStrategy(
-                encrypt_ratio=self.encrypt_ratio,
-                random_mask=self.random_mask,
-                checkpoint_path=self.checkpoint_path,
-                attack_prep_dir=self.attack_prep_dir,
-            ),
-        )
-
-    @property
-    def final_mask(self) -> Any | None:
-        return self._context.state.get("maskcrypt", {}).get("final_mask")
-
-    @final_mask.setter
-    def final_mask(self, value: Any | None) -> None:
-        self._context.state.setdefault("maskcrypt", {})["final_mask"] = value
+    return simple.Client(
+        algorithm=MaskCryptAlgorithm,
+        trainer=trainer,
+        callbacks=callbacks,
+        training_strategy=MaskCryptTrainingStrategy(
+            encrypt_ratio=encrypt_ratio,
+            random_mask=random_mask,
+            checkpoint_path=config.params["checkpoint_path"],
+            attack_prep_dir=attack_prep_dir,
+        ),
+    )

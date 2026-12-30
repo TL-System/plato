@@ -46,7 +46,7 @@ def scenario(root, existing):
         c = simple.Client(
             model=ScalarModel, trainer=CleanupTrainer, callbacks=[ScaffoldCallback]
         )
-        c.client_id = c._context.client_id = 1
+        c.client_id = 1
         c.configure()
         assert c.trainer is not None
         strategy = c.trainer.model_update_strategy
@@ -79,7 +79,7 @@ def scenario(root, existing):
         else:
             raise AssertionError("Failed spawned result was outbound eligible")
         for i in (2, 1):
-            c.client_id = c._context.client_id = i
+            c.client_id = i
             c.configure()
         fresh = restore_controls(create_client(1).trainer, 2)
         if existing:

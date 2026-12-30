@@ -69,14 +69,14 @@ def test_client_never_sends_private_layers(
         """Train through the client's own handlers; return its state and events."""
         core, uploads = client._composable, [AsyncMock(), AsyncMock()]
         sio = SimpleNamespace(sid="session", emit=uploads[0])
-        client.sio = core.context.sio = sio
+        client.sio = sio
         await core.on_payload_to_arrive(
             {"id": 1, "current_round": current_round, "session_id": "test"}
         )
         await core.handle_server_payload(serialize_tree(weights))
         # An asynchronous server can also ask for a snapshot of the model.
         sio.emit = uploads[1]
-        core.context.trainer.obtain_model_at_time = lambda *_: client.trainer.model
+        client.trainer.obtain_model_at_time = lambda *_: client.trainer.model
         await core.on_request_update({"client_id": 1, "time": 0})
         events = [[call.args for call in emit.await_args_list] for emit in uploads]
         update = client.trainer.model_update_strategy
