@@ -7,6 +7,7 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
 
 ## After 2.1.0
 
+- Declare extra attributes on your own servers, trainers and algorithms. Type checkers now flag misspelled names, and Python raises its usual `AttributeError`. Training results stay the same.
 - LeNet-5, multilayer and ResNet look up each layer on the model. If you
   replace a layer, assign it directly, for example to `model.conv1`.
   Remove any updates to `layerdict`. The cut names and checkpoint keys

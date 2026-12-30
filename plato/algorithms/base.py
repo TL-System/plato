@@ -29,10 +29,6 @@ class Algorithm(ABC):
         else:
             return f"Client #{self.client_id}"
 
-    def __getattr__(self, name: str) -> Any:
-        """Permit dynamic attributes injected by specific algorithms."""
-        raise AttributeError(f"{type(self).__name__} has no attribute {name!r}.")
-
     def set_client_id(self, client_id: int) -> None:
         """Sets the client ID."""
         self.client_id = client_id

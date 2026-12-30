@@ -54,11 +54,10 @@ class StablePartitionLoader:
     def __init__(self, loader, count):
         self.loader, self.count = loader, count
 
-    def __getattr__(self, name):
-        loader = self.__dict__.get("loader")
-        if loader is None:
-            raise AttributeError(name)
-        return getattr(loader, name)
+    @property
+    def sampler(self) -> Sized:
+        """Expose the same sampler for shuffling and cardinality checks."""
+        return self.loader.sampler
 
     def __len__(self):
         return len(self.loader)
@@ -66,7 +65,7 @@ class StablePartitionLoader:
     def __iter__(self):
         iterator = iter(self.loader)
         while True:
-            if len(self.loader.sampler) != self.count:
+            if len(self.sampler) != self.count:
                 raise ValueError(
                     "FedDyn sampler cardinality changed before batch fetch."
                 )
