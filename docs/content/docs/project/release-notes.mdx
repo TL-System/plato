@@ -7,6 +7,8 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
 
 ## After 2.1.0
 
+- Added [Favor](/methods/client-selection#favor), which trains a Double DQN agent to
+  select clients on non-IID MNIST, together with a K-Center baseline.
 - A [testing strategy](/extend/trainers#testing) names its `metric` and sets
   `higher_is_better`. The defaults are `"accuracy"` and `True`. Hugging Face
   callbacks get the score under the strategy's name. Raise an exception if
