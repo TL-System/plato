@@ -387,15 +387,37 @@ Opacus does not support batch normalization. Plato replaces these layers by grou
 
 <Setting name="dp_epsilon" type="number" default="10.0">
 
-The privacy budget (epsilon) of the whole run at `dp_delta`. The trainer chooses the noise for a client that trains in every round, for `rounds × epochs` epochs. In cross-silo training it counts `rounds × algorithm.local_rounds × epochs`. A client that trains less often usually spends less.
+Each client's privacy budget for the whole run at `dp_delta`. The trainer chooses
+the noise for a client that trains in every round, for `rounds × epochs` epochs.
+In cross-silo training it counts `rounds × algorithm.local_rounds × epochs`.
+With the same number of samples in each round, the planned run fits the
+budget even if the client trains in every round. A client that trains less
+often usually spends less.
 
-The log shows what a client has spent in all rounds so far. This number is correct also when the client moves to another process or when you resume the run, because each client keeps its account in the folder `private/<session ID>/diff_privacy/` of [`server.model_path`](/configuration/server#model_path). The number is not sent to the server.
+Before the first step of each local round, the trainer counts the whole round
+on a copy of the client's account. If the total would exceed `dp_epsilon`, the
+run stops. The client takes no steps and spends nothing for that round. The
+error names the client and shows its spend so far, the projected total and
+the budget.
 
-- Keep the original `rounds` when you resume. Each repeated step counts again,
-  even after the server restores an earlier model. Extra rounds or a replay in
-  [FedUnlearning](/methods/unlearning#fedunlearning) can exceed the budget.
-- If you delete the folder, the log does not include the earlier rounds.
-- If a training process is killed, for example because memory ran out, its steps in that round are missing from the number.
+Each client keeps its account in `private/<session ID>/diff_privacy/` under
+[`server.model_path`](/configuration/server#model_path). Its log shows the
+cumulative spend. Its report to the server omits it. Changing workers or
+[resuming a run](/configuration/server#checkpoint_path) keeps that spend.
+Repeated steps count again, including after
+[FedUnlearning](/methods/unlearning#fedunlearning) restores an earlier model.
+
+Keep the model from the last finished round. If you accept a larger budget
+and the method supports it, raise `dp_epsilon` and run with `--resume`. The
+trainer chooses the noise for the whole run at the new settings. For the
+same training plan, a higher budget means less noise in the remaining rounds.
+The earlier steps keep their original noise in the account.
+
+- If a client's number of samples changes, its steps and sampling rate can
+  change too. A scheduled round may then exceed the remaining budget.
+- If you delete the folder, the account and the log omit the earlier rounds.
+- If a training process is killed, for example because memory ran out, its
+  steps in that round are missing from the account.
 - The budget counts a client's own records. If two clients have the same record, you have to count its use yourself. Of a client's samples, the trainer keeps each only once. It logs how many it drops and reports the rest as the client's number of samples. The example `configs/MNIST/fedavg_lenet5_dp.toml` gives each of ten clients 6,000 samples of its own.
 
 </Setting>

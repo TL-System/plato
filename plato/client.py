@@ -12,6 +12,7 @@ from typing import Any, cast
 
 from plato.clients import registry as client_registry
 from plato.config import Config
+from plato.trainers.base import report_privacy_stop
 
 
 def _current_startup_loop() -> asyncio.AbstractEventLoop | None:
@@ -99,7 +100,8 @@ def _startup_loop(loop: asyncio.AbstractEventLoop | None, *, client_runner=False
             asyncio.set_event_loop(loop)
     primary = None
     try:
-        yield loop, runner
+        with report_privacy_stop():
+            yield loop, runner
     except BaseException as error:
         primary = error
         raise
