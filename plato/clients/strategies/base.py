@@ -35,7 +35,6 @@ class ClientContext:
     trainer_callbacks: Any = None
 
     # The parts in use, and the data of the client that the process plays now
-    model: Any = None
     datasource: Any = None
     algorithm: Any = None
     trainer: Any = None

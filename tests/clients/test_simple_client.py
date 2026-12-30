@@ -94,7 +94,7 @@ def test_lifecycle_checks_the_trainer_it_keeps(temp_config):
     client = simple.Client(model=torch.nn.Linear(4, 2), trainer=Trainer)
     client.configure()
     assert isinstance(client.trainer, Trainer)
-    client.trainer = ComposableTrainer(model=client.model)
+    client.trainer = ComposableTrainer(model=client.trainer.model)
     with pytest.raises(ValueError, match="dp_epsilon.*ComposableTrainer"):
         client.configure()
 

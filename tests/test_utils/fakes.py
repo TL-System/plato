@@ -157,9 +157,6 @@ class IdentityLifecycleStrategy(LifecycleStrategy):
         context.datasource = self._datasource_factory()
 
     def configure(self, context: ClientContext) -> None:
-        if context.model is None:
-            context.model = context.custom_model
-
         if context.trainer is None and self._trainer_factory is not None:
             context.trainer = self._trainer_factory()
 
