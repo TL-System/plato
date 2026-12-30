@@ -39,7 +39,7 @@ class WorstClassEvaluator(Evaluator):
                     total[label] = total.get(label, 0) + 1
 
         accuracy = {label: correct[label] / total[label] for label in total}
-        worst = min(accuracy, key=accuracy.get)
+        worst = min(accuracy, key=lambda label: accuracy[label])
         return EvaluationResult(
             evaluator="worst_class",
             primary_metric="worst_class_accuracy",
@@ -146,10 +146,17 @@ dictionary and returns an evaluator. `registry` is `plato.evaluators.registry`. 
 
 </Method>
 
-After a test, your code on the server can read the full result, with `metadata`:
+After a test, a method of your own server can read the full result, with `metadata`:
 
 ```py
-results = server.trainer.context.state["evaluation_results"]["worst_class"]
+from plato.servers import fedavg
+
+
+class Server(fedavg.Server):
+    def clients_processed(self):
+        state = self.require_trainer().context.state
+        results = state["evaluation_results"]["worst_class"]
+        print(results["metadata"]["accuracy_by_class"])
 ```
 
 Plato has one evaluator, [Lighteval](/guides/lighteval) for language models.
