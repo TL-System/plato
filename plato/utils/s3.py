@@ -2,17 +2,16 @@
 Utilities to transmit Python objects to and from an S3-compatible object storage service.
 """
 
-import pickle
-from typing import Any
+from __future__ import annotations
 
-import boto3
-import requests
-from botocore.config import Config as ClientConfig
-from botocore.exceptions import ClientError, ParamValidationError
-from requests.adapters import HTTPAdapter
-from urllib3.util.retry import Retry
+import pickle
+from typing import TYPE_CHECKING, Any
 
 from plato.config import Config
+from plato.registry import check_package
+
+if TYPE_CHECKING:
+    from botocore.exceptions import ClientError
 
 
 class S3:
@@ -35,6 +34,11 @@ class S3:
         command, passed into the constructor as parameters, or specified in the
         `server` section of the configuration file.
         """
+        check_package("boto3")
+        import boto3
+        from botocore.config import Config as ClientConfig
+        from botocore.exceptions import ClientError
+
         self.endpoint = endpoint
         self.bucket = bucket
         self.key_prefix = ""
@@ -114,6 +118,10 @@ class S3:
 
     def _request(self, method: str, url: str, **kwargs) -> tuple[int, bytes]:
         """Perform a presigned request with finite inactivity limits and attempts."""
+        import requests
+        from requests.adapters import HTTPAdapter
+        from urllib3.util.retry import Retry
+
         retry = Retry(
             total=self.MAX_ATTEMPTS - 1,
             backoff_factor=0.1,
@@ -133,6 +141,8 @@ class S3:
 
     def send_to_s3(self, object_key: str, object_to_send: Any) -> int:
         """Return the bytes uploaded, or zero if this key was already in use."""
+        from botocore.exceptions import ClientError
+
         key = self._object_key(object_key)
         try:
             # Does the object key exist already in S3?
@@ -172,6 +182,8 @@ class S3:
 
     def put_to_s3(self, object_key: str, object_to_put: Any) -> int:
         """Upload an object even if the key exists. Return the bytes written."""
+        from botocore.exceptions import ClientError, ParamValidationError
+
         object_key = self._object_key(object_key)
         try:
             data = pickle.dumps(object_to_put)

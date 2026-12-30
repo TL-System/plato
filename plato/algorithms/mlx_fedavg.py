@@ -7,23 +7,12 @@ allowing MLX trainers to participate in the same algorithm orchestration.
 
 from __future__ import annotations
 
-import importlib
 from collections.abc import Callable, Iterable
-from types import ModuleType
-from typing import TYPE_CHECKING, Any, cast
+from typing import Any
 
 import numpy as np
 
 from plato.algorithms import base
-
-if TYPE_CHECKING:
-    import mlx.core as mx  # pragma: no cover
-else:  # pragma: no cover - optional dependency
-    try:
-        mx = cast(ModuleType, importlib.import_module("mlx.core"))
-    except ImportError:
-        mx = None
-
 from plato.trainers import mlx as mlx_trainer
 
 
@@ -50,10 +39,8 @@ def _to_numpy(value: Any) -> np.ndarray | None:
         return None
     if isinstance(value, np.ndarray):
         return value
-    if mx is not None:
-        array_type = getattr(mx, "array", None)
-        if array_type is not None and isinstance(value, array_type):
-            return np.array(value)
+    if mlx_trainer.mx is not None and isinstance(value, mlx_trainer.mx.array):
+        return np.array(value)
     if hasattr(value, "__array__"):
         return np.asarray(value)
     return np.array(value)

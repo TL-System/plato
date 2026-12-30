@@ -8,7 +8,6 @@ from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any, cast
 
-from timm import scheduler
 from torch import optim
 
 from plato.config import Config
@@ -89,6 +88,8 @@ def get(optimizer: optim.Optimizer, **kwargs: Any) -> Any:
             "Give warmup_steps and milestone_steps as plain numbers of steps."
         )
     if spec == "timm":
+        from timm import scheduler
+
         if params.get("sched_on_updates") or not params.get("t_in_epochs", True):
             raise ValueError("timm schedules must use epochs.")
         if "sched" not in params:

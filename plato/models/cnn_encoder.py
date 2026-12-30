@@ -13,12 +13,12 @@ features with fixed dimensions.
 
 """
 
-import torchvision
 from torch import nn
 
 from plato.config import Config
 from plato.models.lenet5 import Model as lenet5_model
 from plato.models.vgg import Model as vgg_model
+from plato.registry import check_package
 
 
 class TruncatedLeNetModel(nn.Module):
@@ -82,6 +82,9 @@ class Model:
             encoder.fc = nn.Identity()
 
         elif "resnet" in normalized_name:
+            check_package("torchvision")
+            import torchvision
+
             resnets = {
                 "resnet_18": torchvision.models.resnet18,
                 "resnet18": torchvision.models.resnet18,

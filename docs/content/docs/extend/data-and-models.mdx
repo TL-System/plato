@@ -209,18 +209,23 @@ Hugging Face.
 
 ## Select them in a config file
 
-To use your data source or model from any config file, add it to Plato's registry. For a data source, write a module in
-`plato/datasources/` with a class named `DataSource`, and add the module to `registered_datasources` in
-`plato/datasources/registry.py`:
+Put a class named `DataSource` in `my_data.py` and a model class named `Model`
+in `my_model.py`. Register the data **module** and the model **class** at the
+top of your program, outside the `if __name__ == "__main__"` block. Each
+spawned worker runs these assignments.
 
 ```py
-registered_datasources = {
-    # ...
-    "MyData": my_data,
-}
+import my_data
+from my_model import Model
+
+from plato.datasources.registry import registered_datasources
+from plato.models.registry import registered_models
+
+registered_datasources["MyData"] = my_data
+registered_models["my_model"] = Model
 ```
 
-`datasource = "MyData"` then selects it. If each client loads its own files, use
+`data.datasource = "MyData"` selects the data source. If each client loads its own files, use
 `registered_partitioned_datasources` instead. The constructor then gets the client ID.
 The server has ID 0. Plato creates the object again when a client process takes
 the place of another client.
@@ -242,6 +247,7 @@ class DataSource(huggingface.DataSource):
         super().__init__(data_files=files, **kwargs)
 ```
 
-For a model, add the class to `registered_models` in `plato/models/registry.py`. It is called with the settings
-of `[parameters.model]` as arguments. Its name must be that of [`trainer.model_type`](/configuration/trainer#model_type). Without this setting, it
-is the part of `trainer.model_name` before the first underscore.
+Set [`trainer.model_type`](/configuration/trainer#model_type) to `"my_model"`.
+Plato calls the class with the settings in `[parameters.model]` as arguments.
+If you omit `trainer.model_type`, Plato looks up the part of `trainer.model_name`
+before the first underscore.

@@ -1,46 +1,28 @@
-"""
-Registry for algorithms that contains framework-specific implementations.
-
-Having a registry of all available classes is convenient for retrieving an instance
-based on a configuration at run-time.
-"""
+"""Select the algorithm that operates on a trainer."""
 
 from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from plato.algorithms import (
-    fedavg,
-    fedavg_gan,
-    fedavg_personalized,
-    lora,
-    pfedgraph,
-    split_learning,
-)
-from plato.algorithms.base import Algorithm as AlgorithmBase
 from plato.config import Config
+from plato.registry import Registry
 
+if TYPE_CHECKING:
+    from plato.algorithms.base import Algorithm as AlgorithmBase
 
-def _mlx_fedavg(trainer: Any) -> AlgorithmBase:
-    """Resolve the native constructor only when its registry entry is called."""
-    from plato.algorithms.mlx_fedavg import Algorithm
-
-    if registered_algorithms.get("mlx_fedavg") is _mlx_fedavg:
-        registered_algorithms["mlx_fedavg"] = Algorithm
-    return Algorithm(trainer)
-
-
-registered_algorithms: dict[str, Callable[[Any], AlgorithmBase]] = {
-    "fedavg": fedavg.Algorithm,
-    "fedavg_gan": fedavg_gan.Algorithm,
-    "fedavg_personalized": fedavg_personalized.Algorithm,
-    "fedavg_lora": lora.Algorithm,
-    "mlx_fedavg": _mlx_fedavg,
-    "pfedgraph": pfedgraph.Algorithm,
-    "split_learning": split_learning.Algorithm,
-}
+registered_algorithms: Registry[Callable[[Any], AlgorithmBase]] = Registry(
+    {
+        "fedavg": "plato.algorithms.fedavg:Algorithm",
+        "fedavg_gan": "plato.algorithms.fedavg_gan:Algorithm",
+        "fedavg_personalized": "plato.algorithms.fedavg_personalized:Algorithm",
+        "fedavg_lora": "plato.algorithms.lora:Algorithm",
+        "mlx_fedavg": "plato.algorithms.mlx_fedavg:Algorithm",
+        "pfedgraph": "plato.algorithms.pfedgraph:Algorithm",
+        "split_learning": "plato.algorithms.split_learning:Algorithm",
+    }
+)
 
 
 def _resolve_algorithm_type(algorithm_config: Any) -> str:
@@ -77,8 +59,11 @@ def get(trainer: Any | None = None) -> AlgorithmBase:
         if not isinstance(trainer, ComposableMLXTrainer):
             raise TypeError("MLX FedAvg requires a native MLX trainer.")
 
-    if algorithm_type in registered_algorithms:
-        logging.info("Algorithm: %s", algorithm_type)
-        registered_alg = registered_algorithms[algorithm_type](trainer)
-        return registered_alg
-    raise ValueError(f"No such algorithm: {algorithm_type}")
+    algorithm = registered_algorithms.get(algorithm_type)
+    if algorithm is None:
+        raise ValueError(
+            f"No such algorithm: {algorithm_type}. "
+            f"Known algorithms: {', '.join(registered_algorithms)}"
+        )
+    logging.info("Algorithm: %s", algorithm_type)
+    return algorithm(trainer)
