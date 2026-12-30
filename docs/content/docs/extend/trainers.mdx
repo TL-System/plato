@@ -666,7 +666,7 @@ and `batch_size` from `config`, move the data to `self.device`, and give `torch_
 
 Only the default version calls the strategies and callbacks above, fills the [run history](#the-run-history) and saves the
 models that [`server.request_update`](/configuration/server#request_update) needs. In your version, add at least the loss
-with `self.run_history.update_metric("train_loss", loss)`, because the client puts it into its report. If it does not follow
+with `self.run_history.update_metric("train_loss", loss)`, because the client puts it into its report. If your version does not follow
 [`trainer.local_steps_per_round`](/configuration/trainer#local_steps_per_round) and
 [`trainer.preserve_optimizer_state`](/configuration/trainer#preserve_optimizer_state), set the class attribute
 `supports_local_steps = False`; Plato then refuses both settings. Raise an error if the training fails.
