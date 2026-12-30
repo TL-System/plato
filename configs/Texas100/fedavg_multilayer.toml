@@ -36,10 +36,6 @@ random_seed = 1
 # The type of the trainer
 type = "basic"
 
-# type: diff_privacy
-# dp_epsilon: 2
-# dp_delta: 0.00001
-# dp_max_grad_norm: 1
 # The maximum number of training rounds
 rounds = 100
 
@@ -52,7 +48,7 @@ target_accuracy = 0.8
 # The machine learning model
 model_name = "multilayer"
 
-# Number of epoches for local training in each communication round
+# Number of epochs for local training in each communication round
 epochs = 5
 batch_size = 32
 optimizer = "SGD"

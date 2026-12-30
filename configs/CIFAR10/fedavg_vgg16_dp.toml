@@ -49,7 +49,7 @@ target_accuracy = 0.88
 # The machine learning model
 model_name = "vgg_16"
 
-# Number of epoches for local training in each communication round
+# Number of epochs for local training in each communication round
 epochs = 5
 batch_size = 128
 optimizer = "Adam"

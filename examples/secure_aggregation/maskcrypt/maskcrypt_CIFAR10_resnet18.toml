@@ -6,7 +6,7 @@ type = "simple_he"
 # The total number of clients
 total_clients = 10
 
-# encrypt ratio
+# The share of the parameters to encrypt
 encrypt_ratio = 0.1
 random_mask = false
 
@@ -50,7 +50,7 @@ target_accuracy = 0.99
 # The machine learning model
 model_name = "resnet_18"
 
-# Number of epoches for local training in each communication round
+# Number of epochs for local training in each communication round
 epochs = 5
 batch_size = 32
 optimizer = "SGD"

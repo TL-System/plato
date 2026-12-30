@@ -11,8 +11,6 @@ partition_size = 1024
 sampler = "noniid"
 testset_sampler = "noniid"
 
-# personalized_sampler: noniid
-# personalized_testset_sampler: noniid
 # The concentration parameter for the Dirichlet distribution
 concentration = 1
 

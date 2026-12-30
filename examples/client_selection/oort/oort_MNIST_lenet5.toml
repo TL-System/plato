@@ -40,7 +40,6 @@ partition_size = 100
 # IID or non-IID?
 sampler = "iid"
 
-# testset_size: 1000
 # The random seed for sampling data
 random_seed = 1
 
@@ -58,7 +57,7 @@ max_concurrency = 2
 # The target accuracy
 target_accuracy = 0.99
 
-# Number of epoches for local training in each communication round
+# Number of epochs for local training in each communication round
 epochs = 2
 batch_size = 10
 optimizer = "SGD"
