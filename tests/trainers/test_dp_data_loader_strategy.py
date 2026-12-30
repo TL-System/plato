@@ -304,6 +304,27 @@ def test_actual_dp_consecutive_training_exchange_checkpoint_and_accounting(tmp_p
                 torch.testing.assert_close(value, exchanged[key])
 
 
+def test_private_training_resumes_after_epoch_end_evaluation(temp_config):
+    """Testing the wrapped model must not disable the next epoch's gradient hooks."""
+    from plato.callbacks.trainer import TrainerCallback
+    from plato.trainers.diff_privacy import Trainer
+
+    data = TensorDataset(torch.eye(2), torch.arange(2))
+    training_modes = []
+
+    class Evaluate(TrainerCallback):
+        def on_train_epoch_start(self, trainer, config, **kwargs):
+            training_modes.append(trainer.model.training)
+
+        def on_train_epoch_end(self, trainer, config, **kwargs):
+            trainer.test(data)
+
+    temp_config.trainer.epochs = 2
+    trainer = Trainer(model=torch.nn.Linear(2, 2), callbacks=[Evaluate()])
+    trainer.train(data, [0, 1])
+    assert training_modes == [True, True]
+
+
 def test_actual_dp_physical_batches_only_report_real_updates_and_cleanup(tmp_path):
     """Observe the underlying optimizer and accountant under memory splitting."""
     from opacus.optimizers import DPOptimizer

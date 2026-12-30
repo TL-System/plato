@@ -511,6 +511,8 @@ class Trainer(ComposableTrainer):
 
         for self.current_epoch in range(1, total_epochs + 1):
             self.context.current_epoch = self.current_epoch
+            # An epoch-end callback may have tested the wrapped model.
+            model.train()
 
             # Wrap with BatchMemoryManager for DP
             if not isinstance(self.optimizer, DPOptimizer):
