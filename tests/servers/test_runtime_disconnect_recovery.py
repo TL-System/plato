@@ -68,7 +68,7 @@ def _configure_recovery(debug):
     Config().trainer.rounds = 10
     Config().clients.total_clients = 10
     Config().clients.per_round = 4
-    Config.general = (
+    Config().general = (
         SimpleNamespace() if debug is None else SimpleNamespace(debug=debug)
     )
 

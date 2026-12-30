@@ -7,8 +7,60 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
 
 ## After 2.1.0
 
-- Added [Favor](/methods/client-selection#favor), which trains a Double DQN agent to
-  select clients on non-IID MNIST, together with a K-Center baseline.
+- Declare extra attributes on your own servers, trainers and algorithms. Type checkers now flag misspelled names, and Python raises its usual `AttributeError`. Training results stay the same.
+- LeNet-5, multilayer and ResNet look up each layer on the model. If you
+  replace a layer, assign it directly, for example to `model.conv1`.
+  Remove any updates to `layerdict`. The cut names and checkpoint keys
+  stay the same. LeNet-5 now also accepts `forward_from(activations)`.
+- Import `Trainer` from `plato.trainers.fedprox` in place of the example's
+  `fedprox_trainer`. If you use `FedProxLossStrategy` directly, call
+  `on_train_start(context)` after loading each received model. With a zero
+  penalty the loss needs no model copy. Training results stay the same.
+- For [pFedGraph](/methods/personalized#pfedgraph), use
+  `PFedGraphLossStrategy` alone. Remove `PFedGraphUpdateStrategy` and
+  `reference_key`. The loss takes its own reference at training start.
+  Import `Client` from `plato.clients.simple`. The config name `pfedgraph`
+  still works. Read the personal models from `server.client_models`.
+  The server no longer stores `graph_matrix`. The models stay the same.
+- [Port](/methods/asynchronous#port) reads the ordinary round checkpoints.
+  Replace any use of `model_<round>.safetensors` with the corresponding
+  `checkpoint_<model>_<round>.safetensors` in the checkpoint folder.
+  Keep these files for stale updates. Port stops if a required file is
+  missing. With the checkpoints present, the weights stay the same.
+- The [split learning](/methods/split-learning) server keeps the gradient
+  at the cut in memory. Read `trainer.cut_layer_grad` after a batch.
+  Remove uses of `SplitLearningCallback`, `save_gradients()` and
+  `get_gradients()`. Plato no longer writes a gradient file.
+  In a custom client, send `algorithm.extract_front_weights()` at the
+  end of a turn. On the server, call `algorithm.update_weights_before_cut`
+  in place of the trainer method. The reply must contain exactly the
+  parameters and buffers through the cut. Upgrade both ends together.
+  For the ResNet-18 example, reported MB and simulated transfer times
+  fall. Models and scores stay the same.
+- To replace a model, set [`trainer.model`](/extend/trainers#write-a-subclass)
+  once. Remove assignments to `algorithm.model`, which is now read-only.
+  In a client strategy, use `context.custom_model` for the constructor argument
+  and `context.trainer.model` for the live model. Runs that trained, saved or
+  sent the old model now use the replacement.
+- Replace `obtain_model_update` with `trainer.train(trainset, sampler)` once
+  per round and `algorithm.extract_weights()` for the upload. If training
+  already ran, just extract the weights. For extra values, call
+  [`get_update_payload`](/extend/trainers#model-update) in your client.
+  When you override
+  [`extract_weights(model)`](/extend/servers#change-what-the-weights-are),
+  read the supplied model without keeping it. In the model search examples,
+  use `extract_weights()` in place of `get_local_parameters()`.
+- Put custom mixing in an [aggregation strategy](/extend/servers#aggregation-strategies).
+  Remove `Algorithm.aggregate_weights` and imports of `fedasync_algorithm`.
+  With the default algorithm, `FedAsyncAggregationStrategy` now mixes each
+  report into the global model. It used to average like FedAvg. The
+  [FedAsync example](/methods/asynchronous#fedasync) gives the same results.
+- Either name of a tied weight can make it
+  [private](/configuration/algorithm#local_layer_names). Both names then
+  stay out of uploads. Remove any match for that weight from
+  `global_layer_names` or the run stops. If you build `LocalLayersStrategy`
+  yourself, omit `keys`. It uses the keys of `initial` when given, or finds
+  the private layers on the current model.
 - [Registries](/extend#choose-your-class-in-a-config-file) load implementations
   on first use. A LeNet-5 run on MNIST no longer loads Hugging Face or timm
   in each worker. Assign a client class directly to `registered_clients`.
@@ -121,9 +173,9 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
     `shuffle` on `DefaultDataLoaderStrategy`. A sampler takes precedence over shuffling.
   - `DynamicBatchSizeDataLoaderStrategy` →
     [your own loader](/extend/trainers#data-loader).
-- Adam and parameter groups can now use `parameters.optimizer.lr` when `trainer.lr`
-  is absent. The configured optimizer also accepts `trainer.lr` if its own rate
-  is missing. Set `parameters.optimizer.lr` to keep a specific rate.
+- Move `lr` from `[trainer]` to [`[parameters.optimizer]`](/configuration/parameters#optimizer).
+  A file with `trainer.lr` stops at startup. Explicit strategy rates still take
+  precedence. The learning rates in the shipped examples are unchanged.
 - The built-in training steps reject `LBFGS`, `MarginRankingLoss` and
   `TripletMarginLoss` at startup. Supply a [custom step](/extend/trainers#training-step).
 - `DefaultLossCriterionStrategy` and the self-supervised trainer start each
@@ -165,7 +217,16 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
 - Built-in servers reject mismatched [cross-silo settings](/configuration/algorithm#cross_silo) at startup.
 - Clients can use the [default type](/configuration/clients#type), and split learning runs without `clients.do_test`. A resumed run stops if a worker dies before registering.
 - FedAvg gives clients with no training samples zero weight in the model, loss and accuracy.
-- After `Config.reset()`, the server follows the new config. You can retry a failed load after correcting the file.
+- In Python, [load a run](/configuration/#load-a-run-in-python) with
+  `Config.load(path, base=folder)`. A failed load leaves the previous run active.
+  Replace `Config.params` with `Config().params` and `Config.device()` with
+  `Config().device()`. Read sections directly on the object, for example
+  `Config().trainer` or `Config().my_method` for your own section. The extra
+  `Config().config` tree is gone.
+  Workers see changes made before they start. This can change results if your
+  code changed local epochs and a worker used the original file.
+- Check quoted booleans, zero intervals, invalid times and unknown distribution
+  names in your files. These errors now stop the run before clients start.
 - You can pass one or more [client strategies](/extend/clients#put-a-strategy-into-a-client) directly to `simple.Client`.
 - `ImageFolder` uses the training class numbers for test and unlabeled images, and
   stops at a class that the training folder does not have.

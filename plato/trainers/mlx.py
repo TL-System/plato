@@ -203,7 +203,7 @@ def _resolve_device(device_hint: str | None = None) -> Any:
     """Respect explicit CLI flags, otherwise preserve the caller's native default."""
     _ensure_mlx_available()
 
-    args = Config.args
+    args = Config().args
     if getattr(args, "cpu", False) or device_hint == "cpu":
         return mx.cpu
     if getattr(args, "mps", False) or device_hint in ("mps", "gpu"):
@@ -843,6 +843,8 @@ class SimpleDataLoader(Iterable[tuple[Any, Any]]):
 class ComposableMLXTrainer(base.Trainer):
     """Composable trainer implementation backed by MLX runtime primitives."""
 
+    context: MLXTrainingContext
+
     def __init__(
         self,
         model: mx_nn.Module | Callable[[], mx_nn.Module] | None = None,
@@ -889,8 +891,6 @@ class ComposableMLXTrainer(base.Trainer):
             if not isinstance(self.model, mx_nn.Module):
                 raise TypeError("MLX trainers require a native mlx.nn.Module model.")
             mx.eval(self.model.state)
-
-        self.context.model = self.model
 
         self.loss_strategy = loss_strategy or DefaultMLXLossStrategy()
         self.optimizer_strategy = optimizer_strategy or DefaultMLXOptimizerStrategy()
@@ -1036,7 +1036,7 @@ class ComposableMLXTrainer(base.Trainer):
 
         sleep_times = Config().client_sleep_times
         if sleep_times is None:
-            sleep_times = Config.simulate_client_speed()
+            sleep_times = Config().simulate_client_speed()
         index = max(self.client_id - 1, 0)
         if index >= len(sleep_times):
             return
@@ -1292,14 +1292,6 @@ class ComposableMLXTrainer(base.Trainer):
             for module, mode in modes:
                 module.train(mode)
         return accuracy
-
-    def obtain_model_update(self, config, trainset, sampler):
-        self.train_model(config, trainset, sampler)
-        model_update = self._capture_model_state()
-        additional_payload = self.model_update_strategy.get_update_payload(self.context)
-        if additional_payload:
-            return {"model_update": model_update, **additional_payload}
-        return model_update
 
     def pause_training(self):
         """Remove temporary MLX artifacts created during concurrent execution."""

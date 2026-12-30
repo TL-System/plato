@@ -52,6 +52,9 @@ in `[data]`.
 
 The arguments of [`trainer.optimizer`](/configuration/trainer#optimizer), such as `lr`, `momentum` and `weight_decay`.
 
+Set the PyTorch learning rate here as `lr`. MLX uses `learning_rate` in the same table.
+An explicit rate on an [optimizer strategy](/extend/trainers#optimizer) takes precedence.
+
 </Setting>
 
 <Setting name="learning_rate" type="table of arguments" default="none">

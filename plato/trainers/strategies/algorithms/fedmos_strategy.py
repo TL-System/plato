@@ -22,6 +22,7 @@ import torch.nn as nn
 from torch.optim import Optimizer
 
 from plato.config import Config
+from plato.trainers import optimizers
 from plato.trainers.strategies.base import (
     ModelUpdateStrategy,
     OptimizerStrategy,
@@ -233,34 +234,17 @@ class FedMosUpdateStrategy(ModelUpdateStrategy):
         self.global_model = None
 
 
-class FedMosOptimizerStrategyFromConfig(FedMosOptimizerStrategy):
-    """Read a and mu from algorithm, and lr and weight decay from the optimizer."""
+class FedMosOptimizerStrategyFromConfig(OptimizerStrategy):
+    """Read the current optimizer and algorithm settings at each local run."""
 
-    def __init__(self):
-        """Initialize FedMos optimizer strategy from config."""
-        config = Config()
-
-        # Read hyperparameters from config with defaults
-        a = 0.9
-        mu = 0.9
-        lr = 0.01
-        weight_decay = 0
-
-        if hasattr(config, "algorithm"):
-            if hasattr(config.algorithm, "a"):
-                a = config.algorithm.a
-            if hasattr(config.algorithm, "mu"):
-                mu = config.algorithm.mu
-
-        if hasattr(config, "parameters") and hasattr(config.parameters, "optimizer"):
-            if hasattr(config.parameters.optimizer, "lr"):
-                lr = config.parameters.optimizer.lr
-            if hasattr(config.parameters.optimizer, "weight_decay"):
-                weight_decay = config.parameters.optimizer.weight_decay
-        elif hasattr(config, "trainer") and hasattr(config.trainer, "lr"):
-            lr = config.trainer.lr
-
-        super().__init__(lr=lr, a=a, mu=mu, weight_decay=weight_decay)
+    def create_optimizer(self, model: nn.Module, context: TrainingContext) -> Optimizer:
+        algorithm = Config().algorithm
+        params = optimizers.configured_params()
+        return FedMosOptimizer(
+            model.parameters(),
+            **{k: params[k] for k in ("lr", "weight_decay") if k in params},
+            **{k: algorithm[k] for k in ("a", "mu") if k in algorithm},
+        )
 
 
 class FedMosStepStrategy(TrainingStepStrategy):

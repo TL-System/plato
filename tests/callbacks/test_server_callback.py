@@ -20,7 +20,7 @@ def test_log_progress_callback_tolerates_missing_logged_items(temp_config, monke
         lambda _path, row: written_rows.append(row),
     )
 
-    Config.params["result_types"] = "round, accuracy, evaluation_ifeval_avg"
+    Config().params["result_types"] = "round, accuracy, evaluation_ifeval_avg"
 
     callback = LogProgressCallback()
     server = SimpleNamespace(
@@ -38,8 +38,8 @@ def test_log_progress_callback_expands_csv_for_new_lighteval_metrics(
 ):
     result_path = tmp_path / "results"
     result_path.mkdir()
-    Config.params["result_path"] = str(result_path)
-    Config.params["result_types"] = "round, accuracy, evaluation_ifeval_avg"
+    Config().params["result_path"] = str(result_path)
+    Config().params["result_types"] = "round, accuracy, evaluation_ifeval_avg"
 
     callback = LogProgressCallback()
     server = SimpleNamespace(

@@ -8,10 +8,14 @@ from abc import ABC, abstractmethod
 from collections.abc import Generator
 from contextlib import contextmanager
 from tempfile import NamedTemporaryFile
-from typing import Any, Never, Optional
+from typing import TYPE_CHECKING, Any, Never
 
 from plato.config import Config
 from plato.utils.checkpoint_paths import checkpoint_name, checkpoint_path
+
+if TYPE_CHECKING:
+    from plato.trainers.mlx import MLXTrainingContext
+    from plato.trainers.strategies.base import TrainingContext
 
 _PRIVACY_STOP = "PLATO_PRIVACY_STOP_FILE"
 
@@ -82,9 +86,9 @@ def simulated_training_time(client_id: int, epochs: int) -> float | None:
     clients = Config().clients
     if not getattr(clients, "sleep_simulation", False):
         return None
-    sleep_times = Config.client_sleep_times
+    sleep_times = Config().client_sleep_times
     if sleep_times is None:
-        sleep_times = Config.simulate_client_speed()
+        sleep_times = Config().simulate_client_speed()
     delay = float(sleep_times[max(client_id - 1, 0)])
     return (clients.avg_training_time + delay) * epochs
 
@@ -96,6 +100,11 @@ class Trainer(ABC):
     # Trainers with their own loop, a second optimizer or a second phase opt out.
     supports_local_steps = False
 
+    if TYPE_CHECKING:
+        # Each backend creates its own context. The base never replaces it.
+        @property
+        def context(self) -> TrainingContext | MLXTrainingContext: ...
+
     def __init__(self):
         self._check_local_steps()
         self.device = Config().device()
@@ -103,8 +112,15 @@ class Trainer(ABC):
         self.current_round = 0
         # Set at the clients of an edge server, where current_round starts over.
         self.current_global_round = 0
-        # Subclasses populate the actual model instance during initialization.
-        self.model: Any | None = None
+
+    @property
+    def model(self) -> Any | None:
+        """The trainer and its strategies share one model slot."""
+        return self.context.model
+
+    @model.setter
+    def model(self, model: Any | None) -> None:
+        self.context.model = model
 
     def _check_local_steps(self) -> None:
         """Reject local-step settings that this session would not follow."""
@@ -133,10 +149,6 @@ class Trainer(ABC):
                 "clients.sleep_simulation does not support "
                 "trainer.local_steps_per_round. It computes training times from epochs."
             )
-
-    def __getattr__(self, name: str) -> Any:
-        """Allow dynamic trainer attributes for runtime-extended implementations."""
-        raise AttributeError(f"{type(self).__name__} has no attribute {name!r}.")
 
     def set_client_id(self, client_id):
         """Setting the client ID."""

@@ -172,8 +172,9 @@ copy of the trainer. What you set on the trainer before is in the copy. Afterwar
 All other changes, for example to an attribute of your loss strategy or to `context.state`, are gone. Test your method
 with this setting, because most config files use it.
 
-In such a process, messages of `logging.info` appear only once the configuration is loaded. If
-yours are missing, call `Config()` first.
+Each process starts with a copy of the [active configuration](/configuration/#load-a-run-in-python).
+For example, if the client changes the number of local epochs before training,
+`Config().trainer.epochs` in the training process gives that number.
 
 ## The context
 
@@ -181,7 +182,7 @@ All strategies of a trainer share one `context`:
 
 | Attribute | Content |
 | --- | --- |
-| `model` | the model |
+| `model` | the same model as `trainer.model` |
 | `device` | the device for the training |
 | `client_id` | the client; 0 on the server |
 | `session_id` | the run assigned by the server, also in training and testing processes |
@@ -541,11 +542,11 @@ Import the following classes from `plato.trainers.strategies`.
 
 For testing, `DefaultTestingStrategy` in `plato.trainers.strategies.testing` measures accuracy.
 
-Give `AdamOptimizerStrategy` an `lr` and `ParameterGroupOptimizerStrategy` a `default_lr`.
-If you omit the rate, these two strategies read `trainer.lr`, then
-[`parameters.optimizer.lr`](/configuration/parameters#optimizer). Each group keeps its
-own rate if it has one. The optimizer from the config file reads `parameters.optimizer.lr`
-first, then `trainer.lr`. An optimizer function sets its own rate.
+`AdamOptimizerStrategy` and `ParameterGroupOptimizerStrategy` read
+[`parameters.optimizer.lr`](/configuration/parameters#optimizer) when they create
+the optimizer. To override it, pass `lr` to Adam or `default_lr` to the strategy
+for parameter groups. Each group keeps its own rate if it has one. An optimizer
+function sets its own rate.
 
 Use `WarmupSchedulerStrategy(warmup_epochs, warmup_start_lr, base_scheduler)` to
 increase the rate before another schedule takes over.
@@ -631,6 +632,15 @@ an empty history, even for measures of your own.
 
 If your method does not fit into this loop, for example because it trains two models in turn, override the loop
 itself. Write a subclass of `plato.trainers.basic.Trainer`, whose parts all follow the config file.
+
+Call `super().__init__(model=model, callbacks=callbacks)` before you use
+`self.model`. The parent trainer creates `self.context`, which holds the model.
+Set your own attributes before a strategy or callback reads them.
+
+If you train a copy, set `self.model = trained_copy`. The strategies, the algorithm
+and the next save all use that model. If you replace the model before training,
+create the optimizer **after** you replace it. An optimizer keeps the parameters
+it was given.
 
 <Method name="train_model(config, trainset, sampler, **kwargs)">
 

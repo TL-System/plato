@@ -148,8 +148,9 @@ def test_decrypt_rejects_excess_plaintext_instead_of_dropping_it():
         homo_enc.decrypt_weights(payload, {"w": (3,)}, {"w": 3})
 
 
-def test_default_he_processor_wire_pipeline_roundtrip(tmp_path, monkeypatch):
-    from plato.config import Config
+def test_default_he_processor_wire_pipeline_roundtrip(
+    tmp_path, monkeypatch, temp_config
+):
     from plato.processors import model_decrypt, model_encrypt, registry
 
     model = torch.nn.Linear(3, 1, bias=False)
@@ -158,12 +159,8 @@ def test_default_he_processor_wire_pipeline_roundtrip(tmp_path, monkeypatch):
     trainer = SimpleNamespace(model=model)
     monkeypatch.chdir(tmp_path)
     homo_enc.create_ckks_contexts()
-    monkeypatch.setattr(
-        Config,
-        "clients",
-        SimpleNamespace(
-            outbound_processors=["model_encrypt"], inbound_processors=["model_decrypt"]
-        ),
+    temp_config.clients.update(
+        outbound_processors=["model_encrypt"], inbound_processors=["model_decrypt"]
     )
     outbound, inbound = registry.get(
         "Client",

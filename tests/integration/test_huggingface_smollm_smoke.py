@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import os
-import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -127,139 +125,125 @@ def test_smollm_smoltalk_config_smoke(monkeypatch, tmp_path):
         }
     )
 
-    previous_env = os.environ.get("config_file")
-    previous_argv = sys.argv[:]
-    Config.reset()
-    os.environ["config_file"] = str(config_path)
-    sys.argv = [sys.argv[0], "--config", str(config_path), "--base", str(tmp_path)]
+    config = Config.load(config_path, base=tmp_path)
+    config.args.id = 0
+    if "max_concurrency" in config.trainer:
+        del config.trainer["max_concurrency"]
 
-    try:
-        config = Config()
-        Config.args.id = 0
-        if "max_concurrency" in config.trainer:
-            del config.trainer["max_concurrency"]
+    from importlib import import_module
 
-        from importlib import import_module
+    processor_registry = import_module("plato.processors.registry")
+    csv_processor = import_module("plato.utils.csv_processor")
+    datasources_hf = import_module("plato.datasources.huggingface")
+    trainers_hf = import_module("plato.trainers.huggingface")
+    models_registry = import_module("plato.models.registry")
+    lighteval_eval = import_module("plato.evaluators.lighteval")
+    server_mod = import_module("plato.servers.fedavg")
 
-        processor_registry = import_module("plato.processors.registry")
-        csv_processor = import_module("plato.utils.csv_processor")
-        datasources_hf = import_module("plato.datasources.huggingface")
-        trainers_hf = import_module("plato.trainers.huggingface")
-        models_registry = import_module("plato.models.registry")
-        lighteval_eval = import_module("plato.evaluators.lighteval")
-        server_mod = import_module("plato.servers.fedavg")
+    monkeypatch.setattr(
+        processor_registry,
+        "get",
+        lambda *args, **kwargs: (None, None),
+    )
+    monkeypatch.setattr(
+        csv_processor,
+        "initialize_csv",
+        lambda *args, **kwargs: None,
+    )
+    monkeypatch.setattr(
+        datasources_hf,
+        "load_dataset",
+        lambda *args, **kwargs: dataset,
+    )
+    monkeypatch.setattr(
+        datasources_hf,
+        "load_from_disk",
+        lambda *args, **kwargs: dataset,
+    )
+    monkeypatch.setattr(datasources_hf.os.path, "exists", lambda *args: False)
+    monkeypatch.setattr(
+        datasources_hf.AutoConfig,
+        "from_pretrained",
+        lambda *args, **kwargs: SimpleNamespace(),
+    )
+    monkeypatch.setattr(
+        datasources_hf.AutoTokenizer,
+        "from_pretrained",
+        lambda *args, **kwargs: SmokeChatTokenizer(),
+    )
+    monkeypatch.setattr(
+        trainers_hf.AutoConfig,
+        "from_pretrained",
+        lambda *args, **kwargs: SimpleNamespace(),
+    )
+    monkeypatch.setattr(
+        trainers_hf.AutoTokenizer,
+        "from_pretrained",
+        lambda *args, **kwargs: SmokeChatTokenizer(),
+    )
+    monkeypatch.setattr(
+        models_registry,
+        "get",
+        lambda *args, **kwargs: SmokeHFModel(),
+    )
+    monkeypatch.setattr(
+        lighteval_eval,
+        "_resolve_model_reference",
+        lambda request, export_dir=None: lighteval_eval.LightevalModelReference(
+            model_name="/tmp/mock-smollm",
+            tokenizer_name="/tmp/mock-smollm",
+        ),
+    )
+    monkeypatch.setattr(
+        lighteval_eval,
+        "_run_lighteval_pipeline",
+        lambda **kwargs: {
+            "ifeval": 0.31,
+            "hellaswag": 0.44,
+            "arc_easy": 0.35,
+            "arc_challenge": 0.25,
+            "piqa": 0.61,
+        },
+    )
 
-        monkeypatch.setattr(
-            processor_registry,
-            "get",
-            lambda *args, **kwargs: (None, None),
-        )
-        monkeypatch.setattr(
-            csv_processor,
-            "initialize_csv",
-            lambda *args, **kwargs: None,
-        )
-        monkeypatch.setattr(
-            datasources_hf,
-            "load_dataset",
-            lambda *args, **kwargs: dataset,
-        )
-        monkeypatch.setattr(
-            datasources_hf,
-            "load_from_disk",
-            lambda *args, **kwargs: dataset,
-        )
-        monkeypatch.setattr(datasources_hf.os.path, "exists", lambda *args: False)
-        monkeypatch.setattr(
-            datasources_hf.AutoConfig,
-            "from_pretrained",
-            lambda *args, **kwargs: SimpleNamespace(),
-        )
-        monkeypatch.setattr(
-            datasources_hf.AutoTokenizer,
-            "from_pretrained",
-            lambda *args, **kwargs: SmokeChatTokenizer(),
-        )
-        monkeypatch.setattr(
-            trainers_hf.AutoConfig,
-            "from_pretrained",
-            lambda *args, **kwargs: SimpleNamespace(),
-        )
-        monkeypatch.setattr(
-            trainers_hf.AutoTokenizer,
-            "from_pretrained",
-            lambda *args, **kwargs: SmokeChatTokenizer(),
-        )
-        monkeypatch.setattr(
-            models_registry,
-            "get",
-            lambda *args, **kwargs: SmokeHFModel(),
-        )
-        monkeypatch.setattr(
-            lighteval_eval,
-            "_resolve_model_reference",
-            lambda request, export_dir=None: lighteval_eval.LightevalModelReference(
-                model_name="/tmp/mock-smollm",
-                tokenizer_name="/tmp/mock-smollm",
-            ),
-        )
-        monkeypatch.setattr(
-            lighteval_eval,
-            "_run_lighteval_pipeline",
-            lambda **kwargs: {
-                "ifeval": 0.31,
-                "hellaswag": 0.44,
-                "arc_easy": 0.35,
-                "arc_challenge": 0.25,
-                "piqa": 0.61,
-            },
-        )
+    server = server_mod.Server()
+    server.configure()
 
-        server = server_mod.Server()
-        server.configure()
+    # The serialized FP32 update measures 513.21 MiB, with tied weights sent once.
+    update_bytes = 514 * 1024**2
+    limits = server.transport_limits
+    assert limits.max_payload_bytes >= update_bytes
+    assert limits.max_buffered_bytes >= config.clients.per_round * (
+        update_bytes + limits.max_report_bytes
+    )
 
-        # The serialized FP32 update measures 513.21 MiB, with tied weights sent once.
-        update_bytes = 514 * 1024**2
-        limits = server.transport_limits
-        assert limits.max_payload_bytes >= update_bytes
-        assert limits.max_buffered_bytes >= config.clients.per_round * (
-            update_bytes + limits.max_report_bytes
-        )
+    trainer = server.trainer
+    assert trainer is not None
+    model = trainer.model
+    assert model is not None
+    weights = {name: tensor.clone() for name, tensor in model.state_dict().items()}
+    update = SimpleNamespace(
+        client_id=1,
+        report=SimpleNamespace(
+            num_samples=1,
+            accuracy=0.5,
+            processing_time=0.1,
+            comm_time=0.1,
+            training_time=0.1,
+            train_loss=0.25,
+        ),
+        payload=weights,
+    )
+    server.updates = [update]
+    server.current_round = 0
+    server.context.current_round = 0
 
-        trainer = server.trainer
-        assert trainer is not None
-        model = trainer.model
-        assert model is not None
-        weights = {name: tensor.clone() for name, tensor in model.state_dict().items()}
-        update = SimpleNamespace(
-            client_id=1,
-            report=SimpleNamespace(
-                num_samples=1,
-                accuracy=0.5,
-                processing_time=0.1,
-                comm_time=0.1,
-                training_time=0.1,
-                train_loss=0.25,
-            ),
-            payload=weights,
-        )
-        server.updates = [update]
-        server.current_round = 0
-        server.context.current_round = 0
+    async_run(server._process_reports())
+    logged = server.get_logged_items()
 
-        async_run(server._process_reports())
-        logged = server.get_logged_items()
-
-        assert config.evaluation.type == "lighteval"
-        assert logged["train_loss"] == pytest.approx(0.25)
-        assert logged["evaluation_ifeval_avg"] == pytest.approx(0.31)
-        assert logged["evaluation_hellaswag"] == pytest.approx(0.44)
-        assert logged["evaluation_arc_avg"] == pytest.approx(0.30)
-        assert logged["evaluation_piqa"] == pytest.approx(0.61)
-    finally:
-        if previous_env is None:
-            os.environ.pop("config_file", None)
-        else:
-            os.environ["config_file"] = previous_env
-        sys.argv = previous_argv
-        Config.reset()
+    assert config.evaluation.type == "lighteval"
+    assert logged["train_loss"] == pytest.approx(0.25)
+    assert logged["evaluation_ifeval_avg"] == pytest.approx(0.31)
+    assert logged["evaluation_hellaswag"] == pytest.approx(0.44)
+    assert logged["evaluation_arc_avg"] == pytest.approx(0.30)
+    assert logged["evaluation_piqa"] == pytest.approx(0.61)

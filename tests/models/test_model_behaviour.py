@@ -8,7 +8,7 @@ import torch
 import torch.nn.functional as F
 
 from plato.config import TomlConfigLoader
-from plato.models import cnn_encoder, lenet5, registry, resnet
+from plato.models import cnn_encoder, lenet5, multilayer, registry, resnet
 from tests.integration.utils import configure_environment
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -158,6 +158,39 @@ def test_resnet_split_roundtrip_matches_full():
 
     assert split_outputs.shape == (3, 7)
     assert torch.allclose(split_outputs, full_outputs, atol=1e-6)
+
+
+@pytest.mark.parametrize("name", ["lenet5", "multilayer", "resnet_18"])
+@torch.no_grad()
+def test_split_uses_replaced_layers_on_both_sides_of_every_cut(name):
+    torch.manual_seed(19)
+    if name == "lenet5":
+        model = lenet5.Model()
+        model.conv1 = torch.nn.Conv2d(2, 6, 5, padding=2)
+        model.fc5 = torch.nn.Linear(84, 7)
+        inputs = torch.randn(2, 2, 28, 28)
+    elif name == "multilayer":
+        model = multilayer.Model()
+        model.fc1 = torch.nn.Sequential(torch.nn.Linear(3, 1024))
+        model.fc5 = torch.nn.Linear(128, 7)
+        inputs = torch.randn(2, 3)
+    else:
+        model = resnet.Model.get("resnet_18", num_classes=7)
+        assert model is not None
+        model.conv1 = torch.nn.Conv2d(1, 64, 3, padding=1)
+        model.layer4 = torch.nn.Sequential(model.layer4, torch.nn.Tanh())
+        inputs = torch.randn(2, 1, 32, 32)
+
+    model.eval()
+    expected = model(inputs)
+    assert expected.shape == (2, 7)
+    for cut in model.layers:
+        if isinstance(model, multilayer.Model):
+            actual = model.forward_from(model.forward_to(inputs, cut), cut)
+        else:
+            model.cut_layer = cut
+            actual = model.forward_from(model.forward_to(inputs))
+        torch.testing.assert_close(actual, expected, rtol=0, atol=0)
 
 
 def test_installed_torchvision_training_has_no_hub_activity(temp_config, monkeypatch):

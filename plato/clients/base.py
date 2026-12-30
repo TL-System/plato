@@ -4,7 +4,7 @@ The base class for all federated learning clients on edge devices or edge server
 
 import contextlib
 import os
-from typing import Any
+from typing import TYPE_CHECKING
 
 from plato.callbacks.client import LogProgressCallback
 from plato.callbacks.handler import CallbackHandler
@@ -14,6 +14,9 @@ from plato.clients.transport import use_file_transport
 from plato.config import Config
 from plato.servers import workers
 from plato.utils.checkpoint_paths import snapshot_details
+
+if TYPE_CHECKING:
+    from plato.trainers.base import Trainer
 
 
 class Client(strategies.ClientContext):
@@ -47,7 +50,7 @@ class Client(strategies.ClientContext):
             )
         return self._composable
 
-    def require_trainer(self) -> Any:
+    def require_trainer(self) -> "Trainer":
         """Return the trainer instance, ensuring it is configured."""
         if self.trainer is None:
             raise RuntimeError(

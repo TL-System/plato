@@ -74,6 +74,9 @@ class ObserveClient(ClientCallback):
             samples=report.num_samples,
             device=str(client.trainer.device),
             weights=snapshot(client.algorithm.extract_weights()),
+            accuracy=report.accuracy if Config().clients.do_test else None,
+            epochs=Config().trainer.epochs,
+            session=Config().params["session_id"],
         )
         if CASE == "socket_stall" and client.client_id == 2:
             emit("client_stall_entered", client_id=2)
@@ -102,7 +105,12 @@ class ObserveServer(ServerCallback):
         if CASE == "socket_slow_test" and server.current_round == 1:
             # A slow aggregation callback can still block the server's pings.
             time.sleep(5)
-        emit("server_aggregate", weights=snapshot(server.algorithm.extract_weights()))
+        emit(
+            "server_aggregate",
+            weights=snapshot(server.algorithm.extract_weights()),
+            rounds=Config().trainer.rounds,
+            session=Config().params["session_id"],
+        )
 
     def on_server_will_close(self, server, **kwargs):
         emit("server_close_started", round=server.current_round)

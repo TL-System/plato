@@ -11,7 +11,6 @@ uv run custom_server.py -c server.toml
 import logging
 from collections.abc import Callable
 from functools import partial
-from pathlib import Path
 
 import torch
 from torch import nn
@@ -59,14 +58,12 @@ class DataSource(base.DataSource):
     def __init__(self):
         super().__init__()
 
-        Config()
-        base_path = Path(Config.params.get("base_path", "./runtime"))
-        data_dir = Path(Config.params.get("data_path", base_path / "data"))
+        data_dir = Config().params["data_path"]
         self.trainset = MNIST(
-            str(data_dir), train=True, download=True, transform=ToTensor()
+            data_dir, train=True, download=True, transform=ToTensor()
         )
         self.testset = MNIST(
-            str(data_dir), train=False, download=True, transform=ToTensor()
+            data_dir, train=False, download=True, transform=ToTensor()
         )
 
 

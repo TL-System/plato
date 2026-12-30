@@ -18,7 +18,7 @@ from tests.integration.utils import configure_environment
 def test_vector_dataset_small_cache_has_real_counts_and_preserves_rng(
     temp_config, tmp_path, monkeypatch, module
 ):
-    Config.params["data_path"] = str(tmp_path)
+    Config().params["data_path"] = str(tmp_path)
     cache_name = "purchase_numpy.npz" if module is purchase else "texas_numpy.npz"
     features = np.array([[i, i + 0.5] for i in range(7)])
     labels = np.arange(7)
@@ -43,7 +43,7 @@ def test_vector_dataset_small_cache_has_real_counts_and_preserves_rng(
 def test_existing_raw_vector_data_is_processed_without_download(
     temp_config, tmp_path, monkeypatch, module
 ):
-    Config.params["data_path"] = str(tmp_path)
+    Config().params["data_path"] = str(tmp_path)
 
     def unexpected_download(*args, **kwargs):
         pytest.fail("Existing complete raw dataset should be processed locally")
@@ -65,7 +65,7 @@ def test_existing_raw_vector_data_is_processed_without_download(
 def test_vector_splits_preserve_seed_order_without_global_mutation(
     temp_config, tmp_path, module
 ):
-    Config.params["data_path"] = str(tmp_path)
+    Config().params["data_path"] = str(tmp_path)
     name = "purchase" if module is purchase else "texas"
     rows = np.arange(40001)
     np.savez(tmp_path / (name + "_numpy.npz"), X=rows.reshape(-1, 1), Y=rows % 100)
@@ -121,8 +121,8 @@ def test_image_folder_rejects_unknown_class_before_subsetting(image_folders):
 def test_cinic_existing_empty_root_recovers_download(
     temp_config, tmp_path, monkeypatch
 ):
-    Config.params["data_path"] = str(tmp_path)
-    Config.data.download_url = "https://fixture.invalid/cinic.tar.gz"
+    Config().params["data_path"] = str(tmp_path)
+    Config().data.download_url = "https://fixture.invalid/cinic.tar.gz"
     calls = []
 
     def download(url, data_path, **kwargs):
@@ -132,7 +132,7 @@ def test_cinic_existing_empty_root_recovers_download(
 
     monkeypatch.setattr(cinic10.DataSource, "download", download)
     source = cinic10.DataSource()
-    assert calls == [Config.data.download_url]
+    assert calls == [Config().data.download_url]
     assert source.num_train_examples() == source.num_test_examples() == 1
     assert source.classes() == ["class0"]
 
@@ -141,8 +141,8 @@ def test_cinic_existing_empty_root_recovers_download(
 def test_tiny_imagenet_canonical_validation_labels(
     temp_config, tmp_path, monkeypatch, preexisting_native
 ):
-    Config.params["data_path"] = str(tmp_path)
-    Config.data.download_url = "https://fixture.invalid/tiny.zip"
+    Config().params["data_path"] = str(tmp_path)
+    Config().data.download_url = "https://fixture.invalid/tiny.zip"
 
     def download(url, data_path, **kwargs):
         root = tmp_path if preexisting_native else tmp_path / "tiny-imagenet-200"
@@ -176,7 +176,7 @@ def test_tiny_imagenet_canonical_validation_labels(
 
 
 def test_tiny_imagenet_preserves_prepared_labeled_test_tree(temp_config, tmp_path):
-    Config.params["data_path"] = str(tmp_path)
+    Config().params["data_path"] = str(tmp_path)
     image_file(tmp_path / "train/n001/one.png")
     image_file(tmp_path / "test/n001/one.png")
     source = tiny_imagenet.DataSource()
@@ -204,7 +204,7 @@ def test_femnist_rejects_client_evaluation_at_startup():
 
 
 def test_prepartitioned_femnist_ids_and_counts(temp_config, tmp_path):
-    Config.params["data_path"] = str(tmp_path)
+    Config().params["data_path"] = str(tmp_path)
     for client_id, split, count in [(0, "test", 3), (1, "train", 2), (2, "train", 4)]:
         folder = tmp_path / "FEMNIST/packaged_data" / split / str(client_id)
         folder.mkdir(parents=True)
@@ -247,8 +247,8 @@ def local_mnist(tmp_path):
 def test_torchvision_alias_selection_with_real_local_idx_files(
     temp_config, local_mnist
 ):
-    Config.params["data_path"] = local_mnist
-    Config.data.download = False
+    Config().params["data_path"] = local_mnist
+    Config().data.download = False
     mnist = registry.get(datasource_name="MNIST")
     fashion = registry.get(datasource_name="FashionMNIST")
     assert mnist.targets() == [0, 1, 2]
@@ -259,10 +259,10 @@ def test_torchvision_alias_selection_with_real_local_idx_files(
 
 @pytest.mark.parametrize("download", [False, True])
 def test_mnist_with_positional_root_and_split(temp_config, local_mnist, download):
-    Config.data.download = download
-    Config.data.dataset_args = [local_mnist]
-    Config.data.train_args = [False]
-    Config.data.test_args = [True]
+    Config().data.download = download
+    Config().data.dataset_args = [local_mnist]
+    Config().data.train_args = [False]
+    Config().data.test_args = [True]
     source = registry.get(datasource_name="MNIST")
     assert source.trainset.train is False
     assert source.testset.train is True
@@ -273,10 +273,10 @@ def test_mnist_with_positional_root_and_split(temp_config, local_mnist, download
 def test_emnist_variant_keeps_distinct_training_and_test_data(
     temp_config, tmp_path, variant
 ):
-    Config.params["data_path"] = str(tmp_path)
-    Config.data.download = False
+    Config().params["data_path"] = str(tmp_path)
+    Config().data.download = False
     if variant is not None:
-        Config.data.dataset_kwargs = {"split": variant}
+        Config().data.dataset_kwargs = {"split": variant}
     selected_variant = variant or "balanced"
     raw = tmp_path / "EMNIST/raw"
     raw.mkdir(parents=True)

@@ -392,7 +392,7 @@ class Server(fedunlearning_server.Server):
         filename = checkpoint_name(
             "checkpoint", model_name, round_number, cluster_id, suffix=".safetensors"
         )
-        return Path(checkpoint_path(Config.params["checkpoint_path"], filename))
+        return Path(checkpoint_path(Config().params["checkpoint_path"], filename))
 
     def _restore_cluster(self, round_number: int, cluster_id: int) -> None:
         path = self._cluster_checkpoint(round_number, cluster_id)

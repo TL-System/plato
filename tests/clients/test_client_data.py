@@ -184,13 +184,13 @@ def private_config(request, tmp_path):
     if request.param:
         config["trainer"]["max_concurrency"] = 1
     with configure_environment(config, runtime_root=tmp_path):
-        Config.params["session_id"] = "run"
+        Config().params["session_id"] = "run"
         yield config
 
 
 def spent():
     """Return the entries of the accountant: noise, sample rate and steps."""
-    files = Path(Config.params["model_path"]).rglob("*_accountant.json")
+    files = Path(Config().params["model_path"]).rglob("*_accountant.json")
     return [entry for file in files for entry in json.loads(file.read_text())["history"]]
 
 
@@ -230,7 +230,7 @@ def test_an_empty_round_leaves_every_account_alone(private_config):
         )
         client.share_identity()
         asyncio.run(train(client))
-        files = Path(Config.params["model_path"]).rglob("*_accountant.json")
+        files = Path(Config().params["model_path"]).rglob("*_accountant.json")
         return {file.name: file.read_bytes() for file in files}
 
     first = play_round(1, 1, client.sampler)

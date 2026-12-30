@@ -55,10 +55,15 @@ The example trains LeNet-5 on MNIST until the accuracy is 98%, for at most 20 ro
 `fedasync_CIFAR10_resnet18.toml` in the same folder trains ResNet-18 on CIFAR-10. Both set
 `server.minimum_clients_aggregated = 1`.
 
+To use FedAsync in your own [server](/extend/servers#aggregation-strategies),
+pass `aggregation_strategy=FedAsyncAggregationStrategy()` to `fedavg.Server`.
+Keep the default algorithm. If several reports arrive together, the strategy
+mixes them in order. A weight missing from a report keeps its current value.
+
 <Setting name="server.mixing_hyperparameter" type="number between 0 and 1" default="0.9">
 
-The weight $\alpha$ of the client's model. The values 0 and 1 are not allowed. If the setting is missing or not allowed, the
-server logs a warning and uses 0.9.
+The weight $\alpha$ of the client's model. Choose a value greater than 0 and
+less than 1. Otherwise the strategy logs a warning and keeps its initial value.
 
 </Setting>
 
@@ -194,5 +199,9 @@ simulated clients are.
 The paper has no such exception. In the paper, a client that is asked for its model first finishes its current epoch; in Plato, it sends an epoch that it
 has finished.
 
-**Limits.** The server saves the global model of every round in the [model folder](/configuration/server#model_path), because it needs earlier models to
-compare directions. A long run therefore needs much disk space.
+**Checkpoints.** Keep the [round checkpoints](/configuration/server#checkpoint_path),
+including when you resume. To weight an update that is at least two rounds late,
+Port compares the current model with the checkpoint from two rounds ago.
+It reads that checkpoint once for all such updates in the round. If the file
+is missing, the run stops. In the first two rounds, all updates get the highest
+similarity.

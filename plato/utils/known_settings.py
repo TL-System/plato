@@ -1,6 +1,7 @@
-"""The names of all settings, to point out misspelled ones."""
+"""Warn about misspelled settings and reject invalid values at startup."""
 
 import logging
+import math
 from difflib import get_close_matches
 
 # Plato and its examples read these. A new setting must be added here.
@@ -59,7 +60,7 @@ SETTINGS = {
         dp_epsilon dp_max_grad_norm encoder_name epochs global_lr_scheduler
         gradient_accumulation_steps gradient_checkpointing gradient_clip
         gradient_clip_val gradient_clipping input_dim local_steps_per_round
-        loss_criterion lr lr_scheduler lr_sequential_milestones max_concurrency
+        loss_criterion lr_scheduler lr_sequential_milestones max_concurrency
         max_grad_norm max_physical_batch_size mixed_precision model_dtype
         model_framework model_name model_revision model_seed model_type
         num_classes optimizer prediction_hidden_dim prediction_out_dim
@@ -130,10 +131,111 @@ def warn_about_misspelled_settings(config) -> None:
                 continue
             # A lower cutoff than 0.8 would report more names that are no mistake.
             if name not in known and (match := get_close_matches(name, known, 1, 0.8)):
-                logging.warning(
+                logging.getLogger(__name__).warning(
                     'Unknown setting "%s%s". Did you mean "%s%s"?',
                     prefix,
                     name,
                     prefix,
                     match[0],
                 )
+
+
+def _seconds(value) -> bool:
+    return type(value) in (int, float) and math.isfinite(value) and value >= 0
+
+
+# Check only values that would otherwise be ignored, misread or fail mid-run.
+_VALUE_CHECKS = (
+    (
+        "true or false",
+        lambda value: isinstance(value, bool),
+        """
+        clients.do_test clients.speed_simulation clients.sleep_simulation
+        clients.comm_simulation clients.compute_comm_time clients.enable_reconnect
+        clients.random_mask clients.exact_retrain clients.adaptive
+        server.do_test server.edge_do_test server.synchronous server.use_https
+        server.disable_clients server.simulate_wall_time server.request_update
+        server.adaptive_mixing server.mia_eval server.do_clustered_test
+        server.do_optimized_clustering server.robustness
+        data.download data.reload_data data.load_train data.load_test
+        data.pack_sequences data.celeba_targets.attr data.celeba_targets.identity
+        trainer.preserve_optimizer_state trainer.gradient_checkpointing
+        trainer.global_lr_scheduler trainer.create_graph trainer.retain_graph
+        algorithm.cross_silo algorithm.adaptive_alpha algorithm.blend_clients
+        algorithm.blend_modalities algorithm.adaptive_divergence_scale
+        algorithm.use_cosine_annealing algorithm.shuffle_batches
+        algorithm.train_local_first algorithm.boxed algorithm.clip
+        algorithm.dummy_eval algorithm.fishing algorithm.init_params
+        algorithm.lr_decay algorithm.match_weights algorithm.reset_param_weights
+        algorithm.share_gradients algorithm.target_eval algorithm.use_updates
+        results.record_clients_accuracy general.debug evaluation.fail_on_error
+        evaluation.show_progress evaluation.model_parallel
+        """,
+    ),
+    (
+        "a positive integer",
+        lambda value: type(value) is int and value > 0,
+        "clients.test_interval algorithm.log_interval",
+    ),
+    (
+        "a finite, positive number of seconds",
+        lambda value: _seconds(value) and value > 0,
+        """server.periodic_interval server.ping_interval server.ping_timeout
+        server.payload_timeout server.device_wait_timeout""",
+    ),
+    (
+        "a finite, nonnegative number of seconds",
+        _seconds,
+        """clients.avg_training_time clients.max_sleep_time clients.shutdown_delay
+        clients.simulation_distribution.mean clients.simulation_distribution.sd
+        clients.simulation_distribution.low clients.simulation_distribution.high
+        server.desired_duration""",
+    ),
+    (
+        "a table",
+        lambda value: isinstance(value, dict),
+        "clients.simulation_distribution data.partition_distribution",
+    ),
+    (
+        "pareto, normal, zipf or uniform",
+        lambda value: str(value).lower() in ("pareto", "normal", "zipf", "uniform"),
+        "clients.simulation_distribution.distribution",
+    ),
+    (
+        "uniform or normal",
+        lambda value: str(value).lower() in ("uniform", "normal"),
+        "data.partition_distribution.distribution",
+    ),
+    (
+        "iid or noniid",
+        lambda value: value in ("iid", "noniid"),
+        "data.label_distribution",
+    ),
+)
+
+
+def validate_settings(config: dict) -> None:
+    """Check effective values after includes and command-line overrides."""
+    if "lr" in config.get("trainer", {}):
+        raise ValueError("Move trainer.lr to [parameters.optimizer] as lr.")
+    for expected, valid, names in _VALUE_CHECKS:
+        for name in names.split():
+            value = config
+            for key in name.split("."):
+                if not isinstance(value, dict) or key not in value:
+                    break
+                value = value[key]
+            else:
+                if not valid(value):
+                    raise ValueError(
+                        f"Invalid {name} value {value!r}, expected {expected}."
+                    )
+
+    clients = config.get("clients", {})
+    if clients.get("sleep_simulation") and "avg_training_time" not in clients:
+        raise ValueError("clients.sleep_simulation requires clients.avg_training_time.")
+    if config.get("data", {}).get("datasource") == "FEMNIST" and clients.get("do_test"):
+        raise ValueError(
+            "FEMNIST clients have no test set. Set clients.do_test = false "
+            "and server.do_test = true."
+        )

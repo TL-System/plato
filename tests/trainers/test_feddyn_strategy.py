@@ -89,7 +89,7 @@ def test_full_sample_vector_is_required_and_finite(tmp_path, counts):
 
         from plato.config import Config
 
-        Config.algorithm = SimpleNamespace(
+        Config().algorithm = SimpleNamespace(
             **config["algorithm"], feddyn_sample_counts=counts
         )
         with pytest.raises(ValueError, match="count"):
@@ -254,7 +254,7 @@ def test_effective_alpha_overflow_and_underflow_are_rejected(tmp_path, alpha, co
 
         from plato.config import Config
 
-        Config.algorithm = SimpleNamespace(
+        Config().algorithm = SimpleNamespace(
             **config["algorithm"], feddyn_sample_counts=counts
         )
         with pytest.raises(ValueError, match="alpha"):

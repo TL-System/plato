@@ -10,6 +10,7 @@ from typing import Any
 
 from torch import Tensor
 
+from plato.algorithms.private_state import local_layer_keys
 from plato.trainers.strategies.base import ModelUpdateStrategy, TrainingContext
 
 
@@ -49,14 +50,8 @@ class NoOpUpdateStrategy(ModelUpdateStrategy):
 class LocalLayersStrategy(ModelUpdateStrategy):
     """Keep selected parameters and buffers across client visits."""
 
-    def __init__(
-        self,
-        name: str,
-        keys: set[str],
-        initial: dict[str, Tensor] | None = None,
-    ) -> None:
+    def __init__(self, name: str, initial: dict[str, Tensor] | None = None) -> None:
         self.private_state_name = name
-        self.keys = keys
         self.initial = initial
 
     @property
@@ -67,15 +62,27 @@ class LocalLayersStrategy(ModelUpdateStrategy):
     def get_private_state(self, context: TrainingContext) -> dict[str, Tensor]:
         if context.model is None:
             raise ValueError("Private layers require a model.")
-        state = context.model.state_dict()
-        return {key: state[key] for key in self.keys}
+        state = context.model.state_dict(keep_vars=True)
+        keys = (
+            self.initial.keys()
+            if self.initial is not None
+            else local_layer_keys(context.model, state)
+        )
+        return {key: state[key].detach() for key in keys}
 
     def load_private_state(self, state: Any, context: TrainingContext) -> None:
+        if context.model is None:
+            raise ValueError("Private layers require a model.")
+        keys = (
+            self.initial.keys()
+            if self.initial is not None
+            else local_layer_keys(context.model)
+        )
         if state is None:
             state = self.initial
         if state is None:
             return  # The server sent a full template for a first visit.
-        if context.model is None or state.keys() != self.keys:
+        if state.keys() != keys:
             raise ValueError("Private layers do not match the configured model.")
         context.model.load_state_dict(state, strict=False)
 

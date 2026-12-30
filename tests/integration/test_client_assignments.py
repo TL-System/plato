@@ -52,7 +52,7 @@ def play(client, client_id, current_round, session_id="run"):
     async def exchange():
         core = client._composable
         if client.comm_simulation:
-            path = f"{Config.params['checkpoint_path']}/to_client.pkl"
+            path = f"{Config().params['checkpoint_path']}/to_client.pkl"
             with open(path, "wb") as file:
                 pickle.dump(payload, file)
             await core.on_payload_to_arrive({**response, "payload_filename": path})

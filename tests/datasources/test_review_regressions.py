@@ -33,9 +33,8 @@ import contextlib, sys
 import numpy as np
 from plato.config import Config
 from plato.datasources import purchase, texas
-Config._instance=object.__new__(Config)
-Config.data=Config.node_from_dict({})
-Config.params={'data_path':sys.argv[1]}
+config = Config.load(sys.argv[3], base=sys.argv[1])
+config.params["data_path"] = sys.argv[1]
 original=np.savez
 class PausedFile:
     def __init__(self, handle): self.handle=handle; self.first=True
@@ -64,9 +63,8 @@ _READER = """
 import sys
 from plato.config import Config
 from plato.datasources import purchase, texas
-Config._instance=object.__new__(Config)
-Config.data=Config.node_from_dict({})
-Config.params={'data_path':sys.argv[1]}
+config = Config.load(sys.argv[3], base=sys.argv[1])
+config.params["data_path"] = sys.argv[1]
 module=purchase if sys.argv[2]=='purchase' else texas
 print('reader-started',flush=True)
 source=module.DataSource()
@@ -89,15 +87,16 @@ def test_vector_cache_reader_waits_for_real_writer_or_recovers_after_death(
     temp_config, tmp_path, monkeypatch, name, kill_writer
 ):
     raw_vector_data(tmp_path, name)
-    Config.params["data_path"] = str(tmp_path)
+    Config().params["data_path"] = str(tmp_path)
     module = purchase if name == "purchase" else texas
     monkeypatch.setattr(
         module.request,
         "urlretrieve",
         lambda *a, **kw: pytest.fail("Complete raw files must work offline"),
     )
+    args = [str(tmp_path), name, temp_config.config_path]
     writer = subprocess.Popen(
-        [sys.executable, "-c", _WRITER, str(tmp_path), name],
+        [sys.executable, "-c", _WRITER, *args],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -110,7 +109,7 @@ def test_vector_cache_reader_waits_for_real_writer_or_recovers_after_death(
             writer.kill()
             writer.communicate(timeout=10)
             reader = subprocess.Popen(
-                [sys.executable, "-c", _READER, str(tmp_path), name],
+                [sys.executable, "-c", _READER, *args],
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
@@ -120,7 +119,7 @@ def test_vector_cache_reader_waits_for_real_writer_or_recovers_after_death(
             assert "loaded" in out
         else:
             reader = subprocess.Popen(
-                [sys.executable, "-c", _READER, str(tmp_path), name],
+                [sys.executable, "-c", _READER, *args],
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
@@ -160,7 +159,7 @@ def test_invalid_vector_cache_rebuilds_from_complete_raw_data_offline(
 ):
     name = "purchase" if module is purchase else "texas"
     raw_vector_data(tmp_path, name)
-    Config.params["data_path"] = str(tmp_path)
+    Config().params["data_path"] = str(tmp_path)
     cache = tmp_path / (name + "_numpy.npz")
     if invalid == "truncated":
         cache.write_bytes(b"PK\x03\x04\x00\x00")
@@ -182,7 +181,7 @@ def test_invalid_vector_cache_rebuilds_from_complete_raw_data_offline(
 def test_prepared_evaluation_subset_uses_training_labels_and_metadata(
     temp_config, tmp_path, module
 ):
-    Config.params["data_path"] = str(tmp_path)
+    Config().params["data_path"] = str(tmp_path)
     image_file(tmp_path / "train/n001/one.png")
     image_file(tmp_path / "train/n002/two.png")
     image_file(tmp_path / "test/n002/evaluate.png")
@@ -199,7 +198,7 @@ def test_prepared_evaluation_subset_uses_training_labels_and_metadata(
 
 @pytest.mark.parametrize("module", [cinic10, tiny_imagenet])
 def test_prepared_evaluation_rejects_unknown_classes(temp_config, tmp_path, module):
-    Config.params["data_path"] = str(tmp_path)
+    Config().params["data_path"] = str(tmp_path)
     image_file(tmp_path / "train/n001/one.png")
     image_file(tmp_path / "test/n999/unknown.png")
     with pytest.raises(ValueError, match="(?i)unknown.*class|class.*unknown"):
@@ -210,7 +209,7 @@ def test_prepared_evaluation_rejects_unknown_classes(temp_config, tmp_path, modu
 def test_incomplete_native_tiny_never_fabricates_test_images_class(
     temp_config, tmp_path, monkeypatch, nested
 ):
-    Config.params["data_path"] = str(tmp_path)
+    Config().params["data_path"] = str(tmp_path)
     root = tmp_path / "tiny-imagenet-200" if nested else tmp_path
     image_file(root / "train/n001/images/one.png")
     image_file(root / "train/n002/images/two.png")
@@ -238,7 +237,7 @@ def tiny_layout(root, native):
 def test_tiny_default_evaluation_is_deterministic_and_training_stays_augmented(
     temp_config, tmp_path, native
 ):
-    Config.params["data_path"] = str(tmp_path)
+    Config().params["data_path"] = str(tmp_path)
     target = tiny_layout(tmp_path, native)
     rows, cols = np.indices((64, 64))
     pixels = np.stack((rows * 4, cols * 4, (rows + cols) * 2), axis=2).astype(np.uint8)
@@ -259,7 +258,7 @@ def test_tiny_default_evaluation_is_deterministic_and_training_stays_augmented(
 def test_tiny_default_evaluation_normalizes_known_constant_pixels(
     temp_config, tmp_path, native
 ):
-    Config.params["data_path"] = str(tmp_path)
+    Config().params["data_path"] = str(tmp_path)
     tiny_layout(tmp_path, native)
     source = tiny_imagenet.DataSource()
     assert source.trainset is not None
@@ -279,7 +278,7 @@ def test_tiny_default_evaluation_normalizes_known_constant_pixels(
 def test_tiny_explicit_train_and_test_transforms_remain_independent(
     temp_config, tmp_path, native
 ):
-    Config.params["data_path"] = str(tmp_path)
+    Config().params["data_path"] = str(tmp_path)
     tiny_layout(tmp_path, native)
     source = tiny_imagenet.DataSource(
         train_transform=lambda image: "training",
@@ -298,7 +297,7 @@ def test_tiny_explicit_train_and_test_transforms_remain_independent(
 def test_downloaded_image_dataset_recovers_stale_completion_marker(
     temp_config, tmp_path, monkeypatch, module, use_default_url
 ):
-    Config.params["data_path"] = str(tmp_path)
+    Config().params["data_path"] = str(tmp_path)
     image = io.BytesIO()
     Image.new("RGB", (8, 8), color=(10, 20, 30)).save(image, format="PNG")
     archive = io.BytesIO()
@@ -328,7 +327,7 @@ def test_downloaded_image_dataset_recovers_stale_completion_marker(
 
             monkeypatch.setattr(module.base.requests, "get", redirected_get)
         else:
-            Config.data.download_url = url
+            Config().data.download_url = url
         initial = module.DataSource()
         assert initial.num_test_examples() == 1
         marker = tmp_path / (

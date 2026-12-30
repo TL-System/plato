@@ -22,7 +22,7 @@ from plato.trainers.strategies.algorithms.scaffold_strategy import (
     SCAFFOLDUpdateStrategy,
 )
 from plato.trainers.strategies.loss_criterion import DefaultLossCriterionStrategy
-from tests.integration.utils import configure_environment, isolated_config_state
+from tests.integration.utils import configure_environment
 from tests.trainers.test_scaffold_strategy import (
     MixedParameters,
     ScalarModel,
@@ -455,8 +455,8 @@ def test_actual_shipped_optimizer_lr_and_next_round_rate(tmp_path, rate):
         )
         assert client.trainer.model_update_strategy.learning_rate == rate
         # Real registry reads the changed optimizer config in the next round.
-        Config.parameters = Config.parameters._replace(
-            optimizer=Config.parameters.optimizer._replace(lr=0.05)
+        Config().parameters = Config().parameters._replace(
+            optimizer=Config().parameters.optimizer._replace(lr=0.05)
         )
         local_round(
             client,
@@ -470,56 +470,54 @@ def test_actual_shipped_optimizer_lr_and_next_round_rate(tmp_path, rate):
 
 @pytest.mark.parametrize("rate", [0.1, 0.025])
 def test_config_loads_exact_shipped_toml_before_optimizer_overrides(
-    tmp_path, monkeypatch, rate
+    tmp_path, rate
 ):
-    with isolated_config_state():
-        monkeypatch.setenv("config_file", str(CONFIG_PATH))
-        monkeypatch.setattr(sys, "argv", ["pytest", "-b", str(tmp_path), "--cpu"])
-        config = Config()
-        assert config.parameters.optimizer.momentum == 0.9
-        assert config.trainer.max_concurrency == 2
-        assert not hasattr(config.trainer, "lr")
-        Config.parameters = config.parameters._replace(
-            optimizer=config.parameters.optimizer._replace(lr=rate, momentum=0.0)
+    config = Config.load(CONFIG_PATH, base=tmp_path)
+    config.args.cpu = True
+    assert config.parameters.optimizer.momentum == 0.9
+    assert config.trainer.max_concurrency == 2
+    assert not hasattr(config.trainer, "lr")
+    config.parameters = config.parameters._replace(
+        optimizer=config.parameters.optimizer._replace(lr=rate, momentum=0.0)
+    )
+    client = create_client(1)
+    strategy = client.trainer.model_update_strategy
+    seed_controls(client.trainer)
+    for round_id, actual_rate, initial, server_c in [
+        (1, rate, 1.0, 2.0),
+        (2, 0.05, 2.0, 3.0),
+    ]:
+        config.parameters = config.parameters._replace(
+            optimizer=config.parameters.optimizer._replace(lr=actual_rate)
         )
-        client = create_client(1)
-        strategy = client.trainer.model_update_strategy
-        seed_controls(client.trainer)
-        for round_id, actual_rate, initial, server_c in [
-            (1, rate, 1.0, 2.0),
-            (2, 0.05, 2.0, 3.0),
-        ]:
-            Config.parameters = Config.parameters._replace(
-                optimizer=Config.parameters.optimizer._replace(lr=actual_rate)
-            )
-            client.trainer.current_round = round_id
-            ci = strategy.client_control_variate["theta"].item()
-            expected, gradients = initial, []
-            for _ in range(2):
-                gradients.append(expected)
-                expected -= actual_rate * (expected - ci + server_c)
-            inbound = ExtractControlVariatesProcessor(1, client.trainer).process(
-                [scalar_controls(initial), scalar_controls(server_c)]
-            )
-            client.algorithm.load_weights(inbound)
-            data = TensorDataset(torch.ones(2, 1).double(), torch.zeros(2, 1).double())
-            client.trainer.train_model(
-                {
-                    **config.trainer._asdict(),
-                    "run_id": "exact-config",
-                    "batch_size": 6,
-                    "epochs": 2,
-                },
-                data,
-                [0, 1],
-            )
-            assert client.trainer.optimizer.param_groups[0]["lr"] == actual_rate
-            assert client.trainer.model.theta.item() == pytest.approx(
-                expected, abs=1e-12
-            )
-            assert strategy.client_control_variate["theta"].item() == pytest.approx(
-                sum(gradients) / 2, abs=1e-12
-            )
+        client.trainer.current_round = round_id
+        ci = strategy.client_control_variate["theta"].item()
+        expected, gradients = initial, []
+        for _ in range(2):
+            gradients.append(expected)
+            expected -= actual_rate * (expected - ci + server_c)
+        inbound = ExtractControlVariatesProcessor(1, client.trainer).process(
+            [scalar_controls(initial), scalar_controls(server_c)]
+        )
+        client.algorithm.load_weights(inbound)
+        data = TensorDataset(torch.ones(2, 1).double(), torch.zeros(2, 1).double())
+        client.trainer.train_model(
+            {
+                **config.trainer._asdict(),
+                "run_id": "exact-config",
+                "batch_size": 6,
+                "epochs": 2,
+            },
+            data,
+            [0, 1],
+        )
+        assert client.trainer.optimizer.param_groups[0]["lr"] == actual_rate
+        assert client.trainer.model.theta.item() == pytest.approx(
+            expected, abs=1e-12
+        )
+        assert strategy.client_control_variate["theta"].item() == pytest.approx(
+            sum(gradients) / 2, abs=1e-12
+        )
 
 
 def test_equal_count_model_update_reduces_to_uniform_reference(tmp_path):

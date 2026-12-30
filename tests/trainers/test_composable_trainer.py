@@ -33,15 +33,9 @@ from tests.integration.utils import build_minimal_config, configure_environment
 
 
 @pytest.fixture(autouse=True)
-def setup_environment(monkeypatch):
-    """Set up environment variables for testing."""
-    import os
-    import sys
-
-    test_args = ["pytest"]
-    monkeypatch.setattr(sys, "argv", test_args)
-    monkeypatch.setenv("config_file", "tests/config.toml")
-    return None
+def setup_environment(tmp_path):
+    """Use the test configuration in an isolated runtime."""
+    Config.load("tests/config.toml", base=tmp_path / "default")
 
 
 @pytest.fixture
@@ -494,7 +488,7 @@ class TestComposableTrainerModelOperations:
             assert trainer.context.current_round == 4
             after = trainer.require_model().state_dict()
             assert all(not torch.equal(before[key], after[key]) for key in before)
-            root = Path(Config.params["model_path"])
+            root = Path(Config().params["model_path"])
             assert [path.name for path in root.glob("*")] == []
 
 

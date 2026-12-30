@@ -222,18 +222,19 @@ def run(
 ) -> None:
     """Starting a client to connect to the server."""
     current_loop = _current_startup_loop()
-    Config().args.id = client_id
+    config = Config()
+    config.args.id = client_id
     if port is not None:
-        Config().args.port = port
+        config.args.port = port
 
-    with _startup_loop(current_loop, client_runner=not Config().is_edge_server()) as (
+    with _startup_loop(current_loop, client_runner=not config.is_edge_server()) as (
         loop,
         runner,
     ):
         # If a server needs to be running concurrently
-        if Config().is_edge_server():
-            Config().trainer = Config().trainer._replace(
-                rounds=Config().algorithm.local_rounds
+        if config.is_edge_server():
+            config.trainer = config.trainer._replace(
+                rounds=config.algorithm.local_rounds
             )
 
             if edge_server is None:
@@ -257,14 +258,14 @@ def run(
             server.configure()
             _prepare_client(client)
 
-            logging.info("Starting an edge server as client #%d", Config().args.id)
+            logging.info("Starting an edge server as client #%d", config.args.id)
             with _startup_task(loop, client.start_client(), stop_on_success=True):
                 logging.info(
                     "Starting an edge server as server #%d on port %d",
                     os.getpid(),
-                    Config().args.port,
+                    config.args.port,
                 )
-                server.start(port=Config().args.port)
+                server.start(port=config.args.port)
 
         else:
             if client is None:

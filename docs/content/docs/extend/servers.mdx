@@ -59,8 +59,8 @@ uv run clipped_average.py -c configs/MNIST/fedavg_lenet5_noniid.toml
 In each round the log has a line such as `Largest change of a weight: 0.602`, followed by the accuracy
 of the global model. In our run on a CPU, it reached 96.4% after three rounds.
 
-Always write these methods in a strategy. Plato does not call a method `aggregate_weights` or
-`aggregate_deltas` of the server class.
+Always write these methods in a strategy. Plato does not call `aggregate_weights`
+or `aggregate_deltas` on the server or the algorithm.
 
 ### Which method to write
 
@@ -71,6 +71,10 @@ create it.
   the global model that is current when they arrive. Plato adds your result to the global model.
 - Write `aggregate_weights` if it works on the **trained weights**. Your result becomes
   the global model. If it returns `None`, Plato calls `aggregate_deltas` instead.
+
+For `aggregate_deltas`, the algorithm must implement `compute_weight_deltas`
+and `update_weights`. The [FedAvg algorithm](#change-what-the-weights-are)
+provides both.
 
 Base the class on `FedAvgAggregationStrategy` if you want to keep its average for a part of the
 work, as above. Base it on `AggregationStrategy` from `plato.servers.strategies.base` to start from nothing.
@@ -114,7 +118,7 @@ These classes are in `plato.servers.strategies.aggregation`. Most of them belong
 | `FedAvgAggregationStrategy()` | averages, weighted by the number of samples; the default |
 | `FedAvgDeltaPayloadStrategy()` | the same for clients that send changes instead of weights |
 | `FedNovaAggregationStrategy()` | corrects for different numbers of local epochs, which each client reports as `report.epochs` |
-| `FedAsyncAggregationStrategy(mixing_hyperparameter=0.9, adaptive_mixing=False, staleness_func_type="constant", staleness_func_params=None)` | mixes each update into the global model by itself. It needs an algorithm with its own `aggregate_weights`, as in the example of [FedAsync](/methods/asynchronous#fedasync), and calls it once for each report, with a list of one model. With the default algorithm, it warns at startup and averages like FedAvg |
+| `FedAsyncAggregationStrategy(mixing_hyperparameter=0.9, adaptive_mixing=False, staleness_func_type="constant", staleness_func_params=None)` | mixes each report into the result of the previous one. [FedAsync](/methods/asynchronous#fedasync) works with the default algorithm |
 | `FedBuffAggregationStrategy()` | averages a buffer of asynchronous updates with equal weights |
 | `PortAggregationStrategy()` | weights asynchronous updates by age and similarity |
 | `DiLoCoAggregationStrategy(outer_optimizer="nesterov", outer_learning_rate=0.7, outer_momentum=0.9, aggregation_weighting="uniform", apply_outer_optimizer_to="parameters")` | uses the average change as a gradient for a second optimizer |
@@ -252,6 +256,10 @@ of classes or objects. What you leave out comes from the config file.
 The server holds the global model and tests it, so give it the same `model`, `trainer` and
 `algorithm` as the client. In cross-silo training, the central server is
 `plato.servers.fedavg_cs.Server`. It takes an aggregation strategy, but no selection strategy.
+
+In your own server or algorithm, initialize extra attributes in `__init__`.
+For example, MaskCrypt sets `self.final_mask` to `None` until the clients agree
+on a mask. Code that reads this attribute needs the MaskCrypt server.
 
 ### Setup of a strategy
 
@@ -521,7 +529,8 @@ default, the server asks a client that is older than
 ## Change what the weights are
 
 The aggregation works on a dictionary of tensors. The **algorithm** makes this dictionary from the
-model and loads it back. For a PEFT model, use [`fedavg_lora`](/guides/lora#adapter).
+model and loads it back. Its `model` property always reads the trainer's model.
+To replace it, set `trainer.model`. For a PEFT model, use [`fedavg_lora`](/guides/lora#adapter).
 For a selection of your own, override `_weight_names`. This example sends only
 trainable parameters. A shared parameter appears once.
 
@@ -550,7 +559,9 @@ this method or `extract_weights`, you decide which tensors may leave the client.
 
 <Method name="extract_weights(model=None)">
 
-Returns the weights to send, of `model` or of the trainer's model. Both client and server call it.
+Returns the weights to send. With no argument it reads the trainer's model.
+If the caller supplies a model, read that model and leave the trainer's model
+in place. A client can be answering an urgent request for an earlier epoch.
 
 </Method>
 

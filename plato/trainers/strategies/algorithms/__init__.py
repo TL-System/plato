@@ -52,7 +52,6 @@ Available Strategies:
     pFedGraph:
         - PFedGraphLossStrategy: Cosine similarity regularization
         - PFedGraphLossStrategyFromConfig: Config-based variant
-        - PFedGraphUpdateStrategy: Reference snapshot management
 
 Example:
     >>> from plato.trainers.composable import ComposableTrainer
@@ -138,7 +137,6 @@ from plato.trainers.strategies.algorithms.personalized_fl_strategy import (
 from plato.trainers.strategies.algorithms.pfedgraph_strategy import (
     PFedGraphLossStrategy,
     PFedGraphLossStrategyFromConfig,
-    PFedGraphUpdateStrategy,
 )
 
 # SCAFFOLD strategies
@@ -184,5 +182,4 @@ __all__ = [
     # pFedGraph
     "PFedGraphLossStrategy",
     "PFedGraphLossStrategyFromConfig",
-    "PFedGraphUpdateStrategy",
 ]

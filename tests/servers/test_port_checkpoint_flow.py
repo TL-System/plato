@@ -1,88 +1,81 @@
-"""PORT's server and strategy must agree on the saved round models."""
+"""Port uses the ordinary round checkpoint only for stale updates."""
 
 import asyncio
-import importlib.util
-import math
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 import torch
 
 from plato.config import Config
-from plato.servers.strategies.aggregation.port import PortAggregationStrategy
-from plato.servers.strategies.base import ServerContext
-from plato.trainers.composable import ComposableTrainer
+from plato.servers.strategies.aggregation import port
 
 
-def test_actual_port_hook_to_stale_similarity_and_aggregation(temp_config, tmp_path):
-    path = Path(__file__).resolve().parents[2] / "examples/async/port/port_server.py"
-    spec = importlib.util.spec_from_file_location("phase2b_port_server", path)
-    assert spec is not None and spec.loader is not None
-    port_server = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(port_server)
-    Config.params["model_path"] = str(tmp_path)
-    trainer = ComposableTrainer(model=lambda: torch.nn.Linear(2, 1, bias=False))
-    trainer.set_client_id(0)
-    model = trainer.require_model()
+@pytest.fixture
+def server(temp_config, monkeypatch):
+    monkeypatch.syspath_prepend(str(Path("examples/async/port").resolve()))
+    import port_server
+
+    temp_config.server.do_test = False
+    temp_config.trainer.rounds = 5
+    instance = port_server.Server(model=lambda: torch.nn.Linear(2, 1))
+    instance.configure()
+    return instance
+
+
+def _aggregate(server, round_number, *rows):
+    server.context.current_round = round_number
+    updates = [
+        SimpleNamespace(report=SimpleNamespace(num_samples=n), staleness=stale)
+        for n, stale, _ in rows
+    ]
+    deltas = [{"weight": torch.tensor([values])} for _, _, values in rows]
+    return asyncio.run(
+        server.aggregation_strategy.aggregate_deltas(updates, deltas, server.context)
+    )["weight"]
+
+
+def test_actual_port_hook_to_stale_similarity_and_aggregation(server):
+    model = server.require_trainer().require_model()
     with torch.no_grad():
-        model.weight.copy_(torch.tensor([[1.0, 1.0]]))
-
-    server = port_server.Server()
-    server.trainer = trainer
+        model.weight.fill_(1)
+        model.bias.zero_()
     server.current_round = 1
-    # Exercise the extension hook, not a substitute writer.
     server.weights_aggregated([])
-    assert (tmp_path / "model_1.safetensors").exists()
-    assert (tmp_path / "model_1.safetensors.pkl").exists()
+    server.save_to_checkpoint()
+    params = Config().params
+    assert not list(Path(params["model_path"]).glob("model_1.*"))
+    assert Path(params["checkpoint_path"], server._model_checkpoint(1)).is_file()
 
     with torch.no_grad():
         model.weight.copy_(torch.tensor([[3.0, 2.0]]))
+        model.bias.fill_(100)
     model.train()
-    context = ServerContext()
-    context.trainer = trainer
-    context.current_round = 3
-    strategy = PortAggregationStrategy()
-    delta = {"weight": torch.tensor([[2.0, -1.0]])}
-    similarity = asyncio.run(strategy._cosine_similarity(delta, 2, context))
-    # Independent dot product of [2,1] with [2,-1], divided by norms.
-    expected_similarity = 3 / (math.sqrt(5) * math.sqrt(5))
-    assert similarity == pytest.approx(expected_similarity)
+    stale = (1, 2, [2.0, -1.0])
+    fresh = (6, 0, [-1.0, 4.0])
+    with patch.object(port, "deserialize_tree", wraps=port.deserialize_tree) as read:
+        result = _aggregate(server, 3, stale, fresh, stale)
+        read.assert_called_once()
 
-    updates = [
-        SimpleNamespace(report=SimpleNamespace(num_samples=2), staleness=2),
-        SimpleNamespace(report=SimpleNamespace(num_samples=6), staleness=0),
-    ]
-    second_delta = {"weight": torch.tensor([[-1.0, 4.0]])}
-    result = asyncio.run(
-        strategy.aggregate_deltas(updates, [delta, second_delta], context)
-    )
-    stale_weight = 0.25 * ((expected_similarity + 1) / 2 + 10 / 12)
-    fresh_weight = 0.75 * (1 + 1)
+    # A private bias is absent from the updates. Compare only [2, 1] and [2, -1].
+    stale_weight = 0.25 * ((3 / 5 + 1) / 2 + 10 / 12)
+    fresh_weight = 0.75 * 2
     ratio = stale_weight / (stale_weight + fresh_weight)
     expected = torch.tensor([[2 * ratio - (1 - ratio), -ratio + 4 * (1 - ratio)]])
-    assert torch.allclose(result["weight"], expected)
+    torch.testing.assert_close(result, expected)
     assert torch.equal(model.weight, torch.tensor([[3.0, 2.0]]))
     assert model.training
 
 
-def test_similarity_uses_only_the_names_in_the_update(temp_config, tmp_path):
-    """Updates omit private layers and the second name of a shared tensor."""
-    Config.params["model_path"] = str(tmp_path)
-    trainer = ComposableTrainer(model=lambda: torch.nn.Linear(2, 1))
-    trainer.set_client_id(0)
-    model = trainer.require_model()
-    torch.nn.init.zeros_(model.weight)
-    trainer.save_model("model_1.safetensors", str(tmp_path))
-    with torch.no_grad():
-        model.weight.copy_(torch.tensor([[2.0, 1.0]]))
-        model.bias.fill_(100.0)
+@pytest.mark.parametrize("round_number,staleness", [(1, 2), (2, 2), (3, 1), (4, 0)])
+def test_port_skips_the_checkpoint_without_a_direction_to_compare(
+    server, round_number, staleness
+):
+    result = _aggregate(server, round_number, (1, staleness, [2.0, -1.0]))
+    torch.testing.assert_close(result, torch.tensor([[2.0, -1.0]]))
 
-    context = ServerContext()
-    context.trainer = trainer
-    context.current_round = 3
-    delta = {"weight": torch.tensor([[2.0, -1.0]])}
-    similarity = asyncio.run(
-        PortAggregationStrategy()._cosine_similarity(delta, 2, context)
-    )
-    assert similarity == pytest.approx(3 / 5)
+
+def test_port_stops_if_the_required_checkpoint_is_missing(server):
+    with pytest.raises(FileNotFoundError, match=r"Port.*checkpoint_toy_model_1"):
+        _aggregate(server, 3, (1, 2, [2.0, -1.0]))

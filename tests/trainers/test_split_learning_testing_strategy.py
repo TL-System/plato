@@ -3,8 +3,8 @@
 import asyncio
 import copy
 import pickle
-from types import SimpleNamespace
 
+import pytest
 import torch
 from torch.utils.data import TensorDataset
 
@@ -41,7 +41,6 @@ def test_split_learning_testing_strategy_accepts_custom_sampler():
 
     context = TrainingContext()
     context.device = torch.device("cpu")
-    context.state["trainer"] = SimpleNamespace()
 
     config = {"batch_size": 2}
 
@@ -161,7 +160,10 @@ def test_split_gradients_return_in_the_sent_sample_order(tmp_path):
 
         batch = feature.DataSource([(activations.detach(), labels)])
         Algorithm(trainer).train(batch, all_inclusive.Sampler(batch))
-        torch.testing.assert_close(trainer.get_gradients()[0], expected)
+        torch.testing.assert_close(trainer.cut_layer_grad[0], expected)
+        assert not trainer.cut_layer_grad[0].requires_grad
+        trainer.start_turn(3, 2)
+        assert trainer.cut_layer_grad == []
 
 
 def test_split_server_can_test_in_another_process_after_training(tmp_path):
@@ -181,9 +183,53 @@ def test_split_assembly_includes_nested_cut_parameters_and_buffers(tmp_path):
     with configure_environment(build_minimal_config(), runtime_root=tmp_path):
         model = SplitModel()
         server = Algorithm(Trainer(model=model))
-        client = {key: torch.full_like(v, 7) for key, v in model.state_dict().items()}
         original = server.extract_weights()
+        client = server.extract_front_weights()
+        assert set(client) == {k for k in original if not k.startswith("head.")}
+        for tensor in client.values():
+            tensor.fill_(7)
+        torch.testing.assert_close(model.state_dict(), original)
+        with pytest.raises(ValueError, match="block.0.bias"):
+            server.update_weights_before_cut({**client, "block.0.bias": torch.ones(3)})
+        torch.testing.assert_close(model.state_dict(), original)
         server.update_weights_before_cut(client)
         for key, actual in model.state_dict().items():
             expected = original if key.startswith("head.") else client
             torch.testing.assert_close(actual, expected[key])
+
+
+def test_split_front_ends_at_a_parameterless_layer_and_sends_ties_once(tmp_path):
+    with configure_environment(build_minimal_config(), runtime_root=tmp_path):
+        model = SplitModel()
+        first, second = torch.nn.Linear(2, 2), torch.nn.Linear(2, 2)
+        second.weight = first.weight
+        model.stem = torch.nn.Sequential(first, second)
+        model.block = torch.nn.Sequential(torch.nn.ReLU())
+        algorithm = Algorithm(Trainer(model=model))
+        front = algorithm.extract_front_weights()
+        assert set(front) == {"stem.0.weight", "stem.0.bias", "stem.1.bias"}
+        front["stem.0.weight"].fill_(3)
+        algorithm.update_weights_before_cut(front)
+        assert torch.equal(second.weight, front["stem.0.weight"])
+
+        model.head.weight = first.weight
+        with pytest.raises(ValueError, match="across the cut"):
+            algorithm.extract_front_weights()
+        with pytest.raises(ValueError, match="across the cut"):
+            algorithm.update_weights_before_cut(front)
+
+
+def test_split_client_with_no_trainable_front_returns_empty_weights(tmp_path):
+    with configure_environment(build_minimal_config(), runtime_root=tmp_path):
+        model = SplitModel()
+        model.stem = torch.nn.Sequential()
+        model.block = torch.nn.Sequential(torch.nn.ReLU())
+        trainer = Trainer(model=model)
+        trainer.set_client_id(1)
+        algorithm = Algorithm(trainer)
+        trainer.start_turn(1, 2)
+        samples = TensorDataset(torch.eye(2), torch.tensor([1, 0]))
+        batch, _ = algorithm.extract_features(samples, range(2))
+        algorithm.complete_train([torch.ones_like(batch[0][0])])
+        assert algorithm.extract_front_weights() == {}
+        algorithm.update_weights_before_cut({})

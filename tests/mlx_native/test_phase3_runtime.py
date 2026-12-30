@@ -248,7 +248,7 @@ def test_native_training_and_testing_leave_no_file(tmp_path, options):
         trainer.set_client_id(1)
         trainer.train(dataset(), list(range(8)))
         assert math.isfinite(trainer.test(dataset(), list(range(8))))
-        root = Path(Config.params["model_path"])
+        root = Path(Config().params["model_path"])
         assert [path.name for path in root.glob("*")] == []
 
 
@@ -306,7 +306,7 @@ def test_cpu_and_metal_equal_work_training_agree_with_tolerance(tmp_path):
         trainers = []
         baseline = None
         for cpu in (True, False):
-            Config.args.cpu, Config.args.mps = cpu, not cpu
+            Config().args.cpu, Config().args.mps = cpu, not cpu
             trainer = ComposableMLXTrainer(model=LeNet5)
             algorithm = Algorithm(trainer)
             if baseline is None:

@@ -217,7 +217,7 @@ def test_native_device_stream_scopes_factory_train_eval_load(
         return _to_mx_array(x)
 
     with native_config(tmp_path):
-        Config.args.cpu, Config.args.mps = flags
+        Config().args.cpu, Config().args.mps = flags
         caller_device = mx.cpu if custom else mx.gpu
         caller_stream = (
             mx.new_stream(caller_device) if custom else mx.default_stream(caller_device)
@@ -293,7 +293,7 @@ def test_factory_failure_restores_device_streams_and_rngs(tmp_path):
     from plato.config import Config
 
     with native_config(tmp_path, model_seed=17):
-        Config.args.cpu, Config.args.mps = True, False
+        Config().args.cpu, Config().args.mps = True, False
         stream = mx.new_stream(mx.gpu)
         with mx.stream(stream):
             before_streams = (mx.default_stream(mx.cpu), mx.default_stream(mx.gpu))
@@ -329,7 +329,7 @@ def test_unavailable_explicit_metal_is_clear(tmp_path, monkeypatch):
     from plato.config import Config
 
     with native_config(tmp_path):
-        Config.args.cpu, Config.args.mps = False, True
+        Config().args.cpu, Config().args.mps = False, True
         monkeypatch.setattr(mx.metal, "is_available", lambda: False)
         with pytest.raises(RuntimeError, match="Metal.*unavailable"):
             ComposableMLXTrainer(model=Vector)

@@ -104,39 +104,26 @@ class FedProxLossStrategy(LossCriterionStrategy):
         ) = None
 
     def setup(self, context: TrainingContext) -> None:
-        """
-        Setup the loss strategy and capture global model weights.
-
-        This method is called once at the start of training. It:
-        1. Initializes the base loss criterion
-        2. Captures a snapshot of the global model weights
-
-        Args:
-            context: Training context containing model and device info
-
-        Note:
-            The global weights are cloned and detached to prevent
-            gradient computation through them.
-        """
-        # Initialize base loss criterion
+        """Choose the task loss once, before any client receives a model."""
         if self.base_loss_fn is None:
             self._criterion = loss_criterion.get()
         else:
             self._criterion = self.base_loss_fn
 
-        self.on_train_start(context)
+    def on_client_id_changed(self, context: TrainingContext) -> None:
+        self.global_weights = None
 
     def on_train_start(self, context: TrainingContext) -> None:
-        """Snapshot received global parameters once per local training run."""
-        # Capture global model weights at start of training
-        # These represent w^t in the FedProx formulation
-        self.global_weights = {}
+        """Snapshot the received model only when the penalty needs it."""
+        self.global_weights = None
+        if self.mu == 0:
+            return
         model = context.model
         if model is None:
             raise ValueError("Training context must provide a model for FedProx.")
-
-        for name, param in model.named_parameters():
-            self.global_weights[name] = param.clone().detach()
+        self.global_weights = {
+            name: param.detach().clone() for name, param in model.named_parameters()
+        }
 
     def compute_loss(
         self, outputs: torch.Tensor, labels: torch.Tensor, context: TrainingContext
@@ -188,16 +175,7 @@ class FedProxLossStrategy(LossCriterionStrategy):
         return base_loss + self.mu * penalty
 
     def teardown(self, context: TrainingContext) -> None:
-        """
-        Cleanup resources.
-
-        Args:
-            context: Training context
-        """
-        # Clear global weights to free memory
-        if self.global_weights is not None:
-            self.global_weights.clear()
-            self.global_weights = None
+        self.global_weights = None
 
 
 class FedProxLossStrategyFromConfig(FedProxLossStrategy):

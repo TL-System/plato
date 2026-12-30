@@ -6,6 +6,7 @@ import math
 import os
 import pickle
 import time
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -71,7 +72,7 @@ def ask(worker, client_id, moment=1000.0):
 
 def test_answer_uses_the_latest_training_of_a_client(worker):
     train(worker, 1, 1.0)
-    root = Path(Config.params["model_path"])
+    root = Path(Config().params["model_path"])
     (slow,) = root.glob("1_1_*.safetensors")
     # The earlier training took longer, so its snapshot has the later time.
     slow.rename(root / "1_1_900.0.safetensors")
@@ -90,9 +91,73 @@ def test_answer_keeps_the_report_of_the_requested_client(worker):
     assert report.training_time == original.training_time
 
 
+@pytest.mark.parametrize("method", ["diff_privacy", "gan"])
+def test_answer_for_first_client_during_second_clients_training(
+    method, tmp_path, monkeypatch
+):
+    config = build_minimal_config(trainer_type=method)
+    config["clients"]["comm_simulation"] = False
+    config["server"]["request_update"] = True
+    config["trainer"]["epochs"] = 2
+    answers = []
+
+    class Request(TrainerCallback):
+        def on_train_epoch_end(self, trainer, config, **kwargs):
+            assert trainer.context.model is trainer.model is client.algorithm.model
+            if trainer.client_id == 2 and trainer.current_epoch == 1:
+                active, connection = trainer.model, client.sio
+                try:
+                    answers.append(ask(client, 1))
+                finally:
+                    client.sio = connection
+                assert trainer.model is active and trainer.client_id == 2
+
+    if method == "gan":
+        from plato.algorithms import fedavg_gan
+        from plato.trainers import gan
+        from plato.trainers.strategies.testing import DefaultTestingStrategy
+        from tests.trainers.test_private_training import TinyGAN
+
+        monkeypatch.setattr(gan, "GANTestingStrategy", DefaultTestingStrategy)
+        make_client = partial(
+            simple.Client,
+            model=TinyGAN,
+            algorithm=fedavg_gan.Algorithm,
+            datasource=lambda: FakeDatasource(input_dim=2),
+        )
+
+        def wrap(_):
+            model = TinyGAN()
+            return model.generator.state_dict(), model.discriminator.state_dict()
+
+    else:
+        pytest.importorskip("opacus", reason="Private training requires Opacus")
+        config["trainer"]["dp_epsilon"] = 50.0
+        make_client = partial(
+            simple.Client,
+            model=lambda: torch.nn.Linear(4, 2),
+            datasource=FakeDatasource,
+        )
+
+        def wrap(weights):
+            return weights
+
+    with configure_environment(config, runtime_root=tmp_path):
+        torch.manual_seed(17)
+        client = make_client(trainer_callbacks=[Request])
+        _, first = train(client, 1, 1.0, wrap=wrap)
+        _, second = train(client, 2, 2.0, wrap=wrap)
+        ((report, answer),) = answers
+        assert report.client_id == 1 and report.update_response
+        torch.testing.assert_close(answer, first, rtol=0, atol=0)
+        torch.testing.assert_close(client.algorithm.extract_weights(), second)
+        if method == "diff_privacy":
+            assert set(answer) == set(second) == {"weight", "bias"}
+
+
 def test_two_workers_can_clear_the_same_snapshots(worker, monkeypatch):
     train(worker, 1, 1.0)
-    root = Path(Config.params["model_path"])
+    root = Path(Config().params["model_path"])
     unlink = os.remove
 
     def remove_after_the_other_worker(path):
@@ -156,7 +221,7 @@ def test_early_answer_belongs_to_the_client_and_the_moment(slow_worker, moment, 
     report, answer = ask(slow_worker, 1, inbound + moment * time_per_epoch)
 
     # Every value is one that this client had at the end of that epoch.
-    (saved,) = Path(Config.params["model_path"]).glob(f"1_{epoch}_*.safetensors")
+    (saved,) = Path(Config().params["model_path"]).glob(f"1_{epoch}_*.safetensors")
     finished = deserialize_tree(saved.read_bytes())
     remaining = answer["weight"] != 0
     assert remaining.sum() == 6  # Pruning removes 20% of the 8 weights.
@@ -199,7 +264,7 @@ def test_saved_epochs_and_the_report_share_the_measured_clock(tmp_path):
             trainer_callbacks=[SlowStart],
         )
         report, _ = train(worker, 1, 1.0)
-        details = map(snapshot_details, os.listdir(Config.params["model_path"]))
+        details = map(snapshot_details, os.listdir(Config().params["model_path"]))
         first, last = sorted({epoch[2] for epoch in details if epoch})
     # The report counts the slow start, so the epochs must count it, too.
     assert 0.2 < first < last < report.training_time
@@ -218,7 +283,7 @@ def test_early_answer_does_not_change_the_next_normal_one(tmp_path):
                 model=lambda: torch.nn.Linear(4, 2), datasource=FakeDatasource
             )
             train(worker, 1, 1.0)
-            state = Path(Config.params["model_path"]) / "private"
+            state = Path(Config().params["model_path"]) / "private"
             before = {p: p.read_bytes() for p in state.rglob("*") if p.is_file()}
             if asked:
                 ask(worker, 1, 0.0)

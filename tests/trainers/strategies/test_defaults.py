@@ -16,6 +16,47 @@ from plato.trainers.strategies import (
     TrainingContext,
     TrainingStepStrategy,
 )
+from plato.trainers.strategies.algorithms.fedmos_strategy import (
+    FedMosOptimizerStrategyFromConfig,
+)
+from tests.integration.utils import build_minimal_config, configure_environment
+
+
+@pytest.mark.parametrize(
+    "factory",
+    [
+        DefaultOptimizerStrategy,
+        AdamOptimizerStrategy,
+        FedMosOptimizerStrategyFromConfig,
+        lambda: ParameterGroupOptimizerStrategy(
+            optim.SGD, lambda model: [{"params": model.parameters()}]
+        ),
+    ],
+)
+def test_reused_strategies_read_the_current_rate(factory):
+    model = nn.Linear(2, 2)
+    context = TrainingContext()
+    strategy = None
+    for rate in (0.03, 0.07):
+        data = build_minimal_config()
+        data["parameters"]["optimizer"]["lr"] = rate
+        with configure_environment(data):
+            if strategy is None:
+                strategy = factory()
+            strategy.setup(context)
+            optimizer = strategy.create_optimizer(model, context)
+            assert optimizer.param_groups[0]["lr"] == rate
+
+
+def test_explicit_group_rate_needs_no_configured_rate(temp_config):
+    del temp_config.parameters.optimizer["lr"]
+    strategy = ParameterGroupOptimizerStrategy(
+        optim.SGD, lambda m: [{"params": m.parameters(), "lr": 0.0}]
+    )
+    context = TrainingContext()
+    strategy.setup(context)
+    optimizer = strategy.create_optimizer(nn.Linear(1, 1), context)
+    assert optimizer.param_groups[0]["lr"] == 0.0
 
 
 @pytest.mark.parametrize(
@@ -91,13 +132,9 @@ def test_injected_strategies_override_incompatible_config(temp_config):
 
 
 @pytest.mark.parametrize(
-    "explicit, trainer_lr, expected",
-    [(0.04, 0.02, 0.04), (None, 0.02, 0.02), (None, None, 0.1)],
+    "explicit, expected", [(0.04, 0.04), (0.0, 0.0), (None, 0.1)]
 )
-def test_optimizer_rate_fallback(temp_config, explicit, trainer_lr, expected):
-    if trainer_lr is not None:
-        temp_config.trainer.lr = trainer_lr
-
+def test_optimizer_rate_fallback(temp_config, explicit, expected):
     def groups(model):
         return [{"params": [model.weight]}, {"params": [model.bias], "lr": 0.0}]
 
@@ -112,21 +149,18 @@ def test_optimizer_rate_fallback(temp_config, explicit, trainer_lr, expected):
     assert [group["lr"] for group in optimizer.param_groups] == [expected, 0.0]
 
 
-@pytest.mark.parametrize("use_optimizer_rate, expected", [(True, 0.1), (False, 0.075)])
-def test_registry_rate_fallback(temp_config, use_optimizer_rate, expected):
-    temp_config.trainer.lr = 0.075
-    if not use_optimizer_rate:
-        del temp_config.parameters.optimizer["lr"]
+def test_registry_rate_fallback(temp_config):
+    temp_config.parameters.optimizer.lr = 0.075
     optimizer = DefaultOptimizerStrategy().create_optimizer(
         nn.Linear(2, 2), TrainingContext()
     )
-    assert optimizer.param_groups[0]["lr"] == expected
+    assert optimizer.param_groups[0]["lr"] == 0.075
 
 
-def test_missing_optimizer_rate_names_both_settings(temp_config):
+def test_missing_optimizer_rate_names_the_setting(temp_config):
     del temp_config.parameters.optimizer["lr"]
-    with pytest.raises(ValueError, match=r"trainer\.lr.*parameters\.optimizer\.lr"):
-        AdamOptimizerStrategy().setup(TrainingContext())
+    with pytest.raises(ValueError, match=r"parameters\.optimizer\.lr"):
+        AdamOptimizerStrategy().create_optimizer(nn.Linear(2, 2), TrainingContext())
 
 
 def test_prefetch_without_workers_and_shuffle_with_a_sampler():

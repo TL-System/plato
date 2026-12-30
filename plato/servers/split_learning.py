@@ -16,12 +16,14 @@ https://arxiv.org/pdf/2112.01637.pdf
 
 import json
 
+from plato.algorithms.split_learning import Algorithm
 from plato.config import Config
 from plato.servers import fedavg
 from plato.servers.strategies.aggregation import SplitLearningAggregationStrategy
 from plato.servers.strategies.client_selection import (
     SplitLearningSequentialSelectionStrategy,
 )
+from plato.trainers.split_learning import Trainer
 
 
 # pylint:disable=too-many-instance-attributes
@@ -54,11 +56,25 @@ class Server(fedavg.Server):
         self.phase = "prompt"
         self.next_client = True
 
+    def require_trainer(self) -> Trainer:
+        """Return the trainer that holds the gradients at the cut."""
+        trainer = super().require_trainer()
+        if not isinstance(trainer, Trainer):
+            raise TypeError("Expected a plato.trainers.split_learning.Trainer.")
+        return trainer
+
+    def require_algorithm(self) -> Algorithm:
+        """Return the algorithm that exchanges the client's layers."""
+        algorithm = super().require_algorithm()
+        if not isinstance(algorithm, Algorithm):
+            raise TypeError("Expected a plato.algorithms.split_learning.Algorithm.")
+        return algorithm
+
     def server_payload(self, client_id: int) -> tuple:
         """Start a turn or return the gradients for the last batch."""
         if self.phase == "prompt":
             return None, "prompt"
-        return self.require_trainer().get_gradients(), "gradients"
+        return self.require_trainer().cut_layer_grad, "gradients"
 
     async def _client_disconnected(self, sid):
         """Give up the turn of a lost client: it may have used the last gradients."""

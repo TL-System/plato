@@ -70,28 +70,28 @@ def test_devices_get_the_server_session_before_initialization(tmp_path):
     with configure_environment(config, runtime_root=tmp_path):
         server = make_server()
         responses = [assignment(server, i) for i in (1, 2, 1)]
-        session_id = Config.params["session_id"]
+        session_id = Config().params["session_id"]
         assert session_id
 
     # Each launch loads a new Config in the same folder, including device 1's restart.
     for response in responses:
         with configure_environment(config, runtime_root=tmp_path):
-            run_id = Config.params["run_id"]
+            run_id = Config().params["run_id"]
             seen = []
 
             def trainer(**kwargs):
-                seen.append(("trainer", Config.params.get("session_id")))
+                seen.append(("trainer", Config().params.get("session_id")))
                 return ComposableTrainer(**kwargs)
 
             def data():
-                seen.append(("data", Config.params.get("session_id")))
+                seen.append(("data", Config().params.get("session_id")))
                 return FakeDatasource()
 
             class Lifecycle(DefaultLifecycleStrategy):
                 def process_server_response(self, context, server_response):
                     # FedSCR needs the trainer on the first response.
                     assert context.trainer is not None
-                    seen.append(("response", Config.params["session_id"]))
+                    seen.append(("response", Config().params["session_id"]))
 
             client = simple.Client(
                 model=torch.nn.Linear(4, 2),
@@ -107,7 +107,7 @@ def test_devices_get_the_server_session_before_initialization(tmp_path):
                 ("response", session_id),
                 ("data", session_id),
             ]
-            assert Config.params["run_id"] == run_id
+            assert Config().params["run_id"] == run_id
 
 
 def test_standalone_custom_client_waits_for_its_assignment(tmp_path, monkeypatch):
@@ -117,7 +117,7 @@ def test_standalone_custom_client_waits_for_its_assignment(tmp_path, monkeypatch
 
     config = TomlConfigLoader(example / "client.toml").load()
     with configure_environment(config, runtime_root=tmp_path):
-        Config.args.id = 1
+        Config().args.id = 1
 
         def connect(client):
             assert client.trainer is None
@@ -126,7 +126,7 @@ def test_standalone_custom_client_waits_for_its_assignment(tmp_path, monkeypatch
             with pytest.raises(ValueError, match="device identity"):
                 asyncio.run(core.on_payload_to_arrive({**response, "id": 2}))
             asyncio.run(core.on_payload_to_arrive(response))
-            assert Config.params["session_id"] == "assigned"
+            assert Config().params["session_id"] == "assigned"
             assert isinstance(client.trainer, custom_client.Trainer)
 
         monkeypatch.setattr(custom_client, "DataSource", FakeDatasource)
@@ -143,10 +143,10 @@ def test_edge_forwards_central_session_to_its_clients(tmp_path):
     with configure_environment(config, runtime_root=tmp_path):
         central = make_server(fedavg_cs.Server)
         response = assignment(central, 3)
-        session_id = Config.params["session_id"]
+        session_id = Config().params["session_id"]
 
     with configure_environment(config, runtime_root=tmp_path):
-        Config.args.id, Config.args.port = 3, 8003
+        Config().args.id, Config().args.port = 3, 8003
         local = make_server(fedavg_cs.Server)
         client = edge.Client(local)
         asyncio.run(client._require_composable().on_payload_to_arrive(response))
@@ -161,11 +161,11 @@ def test_edge_builds_a_private_trainer_before_it_has_a_session(tmp_path):
     config["trainer"].update(dp_epsilon=8.0, dp_delta=1e-5, dp_max_grad_norm=1.0)
     config["algorithm"].update(cross_silo=True, total_silos=1, local_rounds=1)
     with configure_environment(config, runtime_root=tmp_path):
-        Config.args.id, Config.args.port = 3, 8003
+        Config().args.id, Config().args.port = 3, 8003
         local = fedavg_cs.Server(
             model=lambda: torch.nn.Linear(2, 2), datasource=FakeDatasource
         )
-        assert "session_id" not in Config.params
+        assert "session_id" not in Config().params
         local.configure()
         assert local.trainer is not None
 
@@ -198,7 +198,7 @@ def test_running_device_forgets_its_state_only_for_a_new_run(
     config = build_minimal_config()
     config["server"]["disable_clients"] = True
     with configure_environment(config, runtime_root=tmp_path):
-        Config.args.id = 1
+        Config().args.id = 1
         client = simple.Client(
             model=lambda: torch.nn.Linear(2, 2),
             datasource=FakeDatasource,
@@ -235,7 +235,7 @@ def test_split_learning_device_forgets_its_layers_in_a_new_run(tmp_path):
     config["server"]["disable_clients"] = True
     config["clients"].update(iteration=3)
     with configure_environment(config, runtime_root=tmp_path):
-        Config.args.id = 1
+        Config().args.id = 1
         client = split_learning.Client(
             model=lambda: torch.nn.Linear(2, 2), datasource=FakeDatasource
         )
@@ -245,7 +245,9 @@ def test_split_learning_device_forgets_its_layers_in_a_new_run(tmp_path):
         def layers_after_prompt(session_id):
             response = {"id": 1, "current_round": 1, "session_id": session_id}
             asyncio.run(client._require_composable().on_payload_to_arrive(response))
-            weight = client.require_trainer().model.weight
+            model = client.require_trainer().model
+            assert isinstance(model, torch.nn.Linear)
+            weight = model.weight
             built = weight.detach().clone()
             strategy._load_context(client, client.state["split_learning"])
             return weight, built
@@ -317,7 +319,7 @@ def test_server_save_resume_restores_round_rng_weights_and_history(tmp_path, nam
         for key, value in server.trainer.model.state_dict().items():
             torch.testing.assert_close(value, expected[key])
         assert server.trainer.run_history.get_metric_values("round_marker") == [10]
-        root = Path(Config.params["checkpoint_path"])
+        root = Path(Config().params["checkpoint_path"])
         assert (
             root / checkpoint_name("checkpoint", name, 10, suffix=".safetensors")
         ).is_file()
@@ -331,7 +333,7 @@ def test_server_simulated_writer_to_actual_supplied_filename_reader(tmp_path):
         asyncio.run(server._select_clients())
         response = server.sio.emit.call_args_list[0].args[1]["response"]
         filename = Path(response["payload_filename"])
-        assert filename.parent == Path(Config.params["checkpoint_path"])
+        assert filename.parent == Path(Config().params["checkpoint_path"])
         assert server.comm_overhead == sys.getsizeof(filename.read_bytes()) / 1024**2
         expected = copy.deepcopy(server.trainer.model.state_dict())
         client = BoundaryClient()
@@ -360,7 +362,7 @@ def test_simulated_client_writer_and_server_reader_do_not_alias_names(tmp_path):
             context = ClientContext()
             context.client_id = 1
             asyncio.run(DefaultCommunicationStrategy().send_payload(context, payload))
-            root = Path(Config.params["checkpoint_path"])
+            root = Path(Config().params["checkpoint_path"])
             paths.append(root / checkpoint_name(name, "client", 1, suffix=".pkl"))
             transmitted = paths[-1].read_bytes()
             assert pickle.loads(transmitted)["weight"].item() == number
@@ -505,7 +507,7 @@ def test_actual_personalized_outbound_hook_to_local_layer_reader(
     config["algorithm"]["local_layer_names"] = ["bias"]
     with configure_environment(config, runtime_root=tmp_path):
         if trailing_separator:
-            Config.params["model_path"] += "/"
+            Config().params["model_path"] += "/"
         trainer = ComposableTrainer(model=torch.nn.Linear(2, 2))
         trainer.set_client_id(7)
         algorithm = fedavg_personalized.Algorithm(trainer)
@@ -517,7 +519,7 @@ def test_actual_personalized_outbound_hook_to_local_layer_reader(
         _personalized_upload(algorithm, early=True)
         _personalized_round(algorithm, 1)
         _personalized_upload(algorithm)
-        root = Path(Config.params["model_path"])
+        root = Path(Config().params["model_path"])
         name = checkpoint_name("org/model", 7, "state", suffix="")
         assert len(list((root / "private").rglob(f"{name}/1.safetensors"))) == 1
         incoming = {
@@ -540,7 +542,7 @@ def test_urgent_snapshot_numeric_selection_and_owned_cleanup_agree(tmp_path):
     with configure_environment(build_minimal_config(), runtime_root=tmp_path):
         trainer = ComposableTrainer(model=torch.nn.Linear(1, 1))
         trainer.set_client_id(7)
-        root = Path(Config.params["model_path"])
+        root = Path(Config().params["model_path"])
         for epoch, time, weight in [(9, "9e-06", 9), (10, "1e-05", 10)]:
             assert trainer.model is not None
             trainer.model.weight.data.fill_(weight)
