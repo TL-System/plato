@@ -75,9 +75,9 @@ The selection has a random generator of its own. The seed also sets Python's `ra
 
 <Setting name="do_test" type="true or false" default="true">
 
-Whether the server tests the global model after each round. The result is the accuracy, or the perplexity of a language model.
+Whether the server tests the global model after each round. The [testing strategy](/extend/trainers#testing) determines the score.
 
-- With `false`, the accuracy in the results file is the average of the clients that tested, and it is `nan` if none did.
+- With `false`, the score in the results file is the average of the clients that tested, and it is `nan` if none did.
 - In cross-silo training, the central server tests only if you set `true`.
 - In the final round of `fedavg_personalized`, the server tests and logs the global model, but `accuracy` in the results file is the average of the clients. It is `nan` with `clients.do_test = false`.
 - The server `split_learning` tests after each client's turn.
@@ -109,7 +109,7 @@ The folder for checkpoints, inside [`general.base_path`](/configuration/general#
 uv run plato.py -c my-run.toml -r
 ```
 
-The run continues after the last finished round and writes a new results file. If all rounds are done, Plato logs a warning and stops. Raise `trainer.rounds` to continue. If the run stopped while it saved the final model, `-r` saves it. Encrypted runs cannot be resumed.
+The run continues after the last finished round and writes a new results file. If all rounds are done, Plato logs a warning and stops. Raise `trainer.rounds` to continue. If the saved score already meets the [target](/configuration/trainer#when-to-stop), change or remove the target to continue. If the run stopped while it saved the final model, `-r` saves it. Encrypted runs cannot be resumed.
 
 A new run with the same model and the same folder takes the place of the earlier one, also before its first round is finished. Then `-r` stops with an error.
 

@@ -470,6 +470,10 @@ def test_unmeasured_round_logs_nan_and_reaches_round_limit(
     Config().trainer.rounds = 2
     setattr(Config().trainer, target, 0.5)
     server = _dispatch_server("ordinary")
+    if target == "target_perplexity":
+        from plato.trainers.huggingface import HuggingFaceTestingStrategy
+
+        server.trainer = SimpleNamespace(testing_strategy=HuggingFaceTestingStrategy())
     server.current_round = 1
     for update in server.updates:
         update.report.accuracy = 0
@@ -481,7 +485,8 @@ def test_unmeasured_round_logs_nan_and_reaches_round_limit(
 
     with caplog.at_level("INFO"):
         asyncio.run(server._process_reports())
-    assert "Average client accuracy: nan%" in caplog.text
+    score = "accuracy: nan%" if target == "target_accuracy" else "perplexity: nan"
+    assert f"Average client {score}." in caplog.text
     results = next(Path(Config().params["result_path"]).glob("*.csv"))
     with results.open() as stream:
         row = next(csv.DictReader(stream))

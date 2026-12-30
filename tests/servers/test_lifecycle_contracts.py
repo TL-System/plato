@@ -558,6 +558,12 @@ def test_unmeasured_value_does_not_meet_a_target(temp_config, target):
     from plato.servers import fedavg
 
     server = fedavg.Server()
+    server.trainer = SimpleNamespace(
+        testing_strategy=SimpleNamespace(
+            metric=target.removeprefix("target_"),
+            higher_is_better=target == "target_accuracy",
+        )
+    )
     Config().trainer.rounds = 3
     Config().trainer[target] = 0.5
     server.current_round = 1
@@ -578,12 +584,14 @@ def test_unmeasured_value_does_not_meet_a_target(temp_config, target):
 
 def test_no_sample_weight_cannot_meet_client_metric_target(temp_config):
     from plato.servers import fedavg
+    from plato.trainers.huggingface import HuggingFaceTestingStrategy
 
     Config().server.do_test = False
     Config().clients.do_test = True
     Config().trainer.rounds = 3
     Config().trainer.target_perplexity = 5
     server = fedavg.Server()
+    server.trainer = SimpleNamespace(testing_strategy=HuggingFaceTestingStrategy())
     server.current_round = 1
     server.save_to_checkpoint = Mock()
     server._close = AsyncMock()

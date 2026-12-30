@@ -199,8 +199,13 @@ def test_fedunlearning_retrains_before_stopping_at_target(
     Config().clients.clients_requesting_deletion = [1]
     Config().server.do_test = False
     Config().trainer.rounds = 5
+    if metric == "perplexity":
+        Config().trainer.model_name = "org/tiny-model"
     setattr(Config().trainer, f"target_{metric}", score)
     server = module.Server(model=lambda: torch.nn.Linear(1, 1))
+    server.init_trainer()
+    server.trainer.testing_strategy.metric = metric
+    server.trainer.testing_strategy.higher_is_better = metric == "accuracy"
     server.configure()
     # Stop on a server score without fetching a test dataset.
     Config().server.do_test = True
@@ -321,6 +326,8 @@ def test_knot_rollback_invalidates_cluster_scores(
 ):
     Config().server.window_size = 1
     server = configured_knot_server(knot_module)
+    server.trainer.testing_strategy.metric = metric
+    server.trainer.testing_strategy.higher_is_better = metric == "accuracy"
     setattr(Config().trainer, f"target_{metric}", 0.5 if metric == "accuracy" else 1500)
     setattr(Config().trainer, f"target_{metric}_std", 0.01)
     Config().clients.clients_requesting_deletion = [1, 2] if delete_all else [1]
@@ -348,10 +355,46 @@ def test_knot_rollback_invalidates_cluster_scores(
     assert server.algorithm.extract_weights()["weight"].item() == (
         initial if delete_all else 7.0
     )
-    remaining = 0 if delete_all else scores[1]
-    assert server.clustered_test_accuracy == {0: 0, 1: remaining}
-    assert server._did_stablize() == (not delete_all)
-    assert server.recent_global_accuracies[-1] == remaining
+    assert server.clustered_test_accuracy == pytest.approx(
+        {0: math.nan, 1: expected}, nan_ok=True
+    )
+    assert list(server.recent_global_accuracies) == pytest.approx(
+        [expected], nan_ok=True
+    )
+
+
+def test_knot_compares_scores_without_a_target(knot_module):
+    server = configured_knot_server(knot_module)
+    server.trainer.testing_strategy.higher_is_better = False
+    server.trainer.testing_strategy.metric = "perplexity"
+    server.clustered_test_accuracy = {0: 4.0, 1: 2.0}
+    assert server._select_evaluation_model() == 1
+
+
+def test_knot_waits_for_a_stable_window_even_at_zero(knot_module):
+    Config().server.window_size = 2
+    Config().trainer.update(rounds=5, target_accuracy=0, target_accuracy_std=0.1)
+    server = configured_knot_server(knot_module)
+    server._close = AsyncMock()
+    for index, score in enumerate([0.5, 0.0, 0.0], start=1):
+        server.current_round = index
+        server.accuracy = server.clustered_test_accuracy[1] = score
+        asyncio.run(server.wrap_up())
+        assert server._close.await_count == int(index == 3)
+
+
+def test_knot_needs_no_new_std_setting_for_a_custom_score(knot_module):
+    Config().server.window_size = 1
+    server = configured_knot_server(knot_module)
+    server.trainer.testing_strategy.metric = "reward"
+    Config().trainer.update(rounds=5, target_reward=-1)
+    server._close = AsyncMock()
+    server.current_round = 1
+    server.clustered_test_accuracy = {0: -2.0, 1: -1.0}
+    server.accuracy = -1.0
+    assert server._select_evaluation_model() == 1
+    asyncio.run(server.wrap_up())
+    server._close.assert_awaited_once()
 
 
 class TiedModel(torch.nn.Module):
@@ -366,6 +409,7 @@ class TiedModel(torch.nn.Module):
 
 @pytest.mark.parametrize("optimized", [False, True])
 def test_knot_trains_tied_models(knot_module, optimized):
+    Config().trainer.model_name = "org/tiny-model"
     server = configured_knot_server(knot_module, optimized, TiedModel)
     knot_module.solver.solve = lambda *_: [[0, 1], [1, 0]]
     # Optimized clustering trains one shared model for the first two rounds.
@@ -521,16 +565,24 @@ def test_knot_late_update_uses_sent_model_unless_rolled_back(knot_module, rollba
 @pytest.mark.parametrize("target", [{}, {"accuracy": 0.9}, {"perplexity": 2}])
 def test_knot_closes_once_at_the_round_limit(knot_module, monkeypatch, target):
     Config().server.clusters = 2
+    Config().server.window_size = 1
     for metric, value in target.items():
         setattr(Config().trainer, f"target_{metric}", value)
         setattr(Config().trainer, f"target_{metric}_std", 0.01)
     server = knot_module.Server()
+    server.trainer = SimpleNamespace(
+        testing_strategy=SimpleNamespace(
+            metric=next(iter(target), "accuracy"),
+            higher_is_better="perplexity" not in target,
+        )
+    )
     monkeypatch.setattr(server, "save_to_checkpoint", lambda: None)
     close = AsyncMock()
     monkeypatch.setattr(server, "_close", close)
     server.current_round = Config().trainer.rounds
     # The score meets the target in the last round, if there is a target.
     server.accuracy = next(iter(target.values()), 0.5)
+    server.clustered_test_accuracy[1] = server.accuracy
     asyncio.run(server.wrap_up())
     close.assert_awaited_once()
 

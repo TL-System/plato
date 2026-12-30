@@ -36,7 +36,8 @@ is not available.
 - **Precision:** float32. Plato refuses to send bfloat16 weights.
 - **Loss and test:** cross entropy and accuracy.
 - **Not available:** learning rate schedules, mixed precision, gradient accumulation, language models
-  and LoRA, compiled training steps (`jit=True` in `DefaultMLXTrainingStepStrategy` stops the run with
+  and LoRA, [evaluators](/configuration/evaluation/), compiled training steps
+  (`jit=True` in `DefaultMLXTrainingStepStrategy` stops the run with
   an error), and [urgent requests](/configuration/server#request_update) for updates of slow clients
   (`server.request_update = true` stops the run with an error).
 

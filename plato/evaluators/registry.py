@@ -36,30 +36,31 @@ def _config_to_dict(config: Any) -> dict[str, Any] | Any:
     return config
 
 
-def get(config: Any | None = None):
-    """Resolve the configured evaluator instance, or ``None`` when disabled."""
-    resolved = config
-    if resolved is None:
-        resolved = getattr(Config(), "evaluation", None)
-
-    if resolved is None:
+def configured_type(config: Any) -> str | None:
+    """Validate the name without constructing an evaluator at startup."""
+    if config is None:
         return None
-
-    resolved = _config_to_dict(resolved)
-
-    evaluator_type = None
-    if isinstance(resolved, dict):
-        evaluator_type = resolved.get("type")
-    else:
-        evaluator_type = getattr(resolved, "type", None)
-
-    if not isinstance(evaluator_type, str) or not evaluator_type:
-        raise ValueError("Evaluation config must define a non-empty 'type'.")
+    evaluator_type = (
+        config.get("type")
+        if isinstance(config, dict)
+        else getattr(config, "type", None)
+    )
+    if not isinstance(evaluator_type, str) or not evaluator_type.strip():
+        raise ValueError("[evaluation] requires a non-empty string for 'type'.")
 
     if evaluator_type not in _registered_evaluators:
         raise ValueError(
             f"No such evaluator: {evaluator_type}. Registered evaluators: {registered_names()}"
         )
 
-    factory = _registered_evaluators[evaluator_type]
-    return factory(resolved)
+    return evaluator_type
+
+
+def get(config: Any | None = None):
+    """Resolve the configured evaluator instance, or ``None`` when disabled."""
+    if config is None:
+        config = getattr(Config(), "evaluation", None)
+    evaluator_type = configured_type(config)
+    if evaluator_type is None:
+        return None
+    return _registered_evaluators[evaluator_type](_config_to_dict(config))

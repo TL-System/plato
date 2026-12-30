@@ -5,13 +5,31 @@ This module provides default and custom testing strategy implementations
 for the composable trainer architecture.
 """
 
-import logging
-import os
+from typing import Any
 
 import torch
 
 from plato.samplers.sampler_utils import torch_sampler
-from plato.trainers.strategies.base import TestingStrategy, TrainingContext
+from plato.trainers.strategies.base import TestingStrategy
+
+
+def metric_for(trainer: Any) -> tuple[str, bool]:
+    """A trainer without a testing strategy has the classification defaults."""
+    strategy = getattr(trainer, "testing_strategy", None)
+    return (
+        getattr(strategy, "metric", TestingStrategy.metric),
+        getattr(strategy, "higher_is_better", TestingStrategy.higher_is_better),
+    )
+
+
+def format_score(trainer: Any, score: float, *, target: bool = False) -> str:
+    """Show a measured score or the condition that ends training."""
+    metric, higher_is_better = metric_for(trainer)
+    separator = ": "
+    if target:
+        separator = " >= " if higher_is_better else " <= "
+    value = f"{score:.2%}" if metric == "accuracy" else f"{score:.2f}"
+    return f"{metric}{separator}{value}"
 
 
 class DefaultTestingStrategy(TestingStrategy):
@@ -67,20 +85,4 @@ class DefaultTestingStrategy(TestingStrategy):
                 total += labels.size(0)
                 correct += (predicted == labels).sum().item()
 
-        accuracy = correct / total if total > 0 else 0
-
-        # Log results
-        if context.client_id == 0:
-            logging.info(
-                "[Server #%d] Test accuracy: %.2f%%",
-                os.getpid(),
-                100 * accuracy,
-            )
-        else:
-            logging.info(
-                "[Client #%d] Test accuracy: %.2f%%",
-                context.client_id,
-                100 * accuracy,
-            )
-
-        return accuracy
+        return correct / total if total > 0 else 0

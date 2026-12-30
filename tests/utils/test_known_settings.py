@@ -80,6 +80,10 @@ def test_own_settings_and_free_tables_stay_silent(caplog):
     assert warnings(caplog, config) == []
 
 
+def test_custom_metric_may_have_a_name_close_to_accuracy(caplog):
+    assert warnings(caplog, {"trainer": {"target_top_accuracy": 0.9}}) == []
+
+
 @pytest.mark.parametrize("client, count", [([], 1), (["--id", "1"], 0)])
 def test_only_the_server_process_warns(tmp_path, client, count):
     config, script = tmp_path / "config.toml", tmp_path / "run.py"

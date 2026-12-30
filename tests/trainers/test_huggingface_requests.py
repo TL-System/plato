@@ -108,6 +108,30 @@ def events(path):
     return [json.loads(line) for line in path.read_text().splitlines()]
 
 
+def test_both_callback_evaluations_use_the_strategy_metric(tmp_path):
+    class Reward(huggingface.TestingStrategy):
+        metric = "reward"
+
+        def test_model(self, model, config, testset, sampler, context):
+            return -1.0
+
+    notes = tmp_path / "notes"
+    config = reference_config(create_tiny_qwen3(tmp_path / "model"))
+    config["trainer"].pop("max_concurrency", None)
+    with configure_environment(config, runtime_root=tmp_path):
+        trainer = huggingface.Trainer(
+            model=Model(), callbacks=[Ask(notes)], testing_strategy=Reward()
+        )
+        trainer.set_client_id(1)
+        trainer.set_test_data(FIVE_ROWS, None)
+        trainer.train(FIVE_ROWS, None)
+        assert trainer.test(FIVE_ROWS) == -1
+    assert [e["metrics"] for e in events(notes) if e["event"] == "on_evaluate"] == [
+        ["reward"],
+        ["reward"],
+    ]
+
+
 @pytest.mark.parametrize("worker", [False, True], ids=["in-process", "worker"])
 def test_requests_use_the_data_and_the_file_of_the_client(run, tmp_path, worker):
     notes = tmp_path / "notes"

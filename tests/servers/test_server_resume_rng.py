@@ -312,6 +312,9 @@ def test_personalization_takes_one_round_after_the_last_regular_one(tmp_path, re
         ("target_accuracy", 0.6, 0.7, True),  # the user raised the target
         ("target_accuracy", 0.4, 0.5, True),  # interrupted before the target
         ("target_accuracy", float("nan"), 0.5, True),
+        ("target_accuracy", 0.0, 0.0, False),
+        ("target_reward", -1.0, -1.0, False),
+        ("target_reward", -1.0, -0.5, True),
         ("target_perplexity", 4.0, 5.0, False),
         ("target_perplexity", 4.0, 3.0, True),
         ("target_perplexity", 6.0, 5.0, True),
@@ -324,16 +327,24 @@ def test_resume_stops_after_a_reached_target(
     config["server"]["do_test"] = True
     config["trainer"].pop("target_accuracy", None)
     with configure_environment(config, runtime_root=tmp_path):
-        first = make_server()
-        first.init_trainer()
+
+        def configured_server():
+            server = make_server()
+            server.init_trainer()
+            strategy = server.trainer.testing_strategy
+            strategy.metric = target.removeprefix("target_")
+            strategy.higher_is_better = strategy.metric != "perplexity"
+            monkeypatch.setattr(server, "_load_test_data", lambda: None)
+            return server
+
+        first = configured_server()
         first._close = AsyncMock()
         first.current_round = 2
         first.accuracy = measured
         asyncio.run(first.wrap_up())
 
         Config().trainer[target] = resumed_target
-        resumed = make_server()
-        monkeypatch.setattr(resumed, "configure", resumed.init_trainer)
+        resumed = configured_server()
         launches = intercept_process_launches(monkeypatch)
         Config.args.resume = True
         started = []

@@ -17,6 +17,7 @@ from plato.config import Config
 from plato.datasources import registry as datasources_registry
 from plato.trainers import basic
 from plato.trainers.strategies.base import ModelUpdateStrategy, TrainingContext
+from plato.trainers.strategies.testing import format_score
 
 
 class HermesMask(ModelUpdateStrategy):
@@ -88,9 +89,9 @@ class HermesPruningCallback(TrainerCallback):
         trainer.model.train()
 
         logging.info(
-            "[Client #%d] Evaluated Accuracy for pruning: %.2f%%",
+            "[Client #%d] Pruning test %s",
             trainer.client_id,
-            accuracy * 100,
+            format_score(trainer, accuracy),
         )
 
         if (

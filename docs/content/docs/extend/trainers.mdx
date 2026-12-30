@@ -474,8 +474,8 @@ it, because it selects the client's own samples. Required.
 
 ### Testing
 
-Write a class based on `TestingStrategy` to measure something else than the accuracy. This one counts a sample as correct
-if its class is among the two best:
+Write a class based on `TestingStrategy` to change the test. This one counts a
+sample as correct if its class is among the two best.
 
 ```py
 import torch
@@ -504,16 +504,22 @@ class TopTwo(TestingStrategy):
 
 <Method name="test_model(model, config, testset, sampler, context)">
 
-Returns one number. The server reports it as the accuracy and compares it with
-[`trainer.target_accuracy`](/configuration/trainer#target_accuracy). Move the model to `context.device` yourself.
-Required.
+Returns one number. Move the model to `context.device` yourself. Raise an
+exception if the test fails. A negative score, including `-1`, counts.
+Use `nan` when there was no test.
+
+The class attributes `metric = "accuracy"` and `higher_is_better = True` are
+the defaults. Set them on your testing strategy and use the same strategy on
+the server and the clients. The server compares the score with
+[`trainer.target_<metric>`](/configuration/trainer#when-to-stop). Hugging Face
+callbacks receive the score under the same metric name.
 
 - `config`: the section `[trainer]` as a dictionary.
 - `sampler`: as for the [data loader](#data-loader). `None` means the whole test set.
 
 </Method>
 
-To measure further numbers next to the accuracy, write an [evaluator](/extend/evaluators) instead.
+To measure more than one number, write an [evaluator](/extend/evaluators).
 
 ## Ready-made strategies
 

@@ -17,7 +17,24 @@ from plato.servers import base, evaluation_logging
 from plato.servers.strategies.aggregation import FedAvgAggregationStrategy
 from plato.servers.strategies.aggregation.fedavg import validate_aggregation_inputs
 from plato.trainers import registry as trainers_registry
+from plato.trainers.strategies.testing import format_score, metric_for
 from plato.utils import fonts
+
+
+def check_target(settings: dict, metric: str) -> float | None:
+    """Check the run target against the score produced by the trainer."""
+    expected = f"target_{metric}"
+    for key in settings:
+        if key.startswith("target_") and key not in (
+            expected,
+            "target_accuracy_std",
+            "target_perplexity_std",
+        ):
+            raise ValueError(
+                f"trainer.{key} does not match the test metric '{metric}'. "
+                f"Use only trainer.{expected}."
+            )
+    return settings.get(expected)
 
 
 class Server(base.Server):
@@ -73,31 +90,17 @@ class Server(base.Server):
         """
         super().configure()
 
-        total_rounds = Config().trainer.rounds
-        target_accuracy = None
-        target_perplexity = None
-
-        if hasattr(Config().trainer, "target_accuracy"):
-            target_accuracy = Config().trainer.target_accuracy
-        elif hasattr(Config().trainer, "target_perplexity"):
-            target_perplexity = Config().trainer.target_perplexity
-
-        if target_accuracy:
-            logging.info(
-                "Training: %s rounds or accuracy above %.1f%%\n",
-                total_rounds,
-                100 * target_accuracy,
-            )
-        elif target_perplexity:
-            logging.info(
-                "Training: %s rounds or perplexity below %.1f\n",
-                total_rounds,
-                target_perplexity,
-            )
-        else:
-            logging.info("Training: %s rounds\n", total_rounds)
-
         self.init_trainer()
+        metric, _ = metric_for(self.trainer)
+        target = check_target(Config().trainer, metric)
+        check_configured_evaluation(
+            getattr(self.trainer, "model", None),
+            getattr(self.trainer, "tokenizer", None),
+        )
+        stop = ""
+        if target is not None:
+            stop = f" or {format_score(self.trainer, target, target=True)}"
+        logging.info("Training: %s rounds%s\n", Config().trainer.rounds, stop)
 
         # Prepares this server for processors that processes outbound and inbound
         # data payloads
@@ -113,10 +116,6 @@ class Server(base.Server):
         self.aggregation_strategy.setup(self.context)
 
         if self._tests_model():
-            check_configured_evaluation(
-                getattr(self.trainer, "model", None),
-                getattr(self.trainer, "tokenizer", None),
-            )
             self._load_test_data()
 
     def _load_test_data(self) -> None:
@@ -269,13 +268,15 @@ class Server(base.Server):
         if not self._tests_model():
             self.accuracy, self.accuracy_std = self._client_accuracy()
             logging.info(
-                "[%s] Average client accuracy: %.2f%%.", self, 100 * self.accuracy
+                "[%s] Average client %s.",
+                self,
+                format_score(self.trainer, self.accuracy),
             )
             return
         await self._test_global_model()
 
     def _client_accuracy(self) -> tuple[float, float]:
-        """Exclude the placeholder zero sent by clients that skipped testing."""
+        """Average reports from rounds in which the clients tested."""
         clients = Config().clients
         updates = self.updates
         if not getattr(clients, "do_test", False):
@@ -294,22 +295,13 @@ class Server(base.Server):
     async def _test_global_model(self) -> None:
         """Test the updated model on the server's test set."""
         logging.info("[%s] Started model testing.", self)
+        trainer = self.require_trainer()
+        trainer.current_round = self.current_round
         self.accuracy = await asyncio.to_thread(
-            self.require_trainer().test, self.testset, self.testset_sampler
+            trainer.test, self.testset, self.testset_sampler
         )
-
-        if hasattr(Config().trainer, "target_perplexity"):
-            logging.info(
-                fonts.colourize(
-                    f"[{self}] Global model perplexity: {self.accuracy:.2f}\n"
-                )
-            )
-        else:
-            logging.info(
-                fonts.colourize(
-                    f"[{self}] Global model accuracy: {100 * self.accuracy:.2f}%\n"
-                )
-            )
+        score = format_score(trainer, self.accuracy)
+        logging.info(fonts.colourize(f"[{self}] Global model {score}\n"))
 
     def clients_processed(self) -> None:
         """Additional work to be performed after client reports have been processed."""

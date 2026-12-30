@@ -17,18 +17,6 @@ EVALUATION_RESULTS_KEY = "evaluation_results"
 EVALUATION_PRIMARY_KEY = "evaluation_primary"
 
 
-def _configured_evaluator_type() -> str | None:
-    """Return the configured evaluator type when present."""
-    evaluation_cfg = getattr(Config(), "evaluation", None)
-    if evaluation_cfg is None:
-        return None
-    if isinstance(evaluation_cfg, dict):
-        evaluator_type = evaluation_cfg.get("type")
-    else:
-        evaluator_type = getattr(evaluation_cfg, "type", None)
-    return evaluator_type if isinstance(evaluator_type, str) and evaluator_type else None
-
-
 def _evaluation_fail_on_error() -> bool:
     """Return whether configured evaluator failures should abort execution."""
     evaluation_cfg = getattr(Config(), "evaluation", None)
@@ -43,10 +31,12 @@ def _evaluation_fail_on_error() -> bool:
     return bool(fail_on_error)
 
 
-def check_configured_evaluation(model: Any, tokenizer: Any | None) -> None:
-    """Refuse a trainer that the configured evaluator can never evaluate."""
-    if _configured_evaluator_type() == LIGHTEVAL_EVALUATOR:
+def check_configured_evaluation(model: Any, tokenizer: Any | None) -> str | None:
+    """Reject invalid settings before training or running an evaluator."""
+    name = registry.configured_type(getattr(Config(), "evaluation", None))
+    if name == LIGHTEVAL_EVALUATOR:
         check_exportable(model, tokenizer)
+    return name
 
 
 def run_configured_evaluation(
@@ -59,36 +49,16 @@ def run_configured_evaluation(
     testset: Any | None = None,
     sampler: Any | None = None,
     local_metric: float | None = None,
-    evaluator_override: Any | None = None,
 ) -> EvaluationResult | None:
     """Run the configured evaluator, storing normalized output in context state."""
-    evaluator_type = _configured_evaluator_type()
+    evaluator_type = check_configured_evaluation(model, tokenizer)
     if evaluator_type is None:
         context.state.pop(EVALUATION_RESULTS_KEY, None)
         context.state.pop(EVALUATION_PRIMARY_KEY, None)
         return None
 
-    evaluator = None
-    if evaluator_override is not None:
-        override_config = getattr(evaluator_override, "config", None)
-        override_type = None
-        if isinstance(override_config, dict):
-            override_type = override_config.get("type")
-        else:
-            override_type = getattr(override_config, "type", None)
-        if override_type == evaluator_type:
-            evaluator = evaluator_override
-
-    if evaluator is None:
-        evaluator = registry.get()
-
-    if evaluator is None:
-        context.state.pop(EVALUATION_RESULTS_KEY, None)
-        context.state.pop(EVALUATION_PRIMARY_KEY, None)
-        return None
-
     # A wrong setup stops the run; `fail_on_error` covers failed evaluations only.
-    check_configured_evaluation(model, tokenizer)
+    evaluator = registry.get()
 
     request = EvaluationInput(
         model=model,

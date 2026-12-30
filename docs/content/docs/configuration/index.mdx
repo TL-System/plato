@@ -122,7 +122,9 @@ This run has 600 samples per client. The rules are:
 - `include = ["a.toml", "b.toml"]` includes several files. A later file wins over an earlier one.
 - Files that include each other stop the run with an error.
 
-TOML has no empty value. Write `{ null = true }` where a setting should be "none", such as `target_perplexity = { null = true }`. It cannot remove a value that comes from an included file.
+TOML has no empty value. Plato reads `{ null = true }` as `None`. For a
+[training target](/configuration/trainer#when-to-stop), this means no target.
+It cannot clear a value from an included file. Remove the target in that file instead.
 
 ## All settings
 

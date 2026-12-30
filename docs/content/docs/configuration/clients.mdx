@@ -57,7 +57,7 @@ The value can also be the full path of your own class, such as `my_package.my_mo
 
 Whether each selected client tests the model that it has trained. This is useful when clients keep different models, as in personalized methods.
 
-Without [`data.testset_sampler`](/configuration/data#testset_sampler), every client uses the whole test set. If the server does not test ([`server.do_test`](/configuration/server#do_test)`= false`), the accuracy in the results file is the clients' average. To get one row for each client, set [`results.record_clients_accuracy`](/configuration/results#record_clients_accuracy).
+Without [`data.testset_sampler`](/configuration/data#testset_sampler), every client uses the whole test set. If the server does not test ([`server.do_test`](/configuration/server#do_test)`= false`), the score in the results file is the clients' average. To get one row for each client, set [`results.record_clients_accuracy`](/configuration/results#record_clients_accuracy).
 
 The data set `FEMNIST` and the client `split_learning` refuse `true`.
 
@@ -67,7 +67,7 @@ The data set `FEMNIST` and the client `split_learning` refuse `true`.
 
 With `do_test = true`, clients test only in rounds that are a multiple of this number. Without it, they test in every round. In cross-silo training, the rounds of the edge server count.
 
-In the other rounds they report `nan`, which cannot reach a target accuracy or perplexity. The last round of a run is tested only if it is a multiple, except for the final round of the server `fedavg_personalized`, which is always tested.
+In the other rounds they report `nan`, which cannot reach a target. The last round of a run is tested only if it is a multiple, except for the final round of the server `fedavg_personalized`, which is always tested.
 
 </Setting>
 

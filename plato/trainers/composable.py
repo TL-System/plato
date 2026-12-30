@@ -995,7 +995,7 @@ class ComposableTrainer(base.Trainer):
             **kwargs: Additional keyword arguments
 
         Returns:
-            Accuracy on test set
+            Test score from the testing strategy
         """
         config = Config().trainer._asdict()
         config["run_id"] = Config().params["run_id"]
@@ -1068,7 +1068,6 @@ class ComposableTrainer(base.Trainer):
             testset=testset,
             sampler=sampler,
             local_metric=accuracy,
-            evaluator_override=getattr(self, "_configured_evaluator_override", None),
         )
 
         return accuracy

@@ -41,8 +41,7 @@ batch_size = 2
 gradient_accumulation_steps = 4
 optimizer = "AdamW"
 gradient_checkpointing = true
-# Keep perplexity as the trainer-local scalar metric while Lighteval adds
-# instruction-following summary metrics after each server-side evaluation.
+# Stop early when perplexity reaches 50 or less.
 target_perplexity = 50
 
 [algorithm]

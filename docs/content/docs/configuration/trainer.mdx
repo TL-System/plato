@@ -49,17 +49,34 @@ With this setting, every training and test runs in a new process. Starting it ta
 
 </Setting>
 
+## When to stop
+
+The [testing strategy](/extend/trainers#testing) names the score and says whether a
+higher or lower value is better. Set only the matching `target_<metric>` in
+`[trainer]`. A different target stops the run with an error at startup.
+Zero and negative values count. Leave out the target to train for all rounds.
+The log shows only accuracy as a percentage.
+
 <Setting name="target_accuracy" type="number from 0 to 1" default="none">
 
-The run ends after the first round in which the accuracy reaches this value. A run with a final round ignores it in the regular rounds.
+The run ends when accuracy reaches or exceeds this value. A run with a final
+personalization round ignores the target in the regular rounds.
 
 </Setting>
 
 <Setting name="target_perplexity" type="number" default="none">
 
-The same for the perplexity of a language model, where lower is better. If you set it, the log shows test results as perplexity.
+The `HuggingFace` trainer stops when perplexity falls to this value or below.
 
 </Setting>
+
+<Setting name="target_fid" type="number" default="none">
+
+The `gan` trainer stops when the Fréchet Inception Distance (FID) falls to this value or below.
+
+</Setting>
+
+## Local steps and optimizer state
 
 <Setting name="local_steps_per_round" type="integer" default="none">
 
@@ -335,7 +352,7 @@ The largest norm of the gradient. A larger gradient is scaled down. The number m
 The trainer `diff_privacy` runs DP-SGD on each client with the library Opacus. It draws random samples, limits the gradient of each sample and adds noise. The guarantee covers the effect of **one training sample** on the weights. It gives no guarantee for a whole client.
 
 The training loss stays on the client. If you include `train_loss` in the [results file](/configuration/results#columns), the column stays empty.
-The server can read each client's report. It still receives the number of samples, timing information and any client test accuracy without added noise.
+The server can read each client's report. It still receives the number of samples, timing information and any client test score without added noise.
 
 It needs Opacus:
 
