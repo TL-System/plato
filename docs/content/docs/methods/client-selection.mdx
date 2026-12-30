@@ -79,7 +79,8 @@ sees the exact valuation of each client.
 
 Favor trains a reinforcement learning agent (Double DQN) on the server to select clients from their model weights. Because a client's trained weights
 reflect its local label distribution, the server keeps the latest compressed weights of the global model and of every client without accessing raw data.
-This is an implementation of the method on MNIST. In our [comparison](#favor-compared-with-random-selection), Favor needed more rounds than FedAvg.
+This is an implementation of the method on MNIST. In our
+[comparison](#favor-compared-with-random-selection), it needed more rounds than random selection.
 
 <MethodInfo
   code="examples/client_selection/favor"
@@ -139,8 +140,9 @@ the seeds 2 to 6 of `server.random_seed`. The agent was trained with seed 1. We 
 | K-Center | 11 | 10–12 | 100 |
 | Favor | 15 | 14–18 | 100 |
 
-Favor was slower than FedAvg with every seed. The first pass of K-Center and Favor trains as many devices as ten rounds, and the table does not count it.
-Training the agent comes on top: 1,493 rounds with one device, and a first pass in each of the 40 episodes.
+Favor needed more rounds than random selection with every seed. The first pass over all 100 devices, which K-Center and Favor need, comes on top: it
+trains as many devices as ten rounds, and the table does not count it. Training the agent costs another 1,493 rounds with one device, and a first pass
+in each of the 40 episodes.
 
 With each of the five seeds, the agent chose the same ten devices in all 40 rounds, and nearly the same ten with every seed. Their main labels
 covered nine of the ten digits. Every training episode starts from the weights of seed 1, so these five starting points were new to the agent. With
