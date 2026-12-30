@@ -25,7 +25,7 @@ random_seed = 1
 [trainer]
 type = "basic"
 rounds = 100
-target_accuracy = 0.99
+target_accuracy = 0.97
 epochs = 5
 batch_size = 10
 optimizer = "SGD"

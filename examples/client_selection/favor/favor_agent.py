@@ -28,7 +28,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "replay_batch_size": 32,
     "updates_per_round": 1,
     "seed": 1,
-    "target_accuracy": 0.99,
+    "target_accuracy": 0.97,
     "dominant_share": 0.8,
     "partition_size": 600,
     "data_seed": 1,
