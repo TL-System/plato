@@ -220,7 +220,7 @@ def select_clients(self, clients_pool, clients_count, context):
 ```
 
 `--resume` does not know what your strategy has learned about the clients, such as `losses` above. To keep
-it, save it with [`save_extra`](#save_extra) of the server.
+it, save it with [`save_extra`](#methods-to-override) of the server.
 
 `plato.servers.strategies.client_selection` has `RandomSelectionStrategy()`, the default, as well as
 `PersonalizedRatioSelectionStrategy(ratio, personalization_rounds, base_strategy=None)` and
