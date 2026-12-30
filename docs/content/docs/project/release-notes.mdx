@@ -14,9 +14,12 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
   sent the old model now use the replacement.
 - Replace `obtain_model_update` with `trainer.train(trainset, sampler)` once
   per round and `algorithm.extract_weights()` for the upload. If training
-  already ran, just extract the weights. When you override
+  already ran, just extract the weights. For extra values, call
+  [`get_update_payload`](/extend/trainers#model-update) in your client.
+  When you override
   [`extract_weights(model)`](/extend/servers#change-what-the-weights-are),
-  read the supplied model without keeping it.
+  read the supplied model without keeping it. In the model search examples,
+  use `extract_weights()` in place of `get_local_parameters()`.
 - Put custom mixing in an [aggregation strategy](/extend/servers#aggregation-strategies).
   Remove `Algorithm.aggregate_weights` and imports of `fedasync_algorithm`.
   With the default algorithm, `FedAsyncAggregationStrategy` now mixes each
@@ -25,7 +28,9 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
 - Either name of a tied weight can make it
   [private](/configuration/algorithm#local_layer_names). Both names then
   stay out of uploads. Remove any match for that weight from
-  `global_layer_names` or the run stops.
+  `global_layer_names` or the run stops. If you build `LocalLayersStrategy`
+  yourself, omit `keys`. It uses the keys of `initial` when given, or finds
+  the private layers on the current model.
 - [Registries](/extend#choose-your-class-in-a-config-file) load implementations
   on first use. A LeNet-5 run on MNIST no longer loads Hugging Face or timm
   in each worker. Assign a client class directly to `registered_clients`.
