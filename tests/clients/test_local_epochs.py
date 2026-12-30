@@ -39,8 +39,10 @@ def test_edge_uses_local_rounds_before_configuring_either_peer(
     monkeypatch.setattr(fedavg_cs.Server, "configure", configure)
     monkeypatch.setattr(fedavg_cs.Server, "start", start)
     monkeypatch.setattr(edge.Client, "start_client", start_client)
-    kwargs = {"edge_server": fedavg_cs.Server, "edge_client": edge.Client}
-    launcher.run(3, 8343, **(kwargs if custom else {}))
+    if custom:
+        launcher.run(3, 8343, edge_server=fedavg_cs.Server, edge_client=edge.Client)
+    else:
+        launcher.run(3, 8343)
     assert observed == [4, 4]
     assert temp_config.trainer.rounds == 4
     assert not hasattr(Config, "trainer") and not hasattr(temp_config, "config")
