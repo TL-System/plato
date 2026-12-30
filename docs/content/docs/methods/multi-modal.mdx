@@ -36,7 +36,7 @@ uv run examples/multimodal/hgb/hgb.py -c examples/multimodal/hgb/hgb_HAR.toml
 The example trains a small network for 120 rounds with 10 of 20 clients in each round. A client has 360 samples with its own
 mix of activities, because `data.sampler` is `noniid`. Every sub-network and the fusion network have a classifier of
 their own, and the prediction comes from the fusion network. After each round, the log shows the `Weights of the losses`, the
-`Weights of the clients` and the `Global model accuracy`.
+`Weights of the clients` and the `Global model accuracy`. The example needs both `server.random_seed` and `data.random_seed`.
 
 A round has these steps:
 

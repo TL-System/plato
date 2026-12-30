@@ -28,19 +28,19 @@ uv run plato.py -c configs/MNIST/fedavg_cross_silo_lenet5.toml
 
 The example trains LeNet-5 on MNIST with three clients in two silos. In each of the three global rounds, an edge server trains
 four rounds with its clients and then sends its model to the central server. All files are in `cross_silo/`: the dataset
-in `cross_silo/data/` and the results in `cross_silo/results/`. Each edge server also writes a results file of its own.
+in `cross_silo/data/` and the results in `cross_silo/results/`. Each edge server also writes
+[a results file of its own](/configuration/results#files-of-edge-servers).
 
 After each global round, the log shows the `Average client accuracy`. The central server tests the global model only with
 `server.do_test = true`, because the default is `false` with the server type `fedavg_cross_silo`.
 
-An edge finishes every local round before sending its model. Its [results file](/configuration/results#files-of-edge-servers)
-lists those rounds starting at 1 for each global model. With [`server.synchronous = false`](/configuration/server#synchronous),
-only the central server can aggregate early.
+An edge server finishes all its local rounds before it sends its model. With
+[`server.synchronous = false`](/configuration/server#synchronous), only the central server can aggregate early.
+The training time of an edge server is the time of its local rounds, without the time in which it waits for the next global model. See
+[how Plato counts the times](/configuration/results#reading-the-times).
 
-An edge reports how far its clock advanced while it trained the model from the
-center. Time waiting for the next model stays out of this report. The center
-counts the transfer to and from the edge once. See [the times in the results
-file](/configuration/results#files-of-edge-servers).
+**Limits.** `clients.per_round` must be at least `algorithm.total_silos`. Cross-silo training does not work with
+[`server.request_update`](/configuration/server#request_update). Plato stops at the start in both cases.
 
 ## Tempo
 

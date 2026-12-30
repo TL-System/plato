@@ -112,8 +112,8 @@ example uses 2.
 
 <Setting name="server.step_window" type="integer" required>
 
-The number of rounds in which the server adds up the scores. If the sum is lower than in the same number of rounds before, the server raises the desired duration by its first
-value, so that slower clients get a chance. The example uses 2.
+The number of rounds in which the server adds up the loss scores of the clients that reported. If the sum is lower than in the same number of
+rounds before, the server raises the desired duration by its first value, so that slower clients get a chance. The example uses 2.
 
 </Setting>
 
@@ -182,7 +182,7 @@ The lowest value that `server.exploration_factor` can reach.
 <Setting name="server.staleness_factor" type="number" default="1.0">
 
 How strongly lateness lowers the score of a client and the weight of its update. Both are divided by $(s + 1)$ to the power of this value, where $s$ is how many rounds late the
-client was in its last reports.
+client was on average in its last reports.
 
 </Setting>
 
@@ -194,7 +194,7 @@ How many of the last reports of a client count for its lateness.
 
 <Setting name="server.speed_penalty_factor" type="number" default="0.5">
 
-How strongly a long training time lowers the score. It has the full effect when the server replaces a few clients, and no effect when it selects all `clients.per_round`
+How strongly a slow client loses score. Its time is that of its last visit: training, processing and transfers. It has the full effect when the server replaces a few clients, and no effect when it selects all `clients.per_round`
 clients at once.
 
 </Setting>
@@ -208,7 +208,7 @@ The number of samples affects the selection score but does not enter this compar
 
 <Setting name="server.reliability_credit_initial" type="integer" default="5">
 
-How often a client may be unusual before the server stops selecting it. Used with `robustness = true`.
+How many times a client's loss must be unusual until the server stops selecting the client. Used with `robustness = true`.
 
 </Setting>
 
@@ -224,11 +224,11 @@ The search starts when there are at least this many times `clients.per_round` re
 
 </Setting>
 
-The score is the number of samples times the loss in the first epoch of the client's training, lowered by its lateness and its training time. The weight of an update is the client's share of the samples, lowered by its lateness. The weights are not scaled to a sum of 1, so late updates also make the
+The score is the number of samples times the loss in the first epoch of the client's training, lowered by its lateness and the time of its last visit. The weight of an update is the client's share of the samples, lowered by its lateness. The weights are not scaled to a sum of 1, so late updates also make the
 step of the global model smaller.
 
 **Differences from the paper.** The paper adjusts how long the server waits between two aggregations, so that no update is too late. Plato does not: set
-`server.minimum_clients_aggregated` and `server.staleness_bound` instead. The training time lowers the score in Plato, as in the code of the authors; the formula in the paper has only the
+`server.minimum_clients_aggregated` and `server.staleness_bound` instead. The time of the visit lowers the score in Plato, as in the code of the authors; the formula in the paper has only the
 lateness.
 
 **Limits.** With `server.robustness`, Pisces groups losses with DBSCAN. Two losses count as neighbors if they differ by at most
