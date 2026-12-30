@@ -42,8 +42,11 @@ def test_contact_features():
 
 @pytest.mark.parametrize("dataset", ["mnist", "fashion"])
 def test_golden_trace(dataset):
-    from favor2_agent import features, normalize_contact
+    from favor2_agent import Agent, features, normalize_contact
 
+    name = "mnist" if dataset == "mnist" else "fashionmnist"
+    agent = Agent()
+    agent.load_state_dict(load_file(EXAMPLE / f"{name}-agent.safetensors"))
     data = load_file(EXAMPLE / f"golden/{dataset}.safetensors")
     contact = normalize_contact(data["contact"][None])
     last = torch.full((1, 100), -1.0)
@@ -53,6 +56,11 @@ def test_golden_trace(dataset):
             contact, data["global_last"][t : t + 1], data["start"], last, counts, t, 10
         )
         torch.testing.assert_close(state[0, :3], data["features"][t])
+        encoded = agent.encode(state)
+        crowd = encoded.mean(1, keepdim=True).expand_as(encoded)
+        scores = agent.score(encoded, torch.zeros_like(encoded), crowd, 0, 10)
+        torch.testing.assert_close(scores[0], data["first_scores"][t])
+        assert torch.equal(agent.pick(state, 10)[0, 0], group)
         last[0, group] = t + 1
         counts[0, group] += 1
 
