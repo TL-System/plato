@@ -94,67 +94,7 @@ class ServerStrategy(ABC):
 
 
 class AggregationStrategy(ServerStrategy):
-    """
-    Strategy interface for aggregating client model updates.
-
-    Implement this interface to customize aggregation behavior:
-    - FedAvg weighted averaging
-    - FedNova normalized aggregation
-    - FedAsync staleness-aware aggregation
-    - Custom aggregation algorithms
-
-    Example:
-        >>> class MyAggregationStrategy(AggregationStrategy):
-        ...     async def aggregate_deltas(self, updates, deltas_received, context):
-        ...         total_samples = sum(u.report.num_samples for u in updates)
-        ...         avg_update = {}
-        ...         for name, delta in deltas_received[0].items():
-        ...             avg_update[name] = context.trainer.zeros(delta.shape)
-        ...             for i, update in enumerate(deltas_received):
-        ...                 weight = updates[i].report.num_samples / total_samples
-        ...                 avg_update[name] += update[name] * weight
-        ...         return avg_update
-    """
-
-    @abstractmethod
-    async def aggregate_deltas(
-        self,
-        updates: list[SimpleNamespace],
-        deltas_received: list[Any],
-        context: ServerContext,
-    ) -> Any:
-        """
-        Aggregate weight deltas from clients.
-
-        This method is called when aggregating model weight deltas (differences
-        between client models and global model). Most FL algorithms aggregate
-        deltas in a framework-agnostic fashion.
-
-        Args:
-            updates: List of client update objects containing:
-                - client_id: ID of the client
-                - report: Client report with metadata (num_samples, accuracy, etc.)
-                - payload: Model weights or deltas
-                - staleness: Number of rounds since client started training
-            deltas_received: List of weight delta dictionaries, where each
-                dictionary maps layer names to delta tensors
-            context: Server context with trainer, algorithm, and state
-
-        Returns:
-            Aggregated weight deltas as dictionary mapping layer names to tensors
-
-        Example:
-            >>> async def aggregate_deltas(self, updates, deltas_received, context):
-            ...     total_samples = sum(u.report.num_samples for u in updates)
-            ...     avg = {name: context.trainer.zeros(delta.shape)
-            ...            for name, delta in deltas_received[0].items()}
-            ...     for i, deltas in enumerate(deltas_received):
-            ...         weight = updates[i].report.num_samples / total_samples
-            ...         for name, delta in deltas.items():
-            ...             avg[name] += delta * weight
-            ...     return avg
-        """
-        pass
+    """Implement aggregate_weights or aggregate_deltas to combine client updates."""
 
     async def aggregate_weights(
         self,
@@ -163,39 +103,20 @@ class AggregationStrategy(ServerStrategy):
         weights_received: list[dict],
         context: ServerContext,
     ) -> dict | None:
-        """
-        Optional: Aggregate model weights directly instead of deltas.
+        """Return the new global weights, or None to aggregate deltas instead."""
+        return None
 
-        Some algorithms (like FedAsync) prefer to aggregate weights directly
-        rather than computing deltas first. Override this method to provide
-        direct weight aggregation.
-
-        Args:
-            updates: List of client update objects
-            baseline_weights: Current global model weights as dictionary
-            weights_received: List of client weight dictionaries
-            context: Server context
-
-        Returns:
-            Aggregated weights as dictionary, or None to use aggregate_deltas instead
-
-        Note:
-            If this returns None, the server will compute deltas and call
-            aggregate_deltas instead. Strategies that customize only
-            aggregate_deltas can rely on that hook without also overriding
-            aggregate_weights. Return a weight dictionary only when the
-            strategy truly wants to bypass delta computation.
-
-        Example:
-            >>> async def aggregate_weights(self, updates, baseline, weights, context):
-            ...     # Mix baseline with received weights
-            ...     alpha = 0.9
-            ...     mixed = {}
-            ...     for name in baseline.keys():
-            ...         mixed[name] = alpha * baseline[name] + (1-alpha) * weights[0][name]
-            ...     return mixed
-        """
-        return None  # Default: use delta aggregation
+    async def aggregate_deltas(
+        self,
+        updates: list[SimpleNamespace],
+        deltas_received: list[Any],
+        context: ServerContext,
+    ) -> Any:
+        """Combine differences from the baseline, in the order of the reports."""
+        raise NotImplementedError(
+            f"{type(self).__name__}.aggregate_weights returned None "
+            "without an aggregate_deltas implementation."
+        )
 
 
 class ClientSelectionStrategy(ServerStrategy):

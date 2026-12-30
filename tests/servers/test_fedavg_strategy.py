@@ -1,6 +1,7 @@
 """Tests for FedAvg aggregation and algorithm utilities."""
 
 import asyncio
+import copy
 import csv
 import importlib
 import math
@@ -12,7 +13,7 @@ import pytest
 import torch
 
 from plato.servers.strategies.aggregation import FedAvgAggregationStrategy
-from plato.servers.strategies.base import ServerContext
+from plato.servers.strategies.base import AggregationStrategy, ServerContext
 from plato.trainers.composable import ComposableTrainer
 
 
@@ -355,6 +356,87 @@ def _dispatch_server(kind):
         for index, count, accuracy, value in [(1, 0.25, 0.2, 1.0), (2, 0.75, 0.8, 4.0)]
     ]
     return server
+
+
+def test_server_rejects_an_empty_aggregation_strategy_at_construction(temp_config):
+    from plato.servers import fedavg
+
+    class Empty(AggregationStrategy):
+        pass
+
+    strategy = Empty()
+    with pytest.raises(TypeError, match="Empty.*aggregate_weights.*aggregate_deltas"):
+        fedavg.Server(aggregation_strategy=strategy)
+
+
+def test_weights_only_strategy_needs_no_delta_hook(temp_config):
+    from plato.servers import fedavg
+
+    class First(AggregationStrategy):
+        async def aggregate_weights(
+            self, updates, baseline_weights, weights_received, context
+        ):
+            return weights_received[0]
+
+    server = fedavg.Server(aggregation_strategy=First())
+    server.algorithm = DummyAlgorithm({"weight": torch.tensor([10.0])})
+    server.updates = _dispatch_server("ordinary").updates
+    asyncio.run(server._aggregate_reports())
+    assert server.algorithm.current["weight"].item() == 1.0
+
+
+@pytest.mark.parametrize(
+    "change",
+    ["weights", "updates", "reports", "ids", "report_id", "payloads", "originals"],
+)
+def test_hooks_cannot_reassign_payloads_to_other_clients(temp_config, change):
+    server = _dispatch_server("direct")
+    transformed = []
+
+    def receive(weights):
+        if change == "weights":
+            return weights[::-1]
+        transformed.extend(copy.deepcopy(weights))
+        return transformed
+
+    def select(updates, context):
+        first, last = updates
+        if change == "updates":
+            updates.reverse()
+        if change == "reports":
+            first.report, last.report = last.report, first.report
+        if change == "ids":
+            first.client_id, last.client_id = last.client_id, first.client_id
+        if change == "report_id":
+            first.report.client_id = last.client_id
+        if change == "payloads":
+            first.payload, last.payload = last.payload, first.payload
+        if change == "originals":
+            transformed[:] = [last.payload, first.payload]
+
+    server.weights_received = receive
+    server.client_selection_strategy.on_reports_received = select
+    with pytest.raises(ValueError, match="reordered|association"):
+        asyncio.run(server._aggregate_reports())
+    assert "direct" not in server.context.state
+    assert server.algorithm.current["weight"].item() == 10.0
+
+
+@pytest.mark.parametrize("filtered", [0, 1, 2])
+def test_filter_pairs_then_copy_them_in_the_selector(temp_config, filtered):
+    server = _dispatch_server("ordinary")
+
+    def receive(weights):
+        server.updates = server.updates[filtered:]
+        return weights[filtered:]
+
+    def select(updates, context):
+        updates[:] = copy.deepcopy(updates)
+
+    server.weights_received = receive
+    server.client_selection_strategy.on_reports_received = select
+    asyncio.run(server._aggregate_reports())
+    assert server.algorithm.current["weight"].item() == (3.25, 4.0, 10.0)[filtered]
 
 
 @pytest.mark.parametrize("samples", [[], [(0, 0.5)], [(2, float("nan"))], [(1, None)]])

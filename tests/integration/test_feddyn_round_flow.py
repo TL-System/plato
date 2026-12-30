@@ -487,10 +487,12 @@ def test_whole_batch_rejection_preserves_every_history_and_retry_identity(
 
 
 class InterruptCallbacks(ServerCallback):
-    def __init__(self, mode):
+    def __init__(self, mode, handler):
         self.mode = mode
+        self.handler = handler
 
     def on_weights_received(self, server, weights_received):
+        assert server.callback_handler is self.handler
         s, payloads = server, weights_received
         if self.mode == "receive-error":
             raise RuntimeError("Deliberate receive failure")
@@ -506,6 +508,7 @@ class InterruptCallbacks(ServerCallback):
             s.current_round += 1
 
     def on_weights_aggregated(self, server, updates):
+        assert server.callback_handler is self.handler
         s = server
         if self.mode == "aggregate-error":
             raise RuntimeError("Deliberate aggregation callback failure")
@@ -542,7 +545,7 @@ def test_callback_and_partial_load_boundary(tmp_path, monkeypatch, mode):
         assignment = dispatch(s, [1])[1]
         valid = local(client(1), assignment, 0, 2)
         s.updates = [copy.deepcopy(valid)]
-        callback = InterruptCallbacks(mode)
+        callback = InterruptCallbacks(mode, s.callback_handler)
         s.callback_handler.add_callback(callback)
         original = committed_state(s)
         load = s.algorithm.load_weights

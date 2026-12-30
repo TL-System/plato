@@ -31,10 +31,12 @@ from tests.trainers.test_scaffold_strategy import (
 
 
 class InterruptBatch(ServerCallback):
-    def __init__(self, mode):
+    def __init__(self, mode, handler):
         self.mode = mode
+        self.handler = handler
 
     def on_weights_received(self, server, weights_received):
+        assert server.callback_handler is self.handler
         weights = weights_received
         if self.mode == "receive":
             raise RuntimeError("Deliberate receive callback failure")
@@ -50,6 +52,7 @@ class InterruptBatch(ServerCallback):
             server.server_control_variate["theta"].fill_(float("nan"))
 
     def on_weights_aggregated(self, server, updates):
+        assert server.callback_handler is self.handler
         if self.mode == "aggregate":
             raise RuntimeError("Deliberate aggregate callback failure")
         if self.mode == "aggregate-model":
@@ -102,7 +105,7 @@ def test_actual_report_callbacks_reject_and_clear_before_successful_retry(
             for y, delta in ((7, 3), (9, 4))
         ]
         raw = [serialize_tree(u.payload) for u in server.updates]
-        callback = InterruptBatch(mode)
+        callback = InterruptBatch(mode, server.callback_handler)
         server.callback_handler.add_callback(callback)
         original_loader = server.algorithm.load_weights
         original_aggregation = server.aggregation_strategy.aggregate_weights

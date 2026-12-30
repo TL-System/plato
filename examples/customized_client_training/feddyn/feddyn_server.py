@@ -10,7 +10,6 @@ from typing import Any
 
 import torch
 
-from plato.callbacks.handler import CallbackHandler
 from plato.config import Config
 from plato.servers import fedavg
 from plato.servers.strategies.aggregation import FedAvgAggregationStrategy
@@ -26,16 +25,6 @@ from plato.trainers.strategies.algorithms.feddyn_strategy import (
     validate_identity,
     validate_tensors,
 )
-
-
-class _Callbacks(CallbackHandler):
-    def __init__(self, original, guard):
-        self.callbacks = original.callbacks
-        self.original, self.guard = original, guard
-
-    def call_event(self, event, *args, **kwargs):
-        self.original.call_event(event, *args, **kwargs)
-        self.guard(event, *args, **kwargs)
 
 
 class FedDynAggregationStrategy(FedAvgAggregationStrategy):
@@ -333,157 +322,80 @@ class Server(fedavg.Server):
         self.committed_round = pending["round"]
         self.accepted_tokens |= pending["tokens"]
 
-    async def _process_reports(self):
-        """Bound only model/history/count/token mutation through callbacks."""
-        self._pending = None
-        self._pending_seal = None
+    def _round_inputs(self):
+        """These values must stay fixed from dispatch through aggregation."""
+        return (
+            self.run_id,
+            self.schema,
+            self.settings,
+            self.current_round,
+            self.selected_clients,
+            self.dispatches,
+        )
+
+    async def _aggregate_reports(self) -> None:
+        """Commit the model and histories only after aggregation callbacks succeed."""
+        self._pending = self._pending_seal = None
         self._ensure_session()
         model = self._model()
         before_model = copy.deepcopy(model.state_dict())
-        before: tuple[
-            dict[int, dict[str, torch.Tensor]],
-            dict[int, int],
-            int,
-            set[str],
-            dict[str, Any] | None,
-        ] = copy.deepcopy(
-            (
-                self.histories,
-                self.observed_counts,
-                self.committed_round,
-                self.accepted_tokens,
-                self._committed_snapshot,
-            )
-        )
-        before_dispatches = copy.deepcopy(self.dispatches)
-        before_run, before_schema = self.run_id, copy.deepcopy(self.schema)
-        before_settings = copy.deepcopy(self.settings)
-        before_round, before_selected = self.current_round, list(self.selected_clients)
-        handler = self.callback_handler
-        committed = False
-
-        def guard(event, *args, **kwargs):
-            nonlocal committed
-            if event == "on_weights_received":
-                if (
-                    set(self.histories) != set(before[0])
-                    or not same_state(self.observed_counts, before[1])
-                    or self.committed_round != before[2]
-                    or self.accepted_tokens != before[3]
-                    or self.run_id != before_run
-                    or self.schema != before_schema
-                    or self.settings != before_settings
-                    or self.current_round != before_round
-                    or self.selected_clients != before_selected
-                    or set(self.dispatches) != set(before_dispatches)
-                ):
-                    raise ValueError(
-                        "FedDyn receive callback changed committed metadata."
-                    )
-                for i, expected in before[0].items():
-                    actual = validate_tensors(
-                        self.histories[i], expected, "callback committed history"
-                    )
-                    if any(not torch.equal(v, expected[k]) for k, v in actual.items()):
-                        raise ValueError(
-                            "FedDyn receive callback changed committed history."
-                        )
-                for i, old in before_dispatches.items():
-                    current = self.dispatches[i]
-                    if current["metadata"].keys() != old["metadata"].keys() or any(
-                        current["metadata"][k] != old["metadata"][k]
-                        for k in old["metadata"]
-                        if k != "history"
-                    ):
-                        raise ValueError("FedDyn callback changed dispatch identity.")
-                    for key in ("baseline",):
-                        actual = validate_tensors(
-                            current[key], old[key], "callback dispatch"
-                        )
-                        if any(
-                            not torch.equal(v, old[key][k]) for k, v in actual.items()
-                        ):
-                            raise ValueError(
-                                "FedDyn callback changed dispatch baseline."
-                            )
-                    actual = validate_tensors(
-                        current["metadata"]["history"],
-                        old["metadata"]["history"],
-                        "callback dispatch history",
-                    )
-                    if any(
-                        not torch.equal(v, old["metadata"]["history"][k])
-                        for k, v in actual.items()
-                    ):
-                        raise ValueError("FedDyn callback changed dispatch history.")
-                self._validate_batch(self.updates, args[1])
-            if event == "on_weights_aggregated":
-                pending = self._pending_seal
-                if pending is None or not same_state(self._pending, pending):
-                    raise ValueError("FedDyn aggregation callback discarded staging.")
-                if (
-                    self.run_id != before_run
-                    or not same_state(self.schema, before_schema)
-                    or not same_state(self.settings, before_settings)
-                    or self.current_round != before_round
-                    or self.selected_clients != before_selected
-                    or set(self.histories) != set(pending["histories"])
-                ):
-                    raise ValueError(
-                        "FedDyn aggregation callback changed round authority."
-                    )
-                full = validate_tensors(
-                    model.state_dict(), pending["model"], "callback cloud"
-                )
-                if any(
-                    not torch.equal(v, pending["model"][k]) for k, v in full.items()
-                ):
-                    raise ValueError(
-                        "FedDyn aggregation callback changed staged model."
-                    )
-                for i, expected in pending["histories"].items():
-                    actual = validate_tensors(
-                        self.histories[i], expected, "callback history"
-                    )
-                    if any(not torch.equal(v, expected[k]) for k, v in actual.items()):
-                        raise ValueError("FedDyn callback changed staged history.")
-                if (
-                    not same_state(self.observed_counts, pending["counts"])
-                    or self.committed_round != pending["round"]
-                    or self.accepted_tokens != before[3] | pending["tokens"]
-                ):
-                    raise ValueError("FedDyn callback changed committed metadata.")
-                self._committed_snapshot = self._snapshot()
-                self.dispatches = {}
-                committed = True
-
-        self.callback_handler = _Callbacks(handler, guard)
+        before_inputs = copy.deepcopy(self._round_inputs())
+        histories = copy.deepcopy(self.histories)
+        counts = dict(self.observed_counts)
+        tokens = set(self.accepted_tokens)
+        committed = self.committed_round
+        snapshot = copy.deepcopy(self._committed_snapshot)
         try:
-            await super()._process_reports()
+            weights, baseline = self._receive_weights()
+            if not same_state(self.histories, histories):
+                raise ValueError("FedDyn receive callback changed committed history.")
+            if (
+                not same_state(self._round_inputs(), before_inputs)
+                or not same_state(self.observed_counts, counts)
+                or self.committed_round != committed
+                or self.accepted_tokens != tokens
+            ):
+                raise ValueError("FedDyn receive callback changed committed metadata.")
+            self._validate_batch(self.updates, weights)
+
+            await self._aggregate_weights(weights, baseline)
+            pending = self._pending_seal
+            if pending is None or not same_state(self._pending, pending):
+                raise ValueError("FedDyn aggregation callback discarded staging.")
+            if not same_state(self._round_inputs(), before_inputs):
+                raise ValueError("FedDyn aggregation callback changed round authority.")
+            if not same_state(model.state_dict(), pending["model"]):
+                raise ValueError("FedDyn aggregation callback changed staged model.")
+            if not same_state(self.histories, pending["histories"]):
+                raise ValueError("FedDyn callback changed staged history.")
+            if (
+                not same_state(self.observed_counts, pending["counts"])
+                or self.committed_round != pending["round"]
+                or self.accepted_tokens != tokens | pending["tokens"]
+            ):
+                raise ValueError("FedDyn callback changed committed metadata.")
+            self._committed_snapshot = self._snapshot()
+            self.dispatches = {}
         except BaseException:
-            if not committed:
-                with torch.no_grad():
-                    for name, tensor in model.state_dict().items():
-                        tensor.copy_(before_model[name])
-                (
-                    self.histories,
-                    self.observed_counts,
-                    self.committed_round,
-                    self.accepted_tokens,
-                    self._committed_snapshot,
-                ) = before
-                self.dispatches = before_dispatches
-                self.run_id, self.schema = before_run, before_schema
-                self.settings = before_settings
-                self.current_round, self.selected_clients = (
-                    before_round,
-                    before_selected,
-                )
+            with torch.no_grad():
+                for name, tensor in model.state_dict().items():
+                    tensor.copy_(before_model[name])
+            (
+                self.run_id,
+                self.schema,
+                self.settings,
+                self.current_round,
+                self.selected_clients,
+                self.dispatches,
+            ) = before_inputs
+            self.histories = histories
+            self.observed_counts = counts
+            self.accepted_tokens = tokens
+            self.committed_round = committed
+            self._committed_snapshot = snapshot
             raise
         finally:
-            self.callback_handler = handler
-            self._pending = None
-            self._pending_seal = None
+            self._pending = self._pending_seal = None
 
     def _snapshot(self):
         return dict(

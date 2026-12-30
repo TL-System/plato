@@ -13,26 +13,12 @@ from collections.abc import Mapping
 import torch
 
 from plato.algorithms.fedavg import Algorithm
-from plato.callbacks.handler import CallbackHandler
 from plato.config import Config
 from plato.serialization.safetensor import deserialize_tree, serialize_tree
 from plato.servers import fedavg
 from plato.trainers.strategies.algorithms.scaffold_strategy import (
     validate_control_variates,
 )
-
-
-class _BatchCallbacks(CallbackHandler):
-    """Forward callbacks, then validate or mark this bounded batch committed."""
-
-    def __init__(self, original, after_event):
-        self.callbacks = original.callbacks
-        self.original = original
-        self.after_event = after_event
-
-    def call_event(self, event, *args, **kwargs):
-        self.original.call_event(event, *args, **kwargs)
-        self.after_event(event, *args, **kwargs)
 
 
 class Server(fedavg.Server):
@@ -132,72 +118,46 @@ class Server(fedavg.Server):
             owned_weights[name] = value.detach().cpu().clone()
         return owned_weights
 
-    async def _process_reports(self):
-        """Contain known model/control state until aggregation callbacks succeed.
-
-        Evaluation and reporting after that commit remain outside this bounded
-        transaction. Callback external side effects are not rolled back.
-        """
+    async def _aggregate_reports(self) -> None:
+        """Commit model and controls together once aggregation callbacks succeed."""
         self._pending_control_variate = None
         self.received_client_control_variates = None
         model = self._model()
         before_model = copy.deepcopy(model.state_dict())
         before_controls = copy.deepcopy(self.server_control_variate)
-        baseline_controls = self._controls()
-        handler = self.callback_handler
-        committed = False
-        staged_for_commit = None
-
-        def guarded_event(event, *args, **kwargs):
-            nonlocal committed, staged_for_commit
-            if event == "on_weights_received":
-                weights = args[1]
-                for weights_index, model_weights in enumerate(weights):
-                    weights[weights_index] = self._validate_model_weights(model_weights)
-                current = self._controls()
-                if any(
-                    not torch.equal(current[k], v)
-                    for k, v in baseline_controls.items()
-                ):
-                    raise ValueError("SCAFFOLD callback changed committed controls.")
-                deltas = self.received_client_control_variates
-                if deltas is None or len(deltas) != len(weights):
-                    raise ValueError("SCAFFOLD callback invalidated control membership.")
-                deltas = [validate_control_variates(model, d) for d in deltas]
-                staged = validate_control_variates(model, self._pending_control_variate)
-                population = Config().clients.total_clients
-                expected = OrderedDict(
-                    (k, v + sum(d[k] for d in deltas) / population)
-                    for k, v in baseline_controls.items()
-                )
-                if any(not torch.equal(staged[k], v) for k, v in expected.items()):
-                    raise ValueError("SCAFFOLD callback invalidated staged controls.")
-                staged_for_commit = copy.deepcopy(staged)
-            if event == "on_weights_aggregated":
-                self._validate_model_weights(self.require_algorithm().extract_weights())
-                current = self._controls()
-                if staged_for_commit is None or any(
-                    not torch.equal(current[k], v) for k, v in staged_for_commit.items()
-                ):
-                    raise ValueError("SCAFFOLD callback changed aggregated controls.")
-                committed = True
-
-        self.callback_handler = _BatchCallbacks(handler, guarded_event)
+        controls = self._controls()
         try:
-            await super()._process_reports()
+            weights, baseline = self._receive_weights()
+            weights = [self._validate_model_weights(w) for w in weights]
+            current = self._controls()
+            if any(not torch.equal(current[k], v) for k, v in controls.items()):
+                raise ValueError("SCAFFOLD callback changed committed controls.")
+            deltas = self.received_client_control_variates
+            if deltas is None or len(deltas) != len(weights):
+                raise ValueError("SCAFFOLD callback invalidated control membership.")
+            deltas = [validate_control_variates(model, d) for d in deltas]
+            staged = validate_control_variates(model, self._pending_control_variate)
+            population = Config().clients.total_clients
+            for name, value in controls.items():
+                expected = value + sum(d[name] for d in deltas) / population
+                if not torch.equal(staged[name], expected):
+                    raise ValueError("SCAFFOLD callback invalidated staged controls.")
+
+            await self._aggregate_weights(weights, baseline)
+            self._validate_model_weights(self.require_algorithm().extract_weights())
+            current = self._controls()
+            if any(not torch.equal(current[k], v) for k, v in staged.items()):
+                raise ValueError("SCAFFOLD callback changed aggregated controls.")
         except BaseException:
-            if not committed:
-                # Bounded tensor rollback does not re-enter an injected failing
-                # algorithm.load_weights implementation or replace parameters.
-                with torch.no_grad():
-                    for name, value in model.state_dict().items():
-                        value.copy_(before_model[name])
-                self.server_control_variate = before_controls
+            # Restore in place even when the algorithm failed partway through a load.
+            with torch.no_grad():
+                for name, value in model.state_dict().items():
+                    value.copy_(before_model[name])
+            self.server_control_variate = before_controls
             raise
         finally:
             self._pending_control_variate = None
             self.received_client_control_variates = None
-            self.callback_handler = handler
 
     def weights_aggregated(self, updates):
         """Commit the already validated population control update after weights."""
