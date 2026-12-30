@@ -60,6 +60,12 @@ installs the packages of the example. The command for each example is in
 FEMNIST has test data for the server only. Set
 [`clients.do_test = false`](/configuration/clients#do_test).
 
+### Cannot resume
+
+`--resume` continues only a run of the same method, from the same folder, that has finished at least
+one round. [`server.checkpoint_path`](/configuration/server#checkpoint_path) lists the conditions. To
+start again from the first round, leave out `--resume`.
+
 ## The run stops
 
 ### CUDA out of memory
@@ -113,12 +119,6 @@ clients again sooner, or raise the time.
 In [private training](/configuration/trainer#dp_epsilon), the next round would put this client over
 its privacy budget. The run stops before the client trains. Keep the model from the last finished
 round, or raise `trainer.dp_epsilon` and continue with `--resume`.
-
-### Cannot resume
-
-`--resume` continues only a run of the same method, from the same folder, that has finished at least
-one round. [`server.checkpoint_path`](/configuration/server#checkpoint_path) lists the conditions. To
-start again from the first round, leave out `--resume`.
 
 ### A client loses its connection
 

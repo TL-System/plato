@@ -75,7 +75,9 @@ If you used [`-b`](/quickstart#options-on-the-command-line), replace `runtime` b
 Beside this folder, Plato saves the adapter in its own format: the weights in a `.safetensors` file,
 the settings of the model, the tokenizer and the adapter in a file that ends in `.hf`, and the history
 of the run in one that ends in `.pkl`. Keep the three together. They do not have the state of the
-optimizer.
+optimizer. The server saves the same three files after every round in
+[`server.checkpoint_path`](/configuration/server#checkpoint_path), for `--resume`. Only the save at the
+end creates a PEFT folder.
 
 To continue with `--resume`, keep the `r`, `lora_alpha`,
 `target_modules`, `use_rslora`, `rank_pattern` and `alpha_pattern` of the run. With other values, the
