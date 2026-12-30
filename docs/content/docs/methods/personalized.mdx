@@ -64,9 +64,10 @@ local_layer_names = ["linear"]
 
 `local_layer_names` decides what stays on the client, and `global_layer_names` decides what
 trains when. [The algorithm settings](/configuration/algorithm#local_layer_names) explain how
-the names are matched. When you change the model, change both lists. Plato checks the names in
-`local_layer_names` only. A layer that is in neither list is sent to the server and always
-trains, and there is no message.
+the names are matched. When you change the model, check both lists. An unlisted
+layer trains and sends its weights unless it shares a weight with a private layer.
+That weight stays private under every name. Selecting it in `global_layer_names`
+stops the run.
 
 ## What the client keeps
 

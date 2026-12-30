@@ -296,7 +296,8 @@ class therefore read and set the same attributes:
 | Attribute | Content |
 | --- | --- |
 | `client_id`, `current_round` | whom the process plays, and the round |
-| `trainer`, `algorithm` | created before the first `process_server_response`; the model is `context.trainer.model` |
+| `custom_model` | the `model` argument passed to the client |
+| `trainer`, `algorithm` | created before the first `process_server_response`. Read or replace the model through `context.trainer.model` |
 | `datasource`, `trainset`, `testset` | the data; `testset` only with [`clients.do_test`](/configuration/clients#do_test) |
 | `sampler`, `testset_sampler` | which samples belong to the client |
 | `outbound_processor`, `inbound_processor` | the processors, as objects with a list `processors` |
