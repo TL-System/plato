@@ -171,7 +171,7 @@ def test_split_uses_replaced_layers_on_both_sides_of_every_cut(name):
         inputs = torch.randn(2, 2, 28, 28)
     elif name == "multilayer":
         model = multilayer.Model()
-        model.fc1 = torch.nn.Linear(3, 1024)
+        model.fc1 = torch.nn.Sequential(torch.nn.Linear(3, 1024))
         model.fc5 = torch.nn.Linear(128, 7)
         inputs = torch.randn(2, 3)
     else:

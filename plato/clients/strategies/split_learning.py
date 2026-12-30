@@ -146,7 +146,7 @@ class SplitLearningTrainingStrategy(TrainingStrategy):
                 update_response=False,
                 type="weights",
             )
-            outbound = context.algorithm.extract_weights()
+            outbound = context.algorithm.extract_front_weights()
             state["iter_left"] = iterations
         else:
             report, outbound = self._extract_features(context, state)

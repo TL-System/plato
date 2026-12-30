@@ -97,7 +97,7 @@ def test_fedavg_lenet5_smoke(monkeypatch):
 
 @pytest.mark.integration
 def test_split_learning_smoke(tmp_path):
-    """A real training step returns its gradients without reading a file."""
+    """Finish a turn with in-memory gradients and a front-only reply."""
     from plato.servers.split_learning import Server
 
     config = build_minimal_config(trainer_type="split_learning")
@@ -108,16 +108,23 @@ def test_split_learning_smoke(tmp_path):
     with configure_environment(config, runtime_root=tmp_path):
         server = Server()
         server.configure()
+
+        def receive(kind, payload):
+            report = SimpleNamespace(type=kind, num_samples=2)
+            server.updates = [
+                SimpleNamespace(client_id=1, report=report, payload=payload)
+            ]
+            async_run(server._aggregate_reports())
+
         server.current_round = 1
-        features = [(torch.randn(2, 84), torch.tensor([0, 1]))]
-        report = SimpleNamespace(type="features", num_samples=2)
-        async_run(
-            server.aggregation_strategy.aggregate_weights(
-                [SimpleNamespace(report=report)], {}, [features], server.context
-            )
-        )
+        receive("features", [(torch.randn(2, 84), torch.tensor([0, 1]))])
         payload, kind = server.server_payload(1)
         assert kind == "gradients"
         assert payload is server.require_trainer().cut_layer_grad
         assert payload[0].shape == (2, 84)
+        server.current_round = 2
+        front = server.require_algorithm().extract_front_weights()
+        assert len(front) == 8 and "fc5.weight" not in front
+        receive("weights", front)
+        assert server.server_payload(1) == (None, "prompt")
         assert not list(tmp_path.rglob("*.pth"))

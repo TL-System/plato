@@ -30,6 +30,12 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
   at the cut in memory. Read `trainer.cut_layer_grad` after a batch.
   Remove uses of `SplitLearningCallback`, `save_gradients()` and
   `get_gradients()`. Plato no longer writes a gradient file.
+  In a custom client, send `algorithm.extract_front_weights()` at the
+  end of a turn. On the server, call `algorithm.update_weights_before_cut`
+  in place of the trainer method. The reply must contain exactly the
+  parameters and buffers through the cut. Upgrade both ends together.
+  For the ResNet-18 example, reported MB and simulated transfer times
+  fall. Models and scores stay the same.
 - [Registries](/extend#choose-your-class-in-a-config-file) load implementations
   on first use. A LeNet-5 run on MNIST no longer loads Hugging Face or timm
   in each worker. Assign a client class directly to `registered_clients`.

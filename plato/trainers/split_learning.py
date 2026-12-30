@@ -83,7 +83,7 @@ class SplitLearningTrainingStepStrategy(TrainingStepStrategy):
         gradients = trainer.gradients[0] if trainer.gradients else None
         if gradients is None:
             logging.warning("[Client #%d] Gradients from server is None.", os.getpid())
-        else:
+        elif outputs.requires_grad:
             gradients = gradients.to(context.device)
             outputs.backward(gradients)
             optimizer.step()
@@ -346,38 +346,6 @@ class Trainer(ComposableTrainer):
         grad = inputs.grad
 
         return loss, grad, batch_size
-
-    def update_weights_before_cut(self, current_weights, weights):
-        """
-        Update the weights before cut layer.
-
-        Called when testing accuracy in trainer.
-
-        Arguments:
-            current_weights: the current weights extracted by the algorithm
-            weights: the weights to load
-
-        Returns:
-            Updated current weights of the model
-        """
-        model = self._require_model()
-        layers = getattr(model, "layers", None)
-        cut_layer = getattr(model, "cut_layer", None)
-        if layers is None or cut_layer is None:
-            raise RuntimeError(
-                "Split learning model must expose layers and cut_layer attributes."
-            )
-        if not hasattr(layers, "index"):
-            raise RuntimeError("Model layers attribute must support index().")
-        cut_layer_idx = layers.index(cut_layer)
-
-        # forward_to includes the cut module, its submodules and their buffers.
-        client_layers = set(layers[: cut_layer_idx + 1])
-        for name in current_weights:
-            if name.partition(".")[0] in client_layers:
-                current_weights[name] = weights[name]
-
-        return current_weights
 
     def forward_to_intermediate_feature(self, inputs, targets):
         """
