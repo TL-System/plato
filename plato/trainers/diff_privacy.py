@@ -193,8 +193,8 @@ class DPOptimizerStrategy(OptimizerStrategy):
         if self.privacy_engine is None:
             self.privacy_engine = PrivacyEngine(accountant="rdp", secure_mode=False)
 
-        # Budget for every round using Opacus' logical Poisson sampling rate.
-        batches = len(train_loader)
+        # Opacus truncates the reciprocal of the Poisson sampling rate.
+        batches = int(1 / (1 / len(train_loader)))
         noise_multiplier = _noise_multiplier(
             target_epsilon=target_epsilon,
             target_delta=target_delta,
@@ -227,8 +227,7 @@ class DPOptimizerStrategy(OptimizerStrategy):
         # Update model in context (it's now wrapped by privacy engine)
         context.model = private_model
 
-        # Opacus charges 1 / len(wrapped loader). Rounding can make this
-        # length differ from the one used in the noise search.
+        # Project the steps the wrapped loader will actually charge this round.
         logical_batches = len(private_train_loader)
         sample_rate = 1 / logical_batches
         forecast = deepcopy(self.privacy_engine.accountant)

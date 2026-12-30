@@ -52,6 +52,38 @@ def test_run_budget_and_spent_epsilon_per_round(temp_config, caplog, cross_silo)
         ) in caplog.messages
 
 
+@pytest.mark.parametrize(("batches", "charged"), [(92, 92), (93, 92), (94, 94)])
+def test_private_noise_covers_every_planned_round(temp_config, batches, charged):
+    """Opacus rounds 93 batches down to 92 and leaves both neighbors alone."""
+    from opacus.accountants.utils import get_noise_multiplier
+
+    from plato.trainers.diff_privacy import Trainer
+
+    torch.manual_seed(17)
+    config = temp_config.trainer
+    config.update(rounds=2, epochs=1, batch_size=4, dp_epsilon=10, dp_delta=1e-5)
+    rows = batches * config.batch_size
+    data = TensorDataset(torch.randn(rows, 2), torch.arange(rows) % 2)
+    trainer = Trainer(model=torch.nn.Linear(2, 2))
+    trainer.set_client_id(1)
+    for round_id in range(1, config.rounds + 1):
+        trainer.current_round = round_id
+        trainer.train(data, range(rows))
+
+    assert isinstance(trainer.optimizer_strategy, DPOptimizerStrategy)
+    engine = trainer.optimizer_strategy.privacy_engine
+    assert engine is not None
+    steps = charged * config.rounds * config.epochs
+    noise = get_noise_multiplier(
+        target_epsilon=config.dp_epsilon,
+        target_delta=config.dp_delta,
+        sample_rate=1 / charged,
+        steps=steps,
+    )
+    assert engine.accountant.history == [(noise, 1 / charged, steps)]
+    assert engine.get_epsilon(config.dp_delta) <= config.dp_epsilon
+
+
 def test_logged_epsilon_follows_the_client_across_processes(
     temp_config, caplog, monkeypatch
 ):
