@@ -10,13 +10,16 @@ import io
 import math
 import pickle
 import re
-from collections.abc import Callable
+import sys
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import aiohttp
 
 from plato.config import Config
+from plato.utils.checkpoint_paths import checkpoint_name, checkpoint_path
 
 
 def use_file_transport() -> bool:
@@ -24,6 +27,32 @@ def use_file_transport() -> bool:
     return not getattr(Config().server, "disable_clients", False) and getattr(
         Config().clients, "comm_simulation", True
     )
+
+
+def payload_megabytes(byte_count: int) -> float:
+    """Keep the reported size of one serialized bytes object, including its header."""
+    return (byte_count + sys.getsizeof(b"")) / 1024**2
+
+
+def socket_parts(payload: Any) -> Iterator[bytes]:
+    """Encode each part once. Only a list travels as multiple socket messages."""
+    for part in payload if isinstance(payload, list) else (payload,):
+        yield pickle.dumps(part)
+
+
+def payload_path(client_id: int, *, upload: bool) -> Path:
+    """Path of a simulated transfer between the server and this logical client."""
+    model = getattr(Config().trainer, "model_name", "custom")
+    parts = (model, "client", client_id) if upload else (model, client_id)
+    name = checkpoint_name(*parts, suffix=".pkl")
+    return Path(checkpoint_path(Config.params["checkpoint_path"], name))
+
+
+def write_payload(path: Path, payload: Any) -> float:
+    """Write a simulated transfer and measure the bytes just written."""
+    with path.open("wb") as stream:
+        pickle.dump(payload, stream)
+        return payload_megabytes(stream.tell())
 
 
 def _updates_held() -> int:
@@ -103,6 +132,24 @@ def load_pickle(data: bytes) -> Any:
     if stream.read(1):
         raise TransferError("Trailing bytes after payload pickle.")
     return result
+
+
+def read_payload(
+    path: Path, reserve: Callable[[int], None] | None = None
+) -> tuple[Any, float]:
+    """Check the byte limit before reading a simulated transfer."""
+    size = path.stat().st_size
+    if reserve is None:
+        limits = TransportLimits.from_config()
+        if size > min(limits.max_payload_bytes, limits.max_buffered_bytes):
+            raise TransferError("Simulated server payload exceeds byte limit.")
+    else:
+        reserve(size)
+    with path.open("rb") as stream:
+        raw = stream.read(size + 1)
+    if len(raw) != size:
+        raise TransferError("Simulated payload changed during transfer.")
+    return load_pickle(raw), payload_megabytes(size)
 
 
 class InboundTransfer:

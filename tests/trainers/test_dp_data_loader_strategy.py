@@ -52,6 +52,38 @@ def test_run_budget_and_spent_epsilon_per_round(temp_config, caplog, cross_silo)
         ) in caplog.messages
 
 
+@pytest.mark.parametrize(("batches", "charged"), [(92, 92), (93, 92), (94, 94)])
+def test_private_noise_covers_every_planned_round(temp_config, batches, charged):
+    """Opacus rounds 93 batches down to 92 and leaves both neighbors alone."""
+    from opacus.accountants.utils import get_noise_multiplier
+
+    from plato.trainers.diff_privacy import Trainer
+
+    torch.manual_seed(17)
+    config = temp_config.trainer
+    config.update(rounds=2, epochs=1, batch_size=4, dp_epsilon=10, dp_delta=1e-5)
+    rows = batches * config.batch_size
+    data = TensorDataset(torch.randn(rows, 2), torch.arange(rows) % 2)
+    trainer = Trainer(model=torch.nn.Linear(2, 2))
+    trainer.set_client_id(1)
+    for round_id in range(1, config.rounds + 1):
+        trainer.current_round = round_id
+        trainer.train(data, range(rows))
+
+    assert isinstance(trainer.optimizer_strategy, DPOptimizerStrategy)
+    engine = trainer.optimizer_strategy.privacy_engine
+    assert engine is not None
+    steps = charged * config.rounds * config.epochs
+    noise = get_noise_multiplier(
+        target_epsilon=config.dp_epsilon,
+        target_delta=config.dp_delta,
+        sample_rate=1 / charged,
+        steps=steps,
+    )
+    assert engine.accountant.history == [(noise, 1 / charged, steps)]
+    assert engine.get_epsilon(config.dp_delta) <= config.dp_epsilon
+
+
 def test_logged_epsilon_follows_the_client_across_processes(
     temp_config, caplog, monkeypatch
 ):
@@ -86,6 +118,116 @@ def test_logged_epsilon_follows_the_client_across_processes(
 
         monkeypatch.setitem(Config.params, "session_id", "second-run")
         assert train(Trainer(model=torch.nn.Linear(2, 2)), 2, 1) == spent[0]
+
+
+@pytest.mark.parametrize(
+    ("rounds", "attempt", "rows"),
+    [(1, 2, 16), (1, 1, 16), (2, 1, 12), (2, 2, 372)],
+    ids=["extend-on-resume", "lost-reply", "rollback-after-deletion", "rounded-rate"],
+)
+def test_refuse_whole_private_round(temp_config, rounds, attempt, rows):
+    """Compare the forecast with the cost of a real round on another client."""
+    import json
+    from pathlib import Path
+
+    from opacus.accountants import RDPAccountant
+
+    from plato.algorithms.private_state import private_state_path
+    from plato.trainers.diff_privacy import Trainer
+
+    torch.manual_seed(17)
+    config = temp_config.trainer
+    config.update(
+        rounds=rounds,
+        epochs=2,
+        batch_size=4,
+        max_physical_batch_size=2,
+        dp_epsilon=50,
+        dp_delta=1e-5,
+    )
+    # With 372 rows Opacus turns 93 input batches into 92 logical steps.
+    size = max(rows, 16)
+    data = TensorDataset(torch.randn(size, 2), torch.arange(size) % 2)
+    first = Trainer(model=torch.nn.Linear(2, 2))
+    first.set_client_id(7)
+    for number in range(1, rounds + 1):
+        first.current_round = number
+        first.train(data, range(16))
+    path = Path(private_state_path("diff_privacy", 7, "accountant", suffix=".json"))
+    saved = path.read_bytes()
+    account = RDPAccountant()
+    account.load_state_dict(json.loads(saved))
+    spent = account.get_epsilon(config.dp_delta)
+
+    config.rounds = max(rounds, attempt)
+    worker = Trainer(model=torch.nn.Linear(2, 2))
+    worker.set_client_id(2)
+    worker.current_round = attempt
+    worker.train(data, range(rows))
+    assert isinstance(worker.optimizer_strategy, DPOptimizerStrategy)
+    engine = worker.optimizer_strategy.privacy_engine
+    assert engine is not None
+    account.history.extend(engine.accountant.history)
+    projected = account.get_epsilon(config.dp_delta)
+    assert spent <= config.dp_epsilon < projected
+
+    worker.set_client_id(7)
+    original = {k: v.clone() for k, v in worker.require_model().state_dict().items()}
+    saved_inode = path.stat().st_ino
+    with pytest.raises(ValueError) as error:
+        worker.train(data, range(rows))
+    message = str(error.value)
+    assert "Client #7" in message and f"{spent:.6f}" in message
+    assert f"{projected:.6f}" in message and "dp_epsilon=50" in message
+    assert "resume" in message and "higher" in message
+    assert path.read_bytes() == saved
+    assert path.stat().st_ino == saved_inode
+    assert not hasattr(worker.model, "autograd_grad_sample_hooks")
+    for key, value in worker.require_model().state_dict().items():
+        assert torch.equal(value, original[key])
+
+
+def test_private_round_can_spend_exactly_the_budget(temp_config):
+    """Use a target equal to the first upper bound in the Opacus noise search."""
+    from opacus.accountants import RDPAccountant
+
+    from plato.trainers.diff_privacy import Trainer
+
+    account = RDPAccountant()
+    account.step(noise_multiplier=20.0, sample_rate=1.0)
+    budget = account.get_epsilon(delta=1e-5)
+    temp_config.trainer.update(dp_epsilon=budget, dp_delta=1e-5)
+    trainer = Trainer(model=torch.nn.Linear(2, 2))
+    trainer.train(TensorDataset(torch.eye(2), torch.arange(2)), [0, 1])
+    assert isinstance(trainer.optimizer_strategy, DPOptimizerStrategy)
+    engine = trainer.optimizer_strategy.privacy_engine
+    assert engine is not None and engine.get_epsilon(1e-5) == budget
+
+
+def test_higher_budget_keeps_old_spend_and_limits_new_rounds(temp_config):
+    from plato.trainers.diff_privacy import Trainer
+
+    torch.manual_seed(17)
+    config = temp_config.trainer
+    config.update(rounds=1, dp_epsilon=50, dp_delta=1e-5)
+    data = TensorDataset(torch.randn(16, 2), torch.arange(16) % 2)
+    trainer = Trainer(model=torch.nn.Linear(2, 2))
+    trainer.set_client_id(1)
+    trainer.current_round = 1
+    trainer.train(data, range(16))
+    config.update(rounds=2, dp_epsilon=100)
+    trainer.current_round = 2
+    trainer.train(data, range(16))
+    assert isinstance(trainer.optimizer_strategy, DPOptimizerStrategy)
+    engine = trainer.optimizer_strategy.privacy_engine
+    assert engine is not None
+    old, new = engine.accountant.history
+    assert old[0] > new[0] and old[1:] == new[1:] == (1 / 8, 8)
+    assert 50 < engine.get_epsilon(config.dp_delta) <= 100
+    config.rounds = 3
+    trainer.current_round = 3
+    with pytest.raises(ValueError, match="dp_epsilon=100"):
+        trainer.train(data, range(16))
 
 
 def test_private_client_reports_distinct_count_but_keeps_loss_local(temp_config):
@@ -168,7 +310,7 @@ def test_actual_spawned_dp_rounds_save_accounting_and_isolate_clients(tmp_path):
     from plato.trainers.diff_privacy import Trainer
     from tests.integration.utils import build_minimal_config, configure_environment
 
-    config = build_minimal_config(trainer_type="diff_privacy")
+    config = build_minimal_config(trainer_type="diff_privacy", rounds=2)
     config["trainer"].update(
         batch_size=4, epochs=1, max_physical_batch_size=2, max_concurrency=1,
     )
@@ -207,6 +349,10 @@ def test_actual_spawned_dp_rounds_save_accounting_and_isolate_clients(tmp_path):
             assert set(trainer.model.state_dict()) == {"weight", "bias"}
         trainer.set_client_id(2)
         trainer.train(dataset, list(range(16)))
+        assert (steps(1), steps(2)) == (8, 4)
+        trainer.set_client_id(1)
+        with pytest.raises(ValueError, match=r"Client #1.*dp_epsilon.*resume"):
+            trainer.train(dataset, list(range(16)))
         assert (steps(1), steps(2)) == (8, 4)
 
 
@@ -263,7 +409,7 @@ def test_actual_dp_consecutive_training_exchange_checkpoint_and_accounting(tmp_p
     from plato.trainers.diff_privacy import Trainer
     from tests.integration.utils import build_minimal_config, configure_environment
 
-    config = build_minimal_config(trainer_type="diff_privacy")
+    config = build_minimal_config(trainer_type="diff_privacy", rounds=2)
     config["trainer"].update(batch_size=4, epochs=1, max_physical_batch_size=2)
     with configure_environment(config, runtime_root=tmp_path):
         torch.manual_seed(17)
@@ -294,12 +440,35 @@ def test_actual_dp_consecutive_training_exchange_checkpoint_and_accounting(tmp_p
             assert sum(entry[2] for entry in engine.accountant.history) == round_id * 4
             exchanged = Algorithm(trainer).extract_weights()
             assert set(exchanged) == set(initial)
+            # A client with do_test enabled evaluates between local silo rounds.
+            trainer.test(dataset)
             trainer.save_model()
             with torch.no_grad():
                 trainer.model.weight.add_(100)
             trainer.load_model()
             for key, value in trainer.model.state_dict().items():
                 torch.testing.assert_close(value, exchanged[key])
+
+
+def test_private_training_resumes_after_epoch_end_evaluation(temp_config):
+    """Testing the wrapped model must not disable the next epoch's gradient hooks."""
+    from plato.callbacks.trainer import TrainerCallback
+    from plato.trainers.diff_privacy import Trainer
+
+    data = TensorDataset(torch.eye(2), torch.arange(2))
+    training_modes = []
+
+    class Evaluate(TrainerCallback):
+        def on_train_epoch_start(self, trainer, config, **kwargs):
+            training_modes.append(trainer.model.training)
+
+        def on_train_epoch_end(self, trainer, config, **kwargs):
+            trainer.test(data)
+
+    temp_config.trainer.epochs = 2
+    trainer = Trainer(model=torch.nn.Linear(2, 2), callbacks=[Evaluate()])
+    trainer.train(data, [0, 1])
+    assert training_modes == [True, True]
 
 
 def test_actual_dp_physical_batches_only_report_real_updates_and_cleanup(tmp_path):
@@ -339,7 +508,7 @@ def test_actual_dp_physical_batches_only_report_real_updates_and_cleanup(tmp_pat
             if self.interrupt:
                 raise RuntimeError("interrupt DP after real update")
 
-    config = build_minimal_config(trainer_type="diff_privacy")
+    config = build_minimal_config(trainer_type="diff_privacy", rounds=3)
     config["trainer"].update(batch_size=4, epochs=1, max_physical_batch_size=2)
     with configure_environment(config, runtime_root=tmp_path):
         torch.manual_seed(17)
@@ -369,27 +538,63 @@ def test_actual_dp_physical_batches_only_report_real_updates_and_cleanup(tmp_pat
         assert sum(entry[2] for entry in history) == 9
 
 
-def test_private_schedules_see_no_epoch_loss(temp_config, monkeypatch):
-    """The epoch loss is private data. Only the last batch reaches the schedule."""
+@pytest.mark.parametrize("schedule", ["ReduceLROnPlateau", "timm"])
+@pytest.mark.parametrize("warmup", [False, True])
+def test_private_trainer_refuses_plateau_before_the_first_step(
+    temp_config, schedule, warmup
+):
+    """Loss cannot steer the next private step outside the privacy account."""
+    from plato.trainers.diff_privacy import Trainer
+    from plato.trainers.strategies.lr_scheduler import WarmupSchedulerStrategy
+
+    temp_config.trainer.lr_scheduler = schedule
+    if schedule == "timm":
+        temp_config.parameters.learning_rate = {"sched": "plateau"}
+    trainer = Trainer(model=torch.nn.Linear(2, 2))
+    if warmup:
+        trainer.lr_scheduler_strategy = WarmupSchedulerStrategy(
+            1, 0.0001, trainer.lr_scheduler_strategy
+        )
+    data = TensorDataset(torch.randn(8, 2), torch.arange(8) % 2)
+    with pytest.raises(ValueError, match="Plateau.*private"):
+        trainer.train(data, list(range(8)))
+    assert isinstance(trainer.optimizer_strategy, DPOptimizerStrategy)
+    engine = trainer.optimizer_strategy.privacy_engine
+    assert engine is not None and not engine.accountant.history
+
+
+def test_private_progress_log_omits_batch_loss(temp_config, caplog):
     from plato.trainers.diff_privacy import Trainer
 
-    seen = []
-    step = torch.optim.lr_scheduler.ReduceLROnPlateau.step
-
-    def observed(self, metrics, epoch=None):
-        seen.append(metrics)
-        return step(self, metrics, epoch)
-
-    monkeypatch.setattr(torch.optim.lr_scheduler.ReduceLROnPlateau, "step", observed)
-    temp_config.trainer.update(
-        type="diff_privacy", epochs=2, lr_scheduler="ReduceLROnPlateau"
-    )
     trainer = Trainer(model=torch.nn.Linear(2, 2))
-    data = TensorDataset(torch.randn(8, 2), torch.arange(8) % 2)
-    trainer.train(data, list(range(8)))
-    assert len(seen) == 2 and seen[-1] == trainer.context.state["last_loss"]
-    assert seen[-1] != trainer.run_history.get_latest_metric("train_loss")
-    assert "epoch_loss" not in trainer.context.state
+    trainer.set_client_id(1)
+    with caplog.at_level(logging.INFO):
+        trainer.train(TensorDataset(torch.eye(2), torch.arange(2)), [0, 1])
+    assert "cumulative epsilon" in caplog.text
+    assert "Loss:" not in caplog.text
+
+
+def test_private_worker_and_epoch_snapshots_keep_loss_in_memory(temp_config, tmp_path):
+    from pathlib import Path
+
+    from plato.config import Config
+    from plato.trainers.diff_privacy import Trainer
+    from plato.trainers.tracking import RunHistory
+
+    temp_config.server.request_update = True
+    temp_config.trainer.epochs = 2
+    trainer = Trainer(model=torch.nn.Linear(2, 2))
+    trainer.set_client_id(1)
+    trainer.train(TensorDataset(torch.eye(2), torch.arange(2)), [0, 1])
+    trainer.save_model("worker.safetensors", str(tmp_path))
+    assert len(trainer.run_history.get_metric_values("train_loss")) == 2
+    epochs = list(Path(Config.params["model_path"]).glob("1_*.safetensors.pkl"))
+    assert len(epochs) == 2
+    for path in [tmp_path / "worker.safetensors.pkl", *epochs]:
+        assert path.is_file()
+        history = RunHistory()
+        history.load(str(path))
+        assert "train_loss" not in history.get_metric_names()
 
 
 def test_empty_private_batches_count_as_steps_but_have_no_loss(

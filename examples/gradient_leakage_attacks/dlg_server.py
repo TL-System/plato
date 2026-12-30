@@ -216,8 +216,8 @@ class Server(fedavg.Server):
 
         return weights_received
 
-    def customize_server_payload(self, payload):
-        """Customizes the server payload before sending to the client."""
+    def server_payload(self, client_id: int) -> Any:
+        """Build the outgoing model after the server prepares it for this round."""
         if self.start_round is None:
             self.start_round = self.current_round
         if (
@@ -227,8 +227,7 @@ class Server(fedavg.Server):
         ):
             algorithm = self._require_algorithm()
             algorithm.load_weights(self.modified_model_states)
-            payload = algorithm.extract_weights()
-        return payload
+        return super().server_payload(client_id)
 
     def _deep_leakage_from_gradients(self, weights_received):
         """Analyze periodic gradients from certain clients."""

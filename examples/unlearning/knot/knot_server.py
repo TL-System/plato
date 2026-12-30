@@ -185,13 +185,12 @@ class Server(fedunlearning_server.Server):
             cluster_id: copy.deepcopy(model) for cluster_id in range(self.num_clusters)
         }
 
-    def customize_server_payload(self, payload: dict) -> dict:
+    def server_payload(self, client_id: int) -> dict:
         """Send the selected client's cluster model after shared optimization."""
         if self.initialize_optimization:
-            return payload
+            return super().server_payload(client_id)
 
         algorithm = self._require_algorithm()
-        client_id = self.selected_client_id
         model = algorithm.models[self.clusters[client_id]]
         # Extract via FedAvg so later in-place model loads cannot change this snapshot.
         weights = algorithm.extract_weights(model=model)

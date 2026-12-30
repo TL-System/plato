@@ -3,11 +3,74 @@ Base class for trainers.
 """
 
 import os
+import sys
 from abc import ABC, abstractmethod
-from typing import Any, Optional
+from collections.abc import Generator
+from contextlib import contextmanager
+from tempfile import NamedTemporaryFile
+from typing import Any, Never, Optional
 
 from plato.config import Config
 from plato.utils.checkpoint_paths import checkpoint_name, checkpoint_path
+
+_PRIVACY_STOP = "PLATO_PRIVACY_STOP_FILE"
+
+
+@contextmanager
+def report_privacy_stop() -> Generator[None]:
+    """Keep the first budget error through worker exits and socket disconnects."""
+    if _PRIVACY_STOP in os.environ:
+        # The outer launcher owns the file, including across spawned processes.
+        yield
+        return
+
+    with NamedTemporaryFile("r", encoding="utf-8", delete_on_close=False) as errors:
+        os.environ[_PRIVACY_STOP] = errors.name
+        try:
+            yield
+        finally:
+            del os.environ[_PRIVACY_STOP]
+            if message := errors.readline().strip():
+                sys.stdout.flush()
+                raise ValueError(message) from None
+
+
+def stop_for_privacy_budget(message: str) -> Never:
+    """Pass only the log message to the local launcher."""
+    if path := os.environ.get(_PRIVACY_STOP):
+        with open(path, "a", encoding="utf-8") as errors:
+            errors.write(message + "\n")
+    raise ValueError(message)
+
+
+def check_private_training(trainer: Any, *, personalization: bool = False) -> None:
+    """Check the trainer a factory actually returned against the requested run."""
+    settings = Config().trainer
+    if settings.get("type") == "diff_privacy":
+        requested = 'trainer.type = "diff_privacy"'
+    else:
+        requested = next(
+            (f"trainer.{key}" for key in settings if key.startswith("dp_")), None
+        )
+    private = getattr(trainer, "is_private", False)
+    if personalization and (private or requested):
+        raise ValueError(
+            "fedavg_personalized cannot use private training. The privacy budget "
+            "does not cover the extra personalization round."
+        )
+    if requested and not private:
+        cls = type(trainer)
+        raise ValueError(
+            f"{requested} requires a private trainer, but the client built "
+            f"{cls.__module__}.{cls.__qualname__}."
+        )
+
+
+def reports_train_loss(trainer: Any) -> bool:
+    """Use the same rule for client reports and shared progress logs."""
+    return not getattr(trainer, "is_private", False) and getattr(
+        trainer, "report_train_loss", True
+    )
 
 
 def simulated_training_time(client_id: int, epochs: int) -> float | None:
@@ -29,6 +92,7 @@ def simulated_training_time(client_id: int, epochs: int) -> float | None:
 class Trainer(ABC):
     """Base class for all the trainers."""
 
+    is_private = False
     # Trainers with their own loop, a second optimizer or a second phase opt out.
     supports_local_steps = False
 

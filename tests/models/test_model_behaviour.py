@@ -15,6 +15,13 @@ ROOT = Path(__file__).resolve().parents[2]
 FEDPROX = ROOT / "examples/customized_client_training/fedprox"
 
 
+@pytest.mark.parametrize("name", ["lenet5", "resnet_18", "vgg_16"])
+def test_classifier_accepts_an_empty_poisson_batch(temp_config, name):
+    model = registry.get(model_name=name)
+    shape = (1, 28, 28) if name == "lenet5" else (3, 32, 32)
+    assert model(torch.empty(0, *shape)).shape == (0, 10)
+
+
 @pytest.mark.parametrize("name", ["lenet5", "resnet_18", "resnet_50", "vgg_16"])
 def test_moon_predicts_from_the_projection(temp_config, monkeypatch, name):
     monkeypatch.syspath_prepend(str(ROOT / "examples/server_aggregation/moon"))

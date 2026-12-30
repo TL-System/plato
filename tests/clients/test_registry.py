@@ -98,6 +98,14 @@ def test_unknown_client_is_named(temp_config):
         clients_registry.get()
 
 
+def test_edge_client_requires_its_server(temp_config):
+    temp_config.clients.type = "edge"
+    with pytest.raises(ValueError, match="requires a `server`"):
+        clients_registry.get()
+    server = object()
+    assert clients_registry.get(server=server).server is server
+
+
 def test_unconfigured_base_client_gets_public_setup_instructions(temp_config):
     client_type = f"{__name__}.BoundaryClient"
     Config.clients.type = client_type

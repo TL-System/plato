@@ -72,12 +72,11 @@ class Server(fedavg.Server):
                 continue
             self.client_models[client_id] = client_model
 
-    def customize_server_payload(self, payload: Any) -> Any:
+    def server_payload(self, client_id: int) -> Any:
         """Send per-client aggregated weights when available."""
-        client_id = self.selected_client_id
         if client_id in self.client_models:
             return self.client_models[client_id]
-        return payload
+        return super().server_payload(client_id)
 
     def save_extra(self, round_number: int) -> None:
         """Save the clients' models and the weights that the run started from."""

@@ -20,17 +20,6 @@ from plato.servers.strategies.base import AggregationStrategy, ServerContext
 class FedAttAggregationStrategy(AggregationStrategy):
     """FedAtt aggregation strategy delegating tensor operations to the algorithm."""
 
-    async def aggregate_deltas(
-        self,
-        updates: list[SimpleNamespace],
-        deltas_received: list[dict],
-        context: ServerContext,
-    ) -> dict:
-        """This method is not used; FedAtt aggregates weights directly."""
-        raise NotImplementedError(
-            "FedAtt uses aggregate_weights instead of aggregate_deltas"
-        )
-
     async def aggregate_weights(
         self,
         updates: list[SimpleNamespace],

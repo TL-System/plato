@@ -10,15 +10,13 @@ from __future__ import annotations
 import asyncio
 import copy
 import logging
-import os
-import pickle
-import sys
 import time
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import socketio
 
-from plato.clients.transport import TransportLimits, load_pickle
+from plato.clients.transport import read_payload
 from plato.config import Config
 from plato.utils import s3
 
@@ -325,23 +323,13 @@ class ComposableClient:
 
         client.payload_strategy.reset_payload(client)
         if client.comm_simulation:
-            payload_filename = response["payload_filename"]
-            size = os.path.getsize(payload_filename)
-            limits = TransportLimits.from_config()
-            if size > min(limits.max_payload_bytes, limits.max_buffered_bytes):
-                raise ValueError("Simulated server payload exceeds byte limit.")
-            with open(payload_filename, "rb") as payload_file:
-                raw = payload_file.read(size + 1)
-            if len(raw) != size:
-                raise ValueError("Simulated server payload changed during transfer.")
-            client.server_payload = load_pickle(raw)
-
-            payload_size = sys.getsizeof(pickle.dumps(client.server_payload))
-
+            path = Path(response["payload_filename"])
+            client.server_payload, size = read_payload(path)
+            path.unlink()
             LOGGER.info(
                 "[%s] Received %.2f MB of payload data from the server (simulated).",
                 client,
-                payload_size / 1024**2,
+                size,
             )
             await self.handle_server_payload(client.server_payload)
 

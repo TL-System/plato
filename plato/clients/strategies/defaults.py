@@ -9,7 +9,6 @@ import copy
 import logging
 import math
 import pickle
-import sys
 import time
 import uuid
 from types import SimpleNamespace
@@ -27,8 +26,12 @@ from plato.clients.strategies.base import (
 from plato.clients.transport import (
     InboundTransfer,
     TransportLimits,
+    payload_megabytes,
+    payload_path,
     receive_s3_payload,
+    socket_parts,
     validate_s3_key,
+    write_payload,
 )
 from plato.config import Config
 from plato.datasources import registry as datasources_registry
@@ -37,10 +40,13 @@ from plato.processors import registry as processor_registry
 from plato.samplers import registry as samplers_registry
 from plato.samplers.sampler_utils import count_samples
 from plato.trainers import registry as trainers_registry
-from plato.trainers.base import simulated_training_time
+from plato.trainers.base import (
+    check_private_training,
+    reports_train_loss,
+    simulated_training_time,
+)
 from plato.trainers.strategies.testing import format_score
 from plato.utils import fonts
-from plato.utils.checkpoint_paths import checkpoint_name, checkpoint_path
 
 LOGGER = logging.getLogger(__name__)
 
@@ -61,7 +67,9 @@ class DefaultLifecycleStrategy(LifecycleStrategy):
     def process_server_response(
         self, context: ClientContext, server_response: dict[str, Any]
     ) -> None:
-        """Do nothing by default."""
+        """Remember the extra round even for a server supplied in Python."""
+        if final_round := server_response.get("personalization_round"):
+            context.state["personalization_round"] = final_round
 
     def load_data(self, context: ClientContext) -> None:
         """Open the data source, and keep it unless it belongs to another client."""
@@ -100,6 +108,9 @@ class DefaultLifecycleStrategy(LifecycleStrategy):
                     model=context.model, callbacks=context.trainer_callbacks
                 )
 
+        check_private_training(
+            context.trainer, personalization="personalization_round" in context.state
+        )
         check_configured_evaluation(
             getattr(context.trainer, "model", None),
             getattr(context.trainer, "tokenizer", None),
@@ -364,7 +375,7 @@ class DefaultTrainingStrategy(TrainingStrategy):
             training_time=training_time,
             update_response=False,
         )
-        if getattr(context.trainer, "report_train_loss", True):
+        if reports_train_loss(trainer):
             try:
                 report.train_loss = context.trainer.run_history.get_latest_metric(
                     "train_loss"
@@ -424,26 +435,11 @@ class DefaultCommunicationStrategy(CommunicationStrategy):
     async def send_payload(self, context: ClientContext, payload: Any) -> None:
         client_id = context.client_id
         if context.comm_simulation:
-            model_name = (
-                Config().trainer.model_name
-                if hasattr(Config().trainer, "model_name")
-                else "custom"
-            )
-            checkpoint_root = Config().params["checkpoint_path"]
-            payload_filename = checkpoint_path(
-                checkpoint_root,
-                checkpoint_name(model_name, "client", client_id, suffix=".pkl"),
-            )
-
-            with open(payload_filename, "wb") as payload_file:
-                pickle.dump(payload, payload_file)
-
-            data_size = sys.getsizeof(pickle.dumps(payload))
-
+            size = write_payload(payload_path(client_id, upload=True), payload)
             LOGGER.info(
                 "[%s] Sent %.2f MB of payload data to the server (simulated).",
                 context,
-                data_size / 1024**2,
+                size,
             )
             return
 
@@ -451,35 +447,22 @@ class DefaultCommunicationStrategy(CommunicationStrategy):
             raise RuntimeError("Socket client not initialised.")
 
         metadata: dict[str, Any] = {"id": client_id}
-
         if context.s3_client is not None:
             server_id = context.edge_server_id or 0
-            s3_key = (
+            key = (
                 f"client_payload_{client_id}_{server_id}_{context.current_round}_"
                 f"{uuid.uuid4().hex}"
             )
-            context.s3_client.send_to_s3(s3_key, payload)
-            data_size = sys.getsizeof(pickle.dumps(payload))
-            metadata["s3_key"] = s3_key
+            size = payload_megabytes(context.s3_client.send_to_s3(key, payload))
+            metadata["s3_key"] = key
         else:
-            if isinstance(payload, list):
-                data_size = 0
-                for item in payload:
-                    raw = pickle.dumps(item)
-                    await self.send_in_chunks(context, raw)
-                    data_size += sys.getsizeof(raw)
-            else:
-                raw = pickle.dumps(payload)
-                await self.send_in_chunks(context, raw)
-                data_size = sys.getsizeof(raw)
+            size = 0.0
+            for part in socket_parts(payload):
+                await self.send_in_chunks(context, part)
+                size += payload_megabytes(len(part))
 
         await context.sio.emit("client_payload_done", metadata)
-
-        LOGGER.info(
-            "[%s] Sent %.2f MB of payload data to the server.",
-            context,
-            data_size / 1024**2,
-        )
+        LOGGER.info("[%s] Sent %.2f MB of payload data to the server.", context, size)
 
     async def send_in_chunks(self, context: ClientContext, data: bytes) -> None:
         if context.sio is None:

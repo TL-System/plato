@@ -16,6 +16,7 @@ from plato.servers.strategies.aggregation import FedAvgAggregationStrategy
 from plato.servers.strategies.client_selection import (
     PersonalizedRatioSelectionStrategy,
 )
+from plato.trainers.base import check_private_training
 from plato.trainers.strategies.testing import format_score
 
 
@@ -72,6 +73,16 @@ class Server(fedavg.Server):
         )
         self.personalization_rounds = personalization_rounds
         self._waiting_for_busy_clients = False
+
+    def init_trainer(self) -> None:
+        """Reject a private run before starting any clients."""
+        super().init_trainer()
+        check_private_training(self.trainer, personalization=True)
+
+    def customize_server_response(self, server_response: dict, client_id: int) -> dict:
+        """A client can supply a private trainer unknown to the server."""
+        server_response["personalization_round"] = self._last_round()
+        return server_response
 
     @property
     def _personalizing(self) -> bool:

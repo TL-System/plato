@@ -27,6 +27,40 @@ REAL_CLOCK = {
 }
 
 
+@pytest.mark.parametrize("trainer", ["configured", "private", "basic"])
+def test_private_training_has_no_budget_for_personalization(temp_config, trainer):
+    pytest.importorskip("opacus", reason="The base environment omits private training")
+    from plato.servers.fedavg_personalized import Server
+    from plato.trainers import basic, diff_privacy
+
+    temp_config.server.do_test = False
+    if trainer != "private":
+        temp_config.trainer.type = "diff_privacy"
+    override = {"private": diff_privacy.Trainer, "basic": basic.Trainer}.get(trainer)
+    server = Server(model=torch.nn.Linear(2, 2), trainer=override)
+    with pytest.raises(ValueError, match="fedavg_personalized.*private.*round"):
+        server.configure()
+    assert server.current_round == 0
+
+
+def test_only_the_client_factory_knows_its_trainer_is_private(temp_config):
+    """A directly constructed server and client can both override the config."""
+    pytest.importorskip("opacus", reason="The base environment omits private training")
+    from plato.clients.simple import Client
+    from plato.servers.fedavg_personalized import Server
+    from plato.trainers.diff_privacy import Trainer
+
+    temp_config.server.do_test = False
+    server = Server(model=torch.nn.Linear(2, 2))
+    server.configure()
+    client = Client(model=torch.nn.Linear(2, 2), trainer=lambda **kw: Trainer(**kw))
+    client.configure()
+    response = server.customize_server_response({"id": 1, "current_round": 1}, 1)
+    with pytest.raises(ValueError, match="fedavg_personalized.*private.*round"):
+        client.lifecycle_strategy.process_server_response(client, response)
+        client.configure()
+
+
 class Run:
     """Drive the real round logic; only sockets, training and files are replaced."""
 
@@ -135,7 +169,6 @@ def test_resumed_run_personalizes_once_with_the_usual_number_of_workers(temp_con
     async def scenario():
         run = Run()
         run.server.current_round = 2
-        run.server.resumed_session = True
         await run.register()
         await run.finish()
         assert run.closed

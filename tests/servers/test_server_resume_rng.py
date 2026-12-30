@@ -160,7 +160,7 @@ def test_actual_checkpoint_continues_selection_through_run(
 
         def capture_start():
             assert server.current_round == 2
-            assert server.resumed_session
+            assert not server.training_started
             assert Config.params["session_id"] == session_id
             assert server.context.current_round == 2
             assert random.getstate() == python_state
@@ -200,7 +200,7 @@ def test_fresh_run_keeps_configured_seed_or_initial_selection_state(
 
         def capture_start():
             assert server.current_round == 0
-            assert not server.resumed_session
+            assert not server.training_started
             if seed is not None:
                 # Other draws repeat with the seed, but are not those of the selection.
                 others = random.random()

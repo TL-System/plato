@@ -135,7 +135,6 @@ class SplitLearningTrainingStrategy(TrainingStrategy):
     ) -> tuple[Any, Any]:
         """Apply gradients and optionally continue feature extraction."""
         training_time = context.algorithm.complete_train(gradients)
-        weights = context.algorithm.extract_weights()
 
         state["iter_left"] -= 1
         iterations = state["iterations"]
@@ -150,7 +149,7 @@ class SplitLearningTrainingStrategy(TrainingStrategy):
                 update_response=False,
                 type="weights",
             )
-            outbound = weights
+            outbound = context.algorithm.extract_weights()
             state["iter_left"] = iterations
         else:
             report, outbound = self._extract_features(context, state)

@@ -9,6 +9,7 @@ import json
 import logging
 import os
 from collections.abc import Callable
+from copy import deepcopy
 from functools import lru_cache
 from typing import Any
 
@@ -26,6 +27,7 @@ from plato.algorithms.private_state import private_state_path
 from plato.callbacks.trainer import TrainerCallback
 from plato.config import Config
 from plato.samplers.sampler_utils import resolve_sampler
+from plato.trainers.base import report_privacy_stop, stop_for_privacy_budget
 from plato.trainers.composable import ComposableTrainer
 from plato.trainers.strategies.base import (
     DataLoaderStrategy,
@@ -35,6 +37,7 @@ from plato.trainers.strategies.base import (
     TrainingStepStrategy,
 )
 from plato.trainers.strategies.lr_scheduler import create_scheduler
+from plato.trainers.tracking import RunHistory
 
 # The noise search depends only on public training parameters, not client state.
 _noise_multiplier = lru_cache()(get_noise_multiplier)
@@ -190,8 +193,8 @@ class DPOptimizerStrategy(OptimizerStrategy):
         if self.privacy_engine is None:
             self.privacy_engine = PrivacyEngine(accountant="rdp", secure_mode=False)
 
-        # Budget for every round using Opacus' logical Poisson sampling rate.
-        batches = len(train_loader)
+        # Opacus truncates the reciprocal of the Poisson sampling rate.
+        batches = int(1 / (1 / len(train_loader)))
         noise_multiplier = _noise_multiplier(
             target_epsilon=target_epsilon,
             target_delta=target_delta,
@@ -213,6 +216,8 @@ class DPOptimizerStrategy(OptimizerStrategy):
         private_model, private_optimizer, private_train_loader = private_result[:3]
         if not isinstance(private_model, nn.Module):
             raise RuntimeError("PrivacyEngine did not return a wrapped model")
+        if not isinstance(private_train_loader, DataLoader):
+            raise RuntimeError("PrivacyEngine did not return a private data loader")
         context.state["privacy_engine_metadata"] = private_result[3:]
 
         # Update context with private train loader
@@ -221,6 +226,23 @@ class DPOptimizerStrategy(OptimizerStrategy):
 
         # Update model in context (it's now wrapped by privacy engine)
         context.model = private_model
+
+        # Project the steps the wrapped loader will actually charge this round.
+        logical_batches = len(private_train_loader)
+        sample_rate = 1 / logical_batches
+        forecast = deepcopy(self.privacy_engine.accountant)
+        for _ in range(logical_batches * config["epochs"]):
+            forecast.step(noise_multiplier=noise_multiplier, sample_rate=sample_rate)
+        projected = forecast.get_epsilon(delta=target_delta)
+        if projected > target_epsilon:
+            spent = self.privacy_engine.get_epsilon(target_delta)
+            stop_for_privacy_budget(
+                f"Client #{context.client_id} has spent epsilon={spent:.6f} "
+                f"and this round would raise it to {projected:.6f}, above "
+                f"trainer.dp_epsilon={target_epsilon}. Keep the model from the last "
+                "finished round or, if supported, resume with a higher "
+                "trainer.dp_epsilon."
+            )
 
         return private_optimizer
 
@@ -337,9 +359,8 @@ class Trainer(ComposableTrainer):
     to implement differential privacy without inheritance.
     """
 
+    is_private = True
     supports_local_steps = False
-    # Raw loss is for local history only. DP-SGD protects the model update.
-    report_train_loss = False
 
     def __init__(self, model=None, callbacks=None):
         """
@@ -404,28 +425,38 @@ class Trainer(ComposableTrainer):
             logging.info("Model validated and fixed for differential privacy.")
 
     def save_model(self, filename=None, location=None):
-        """Snapshot plain model keys without removing live Opacus hooks."""
+        """Save plain model keys and keep raw metrics in this process."""
         model = self._require_model()
-        if not isinstance(model, GradSampleModule) or self.model_state_dict is not None:
-            return super().save_model(filename, location)
-
         previous_state = self.model_state_dict
+        history = self.run_history
         try:
-            self.model_state_dict = model.get_submodule("_module").state_dict()
+            if isinstance(model, GradSampleModule) and previous_state is None:
+                self.model_state_dict = model.get_submodule("_module").state_dict()
+            # The parent loads this file after a worker finishes.
+            self.run_history = RunHistory()
             return super().save_model(filename, location)
         finally:
+            self.run_history = history
             self.model_state_dict = previous_state
 
     def partition(self, sampler):
         """Drop repeated records here, so that the client does not report them."""
         return distinct_rows(sampler, self.client_id)
 
+    def train(self, trainset: Any, sampler: Any, **kwargs: Any) -> float:
+        """Surface a worker's budget error even when training outside a server."""
+        with report_privacy_stop():
+            return super().train(trainset, sampler, **kwargs)
+
     def train_model(self, config, trainset, sampler, **kwargs):
         """Train one round with run-wide noise calibration and reusable hooks."""
+        self.optimizer = None
         try:
             return self._train_model_private(config, trainset, sampler, **kwargs)
         finally:
-            self._accounting.save()
+            # Refused and empty rounds never get an optimizer.
+            if self.optimizer is not None:
+                self._accounting.save()
             if isinstance(self.context.model, GradSampleModule):
                 self.model = self.context.model.to_standard_module()
             elif isinstance(self.model, GradSampleModule):
@@ -477,6 +508,8 @@ class Trainer(ComposableTrainer):
         # Create optimizer using strategy (wraps with PrivacyEngine)
         # This also updates train_loader with poisson sampling
         model = self._require_model()
+        # A client may have tested between rounds. Opacus checks this before wrapping.
+        model.train()
         self.optimizer = self.optimizer_strategy.create_optimizer(model, self.context)
 
         # Get the updated train loader with poisson sampling
@@ -493,18 +526,22 @@ class Trainer(ComposableTrainer):
 
         # Create LR scheduler using strategy
         self.lr_scheduler = create_scheduler(
-            self.lr_scheduler_strategy, self.optimizer, self.context
+            self.lr_scheduler_strategy,
+            self.optimizer,
+            self.context,
+            private=self.is_private,
         )
 
         # Move model to device
         model.to(self.device)
-        model.train()
 
         # Training epochs
         total_epochs = config["epochs"]
 
         for self.current_epoch in range(1, total_epochs + 1):
             self.context.current_epoch = self.current_epoch
+            # An epoch-end callback may have tested the wrapped model.
+            model.train()
 
             # Wrap with BatchMemoryManager for DP
             if not isinstance(self.optimizer, DPOptimizer):

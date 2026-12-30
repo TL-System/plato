@@ -71,8 +71,10 @@ model = PeftModel.from_pretrained(base, str(adapter))
 ```
 
 If you used [`-b`](/quickstart#options-on-the-command-line), replace `runtime` by that folder.
-The checkpoints after each round are in the format of Plato: a `.safetensors` file with a `.hf` file
-for the names of the model and tokenizer, and a `.pkl` file for the history. Keep the three together.
+For each worker and round, Plato saves the adapter straight from memory.
+Keep the `.safetensors` file with its `.hf` file for the model, tokenizer and
+adapter settings, and its `.pkl` file for the history. Only the final server
+save creates a PEFT folder.
 The state of the optimizer is not saved. To continue with `--resume`, keep the `r`, `lora_alpha`,
 `target_modules`, `use_rslora`, `rank_pattern` and `alpha_pattern` of the run. With other values, the
 server stops with an error.
@@ -135,8 +137,11 @@ train with larger batches than fit into memory.
 
 ### Adapter
 
-The section `[parameters.lora]` is required. Its settings are the arguments of PEFT's
-[`LoraConfig`](https://huggingface.co/docs/peft/package_reference/lora#peft.LoraConfig):
+Use `algorithm.type = "fedavg_lora"` on the server and clients. With a PEFT
+model, plain `fedavg` stops before the server sends the first model. Its
+default selection would include the frozen base. The required section
+`[parameters.lora]` takes the arguments of PEFT's
+[`LoraConfig`](https://huggingface.co/docs/peft/package_reference/lora#peft.LoraConfig).
 
 ```toml
 [algorithm]
@@ -156,7 +161,8 @@ include an embedding layer, it is trained and sent too. If your program enlarges
 the adapter, every update also contains the whole table.
 
 If the clients are on [other machines](/guides/separate-machines), use the same `[parameters.lora]`
-everywhere. Plato rejects an update whose parameter names do not match.
+everywhere. Before loading any tensors, Plato checks that all adapter names
+and shapes match. These checks alone cannot tell whether the scales match.
 
 ### Memory
 

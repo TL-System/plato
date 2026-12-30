@@ -7,12 +7,10 @@ import logging
 import os
 import random
 
-import numpy as np
-
 from plato.config import Config
 from plato.processors import registry as processor_registry
 from plato.samplers import registry as samplers_registry
-from plato.servers import fedavg
+from plato.servers import fedavg, workers
 from plato.trainers.strategies.testing import format_score
 
 
@@ -50,32 +48,10 @@ class Server(fedavg.Server):
             # before starting the first round of local aggregation
             self.new_global_round_begins = asyncio.Event()
 
-            edge_server_id = Config().args.id - Config().clients.total_clients
-
-            # Compute the total number of clients in each silo for edge servers
-            edges_total_clients = [
-                len(i)
-                for i in np.array_split(
-                    np.arange(Config().clients.total_clients),
-                    Config().algorithm.total_silos,
-                )
-            ]
-            self.total_clients = edges_total_clients[edge_server_id - 1]
-
-            self.clients_per_round = [
-                len(i)
-                for i in np.array_split(
-                    np.arange(Config().clients.per_round),
-                    Config().algorithm.total_silos,
-                )
-            ][edge_server_id - 1]
-
-            starting_client_id = sum(edges_total_clients[: edge_server_id - 1])
-            self.clients_pool = list(
-                range(
-                    starting_client_id + 1, starting_client_id + 1 + self.total_clients
-                )
-            )
+            edge_id = Config().args.id
+            self.clients_pool = list(workers.silo(self.total_clients, edge_id))
+            self.total_clients = len(self.clients_pool)
+            self.clients_per_round = len(workers.silo(self.clients_per_round, edge_id))
 
             logging.info(
                 "[Edge server #%d (#%d)] Started training on %d clients with %d per round.",
@@ -93,7 +69,7 @@ class Server(fedavg.Server):
 
         # Compute the number of clients for the central server
         if Config().is_central_server():
-            self.clients_per_round = Config().algorithm.total_silos
+            self.clients_per_round = len(workers.edge_ids())
             self.total_clients = self.clients_per_round
 
             logging.info(

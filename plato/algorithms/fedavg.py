@@ -13,6 +13,7 @@ import torch
 from torch.nn import Module
 
 from plato.algorithms import base
+from plato.utils.huggingface import is_peft_model
 
 
 class Algorithm(base.Algorithm):
@@ -169,42 +170,6 @@ class Algorithm(base.Algorithm):
                 f"configured limit {limit_mb:.2f} MB."
             )
 
-    @staticmethod
-    def _resolve_adapter_parameter_names(
-        target_model: Module, state_dict: Mapping[str, torch.Tensor]
-    ) -> list[str] | None:
-        """Resolve parameter names to exchange for adapter-only finetuning."""
-        finetune_mode = getattr(target_model, "plato_finetune_mode", None)
-        if not isinstance(finetune_mode, str) or finetune_mode.strip().lower() != "adapter":
-            return None
-
-        trainable_names_attr = getattr(target_model, "plato_trainable_parameter_names", None)
-        names_from_attr = (
-            [
-                name
-                for name in trainable_names_attr
-                if isinstance(name, str) and name in state_dict
-            ]
-            if isinstance(trainable_names_attr, Iterable)
-            else []
-        )
-
-        if names_from_attr:
-            return names_from_attr
-
-        names_from_requires_grad = [
-            name
-            for name, parameter in target_model.named_parameters()
-            if parameter.requires_grad and name in state_dict
-        ]
-        if names_from_requires_grad:
-            return names_from_requires_grad
-
-        raise ValueError(
-            "Adapter finetune mode is enabled, but no trainable parameters "
-            "were resolved for federated payload exchange."
-        )
-
     def compute_weight_deltas(
         self,
         baseline_weights: MutableMapping[str, Any],
@@ -282,10 +247,18 @@ class Algorithm(base.Algorithm):
 
         A tensor that several layers share is sent once, under its first name.
         """
-        names = self._resolve_adapter_parameter_names(model, state_dict) or state_dict
+        if is_peft_model(model):
+            raise ValueError(
+                'FedAvg would send the frozen PEFT base. Set algorithm.type = '
+                '"fedavg_lora".'
+            )
+        if hasattr(model, "plato_finetune_mode") or hasattr(
+            model, "plato_trainable_parameter_names"
+        ):
+            raise ValueError("Replace the adapter markers by overriding _weight_names.")
         first_names: dict[int, str] = {}
-        for name in names:
-            first_names.setdefault(id(state_dict[name]), name)
+        for name, tensor in state_dict.items():
+            first_names.setdefault(id(tensor), name)
         return first_names.values()
 
     def extract_weights(self, model: Module | None = None):
