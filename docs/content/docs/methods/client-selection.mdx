@@ -28,6 +28,9 @@ run without a stop.
 AFL stands for Active Federated Learning. Before a client trains, it measures the loss of the global model on its data and sends the result, its valuation,
 to the server. Clients with a high valuation are selected more often. Use it to reach an accuracy in fewer rounds when the clients have different data.
 
+Plato refuses AFL with [private training](/configuration/trainer#differential-privacy)
+because the privacy budget does not cover this loss.
+
 <MethodInfo
   code="examples/client_selection/afl"
   paper="J. Goetz et al. Active Federated Learning. 2019"

@@ -106,7 +106,9 @@ class DefaultLifecycleStrategy(LifecycleStrategy):
                 )
 
         check_private_training(
-            context.trainer, personalization="personalization_round" in context.state
+            context.trainer,
+            personalization="personalization_round" in context.state,
+            loss_report=context.state.get("loss_report"),
         )
         check_configured_evaluation(
             getattr(context.trainer, "model", None),
