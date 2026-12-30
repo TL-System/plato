@@ -126,7 +126,7 @@ The training loop.
 
 <Setting name="model_name" type="text" required>
 
-The model. A program that passes its own model needs a name here too, because Plato uses it for the files of the model. Set the number of outputs with [`parameters.model.num_classes`](/configuration/parameters#model).
+The model. A program that passes its own model does not need it. The files of the model then have the name `custom`. Set the number of outputs with [`parameters.model.num_classes`](/configuration/parameters#model).
 
 | Value | Model |
 | --- | --- |
