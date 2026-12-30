@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from plato.processors import base
+from plato.processors import base, safetensor_decode, safetensor_encode
 
 
 class Processor(base.Processor):
@@ -19,9 +19,9 @@ class Processor(base.Processor):
         names = {step.name for step in steps}.union(remove)
         self.processors[:] = [p for p in self.processors if p.name not in names]
         for index, processor in enumerate(self.processors):
-            if processor.name == "safetensor_encode":
+            if isinstance(processor, safetensor_encode.Processor):
                 break
-            if processor.name == "safetensor_decode":
+            if isinstance(processor, safetensor_decode.Processor):
                 index += 1
                 break
         else:
