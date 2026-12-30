@@ -58,8 +58,11 @@ def test_one_model_and_one_pair_of_processors_per_role(silo, monkeypatch):
     trainer = server.require_trainer()
     model.assert_called_once_with()
     assert built == [("Server", 3, trainer), ("Client", 3, trainer)]
-    assert client.model is trainer.model
+    assert client.trainer is trainer
     assert client.algorithm is server.algorithm
+    replacement = FakeModel()
+    trainer.model = replacement
+    assert client.trainer.context.model is client.algorithm.model is replacement
 
 
 def test_edge_keeps_its_test_decision_through_setup(silo):

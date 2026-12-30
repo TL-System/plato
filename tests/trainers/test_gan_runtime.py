@@ -200,8 +200,8 @@ def test_gan_deltas_and_updates_preserve_bool_and_integer_buffer_contract(tmp_pa
             assert state["flag"].dtype == torch.bool and state["flag"].item() is True
             assert state["count"].dtype == torch.int64 and state["count"].item() == 5
         algorithm.load_weights(updated)
-        assert trainer.generator.flag.item() is True
-        assert trainer.discriminator.count.item() == 5
+        assert trainer.generator.get_buffer("flag").item() is True
+        assert trainer.discriminator.get_buffer("count").item() == 5
 
 
 def test_gan_fid_actual_partition_tail_padding_and_scalar_covariance_reference():

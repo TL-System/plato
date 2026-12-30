@@ -6,6 +6,7 @@ import math
 import os
 import pickle
 import time
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -118,7 +119,8 @@ def test_answer_for_first_client_during_second_clients_training(
         from tests.trainers.test_private_training import TinyGAN
 
         monkeypatch.setattr(gan, "GANTestingStrategy", DefaultTestingStrategy)
-        parts = dict(
+        make_client = partial(
+            simple.Client,
             model=TinyGAN,
             algorithm=fedavg_gan.Algorithm,
             datasource=lambda: FakeDatasource(input_dim=2),
@@ -131,14 +133,18 @@ def test_answer_for_first_client_during_second_clients_training(
     else:
         pytest.importorskip("opacus", reason="Private training requires Opacus")
         config["trainer"]["dp_epsilon"] = 50.0
-        parts = dict(model=lambda: torch.nn.Linear(4, 2), datasource=FakeDatasource)
+        make_client = partial(
+            simple.Client,
+            model=lambda: torch.nn.Linear(4, 2),
+            datasource=FakeDatasource,
+        )
 
         def wrap(weights):
             return weights
 
     with configure_environment(config, runtime_root=tmp_path):
         torch.manual_seed(17)
-        client = simple.Client(trainer_callbacks=[Request], **parts)
+        client = make_client(trainer_callbacks=[Request])
         _, first = train(client, 1, 1.0, wrap=wrap)
         _, second = train(client, 2, 2.0, wrap=wrap)
         ((report, answer),) = answers
