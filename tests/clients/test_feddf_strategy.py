@@ -64,7 +64,7 @@ def test_feddf_training_strategy_returns_teacher_logits(temp_config):
         payload = strategy.payload(context, context.trainer.model, report)
 
     assert report.training_time == 3.0
-    assert context.processing_time == 1.25
+    assert context.processing_time == 1.0
     assert report.feddf_proxy_logits_time == 0.25
     assert report.payload_type == "feddf_logits"
     assert report.proxy_size == 3

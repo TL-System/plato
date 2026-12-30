@@ -11,7 +11,11 @@ import numpy as np
 from sklearn.cluster import DBSCAN
 
 from plato.config import Config
-from plato.servers.strategies.base import ClientSelectionStrategy, ServerContext
+from plato.servers.strategies.base import (
+    ClientSelectionStrategy,
+    ServerContext,
+    visit_time,
+)
 
 
 class PiscesSelectionStrategy(ClientSelectionStrategy):
@@ -224,12 +228,8 @@ class PiscesSelectionStrategy(ClientSelectionStrategy):
             staleness = getattr(update, "staleness", 0.0)
             self.client_staleness.setdefault(client_id, []).append(staleness)
 
-            latency = (
-                getattr(update.report, "training_time", 0.0)
-                + getattr(update.report, "processing_time", 0.0)
-                + getattr(update.report, "comm_time", 0.0)
-            )
-            if latency and latency > 0:
+            latency = visit_time(update.report)
+            if latency > 0:
                 self.client_last_latency[client_id] = float(latency)
 
             if hasattr(update.report, "statistical_utility"):

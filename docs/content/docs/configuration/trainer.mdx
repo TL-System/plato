@@ -45,7 +45,7 @@ The largest number of clients that train at the same time on each GPU, or on the
 
 Plato uses all GPUs. With `max_concurrency = 7` and 3 GPUs, up to 21 clients train at once. If a round has more clients, each worker plays several of them one after another. To get times as if all had trained together, set [`server.simulate_wall_time`](/configuration/server#simulate_wall_time).
 
-With this setting, every training and test runs in a new process. Starting it takes time, so small models such as `lenet5` can be faster without the setting.
+With `max_concurrency`, each PyTorch training and test runs in its own process because only ending the process frees all its GPU memory. Without it, each client trains in its existing process, which saves startup time on a CPU.
 
 </Setting>
 

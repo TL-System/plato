@@ -45,7 +45,7 @@ from plato.clients.transport import (
 )
 from plato.config import Config
 from plato.servers import workers
-from plato.servers.strategies.base import ServerContext
+from plato.servers.strategies.base import ServerContext, visit_time
 from plato.servers.strategies.client_selection import RandomSelectionStrategy
 from plato.trainers.strategies.testing import metric_for
 from plato.utils import fonts, s3
@@ -57,6 +57,11 @@ from plato.utils.checkpoint_paths import (
 if TYPE_CHECKING:
     from plato.algorithms.base import Algorithm
     from plato.trainers.base import Trainer
+
+
+def _link_time(byte_count: int, bandwidth: float) -> float:
+    """Time to transfer the serialized payload at the per-client rate."""
+    return byte_count * 8 / (1024**2 * bandwidth)
 
 
 # pylint: disable=unused-argument, protected-access
@@ -140,12 +145,24 @@ class Server:
             raise TypeError(
                 "Replace customize_server_payload with server_payload(client_id)."
             )
-        clients = Config().clients
+        config = Config()
+        clients = config.clients
         if not 1 <= clients.per_round <= clients.total_clients:
             raise ValueError(
                 f"clients.per_round ({clients.per_round}) must be between 1 and "
                 f"clients.total_clients ({clients.total_clients})."
             )
+        self.edge_id = config.args.id if config.is_edge_server() else 0
+        self.is_central = config.is_central_server()
+        self.edge_do_test = getattr(config.server, "edge_do_test", False)
+        self.do_test = (
+            self.edge_do_test
+            if self.edge_id
+            else getattr(config.server, "do_test", not self.is_central)
+        )
+        self.asynchronous_mode = not self.edge_id and not getattr(
+            config.server, "synchronous", True
+        )
         self.sio = None
         self.client = None
         self.clients: dict[str, int] = {}
@@ -161,7 +178,7 @@ class Server:
         self.selected_clients: list[int] = []
         self.current_round = 0
         self.training_started = False
-        if not Config().is_edge_server():
+        if not self.edge_id:
             Config.params["session_id"] = uuid4().hex
         # What `--resume` reads. "round" is the last completed regular round, or 0.
         self._record: dict[str, Any] = {
@@ -189,6 +206,7 @@ class Server:
         self.disable_clients = getattr(Config().server, "disable_clients", False)
         self._worker_ids = workers.client_ids()
         self.comm_simulation = use_file_transport()
+        self.compute_comm_time = getattr(clients, "compute_comm_time", False)
 
         # Starting from the default server callback class, add all supplied server callbacks
         self.callbacks = [LogProgressCallback]
@@ -209,29 +227,16 @@ class Server:
         # Accumulated communication overhead (MB) throughout the FL training session
         self.comm_overhead = 0
 
-        # Downlink and uplink bandwidth (Mbps)
-        # for computing communication time in communication simulation mode
-        self.downlink_bandwidth = (
-            Config().server.downlink_bandwidth
-            if hasattr(Config().server, "downlink_bandwidth")
-            else 100
-        )
-        self.uplink_bandwidth = (
-            Config().server.uplink_bandwidth
-            if hasattr(Config().server, "uplink_bandwidth")
-            else 100
-        )
-        if Config().is_edge_server():
-            if hasattr(Config().server, "edge_downlink_bandwidth"):
-                self.downlink_bandwidth = Config().server.edge_downlink_bandwidth
-            if hasattr(Config().server, "edge_uplink_bandwidth"):
-                self.uplink_bandwidth = Config().server.edge_uplink_bandwidth
-
-        # Use dictionaries to record downlink/uplink communication time of each client
-        self.downlink_comm_time = {}
-        self.uplink_comm_time = {}
-
-        # States that need to be maintained for asynchronous FL
+        # Bandwidth in Mbps, before the clients share it.
+        self.downlink_bandwidth = getattr(config.server, "downlink_bandwidth", 100)
+        self.uplink_bandwidth = getattr(config.server, "uplink_bandwidth", 100)
+        if self.edge_id:
+            self.downlink_bandwidth = getattr(
+                config.server, "edge_downlink_bandwidth", self.downlink_bandwidth
+            )
+            self.uplink_bandwidth = getattr(
+                config.server, "edge_uplink_bandwidth", self.uplink_bandwidth
+            )
 
         # Replies that wait for the simulated clock: (finish time, client ID, reply)
         self.reported_clients = []
@@ -239,13 +244,9 @@ class Server:
         # Clients who are still training since the last round of aggregation
         self.training_clients = {}
 
-        # The wall clock time that is simulated to accommodate the fact that
-        # clients can only run a batch at a time, controlled by `max_concurrency`
-        self.initial_wall_time = time.time()
-        self.wall_time = time.time()
-
-        # The wall clock time when a communication round starts
-        self.round_start_wall_time = self.wall_time
+        # Both clocks count seconds from zero on each launch, including a resume.
+        self._training_start: float | None = None
+        self.wall_time = self.round_start_wall_time = 0.0
 
         # Clients that replied since the last selection. Batches wait for them.
         self.current_reported_clients = {}
@@ -256,7 +257,6 @@ class Server:
             self.transport_limits.payload_timeout + 30 if self.disable_clients else 3600
         )
         self.ping_timeout = getattr(Config().server, "ping_timeout", default_timeout)
-        self.asynchronous_mode = False
         self.periodic_interval = 5
         self.staleness_bound = 1000
         self.minimum_clients = 1
@@ -318,56 +318,16 @@ class Server:
         ):
             raise ValueError("server.device_wait_timeout must be finite and positive.")
 
-        # Are we operating in asynchronous mode?
-        self.asynchronous_mode = (
-            hasattr(Config().server, "synchronous") and not Config().server.synchronous
+        settings = Config().server
+        self.periodic_interval = getattr(settings, "periodic_interval", 5)
+        self.staleness_bound = getattr(settings, "staleness_bound", 0)
+        self.minimum_clients = (
+            getattr(settings, "minimum_edges_aggregated", self.clients_per_round)
+            if self.is_central
+            else getattr(settings, "minimum_clients_aggregated", 1)
         )
-
-        # What is the periodic interval for running our periodic task in asynchronous mode?
-        self.periodic_interval = (
-            Config().server.periodic_interval
-            if hasattr(Config().server, "periodic_interval")
-            else 5
-        )
-
-        # The staleness threshold is used to determine if a training clients should be
-        # considered 'stale', if their starting round is too much behind the current round
-        # on the server
-        self.staleness_bound = (
-            Config().server.staleness_bound
-            if hasattr(Config().server, "staleness_bound")
-            else 0
-        )
-
-        if not Config().is_central_server():
-            # What is the minimum number of clients that must have reported before aggregation
-            # takes place?
-            self.minimum_clients = (
-                Config().server.minimum_clients_aggregated
-                if hasattr(Config().server, "minimum_clients_aggregated")
-                else 1
-            )
-        else:
-            # In cross-silo FL, what is the minimum number of edge servers that must have reported
-            # before the central server conduct aggregation?
-            self.minimum_clients = (
-                Config().server.minimum_edges_aggregated
-                if hasattr(Config().server, "minimum_edges_aggregated")
-                else Config().algorithm.total_silos
-            )
-
-        # Are we simulating the wall clock time on the server? This is useful when the clients
-        # are training in batches due to a lack of memory on the GPUs
-        self.simulate_wall_time = (
-            hasattr(Config().server, "simulate_wall_time")
-            and Config().server.simulate_wall_time
-        )
-
-        # Do we wish to send urgent requests for model updates to the slow clients?
-        self.request_update = (
-            hasattr(Config().server, "request_update")
-            and Config().server.request_update
-        )
+        self.simulate_wall_time = getattr(settings, "simulate_wall_time", False)
+        self.request_update = getattr(settings, "request_update", False)
 
         # Compute the per-client uplink bandwidth
         if self.asynchronous_mode:
@@ -418,7 +378,7 @@ class Server:
             try:
                 if self.disable_clients:
                     logging.info("[%s] Waiting for separately started clients.", self)
-                elif Config().is_central_server():
+                elif self.is_central:
                     # The central server starts leaves once the edges are ready.
                     self._start_clients(
                         as_server=True,
@@ -513,11 +473,17 @@ class Server:
 
     @property
     def _fixed_ids(self) -> bool:
-        return self.disable_clients or Config().is_central_server()
+        return self.disable_clients or self.is_central
 
     @property
     def _batched(self) -> bool:
         return not self._fixed_ids and hasattr(Config().trainer, "max_concurrency")
+
+    def _read_clock(self) -> float:
+        """Read elapsed time without advancing a simulated run."""
+        if self.simulate_wall_time or self._training_start is None:
+            return self.wall_time
+        return time.perf_counter() - self._training_start
 
     async def register_client(self, sid: str, client_id: int) -> str | None:
         """Register the connection and return any device session it replaced."""
@@ -527,9 +493,7 @@ class Server:
             return
         replaced = None
         if self._fixed_ids:
-            ids = (
-                workers.edge_ids() if Config().is_central_server() else self._worker_ids
-            )
+            ids = workers.edge_ids() if self.is_central else self._worker_ids
             if client_id not in ids:
                 raise TransferError(
                     f"Client id must be in the range {ids.start} to {ids.stop - 1}."
@@ -558,6 +522,7 @@ class Server:
         required = len(self._worker_ids) if self._batched else self.clients_per_round
         if len(self.clients) >= required:
             self.training_started = True
+            self._training_start = time.perf_counter()
             self.training_will_start()
             self.callback_handler.call_event("on_training_will_start", self)
 
@@ -633,7 +598,7 @@ class Server:
         idle = [sid for sid in self.clients if sid not in self._session_assignments]
         sessions = {self.clients[sid]: sid for sid in idle} if self._fixed_ids else {}
         if not for_next_batch or self.disable_clients:
-            if not Config().is_edge_server():
+            if not self.edge_id:
                 self.clients_pool = (
                     list(self.clients.values())
                     if self._fixed_ids
@@ -731,9 +696,12 @@ class Server:
         if self.outbound_processor is not None:
             payload = self.outbound_processor.process(payload)
 
+        byte_count = 0
         if self.comm_simulation:
             path = payload_path(client_id, upload=False)
             size = write_payload(path, payload)
+            if self.compute_comm_time:
+                byte_count = path.stat().st_size
             response["payload_filename"] = str(path)
             logging.info(
                 "[%s] Sending %.2f MB of payload data to client #%d (simulated).",
@@ -742,15 +710,17 @@ class Server:
                 client_id,
             )
             self.comm_overhead += size
-            self.downlink_comm_time[client_id] = size / (
-                (self.downlink_bandwidth / 8) / len(self.selected_clients)
-            )
 
         await self._require_sio().emit(
             "payload_to_arrive", {"response": response}, room=sid
         )
         if not self.comm_simulation:
-            await self._send(sid, payload, client_id)
+            byte_count = await self._send(sid, payload, client_id)
+        if self.compute_comm_time:
+            rate = self.downlink_bandwidth / len(self.selected_clients)
+            self.training_clients[client_id]["download_time"] = _link_time(
+                byte_count, rate
+            )
 
     def choose_clients(self, clients_pool, clients_count):
         """Choose up to `clients_count` clients of the pool for the free places."""
@@ -811,7 +781,7 @@ class Server:
         """A periodic task that is executed from time to time, determined by
         'server:periodic_interval' with a default value of 5 seconds, in the configuration.
         """
-        if self._debug or not self.training_started or Config().is_central_server():
+        if self._debug or not self.training_started or self.is_central:
             for worker in self._workers:
                 if worker.exitcode is not None:
                     raise RuntimeError(
@@ -864,17 +834,20 @@ class Server:
             await self._require_sio().emit("chunk", {"data": chunk}, room=sid)
         await self._require_sio().emit("payload", {"id": client_id}, room=sid)
 
-    async def _send(self, sid, payload, client_id) -> None:
-        """Send the processed payload through S3 or Socket.IO."""
+    async def _send(self, sid, payload, client_id) -> int:
+        """Send the processed payload and return its serialized byte count."""
         metadata = {"id": client_id}
         if self.s3_client is not None:
             key = f"server_payload_{client_id}_{self.current_round}_{uuid4().hex}"
-            size = payload_megabytes(self.s3_client.send_to_s3(key, payload))
+            byte_count = self.s3_client.send_to_s3(key, payload)
+            size = payload_megabytes(byte_count)
             metadata["s3_key"] = key
         else:
             size = 0.0
+            byte_count = 0
             for part in socket_parts(payload):
                 await self._send_in_chunks(part, sid, client_id)
+                byte_count += len(part)
                 size += payload_megabytes(len(part))
 
         await self._require_sio().emit("payload_done", metadata, room=sid)
@@ -882,6 +855,7 @@ class Server:
             "[%s] Sent %.2f MB of payload data to client #%d.", self, size, client_id
         )
         self.comm_overhead += size
+        return byte_count
 
     def _clear_inbound_transfer(self, sid: str) -> None:
         transfer = self._inbound_transfers.pop(sid, None)
@@ -1011,9 +985,10 @@ class Server:
                 raise
 
             self.comm_overhead += size
-            self.uplink_comm_time[client_id] = size / (self.uplink_bandwidth / 8)
             transfer.timer.cancel()
             await self._run_round_action(self.process_client_info, client_id, sid)
+        elif not self.compute_comm_time:
+            self.training_clients[client_id]["upload_started"] = time.perf_counter()
 
     async def _client_chunk_arrived(self, sid, data) -> None:
         """Upon receiving a chunk of data from a client."""
@@ -1046,10 +1021,10 @@ class Server:
             if s3_key is None:
                 self.client_payload[sid] = transfer.finish()
             else:
-                server_id = Config().args.id if Config().is_edge_server() else 0
                 assigned_round = self.training_clients[client_id]["starting_round"]
                 validate_s3_key(
-                    s3_key, f"client_payload_{client_id}_{server_id}_{assigned_round}"
+                    s3_key,
+                    f"client_payload_{client_id}_{self.edge_id}_{assigned_round}",
                 )
                 if transfer.chunk_count or transfer.part_count:
                     raise TransferError(
@@ -1070,6 +1045,11 @@ class Server:
         except BaseException:
             self._clear_inbound_transfer(sid)
             raise
+
+        if not self.compute_comm_time:
+            # Stop before waiting for the round lock or running server processors.
+            visit = self.training_clients[client_id]
+            visit["upload_time"] = time.perf_counter() - visit.pop("upload_started")
 
         logging.info(
             "[%s] Received %.2f MB of payload data from client #%d.",
@@ -1103,26 +1083,20 @@ class Server:
                 "Report client identity no longer matches its assignment."
             )
 
-        if self.comm_simulation:
-            report.comm_time = 0
-            if getattr(Config().clients, "compute_comm_time", False):
-                report.comm_time = (
-                    self.downlink_comm_time[client_id]
-                    + self.uplink_comm_time[client_id]
-                )
-
-        start_time = self.training_clients[client_id]["start_time"]
-        starting_round = self.training_clients[client_id]["starting_round"]
+        visit = self.training_clients[client_id]
+        start_time = visit["start_time"]
         try:
-            if not self.comm_simulation:
-                report.comm_time = time.time() - report.comm_time
-            finish_time = (
-                report.training_time
-                + report.processing_time
-                + report.comm_time
-                + start_time
-            )
-            if Config().is_central_server():
+            if self.compute_comm_time:
+                download = visit["download_time"]
+                size = self._inbound_transfers[sid].byte_count
+                report.comm_time = download + _link_time(size, self.uplink_bandwidth)
+            elif self.comm_simulation:
+                download = report.comm_time = 0
+            else:
+                download = report.comm_time
+                report.comm_time += visit["upload_time"]
+            finish_time = start_time + visit_time(report)
+            if self.is_central:
                 self.comm_overhead += report.edge_server_comm_overhead
         except (TypeError, AttributeError) as exc:
             raise TransferError("Invalid timing data in the client report.") from exc
@@ -1134,8 +1108,9 @@ class Server:
             {
                 "client_id": client_id,
                 "sid": sid,
-                "starting_round": starting_round,
+                "starting_round": visit["starting_round"],
                 "start_time": start_time,
+                "download_time": download,
                 "report": report,
                 "payload": self.client_payload[sid],
                 "transfer_id": transfer_id,
@@ -1177,8 +1152,6 @@ class Server:
         if self.simulate_wall_time:
             # A reply can be older than the clock, which never goes back.
             self.wall_time = max(self.wall_time, finish_time)
-        else:
-            self.wall_time = time.time()
         logging.info(
             "[%s] Adding client #%s to the list of clients for aggregation.",
             self,
@@ -1250,26 +1223,27 @@ class Server:
                         self.reported_clients.remove(client_info)
                         self._queued_payload_bytes.pop(client.get("transfer_id"), None)
 
+                        download = client["download_time"]
                         self.training_clients[client_id] = {
                             "id": client_id,
                             "starting_round": client["starting_round"],
                             "start_time": client["start_time"],
+                            "download_time": download,
                             "update_requested": True,
                         }
 
                         self._assign_client(sid, client_id)
 
-                        requests.append((sid, client_id, client["start_time"]))
+                        # The client can start processing only after the download.
+                        age = self.wall_time - client["start_time"] - download
+                        requests.append((sid, client_id, max(0.0, age)))
 
                 # Establish all distinct-worker assignments before yielding to any
                 # response. Each deferred same-worker report stays in the queue.
-                for sid, client_id, start_time in requests:
+                for sid, client_id, age in requests:
                     await self._require_sio().emit(
                         "request_update",
-                        {
-                            "client_id": client_id,
-                            "time": self.wall_time - start_time,
-                        },
+                        {"client_id": client_id, "time": age},
                         room=sid,
                     )
 
@@ -1523,22 +1497,14 @@ class Server:
         """Return the round that ends the run."""
         return Config().trainer.rounds
 
-    @staticmethod
-    def _tests_model() -> bool:
-        """Whether this server tests a model itself. Only then it needs data."""
-        config = Config()
-        if config.is_edge_server():
-            return getattr(config.server, "edge_do_test", False)
-        return getattr(config.server, "do_test", not config.is_central_server())
-
     def _measured_accuracy(self) -> float:
         """Return this round's score, or NaN if nothing was tested."""
         config = Config()
         # A weighted client average with no samples can still be reported as zero.
         client_test = getattr(config.clients, "do_test", False) or (
-            config.is_central_server() and getattr(config.server, "edge_do_test", False)
+            self.is_central and self.edge_do_test
         )
-        measured = self._tests_model() or (
+        measured = self.do_test or (
             client_test and any(u.report.num_samples > 0 for u in self.updates)
         )
         return self.accuracy if measured and self.accuracy is not None else math.nan
@@ -1617,7 +1583,7 @@ class Server:
         """
         Method called before selecting clients for the first round of training.
         """
-        if Config().is_central_server() and not self.disable_clients:
+        if self.is_central and not self.disable_clients:
             self._start_clients()
 
     def server_will_close(self) -> None:

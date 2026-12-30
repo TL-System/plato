@@ -4,7 +4,7 @@ import asyncio
 import json
 import random
 from pathlib import Path
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock
 
 import numpy as np
 import pytest
@@ -400,7 +400,7 @@ def test_each_edge_server_selects_clients_from_the_configured_seed(
         selections.clear()
         for server.current_global_round in global_rounds:
             server.current_round = 0
-            server.new_global_round_begins = AsyncMock(clear=Mock())
+            server._round_requested = True
             for _ in range(2):
                 asyncio.run(server._select_clients())
         return list(selections)

@@ -5,7 +5,6 @@ A MaskCrypt client with selective homomorphic encryption support.
 from __future__ import annotations
 
 import os
-import time
 from typing import Any
 
 import maskcrypt_utils
@@ -73,7 +72,6 @@ class MaskCryptTrainingStrategy(DefaultTrainingStrategy):
         report, weights = cached
         # Ensure ordering in asynchronous queues remains stable.
         report.training_time = max(getattr(report, "training_time", 0.0), 0.001)
-        report.comm_time = time.time()
 
         return report, weights
 

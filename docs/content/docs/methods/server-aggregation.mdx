@@ -245,8 +245,8 @@ The server then trains on images that also measure its accuracy.
 
 </Callout>
 
-The time that the server needs for its training is part of the simulated time. To write it to the results file, add
-`feddf_server_distillation_time` to [`results.types`](/configuration/results#types).
+The training on the server takes no simulated time. With the real clock, `elapsed_time` includes it. To write its
+duration to the results file, add `feddf_server_distillation_time` to [`results.types`](/configuration/results#types).
 
 **Differences from the paper.** In the paper, the clients send their models, and the server computes the predictions. In
 Plato, the clients compute them and send only the predictions. The server therefore starts its training from the global

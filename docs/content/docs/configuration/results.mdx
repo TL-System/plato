@@ -37,28 +37,40 @@ the [testing strategy](/extend/trainers#testing) measures.
 
 | Column | Meaning |
 | --- | --- |
-| `round` | The number of the round. |
+| `round` | The round that produced this row. At an edge server, this is the local round. |
 | `accuracy` | The score in its original units, such as accuracy from 0 to 1, perplexity or FID. |
 | `accuracy_std` | The standard deviation of the clients' scores if the server does not test. |
 | `train_loss` | The mean loss of the clients that report it, weighted by their number of samples. Empty with [`diff_privacy`](/configuration/trainer#differential-privacy). |
-| `elapsed_time` | Seconds since the start of the training. With [`server.simulate_wall_time`](/configuration/server#simulate_wall_time), this is simulated time. |
-| `round_time` | Seconds that the slowest client needed for training, processors and communication. |
+| `elapsed_time` | Seconds since training started on this launch. The server reads the [clock](/configuration/server#simulate_wall_time) after testing the round. |
+| `round_time` | The longest visit among the replies used in this round, in seconds. A visit includes download, client processing, training and upload. |
 | `processing_time` | The longest time for processors on a client, in seconds. |
-| `comm_time` | The longest communication time of a client, in seconds. In a simulation, it is 0 without [`clients.compute_comm_time`](/configuration/clients#compute_comm_time). |
+| `comm_time` | The largest sum of [download and upload times](/configuration/clients#compute_comm_time) for one client, in seconds. |
 | `comm_overhead` | Payloads sent in both directions since the start, in MB. |
 
-Cross-silo training has four more:
+Cross-silo training adds four columns.
 
 | Column | Meaning |
 | --- | --- |
-| `global_round` | In the file of an edge server: the round of the central server. |
+| `global_round` | At an edge, the round in which the center sent the model. The center writes 0. |
 | `average_accuracy` | The average score that the clients or edge servers reported. |
 | `edge_agg_num` | The value of [`algorithm.local_rounds`](/configuration/algorithm#local_rounds). |
 | `local_epoch_num` | The value of [`trainer.epochs`](/configuration/trainer#epochs). |
 
 [`[evaluation]`](/configuration/evaluation#columns-in-the-results-file) adds columns that start with `evaluation_`.
 
-Plato counts payloads after outbound processing and divides bytes by 1,048,576.
+## Reading the times
+
+Use `elapsed_time` to plot progress. With asynchronous training, a client can
+start in one round and finish in another. Its whole visit counts toward
+`round_time`, even if most of it overlaps an earlier round. The longest
+communication and the longest processing can also belong to different clients.
+
+On `--resume`, the new results file continues the round numbers and starts its
+clock at zero. In FedDF, `feddf_server_distillation_time` records the server's
+work separately. It contributes to real elapsed time only.
+
+For `comm_overhead`, Plato counts payloads after outbound processing and
+divides bytes by 1,048,576.
 For simulated transfers and for data the server sends over the network, it
 includes the Python `bytes` header once per serialized part. For data the
 server receives over the network, it counts the bytes received. Reports and
@@ -74,6 +86,22 @@ In cross-silo training, the central server does the same with its edge servers, 
 
 ## Files of edge servers
 
-In cross-silo training, the central server and each edge server write their own file. For an edge server, `round` counts its own rounds within a global round, and `comm_overhead` starts at 0 again after each report to the central server.
+The central server and each edge server write their own file. At an edge, add
+`global_round` to `results.types` to see which global model the clients trained.
+With two local rounds, the first two global rounds give these rows.
 
-The last line of each global round has the number 0 in `round` and the number of the next global round in `global_round`. Its other values belong to the round that has just ended.
+| `round` | `global_round` |
+| --- | --- |
+| 1 | 1 |
+| 2 | 1 |
+| 1 | 2 |
+| 2 | 2 |
+
+Each row has the scores and times of that local round. An edge starts
+`comm_overhead` at zero again after sending its model to the central server.
+
+At the center, each edge counts as one client. Its training time is the time
+on its own clock from taking this model through its last local round. This
+already includes transfers inside the silo. The center adds the edge's upstream
+processors and both transfers between center and edge for `round_time`.
+Its `comm_time` covers only those two transfers.

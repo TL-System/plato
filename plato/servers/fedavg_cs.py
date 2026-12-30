@@ -1,15 +1,10 @@
-"""
-A cross-silo federated learning server using federated averaging, as either edge or central servers.
-"""
+"""Federated averaging at the center and within each silo."""
 
 import asyncio
 import logging
-import os
 import random
 
 from plato.config import Config
-from plato.processors import registry as processor_registry
-from plato.samplers import registry as samplers_registry
 from plato.servers import fedavg, workers
 from plato.trainers.strategies.testing import format_score
 
@@ -26,6 +21,7 @@ class Server(fedavg.Server):
         callbacks=None,
         aggregation_strategy=None,
     ):
+        workers.check_edge_requests()
         super().__init__(
             model=model,
             datasource=datasource,
@@ -39,49 +35,20 @@ class Server(fedavg.Server):
         self.average_accuracy = float("nan")
         self.std_accuracy = float("nan")
 
-        if Config().is_edge_server():
-            # An edge client waits for the event that a certain number of
-            # aggregations are completed
+        if self.edge_id:
+            self._round_requested = False
             self.model_aggregated = asyncio.Event()
-
-            # An edge client waits for the event that a new global round begins
-            # before starting the first round of local aggregation
-            self.new_global_round_begins = asyncio.Event()
-
-            edge_id = Config().args.id
-            self.clients_pool = list(workers.silo(self.total_clients, edge_id))
+            self.clients_pool = list(workers.silo(self.total_clients, self.edge_id))
             self.total_clients = len(self.clients_pool)
-            self.clients_per_round = len(workers.silo(self.clients_per_round, edge_id))
-
-            logging.info(
-                "[Edge server #%d (#%d)] Started training on %d clients with %d per round.",
-                Config().args.id,
-                os.getpid(),
-                self.total_clients,
-                self.clients_per_round,
+            self.clients_per_round = len(
+                workers.silo(self.clients_per_round, self.edge_id)
             )
-
-            # The training time of a edge server in one global round
-            self.edge_training_time = 0
-
-            # The training time of a edge server with its clients in one global round
-            self.edge_comm_time = 0
-
-        # Compute the number of clients for the central server
-        if Config().is_central_server():
+        elif self.is_central:
             self.clients_per_round = len(workers.edge_ids())
             self.total_clients = self.clients_per_round
 
-            logging.info(
-                "The central server starts training with %s edge servers.",
-                self.total_clients,
-            )
-
     def configure(self) -> None:
-        """
-        Booting the federated learning server by setting up the data, model, and
-        creating the clients.
-        """
+        """Check every silo before starting any of them."""
         config = Config()
         if (
             getattr(config.algorithm, "cross_silo", False)
@@ -94,62 +61,33 @@ class Server(fedavg.Server):
 
         super().configure()
 
-        if Config().is_edge_server():
-            logging.info(
-                "Configuring edge server #%d as a %s server.",
-                Config().args.id,
-                Config().algorithm.type,
-            )
-            logging.info(
-                "[Edge server #%d (#%d)] Training with %s local aggregation rounds.",
-                Config().args.id,
-                os.getpid(),
-                Config().algorithm.local_rounds,
-            )
-
-            self.init_trainer()
-            trainer = self.require_trainer()
-            trainer.set_client_id(Config().args.id)
-
-            # Prepares this server for processors that processes outbound and inbound
-            # data payloads
-            self.outbound_processor, self.inbound_processor = processor_registry.get(
-                "Server", server_id=os.getpid(), trainer=trainer
-            )
-
-    def _load_test_data(self) -> None:
-        """An edge server can have a test sampler of its own."""
-        super()._load_test_data()
-        if Config().is_edge_server() and hasattr(Config().data, "testset_sampler"):
-            self.testset_sampler = samplers_registry.get(
-                self.datasource, Config().args.id, testing=True
-            )
+    async def run_global_round(self) -> float:
+        """Return the clock advance for this model, excluding idle time."""
+        start = self._read_clock()
+        self._round_requested = True
+        if self.training_started:
+            await self._run_round_action(self._select_clients)
+        await self.model_aggregated.wait()
+        self.model_aggregated.clear()
+        return self.wall_time - start
 
     async def _select_clients(self, for_next_batch=False):
-        if Config().is_edge_server() and not for_next_batch:
-            if self.current_round == 0:
-                # Wait until this edge server is selected by the central server
-                # to avoid the edge server selects clients and clients begin training
-                # before the edge server is selected
-                await self.new_global_round_begins.wait()
-                self.new_global_round_begins.clear()
-
-                if hasattr(Config().server, "random_seed"):
-                    # Edge servers do not call run(). A seed per silo and global
-                    # round needs no saved state when a run resumes.
-                    seed = Config().server.random_seed
-                    key = f"{seed}, {Config().args.id}, {self.current_global_round}"
-                    self.context.rng.seed(key)
-                    random.seed(f"server {key}")
-
+        if self.edge_id and self.current_round == 0:
+            # Never wait for the center while holding the local round lock.
+            if not self._round_requested:
+                return
+            self._round_requested = False
+            if (seed := getattr(Config().server, "random_seed", None)) is not None:
+                # A seed per silo and global round needs no state on resume.
+                key = f"{seed}, {self.edge_id}, {self.current_global_round}"
+                self.context.rng.seed(key)
+                random.seed(f"server {key}")
         await super()._select_clients(for_next_batch=for_next_batch)
 
     def customize_server_response(self, server_response: dict, client_id) -> dict:
         """Wrap up generating the server response with any additional information."""
         server_response["current_global_round"] = (
-            self.current_round
-            if Config().is_central_server()
-            else self.current_global_round
+            self.current_round if self.is_central else self.current_global_round
         )
         return server_response
 
@@ -165,16 +103,15 @@ class Server(fedavg.Server):
 
     async def _evaluate_model(self) -> None:
         """Evaluate the central or edge model at the configured tier."""
-        edge_test = getattr(Config().server, "edge_do_test", False)
         if getattr(Config().clients, "do_test", False) or (
-            Config().is_central_server() and edge_test
+            self.is_central and self.edge_do_test
         ):
-            if Config().is_edge_server():
+            if self.edge_id:
                 self.average_accuracy, self.std_accuracy = self._client_accuracy()
             else:
+                field = "accuracy" if self.edge_do_test else "average_accuracy"
                 self.average_accuracy, self.std_accuracy = self.get_accuracy_mean_std(
-                    self.updates,
-                    accuracy_field="accuracy" if edge_test else "average_accuracy",
+                    self.updates, accuracy_field=field
                 )
 
             logging.info(
@@ -183,57 +120,30 @@ class Server(fedavg.Server):
                 format_score(self.trainer, self.average_accuracy),
             )
 
-        if self._tests_model():
+        if self.do_test:
             await self._test_global_model()
         else:
             self.accuracy = self.average_accuracy
             self.accuracy_std = self.std_accuracy
 
-    def clients_processed(self):
-        """Additional work to be performed after client reports have been processed."""
-        # Record results into a .csv file
-        if Config().is_central_server():
-            super().clients_processed()
-
-        if Config().is_edge_server():
-            logged_items = self.get_logged_items()
-            self.edge_training_time += logged_items["round_time"]
-            self.edge_comm_time += logged_items["comm_time"]
-
-            # When a certain number of aggregations are completed, an edge client
-            # needs to be signaled to send a report to the central server
-            if self.current_round == Config().algorithm.local_rounds:
-                logging.info(
-                    "[Server #%d] Completed %s rounds of local aggregation.",
-                    os.getpid(),
-                    Config().algorithm.local_rounds,
-                )
-                self.model_aggregated.set()
-
-                self.current_round = 0
-                self.current_global_round += 1
-
     def get_logged_items(self) -> dict:
         """Get items to be logged by the LogProgressCallback class in a .csv file."""
-        logged_items = fedavg.Server.get_logged_items(self)
+        logged_items = super().get_logged_items()
 
         logged_items["global_round"] = self.current_global_round
         logged_items["average_accuracy"] = self.average_accuracy
         logged_items["edge_agg_num"] = Config().algorithm.local_rounds
         logged_items["local_epoch_num"] = Config().trainer.epochs
 
-        if Config().is_central_server():
-            logged_items["comm_time"] = max(
-                (
-                    update.report.comm_time + update.report.edge_server_comm_time
-                    for update in self.updates
-                ),
-                default=0,
-            )
-
         return logged_items
 
     async def wrap_up(self) -> None:
-        """Wrapping up when each round of training is done."""
-        if Config().is_central_server():
+        """Finish the local round after its callbacks have written the results."""
+        if not self.edge_id:
             await super().wrap_up()
+            return
+
+        if self.current_round == Config().algorithm.local_rounds:
+            self.current_round = self.context.current_round = 0
+            self.current_global_round += 1
+            self.model_aggregated.set()

@@ -1,7 +1,6 @@
 """The client's part of hierarchical gradient blending, lines 12 to 22."""
 
 import logging
-import time
 
 import numpy as np
 import torch
@@ -103,13 +102,9 @@ class HGBTrainingStrategy(DefaultTrainingStrategy):
             rng.choice(part, max(1, round(share * len(part))), replace=False).tolist()
             for part in (context.sampler.indices, context.state["validation"])
         ]
-        tic = time.perf_counter()
         training_before, validation_before = self._losses(context, measured)
-        measuring_time = time.perf_counter() - tic
         report, weights = await super().train(context)
-        tic = time.perf_counter()
         training_after, validation_after = self._losses(context, measured)
-        report.training_time += measuring_time + time.perf_counter() - tic
 
         generalization = {
             name: validation_before[name] - validation_after[name] for name in names

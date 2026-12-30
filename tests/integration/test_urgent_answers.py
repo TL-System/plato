@@ -152,7 +152,8 @@ def test_early_answer_belongs_to_the_client_and_the_moment(slow_worker, moment, 
     active = {k: v.clone() for k, v in slow_worker.trainer.model.state_dict().items()}
 
     time_per_epoch = original.training_time / EPOCHS
-    report, answer = ask(slow_worker, 1, moment * time_per_epoch)
+    _, _, inbound = slow_worker.state["visits"][1]
+    report, answer = ask(slow_worker, 1, inbound + moment * time_per_epoch)
 
     # Every value is one that this client had at the end of that epoch.
     (saved,) = Path(Config.params["model_path"]).glob(f"1_{epoch}_*.safetensors")
@@ -280,6 +281,9 @@ def test_both_answers_take_the_same_steps(method, tmp_path, monkeypatch):
         strategies, base = make(monkeypatch)
 
         class Hooked(base):
+            def inbound_received(self, inbound_processor):
+                self.download_time = self.client_id / 10
+
             def outbound_ready(self, report, outbound_processor):
                 recorder.steps.append(("hook", self.client_id, self.current_round))
 
@@ -288,28 +292,20 @@ def test_both_answers_take_the_same_steps(method, tmp_path, monkeypatch):
             model=lambda: torch.nn.Linear(4, 2), datasource=FakeDatasource, **strategies
         )
         recorder = Recorder(client)
-        strategy, built = client.training_strategy, []
-        build = strategy.payload
-
-        def payload_and_time(*args):
-            payload = build(*args)
-            built.append(time.time())
-            return payload
-
-        monkeypatch.setattr(strategy, "payload", payload_and_time)
 
         def wrap(weights):
             if method != "logits":
                 return weights
             return {"weights": weights, "proxy_inputs": torch.ones(3, 4)}
 
-        train(client, 1, 1.0, wrap=wrap)
+        first, _ = train(client, 1, 1.0, wrap=wrap)
         normal, recorder.steps[:] = list(recorder.steps), []
-        train(client, 2, 2.0, current_round=2, wrap=wrap)
+        second, _ = train(client, 2, 2.0, current_round=2, wrap=wrap)
         recorder.steps.clear()
         report, payload = ask(client, 1)
         assert recorder.steps == normal
         assert normal == [("hook", 1, 1), ("callback", 1, 1), ("processor", names)]
         assert sorted(payload) == names
         assert report.processing_time > 0
-        assert report.comm_time >= built[-1]
+        assert report.comm_time == first.comm_time == 0.1
+        assert second.comm_time == 0.2

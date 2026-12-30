@@ -37,6 +37,33 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
   must implement `aggregate_weights` or `aggregate_deltas`. If you always
   return weights, remove the empty delta method. Keep each report with its
   client's weights. Plato now rejects reordered reports on all backends.
+- An [edge server](/methods/cross-silo) finishes all its local rounds before
+  replying, even with an asynchronous center. Its client shares its trainer
+  and model. Put custom training setup on the edge server. Set the test flags
+  before creating the server. For edge tests, choose a [supported sampler](/configuration/data#testset_sampler).
+  Leave out `server.request_update` in cross-silo runs.
+- Read the [edge results](/configuration/results#files-of-edge-servers) with
+  local rounds numbered from 1 through `algorithm.local_rounds`. The last
+  row keeps the number of the global round that just finished.
+- [`elapsed_time`](/configuration/results#reading-the-times) starts at training
+  and includes evaluation on the real clock. It restarts at zero on `--resume`.
+  In a custom server, `wall_time` now holds seconds since training started.
+  Remove references to `initial_wall_time`.
+- In a custom edge client, replace the `new_global_round_begins` signal with
+  `await server.run_global_round()`. It returns the time to report as
+  `training_time`, including communication inside the silo. Remove sums of
+  local round times and references to `edge_training_time`, `edge_comm_time`
+  and `report.edge_server_comm_time`.
+- [`clients.compute_comm_time`](/configuration/clients#compute_comm_time) uses
+  serialized bytes and the configured link rates for files, sockets and S3.
+  Otherwise sockets and S3 measure both transfers. In a custom client, let
+  `PayloadStrategy.send` set `report.comm_time`. Remove any timestamp you
+  supplied. The server adds the upload time. An early answer now accounts
+  for download and input processing before training. Timing changes can
+  affect the order of simulated asynchronous replies and methods that
+  select clients by speed.
+- FedDF reports server distillation separately. FedDF and HGB no longer
+  add their extra measurements to client times.
 - For a [PEFT adapter](/guides/lora#adapter), use `algorithm.type = "fedavg_lora"`
   and `[parameters.lora]`. Plain FedAvg stops before sending the frozen model.
   Remove `plato_finetune_mode` and `plato_trainable_parameter_names`. For your

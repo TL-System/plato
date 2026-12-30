@@ -3,6 +3,27 @@
 from plato.config import Config
 
 
+def check_edge_requests() -> None:
+    """Refuse requests that an edge cannot answer, before starting workers."""
+    config = Config()
+    if getattr(config.server, "request_update", False):
+        raise ValueError(
+            "Cross-silo training cannot use server.request_update because edge "
+            "servers have no epoch snapshots."
+        )
+    sampler = getattr(config.data, "testset_sampler", None)
+    if getattr(config.server, "edge_do_test", False) and sampler in (
+        "distribution_noniid",
+        "label_quantity_noniid",
+        "mixed_label_quantity_noniid",
+        "sample_quantity_noniid",
+    ):
+        raise ValueError(
+            f'data.testset_sampler = "{sampler}" has partitions only for clients, '
+            'so use "iid" for edge tests.'
+        )
+
+
 def edge_ids() -> range:
     """Edge servers are numbered after the last logical client."""
     first = Config().clients.total_clients + 1

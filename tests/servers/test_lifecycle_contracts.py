@@ -574,11 +574,11 @@ def test_unmeasured_value_does_not_meet_a_target(temp_config, target):
     server._close.assert_not_awaited()
 
     # Even a numeric placeholder from a legacy report is not a measurement.
-    Config().server.do_test = False
+    server.do_test = False
     server.accuracy = 1.0 if target == "target_accuracy" else 0.0
     asyncio.run(server.wrap_up())
     server._close.assert_not_awaited()
-    Config().server.do_test = True
+    server.do_test = True
     asyncio.run(server.wrap_up())
     server._close.assert_awaited_once()
 
