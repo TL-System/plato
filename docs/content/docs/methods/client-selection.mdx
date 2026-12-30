@@ -331,6 +331,7 @@ Each pick learns to predict the reward of the whole group (Monte Carlo learning)
 Run these commands from the repository root. They repeat each comparison on five splits. For each split, the loop sets both
 `data.random_seed` and `server.random_seed`. Check that the four methods print the same SHA-256 for the starting model.
 All four reserve the same server images and give each device the same training images. Only Favor 2 pays for the first contact.
+Oort runs with `exploration_factor = 0.3`, where its own example uses 0.9, and with a `desired_duration` so long that slow devices are never penalized.
 
 ```bash
 d=examples/client_selection/favor2
