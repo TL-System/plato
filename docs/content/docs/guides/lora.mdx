@@ -71,11 +71,13 @@ model = PeftModel.from_pretrained(base, str(adapter))
 ```
 
 If you used [`-b`](/quickstart#options-on-the-command-line), replace `runtime` by that folder.
-For each worker and round, Plato saves the adapter straight from memory.
-Keep the `.safetensors` file with its `.hf` file for the model, tokenizer and
-adapter settings, and its `.pkl` file for the history. Only the final server
-save creates a PEFT folder.
-The state of the optimizer is not saved. To continue with `--resume`, keep the `r`, `lora_alpha`,
+
+Beside this folder, Plato saves the adapter in its own format: the weights in a `.safetensors` file,
+the settings of the model, the tokenizer and the adapter in a file that ends in `.hf`, and the history
+of the run in one that ends in `.pkl`. Keep the three together. They do not have the state of the
+optimizer.
+
+To continue with `--resume`, keep the `r`, `lora_alpha`,
 `target_modules`, `use_rslora`, `rank_pattern` and `alpha_pattern` of the run. With other values, the
 server stops with an error.
 
@@ -183,13 +185,6 @@ uv run plato.py -c configs/HuggingFace/fedavg_opt_lora.toml
 
 This model is saved in `float16`. To train it on the CPU, add `model_dtype = "float32"` to the
 `[trainer]` section of a copy.
-
-If you change Plato's LoRA code, check it with the real Qwen3 model. This trains two clients, averages and saves the adapter in
-one process on the CPU, and writes `qualification.json` with `"status": "PASS"` into the folder:
-
-```bash
-uv run examples/huggingface/qualify_qwen3.py --output runtime/qwen3-check
-```
 
 To train all weights instead of an adapter, and to test the model with language model benchmarks,
 see [Evaluate language models with Lighteval](/guides/lighteval).

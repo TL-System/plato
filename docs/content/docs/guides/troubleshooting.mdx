@@ -108,6 +108,18 @@ left, and none came back within
 [`server.device_wait_timeout`](/configuration/server#device_wait_timeout) seconds, 60 by default. Start
 clients again sooner, or raise the time.
 
+### Client … has spent epsilon
+
+In [private training](/configuration/trainer#dp_epsilon), the next round would put this client over
+its privacy budget. The run stops before the client trains. Keep the model from the last finished
+round, or raise `trainer.dp_epsilon` and continue with `--resume`.
+
+### Cannot resume
+
+`--resume` continues only a run of the same method, from the same folder, that has finished at least
+one round. [`server.checkpoint_path`](/configuration/server#checkpoint_path) lists the conditions. To
+start again from the first round, leave out `--resume`.
+
 ### A client loses its connection
 
 Check first whether the client failed or ran out of memory. A slow transfer can also delay its
