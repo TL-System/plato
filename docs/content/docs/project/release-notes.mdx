@@ -152,6 +152,24 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
 - `--resume` restores the scores of [AFL, Oort, Pisces and Polaris](/methods/client-selection).
 - [Knot](/methods/unlearning#knot) with optimized clustering trains all clients for two rounds, also with
   fewer client processes than clients and in synchronous runs. Then it returns to `clients.per_round`.
+- A data source of its own for each client, such as [FEMNIST](/configuration/data#femnist), follows the
+  client that a worker plays. Remove [`data.reload_data`](/configuration/data#reload_data) from your config
+  file. Results change if it was missing.
+- A server opens data only for its own test. [Split learning](/methods/split-learning) with
+  `server.do_test = false` no longer tests, and its accuracy is `nan`.
+- `HuggingFace` and `LoRA` accept [`data_files` in the constructor](/extend/data-and-models#select-them-in-a-config-file),
+  and need no [split for tests](/configuration/data#validation_split) if nothing is tested.
+- [Conversations without an answer](/configuration/data#label_strategy) are left out before the data are divided.
+  Results change if your data have some.
+- [`torch_sampler`](/extend/trainers#data-loader) takes the place of `sampler.get()` in your own loaders. A list or a range of
+  indices now has a random order also in split learning, Calibre and Knot. A sampler whose `get()` returns nothing stops
+  the run. Before, it could select the whole data set. Your samplers need `get` and `num_samples`.
+- `count_samples(sampler, dataset)` no longer has `loader` and `fallback`, and `resolve_num_samples` is gone. Each client counts
+  its samples before the training, also with [`trainer.max_concurrency`](/configuration/trainer#max_concurrency). In private
+  training, repeated samples count once. The weights of the clients can change.
+- A client without samples no longer stops [private training](/configuration/trainer#differential-privacy).
+- [Callbacks of Hugging Face](/extend/trainers#callbacks-of-hugging-face) test with the client's own test data, save into the
+  client's own file and stop the training at once. The trainer `HuggingFace` accepts your own strategies.
 
 ## 2.1.0
 

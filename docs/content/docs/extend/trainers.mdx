@@ -466,8 +466,9 @@ class SmallBatches(DefaultDataLoaderStrategy):
 
 Returns a loader that gives pairs of examples and labels, or only examples. Examples can be a tensor or a dictionary
 with tensors, and their first dimension is the number of rows. Called at the start of each training. `sampler` is a
-[Plato sampler](/extend/data-and-models#samplers): `sampler.get()` returns the sampler for PyTorch. Always use it, because it
-selects the client's own samples. Required.
+[Plato sampler](/extend/data-and-models#samplers), a sampler of PyTorch, a list of indices, or `None` for all samples.
+`torch_sampler(sampler)` from `plato.samplers.sampler_utils` turns each of them into what a PyTorch loader takes. Always use
+it, because it selects the client's own samples. Required.
 
 </Method>
 
@@ -479,6 +480,7 @@ if its class is among the two best:
 ```py
 import torch
 
+from plato.samplers.sampler_utils import torch_sampler
 from plato.trainers.strategies.base import TestingStrategy
 
 
@@ -487,7 +489,7 @@ class TopTwo(TestingStrategy):
         loader = torch.utils.data.DataLoader(
             testset,
             batch_size=config["batch_size"],
-            sampler=sampler.get() if sampler is not None else None,
+            sampler=torch_sampler(sampler),
         )
         model.to(context.device)
         model.eval()
@@ -507,7 +509,7 @@ Returns one number. The server reports it as the accuracy and compares it with
 Required.
 
 - `config`: the section `[trainer]` as a dictionary.
-- `sampler`: a Plato sampler, or `None` for the whole test set.
+- `sampler`: as for the [data loader](#data-loader). `None` means the whole test set.
 
 </Method>
 
@@ -551,6 +553,17 @@ To use two strategies for the loss or the model update, combine them:
 `CompositeLossStrategy([(CrossEntropyLossStrategy(), 1.0), (L2RegularizationStrategy(), 0.1)])` adds the two with
 these weights, and `CompositeUpdateStrategy([first, second])` calls both.
 
+The trainer `HuggingFace` takes your own `data_loader_strategy`, `training_step_strategy` and `testing_strategy`:
+
+```py
+from plato.trainers import huggingface
+
+
+class Trainer(huggingface.Trainer):
+    def __init__(self, model=None, callbacks=None):
+        super().__init__(model, callbacks, testing_strategy=MyTest())
+```
+
 ## Callbacks
 
 A callback watches the training without changing it. This one stores the number of batches
@@ -580,6 +593,13 @@ client = simple.Client(trainer_callbacks=[CountBatches])
 
 The trainer has the attributes `model`, `client_id`, `current_round`, `current_epoch`, `train_loader`, `optimizer` and `run_history`.
 
+### Callbacks of Hugging Face
+
+The trainer `HuggingFace` also takes callbacks based on `transformers.TrainerCallback`. When one asks for a test, the trainer
+uses the test data of the client, which it has with [`clients.do_test`](/configuration/clients#do_test)` = true`. Without
+them, it logs a warning and goes on. When one asks for a save, the model goes to the folder of the client's private state in
+[`server.model_path`](/configuration/server#model_path). A stop takes effect at once.
+
 ### The run history
 
 `trainer.run_history` collects numbers during one training and is empty at the start of the
@@ -602,7 +622,7 @@ itself. Write a subclass of `plato.trainers.basic.Trainer`, whose parts all foll
 <Method name="train_model(config, trainset, sampler, **kwargs)">
 
 The complete training of one round. It changes `self.model`. Your version must read `epochs`
-and `batch_size` from `config`, move the data to `self.device`, and use `sampler.get()`. The strategies and callbacks above are
+and `batch_size` from `config`, move the data to `self.device`, and give `torch_sampler(sampler)` to your loader. The strategies and callbacks above are
 called by the default version only. Raise an error if the training fails.
 
 </Method>

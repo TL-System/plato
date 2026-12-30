@@ -69,7 +69,7 @@ The last layer that the clients train. The server trains all layers after it. Th
 </Setting>
 
 **Rounds and turns.** Each batch is one round, and sending the weights is another one, so a turn takes `clients.iteration + 1` rounds. The example runs for at most
-50,000 rounds, about 495 turns, and stops earlier if the accuracy is 90%. A target accuracy needs `server.do_test = true`, the default. Every client has one turn before the first client has its second one. The server combines the layers of the client with its own layers and
+50,000 rounds, about 495 turns, and stops earlier if the accuracy is 90%. The accuracy, and so a target accuracy, needs `server.do_test = true`, the default. Every client has one turn before the first client has its second one. The server combines the layers of the client with its own layers and
 tests this model. The clients never receive layers from the server or from other clients: each client starts with untrained layers and trains
 them only in its own turns.
 

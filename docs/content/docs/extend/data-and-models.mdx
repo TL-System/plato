@@ -169,7 +169,8 @@ drawing if each client needs its own numbers.
 
 <Method name="get()">
 
-Returns the sampler for PyTorch. Use one with a `generator`, such as `SubsetRandomSampler`: Plato then gives it a new
+Returns the sampler for PyTorch, or the indices of the samples. An empty choice is valid. If it returns nothing, the run stops
+with an error. Use a sampler with a `generator`, such as `SubsetRandomSampler`: Plato then gives it a new
 order in each round. Without a generator, the order is the one that you return.
 
 </Method>
@@ -177,7 +178,7 @@ order in each round. Without a generator, the order is the one that you return.
 <Method name="num_samples()">
 
 Returns the number of samples of this client. It is the client's weight in federated averaging, so it must be
-finite and not negative. A client can report 0 samples, but if all clients of a round do, the run stops with an error.
+finite and not negative. In [private training](/configuration/trainer#differential-privacy), repeated samples count once. A client can report 0 samples, but if all clients of a round do, the run stops with an error.
 
 </Method>
 
@@ -220,7 +221,20 @@ registered_datasources = {
 ```
 
 `datasource = "MyData"` then selects it. If each client loads its own files, use `registered_partitioned_datasources` instead. The constructor
-then gets the client ID; 0 means the server.
+then gets the client ID; 0 means the server. Plato creates the object again when a client process takes the place of another client.
+
+To give each client its own text files, pass them to the constructor of `HuggingFace` or `LoRA`. They take the place of
+[`data.data_files`](/configuration/data#data_files):
+
+```py
+from plato.datasources import huggingface
+
+
+class DataSource(huggingface.DataSource):
+    def __init__(self, client_id=0, **kwargs):
+        files = {"train": f"my-data/{client_id}.json", "validation": "my-data/test.json"}
+        super().__init__(data_files=files, **kwargs)
+```
 
 For a model, add the class to `registered_models` in `plato/models/registry.py`. It is called with the settings
 of `[parameters.model]` as arguments. Its name must be that of [`trainer.model_type`](/configuration/trainer#model_type). Without this setting, it
