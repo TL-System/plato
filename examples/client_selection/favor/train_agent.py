@@ -7,13 +7,15 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
-from plato.config import TomlConfigLoader
+from favor_server import resolve_agent_dir
+
+from plato.config import Config
 
 
-def resolve_episodes(raw: dict, override: int | None) -> int:
+def resolve_episodes(favor_cfg: Any, override: int | None) -> int:
     """Validate training mode and return how many episodes to run."""
-    favor_cfg = raw.get("server", {}).get("favor", {})
     mode = str(favor_cfg.get("mode", "eval")).lower()
     if mode != "train":
         raise ValueError(
@@ -50,9 +52,8 @@ def main() -> None:
     args = parser.parse_args()
 
     config_path = Path(args.config).resolve()
-    raw = TomlConfigLoader(config_path).load()
-    favor_cfg = raw.get("server", {}).get("favor", {})
-    episodes = resolve_episodes(raw, args.episodes)
+    favor_cfg = Config.load(config_path, base=args.base).server.get("favor", {})
+    episodes = resolve_episodes(favor_cfg, args.episodes)
 
     favor_script = Path(__file__).resolve().parent / "favor.py"
     forwarded = ["-c", str(config_path)]
@@ -68,14 +69,7 @@ def main() -> None:
         print(f"=== Starting Favor episode {episode}/{episodes} ===", flush=True)
         subprocess.run([sys.executable, str(favor_script), *forwarded], check=True)
 
-    base_path = Path(
-        args.base
-        if args.base is not None
-        else raw.get("general", {}).get("base_path", "./runtime")
-    )
-    agent_raw = Path(favor_cfg.get("agent_path", "favor/agent"))
-    agent_dir = agent_raw if agent_raw.is_absolute() else base_path / agent_raw
-    state_file = agent_dir / "state.json"
+    state_file = resolve_agent_dir(favor_cfg) / "state.json"
     if state_file.is_file():
         state = json.loads(state_file.read_text(encoding="utf-8"))
         print(

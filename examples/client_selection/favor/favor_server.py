@@ -43,6 +43,7 @@ class Server(fedavg.Server):
         self.agent_dir = resolve_agent_dir(favor_cfg)
         self._needs_profiling = self.selection_mode in ("kcenter", "favor")
         self._profiling = False
+        self._regular_per_round = self.clients_per_round
         self._target_score: float | None = None
 
         self._check_config(config)
@@ -113,7 +114,6 @@ class Server(fedavg.Server):
 
     def configure(self) -> None:
         super().configure()
-        self._regular_per_round = self.clients_per_round
         metric, _ = metric_for(self.trainer)
         self._target_score = fedavg.check_target(Config().trainer, metric)
 

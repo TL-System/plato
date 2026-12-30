@@ -678,9 +678,9 @@ def test_startup_checks_and_train_script_guard(temp_config, monkeypatch):
     with pytest.raises(ValueError, match="replay_batch_size"):
         favor_agent.FavorAgent(replay_capacity=4, replay_batch_size=8)
 
-    assert train_agent.resolve_episodes({"server": {"favor": {"mode": "train"}}}, None) == 25
+    assert train_agent.resolve_episodes({"mode": "train"}, None) == 25
     with pytest.raises(ValueError, match="mode = 'train'"):
-        train_agent.resolve_episodes({"server": {"favor": {"mode": "eval"}}}, None)
+        train_agent.resolve_episodes({"mode": "eval"}, None)
 
     def make_server(favor_overrides, *, server_overrides=None, alg_overrides=None):
         temp_config.clients.total_clients = 4

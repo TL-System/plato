@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any
 
 import numpy as np
 import torch
@@ -11,15 +10,6 @@ from torch.utils.data import SubsetRandomSampler
 
 from plato.clients.strategies.defaults import DefaultLifecycleStrategy
 from plato.config import Config
-
-
-def _extract_targets(dataset: Any) -> np.ndarray:
-    targets = getattr(dataset, "targets", getattr(dataset, "labels", None))
-    if targets is None:
-        raise ValueError("Favor data split requires a dataset with targets.")
-    if isinstance(targets, torch.Tensor):
-        return targets.detach().cpu().numpy().astype(np.int64)
-    return np.asarray(targets, dtype=np.int64)
 
 
 def _compute_quotas(
@@ -199,9 +189,8 @@ class FavorLifecycleStrategy(DefaultLifecycleStrategy):
         cache_key = (id(trainset), total_clients, partition_size, seed, dominant_share)
         cached = context.state.get("favor_partitions")
         if cached is None or cached[0] != cache_key:
-            targets = _extract_targets(trainset)
             partitions = build_client_partitions(
-                targets,
+                context.datasource.targets(),
                 total_clients=total_clients,
                 partition_size=partition_size,
                 seed=seed,
