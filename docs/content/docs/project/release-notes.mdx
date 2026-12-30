@@ -9,14 +9,14 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
 
 ### New
 
-- **[Resume](/configuration/server#checkpoint_path) restores everything.** `--resume` continues after the last finished round. Each client gets back its own layers, optimizer and corrections, and the server gets back the scores of its selection method. Raise `trainer.rounds` to extend a finished run. Runs that an earlier version saved cannot be resumed.
-- **[Private training](/configuration/trainer#differential-privacy) keeps to its budget.** The run stops before a client would spend more than `trainer.dp_epsilon`, also after `--resume`. Combinations that would reveal a loss outside the budget stop at startup, for example private training with AFL or with `ReduceLROnPlateau`.
+- **[Resume](/configuration/server#checkpoint_path) restores everything.** `--resume` continues after the last finished round. Each client gets back what its method keeps between rounds, such as its own layers or corrections, and the server gets back the scores of its selection method. Raise `trainer.rounds` to extend a finished run. Encrypted runs, FedUnlearning and runs that an earlier version saved cannot be resumed.
+- **[Private training](/configuration/trainer#differential-privacy) keeps to its budget.** The run stops before a client would spend more than `trainer.dp_epsilon`, also after `--resume`. Combinations that would reveal a loss outside the budget stop at startup, for example private training with AFL or with `ReduceLROnPlateau`. With FedUnlearning, a client tells the server which samples it used only if `server.mia_eval = true`.
 - **[Hierarchical Gradient Blending](/methods/multi-modal)** trains one model on several kinds of input. The example uses two motion sensors.
 - **[Runs from Python](/configuration/#load-a-run-in-python).** `Config.load("file.toml", base="folder")` works in notebooks and tests. If you pass your own model, `trainer.model_name` is optional.
-- **Mistakes stop the run at startup.** A quoted boolean, an interval of zero, an unknown evaluator or cross-silo settings that do not fit together give an error that names the setting.
+- **Mistakes stop the run at startup.** A quoted boolean, an interval of zero, an unknown evaluator or cross-silo settings that do not fit together give an error that names the problem.
 - **[Client strategies](/extend/clients#put-a-strategy-into-a-client)** are arguments of `simple.Client`, like the strategies of a server.
-- **[Processors](/configuration/clients#outbound_processors) only on the sender.** The receiver undoes them without a list of its own.
-- **[One clock](/configuration/results#reading-the-times).** Files, sockets and S3 count transfers in the same way, in both directions.
+- **[Processors](/configuration/clients#outbound_processors) only on the sender.** The receiver undoes them without a list of its own. Encryption and your own processors still need both lists.
+- **[One clock](/configuration/results#reading-the-times).** With `clients.compute_comm_time = true`, files, sockets and S3 count transfers in the same way, in both directions.
 - **Lighter workers.** A process loads only the packages that its run needs.
 - **[More kinds of batches](/extend/trainers#training-step).** A training step can get a dictionary of tensors, and data without labels.
 
@@ -25,22 +25,23 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
 Do not compare new numbers with those of 2.1.0 in these cases.
 
 - **[Ditto](/methods/personalized#ditto)** applies its penalty before each step of the personal model. **[APFL](/methods/personalized#apfl)** keeps the momentum of both optimizers for each client. **[FedALA](/methods/personalized#fedala)** learns its mix each time a client returns.
-- **FedPer, FedRep, LG-FedAvg and FedBABU** freeze a [weight that two layers share](/configuration/algorithm#local_layer_names) if you name either of the two layers. FedBABU leaves layers frozen that you froze yourself.
-- **[SimCLR, BYOL, FedEMA and Calibre](/methods/self-supervised)** use the CIFAR-10 version of ResNet-18 and augmentations for small images. So do your own runs with `cnn_encoder` on CIFAR-10 or CIFAR-100. BYOL and FedEMA update the target network after each optimizer step, and Calibre keeps a classifier for each client.
-- **The [classifier of a self-supervised run](/configuration/algorithm#personalization)** has a learning rate schedule of its own. A cosine schedule without `T_max` follows the epochs of the classifier.
+- **FedRep, LG-FedAvg and FedBABU** freeze a [weight that two layers share](/configuration/algorithm#local_layer_names) if you name either of the two layers. FedPer does the same with its global layers in the final round. FedBABU leaves layers frozen that you froze yourself.
+- **[SimCLR, BYOL, FedEMA and Calibre](/methods/self-supervised)** use the CIFAR-10 version of ResNet-18 and augmentations for small images. Your own runs with `cnn_encoder` on CIFAR-10 or CIFAR-100 also get this version of the network. BYOL and FedEMA update the target network after each optimizer step, and Calibre keeps a classifier for each client.
+- **[FedEMA](/methods/self-supervised#fedema)** measures the distance between the weights of the encoders only. The counters and statistics of batch normalization no longer count, so a returning client takes more from the global model.
+- **The [classifier of a self-supervised run](/configuration/algorithm#personalization)** has a learning rate schedule of its own. In SimCLR, BYOL and FedEMA, a cosine schedule without `T_max` follows the epochs of the classifier.
 - **[Oort and Pisces](/methods/client-selection)** use the utility of the right client when several clients share a process.
 - **[HeteroFL, FedRolex, AnyCostFL and SysHeteroFL](/methods/model-search)** draw the sizes of the models independently of the client selection, so a seeded run draws other sizes than before. The same holds for the rounding of `model_quantize_qsgd` on the server.
 - **[Knot](/methods/unlearning#knot)** with optimized clustering trains all clients for two rounds and then returns to `clients.per_round`. It compares clusters also without a target.
-- **[Asynchronous runs](/methods/asynchronous)** with a simulated clock fill every place that late replies leave. `FedAsyncAggregationStrategy` mixes one update after the other into the model with the default algorithm too, where it used to average them.
+- **[Asynchronous runs](/methods/asynchronous)** with a simulated clock fill every place that late replies leave. `FedAsyncAggregationStrategy` mixes one update after the other into the model with the default algorithm too, where it used to average them. Clients that a personalized method holds out until its final round stay out, even if others are busy.
 - **[`server.request_update`](/configuration/server#request_update):** an early answer holds the model of the epoch that had ended at the simulated time. It often held the last epoch.
 - **[Cross-silo training](/methods/cross-silo):** an edge server finishes all its local rounds, also with an asynchronous center. The edge results number the local rounds from 1.
 - **[`clients.compute_comm_time`](/configuration/clients#compute_comm_time)** uses the size of the packed message. The replies of simulated clients can arrive in another order, and methods that select clients by speed can choose others.
-- **[`elapsed_time`](/configuration/results#reading-the-times)** starts with the training and includes the tests. The times of FedDF clients do not include the predictions for its distillation.
+- **[`elapsed_time`](/configuration/results#reading-the-times)** starts with the training. On the real clock, it includes the tests on the server. The times of FedDF clients do not include the predictions for its distillation.
 - **[Split learning](/methods/split-learning)** sends only the layers up to the cut, so the traffic is smaller. With `server.do_test = false` its accuracy is `nan`.
-- **Number of samples:** a client without samples has no weight in the average. In private training, a sample that a client draws twice counts once.
+- **Number of samples:** a client without samples has no weight in the averages of FedAvg. In private training, a sample that a client draws twice counts once.
 - **Data for each client,** as in [FEMNIST](/configuration/data#femnist), follow the client when clients share a process. Before, this needed [`data.reload_data`](/configuration/data#reload_data).
 - **`ImageFolder`** uses the class numbers of the training folder for the test images and the unlabeled images.
-- **[Conversations](/configuration/data#label_strategy)** without an answer are left out before the data are divided. Batches without a target token change neither the weights nor the loss.
+- **[Conversations](/configuration/data#label_strategy)** without an answer are left out before the data are divided, if `label_strategy` is `"assistant_only"`. Batches without a target token change neither the weights nor the loss.
 - **[Schedules that follow the loss](/configuration/trainer#global_lr_scheduler)** use the mean loss of an epoch, not the loss of its last batch.
 - **[Private training](/configuration/trainer#differential-privacy)** adds slightly more noise where Opacus rounds the number of batches down, so that the planned run fits the budget.
 - **[Targets](/configuration/trainer#when-to-stop):** a target of zero can end a run, and a score of `-1` counts as a score.
@@ -52,8 +53,8 @@ Do not compare new numbers with those of 2.1.0 in these cases.
 
 ### Change in your own code
 
-- **Configuration:** read your own section as [`Config().my_method`](/extend), not as `Config().config.my_method`. Write `Config().params` in place of `Config.params`.
-- **Attributes:** declare the attributes that you add to a server, client, trainer or algorithm. A misspelled name raises an `AttributeError`, and type checkers find it.
+- **Configuration:** read your own section as [`Config().my_method`](/extend), not as `Config().config.my_method`. Write `Config().params` and `Config().device()` in place of `Config.params` and `Config.device()`.
+- **Attributes:** declare the attributes that you add to a server, client, trainer or algorithm. Reading a misspelled name raises an `AttributeError`, and type checkers find it.
 - **[Servers](/extend/servers#methods-to-override):** replace `customize_server_payload(payload)` with `server_payload(client_id)`, overrides of `save_to_checkpoint` with `save_extra` and `load_extra`, and `_select_clients_with_strategy` with `super().choose_clients(clients_pool, clients_count)`.
 - **[Selection strategies](/extend/servers#client-selection)** draw from `context.rng` in place of `context.state["prng_state"]`. `random.seed()` in your script no longer fixes the choice; set `server.random_seed`.
 - **[Aggregation strategies](/extend/servers#aggregation-strategies)** hold the averaging, in `aggregate_weights` or `aggregate_deltas`. The algorithm has no `aggregate_weights` any more.
@@ -65,7 +66,7 @@ Do not compare new numbers with those of 2.1.0 in these cases.
 - **[Private trainers](/extend/trainers#combine-strategies)** declare `is_private = True`. With `trainer.type = "diff_privacy"` or any `trainer.dp_*`, another trainer stops the run.
 - **[Testing strategies](/extend/trainers#testing)** name their `metric` and set `higher_is_better`. Raise an exception if a test fails.
 - **[Samplers](/extend/data-and-models#samplers)** need `get` and `num_samples`. In your own loader, use [`torch_sampler(sampler)`](/extend/trainers#data-loader) in place of `sampler.get()`.
-- **[Fifteen trainer strategies](/extend/trainers#use-a-pytorch-loss-optimizer-or-schedule)** for single losses, optimizers, schedules and loaders are gone. Pass the PyTorch object to `DefaultLossCriterionStrategy`, `DefaultOptimizerStrategy` or `DefaultLRSchedulerStrategy`. `DefaultDataLoaderStrategy` has `prefetch_factor` and `shuffle`.
+- **[Fifteen trainer strategies](/extend/trainers#use-a-pytorch-loss-optimizer-or-schedule)** for single losses, optimizers, schedules and loaders are gone. Pass the loss to `DefaultLossCriterionStrategy`. Pass a function that builds the optimizer or the schedule to `DefaultOptimizerStrategy` or `DefaultLRSchedulerStrategy`. `DefaultDataLoaderStrategy` has `prefetch_factor` and `shuffle`.
 - **FedProx and pFedGraph:** if you use `FedProxLossStrategy` or `PFedGraphLossStrategy` in your own trainer, call its [`on_train_start(context)`](/extend/trainers#loss) after the model is loaded.
 
 | Setting of 2.1.0 | Now |

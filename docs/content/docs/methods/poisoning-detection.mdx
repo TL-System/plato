@@ -145,8 +145,8 @@ results of FLTrust.
 
 </Callout>
 
-**Limits.** `krum` and `multi-krum` always assume two attackers. `krum` needs at least five updates in
-a round: with four, it takes the first one without a comparison. `multi-krum` needs at least seven, and
+**Limits.** `krum` and `multi-krum` always assume two attackers. `krum` needs at least six updates in
+a round: with fewer, every update gets the same score. `multi-krum` needs at least seven, and
 does the same as `krum` with fewer. `trimmed-mean` and `bulyan` use the
 number of clients in `clients.attacker_ids`, a number that a real server does not know. None of the
 rules looks at the number of samples of a client.

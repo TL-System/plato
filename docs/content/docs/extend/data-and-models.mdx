@@ -242,6 +242,7 @@ client process takes the place of another client. A class that you pass as `data
 
 For example, this `my_data.py` gives each client its own text file. The server loads only `my-data/test.json`. Each
 client also loads its own training file. These files replace [`data.data_files`](/configuration/data#data_files).
+For LoRA, subclass `lora.DataSource` from `plato.datasources` in the same way.
 
 ```py
 from plato.datasources import huggingface

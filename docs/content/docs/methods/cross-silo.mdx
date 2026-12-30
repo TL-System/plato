@@ -37,7 +37,7 @@ After each global round, the log shows the `Average client accuracy`. The centra
 An edge server finishes all its local rounds before it sends its model. With
 [`server.synchronous = false`](/configuration/server#synchronous), only the central server can aggregate early.
 The training time of an edge server is the time of its local rounds, without the time in which it waits for the next global model. See
-[how Plato counts the times](/configuration/results#reading-the-times).
+[how the central server counts these times](/configuration/results#files-of-edge-servers).
 
 **Limits.** `clients.per_round` must be at least `algorithm.total_silos`. Cross-silo training does not work with
 [`server.request_update`](/configuration/server#request_update). Plato stops at the start in both cases.
