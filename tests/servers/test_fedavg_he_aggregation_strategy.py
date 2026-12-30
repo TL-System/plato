@@ -181,7 +181,7 @@ def test_he_reports_client_mean_and_sends_aggregate_to_next_round(
         asyncio.run(server._process_reports())
         assert server._reached_target(server.accuracy) is None
         server.current_round += 1
-        mask = server.customize_server_payload(None)
+        mask = server.server_payload(1)
         assert mask == [0]
     for update, values in zip(server.updates, [[1.0, 2.0], [3.0, 4.0]], strict=True):
         update.payload = homo_enc.encrypt_weights(
@@ -192,7 +192,7 @@ def test_he_reports_client_mean_and_sends_aggregate_to_next_round(
     assert server._reached_target(server.accuracy) == "target_accuracy"
     torch.testing.assert_close(server.trainer.model.weight, baseline)
     server.current_round += 1
-    received = client.process(server.customize_server_payload(None))
+    received = client.process(server.server_payload(1))
     torch.testing.assert_close(
         received["weight"].float(), torch.tensor([[2.5, 3.5]]), atol=2e-5, rtol=0
     )

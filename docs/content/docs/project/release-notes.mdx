@@ -7,6 +7,20 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
 
 ## After 2.1.0
 
+- In your own server, use `training_started` to check whether enough workers
+  have registered to start training. It replaces checks of `current_round`
+  and `resumed_session`. The [startup hook](/extend/servers) runs once per start,
+  including on `--resume`.
+- Replace `customize_server_payload(payload)` in your [server](/extend/servers)
+  with `server_payload(client_id)`. Use the argument in place of
+  `self.selected_client_id`. Call `super().server_payload(client_id)` if you
+  need the global weights. Plato deletes simulated transfers after reading
+  them and counts the bytes it transferred. The reported MB stay the same
+  for the built-in payloads.
+- A custom [aggregation strategy](/extend/servers#aggregation-strategies)
+  must implement `aggregate_weights` or `aggregate_deltas`. If you always
+  return weights, remove the empty delta method. Keep each report with its
+  client's weights. Plato now rejects reordered reports on all backends.
 - For a [PEFT adapter](/guides/lora#adapter), use `algorithm.type = "fedavg_lora"`
   and `[parameters.lora]`. Plain FedAvg stops before sending the frozen model.
   Remove `plato_finetune_mode` and `plato_trainable_parameter_names`. For your

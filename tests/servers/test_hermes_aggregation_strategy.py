@@ -38,10 +38,10 @@ def test_initial_masks_follow_convolution_and_linear_module_order(hermes):
 def test_first_personalized_model_is_sent_only_to_its_client(hermes):
     personalized = {"0.weight": torch.ones(2, 2)}
     hermes.update_client_model([personalized], [SimpleNamespace(client_id=1)])
-    hermes.selected_client_id = 1
-    assert hermes.customize_server_payload({}) is personalized
-    hermes.selected_client_id = 2
-    assert hermes.customize_server_payload({}) == {}
+    assert hermes.server_payload(1) is personalized
+    torch.testing.assert_close(
+        hermes.server_payload(2), hermes.algorithm.extract_weights()
+    )
 
 
 def test_hermes_shares_only_surviving_weights_and_averages_bias(hermes):
@@ -69,8 +69,7 @@ def test_hermes_shares_only_surviving_weights_and_averages_bias(hermes):
     ]
     asyncio.run(hermes._process_reports())
     for client_id, local in [(1, 1.0), (2, 0.0)]:
-        hermes.selected_client_id = client_id
-        model = hermes.customize_server_payload(hermes.algorithm.extract_weights())
+        model = hermes.server_payload(client_id)
         torch.testing.assert_close(
             model["0.weight"], torch.tensor([[2.0, 2.0], [local, local]])
         )

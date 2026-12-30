@@ -6,14 +6,13 @@ import contextlib
 import os
 from typing import Any
 
-import numpy as np
-
 from plato.callbacks.client import LogProgressCallback
 from plato.callbacks.handler import CallbackHandler
 from plato.clients import strategies
 from plato.clients.composable import ComposableClient
 from plato.clients.transport import use_file_transport
 from plato.config import Config
+from plato.servers import workers
 from plato.utils.checkpoint_paths import snapshot_details
 
 
@@ -95,30 +94,10 @@ class Client(strategies.ClientContext):
 
     def get_edge_server_id(self) -> int:
         """Returns the edge server id of the client in cross-silo FL."""
-        if getattr(Config().server, "disable_clients", False):
-            launched_client_num = Config().clients.total_clients
-        elif hasattr(Config().trainer, "max_concurrency"):
-            launched_client_num = min(
-                Config().trainer.max_concurrency
-                * max(1, Config().gpu_count())
-                * Config().algorithm.total_silos,
-                Config().clients.per_round,
-            )
-        else:
-            launched_client_num = Config().clients.per_round
-
-        edges_launched_clients = [
-            len(i)
-            for i in np.array_split(
-                np.arange(launched_client_num), Config().algorithm.total_silos
-            )
-        ]
-
-        total = 0
-        for i, count in enumerate(edges_launched_clients):
-            total += count
-            if self.client_id <= total:
-                return i + 1 + Config().clients.total_clients
+        count = len(workers.client_ids())
+        for edge_id in workers.edge_ids():
+            if self.client_id in workers.silo(count, edge_id):
+                return edge_id
         raise ValueError(f"No edge server serves client #{self.client_id}.")
 
     def _clear_checkpoint_files(self):

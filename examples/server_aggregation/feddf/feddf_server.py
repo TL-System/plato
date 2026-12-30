@@ -40,7 +40,7 @@ class Server(fedavg.Server):
         )
         self.feddf_server_distillation_time = 0.0
 
-    def customize_server_payload(self, payload):
+    def server_payload(self, client_id: int) -> dict:
         """Send weights together with the shared proxy inputs for FedDF."""
         strategy = self.aggregation_strategy
         if not isinstance(strategy, FedDFAggregationStrategy):
@@ -52,7 +52,7 @@ class Server(fedavg.Server):
         self.context.state["feddf_proxy_inputs"] = proxy_inputs
 
         return {
-            "weights": payload,
+            "weights": super().server_payload(client_id),
             "proxy_inputs": proxy_inputs,
         }
 

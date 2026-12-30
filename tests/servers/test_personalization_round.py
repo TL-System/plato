@@ -169,7 +169,6 @@ def test_resumed_run_personalizes_once_with_the_usual_number_of_workers(temp_con
     async def scenario():
         run = Run()
         run.server.current_round = 2
-        run.server.resumed_session = True
         await run.register()
         await run.finish()
         assert run.closed

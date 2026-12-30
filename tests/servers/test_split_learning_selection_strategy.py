@@ -156,7 +156,7 @@ def test_split_server_keeps_trained_layers_tests_and_advances(
     assert weights["back.weight"].item() == 8
     test.assert_called_once_with(server.testset, server.testset_sampler)
     assert server.accuracy == 0.75
-    assert server.customize_server_payload(None) == (None, "prompt")
+    assert server.server_payload(first[0]) == (None, "prompt")
     assert server.choose_clients([1, 2], 1) != first
 
 
@@ -195,7 +195,7 @@ def test_lost_client_restarts_its_turn(
     client.setup(context)
 
     def exchange(arrives=True):
-        client.load_payload(context, server.customize_server_payload(None))
+        client.load_payload(context, server.server_payload(context.client_id))
         report, payload = asyncio.run(client.train(context))
         if arrives:
             asyncio.run(
@@ -269,7 +269,7 @@ def test_split_server_saves_a_checkpoint_after_each_turn(
         server = start()
         server._resume_from_checkpoint()
         bias = server.require_algorithm().extract_weights()["back.bias"]
-        assert server.customize_server_payload(None) == (None, "prompt")
+        assert server.server_payload(1) == (None, "prompt")
         return server.current_round, bias
 
     server = start()
@@ -404,7 +404,7 @@ def test_split_training_equals_joint_training(
     batches: list[tuple[torch.Tensor, torch.Tensor]] = []
     for server.current_round in range(1, 15):
         context.current_round = server.current_round
-        client.load_payload(context, server.customize_server_payload(None))
+        client.load_payload(context, server.server_payload(context.client_id))
         report, payload = asyncio.run(client.train(context))
         report.processing_time = 0
         if report.type == "features":

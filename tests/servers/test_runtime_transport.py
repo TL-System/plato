@@ -2,10 +2,77 @@
 
 import asyncio
 import pickle
+import sys
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+
+
+def test_retired_payload_hook_is_rejected_at_construction(temp_config):
+    from plato.servers import fedavg
+
+    class OldServer(fedavg.Server):
+        def customize_server_payload(self, payload):
+            return payload
+
+    class Inherited(OldServer):
+        pass
+
+    message = r"customize_server_payload.*server_payload\(client_id\)"
+    with pytest.raises(TypeError, match=message):
+        Inherited()
+
+
+@pytest.mark.parametrize("simulated", [True, False])
+def test_build_and_process_once_before_sending_to_each_client(temp_config, simulated):
+    from plato.servers import fedavg
+
+    events = []
+
+    class Server(fedavg.Server):
+        def customize_server_response(self, server_response, client_id):
+            events.append(("response", client_id))
+            return server_response
+
+        def server_payload(self, client_id):
+            events.append(("build", client_id))
+            return client_id
+
+    class Processor:
+        def process(self, client_id):
+            events.append(("process", client_id))
+            return [bytes(client_id), bytes(client_id + 1)]
+
+    async def scenario():
+        server = Server()
+        server.selected_clients = [2, 1]
+        server.comm_simulation = simulated
+        server.outbound_processor = Processor()
+        chunks = []
+
+        async def emit(event, data, room):
+            if event == "payload_to_arrive":
+                response = data["response"]
+                events.append(("announce", response["id"]))
+                if simulated:
+                    chunks.append(Path(response["payload_filename"]).read_bytes())
+            elif event == "chunk":
+                chunks.append(data["data"])
+
+        setattr(server, "sio", SimpleNamespace(emit=emit))
+        for client_id in server.selected_clients:
+            await server._send_assignment("worker", client_id)
+        assert events == [
+            (event, client_id)
+            for client_id in (2, 1)
+            for event in ("response", "build", "process", "announce")
+        ]
+        assert len(chunks) == (2 if simulated else 4)
+        assert server.comm_overhead == sum(map(sys.getsizeof, chunks)) / 1024**2
+
+    asyncio.run(scenario())
 
 
 def upload_key(client_id):

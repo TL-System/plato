@@ -64,6 +64,9 @@ Always write these methods in a strategy. Plato does not call a method `aggregat
 
 ### Which method to write
 
+Implement at least one of these two methods. The server checks this when you
+create it.
+
 - Write `aggregate_deltas` if your rule works on the **changes** of the clients: the trained weights minus
   the global model that is current when they arrive. Plato adds your result to the global model.
 - Write `aggregate_weights` if it works on the **trained weights**. Your result becomes
@@ -74,7 +77,8 @@ work, as above. Base it on `AggregationStrategy` from `plato.servers.strategies.
 
 <Method name="async aggregate_deltas(updates, deltas_received, context)">
 
-Combines the clients' changes. An `AggregationStrategy` must have this method.
+Combines the clients' changes. You can omit it if `aggregate_weights` always
+returns the new model.
 
 - `updates`: one [update](#what-an-update-contains) for each client.
 - `deltas_received`: in the same order, one dictionary for each client, from the name of a tensor to its change.
@@ -205,8 +209,9 @@ Called after the check, with the IDs of the clients that will train. Returns not
 
 <Method name="on_reports_received(updates, context)">
 
-Called when all [updates](#what-an-update-contains) of the round are there, **before** they are combined. Read the
-reports here and keep what the next selection needs. Returns nothing.
+Called after the receive hook and its callbacks, before aggregation. Read the
+[reports](#what-an-update-contains) here and keep what the next selection needs.
+Keep the same clients in the same order. Returns nothing.
 
 </Method>
 
@@ -306,7 +311,7 @@ server = fedavg.Server(callbacks=[ShowClients])
 
 | Method | When it is called |
 | --- | --- |
-| `on_training_will_start(server, **kwargs)` | before the first round |
+| `on_training_will_start(server, **kwargs)` | once per start, before training begins |
 | `on_clients_selected(server, selected_clients, **kwargs)` | after the model was sent to the selected clients, once for each batch of clients |
 | `on_weights_received(server, weights_received)` | when all payloads of a round are there |
 | `on_weights_aggregated(server, updates)` | when the global model is new, before its test |
@@ -371,7 +376,10 @@ Creates the trainer and the algorithm. Call `super().init_trainer()` first and t
 
 <Method name="training_will_start()">
 
-Called before the first round. Call `super().training_will_start()`: with cross-silo training it starts the clients.
+Called once when enough workers have registered, including on `--resume`.
+`self.training_started` is then true. The server calls this method before
+`on_training_will_start` and before selecting clients.
+Call `super().training_will_start()` so the central server starts the clients of its edges.
 
 </Method>
 
@@ -402,11 +410,19 @@ refuse the extra round before it starts training.
 
 </Method>
 
-<Method name="customize_server_payload(payload)">
+<Method name="server_payload(client_id)">
 
-Called right after it, also once for each client, with the weights that will be sent. Returns what
-is sent instead. The weights are a copy, so you can change them without changing the global model.
-`self.selected_client_id` tells which client they are for.
+Return what to send to this client. Plato calls this method after
+`customize_server_response`, then runs the outbound processors once.
+Call `super().server_payload(client_id)` for a copy of the global weights.
+If you already have a model for the client, you can skip that copy.
+
+```py
+def server_payload(self, client_id):
+    if client_id in self.client_models:
+        return self.client_models[client_id]
+    return super().server_payload(client_id)
+```
 
 </Method>
 
@@ -420,8 +436,9 @@ batch, each time with all IDs. To act before the model is sent, use `on_clients_
 
 <Method name="weights_received(weights_received)">
 
-Called with the list of payloads before the aggregation. Returns a list of the same
-length and order.
+Return the payloads to aggregate in the order of `self.updates`. You can
+transform or copy them. If you filter out a payload, remove the matching
+update from `self.updates` and keep the order of the remaining pairs.
 
 </Method>
 

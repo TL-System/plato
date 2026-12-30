@@ -16,6 +16,7 @@ from plato.samplers import all_inclusive
 from plato.servers import base, evaluation_logging
 from plato.servers.strategies.aggregation import FedAvgAggregationStrategy
 from plato.servers.strategies.aggregation.fedavg import validate_aggregation_inputs
+from plato.servers.strategies.base import AggregationStrategy
 from plato.trainers import registry as trainers_registry
 from plato.trainers.strategies.testing import format_score, metric_for
 from plato.utils import fonts
@@ -73,8 +74,18 @@ class Server(base.Server):
         self.total_clients = Config().clients.total_clients
         self.clients_per_round = Config().clients.per_round
 
-        # Initialize aggregation strategy (default: FedAvg)
-        self.aggregation_strategy = aggregation_strategy or FedAvgAggregationStrategy()
+        if aggregation_strategy is None:
+            aggregation_strategy = FedAvgAggregationStrategy()
+        strategy = type(aggregation_strategy)
+        if all(
+            getattr(strategy, name, None) in (None, getattr(AggregationStrategy, name))
+            for name in ("aggregate_weights", "aggregate_deltas")
+        ):
+            raise TypeError(
+                f"{strategy.__name__} must implement aggregate_weights "
+                "or aggregate_deltas."
+            )
+        self.aggregation_strategy = aggregation_strategy
 
         logging.info(
             "[Server #%d] Started training on %d clients with %d per round.",
@@ -145,36 +156,41 @@ class Server(base.Server):
         elif self.algorithm is None and self.custom_algorithm is not None:
             self.algorithm = self.custom_algorithm(trainer=self.trainer)
 
-    def _validate_aggregation_inputs(
-        self, updates: list, payloads: list, baseline_weights=None
-    ) -> None:
-        """Validate ingress before dispatch; backends may extend tree validation."""
-        validate_aggregation_inputs(updates, payloads)
-        algorithm = self.algorithm
-        validator = getattr(algorithm, "validate_weights", None)
-        if algorithm is not None and callable(validator):
-            baseline = (
-                algorithm.extract_weights()
-                if baseline_weights is None else baseline_weights
-            )
-            for update, payload in zip(updates, payloads, strict=True):
+    def _validate_aggregation_inputs(self, weights, baseline) -> None:
+        """Check sample counts and any backend-specific weight constraints."""
+        validate_aggregation_inputs(self.updates, weights)
+        validator = getattr(self.algorithm, "validate_weights", None)
+        if callable(validator):
+            for update, payload in zip(self.updates, weights, strict=True):
                 if getattr(update.report, "type", "weights") != "features":
                     validator(payload, baseline, client_id=update.client_id)
 
-    def _validate_original_positions(
-        self, original: tuple, current: list, description: str
-    ) -> None:
-        """Reject observable reassociation within the positional hook contract."""
-        positions = {}
-        for index, item in enumerate(original):
-            positions.setdefault(id(item), set()).add(index)
-        for index, item in enumerate(current):
-            original_positions = positions.get(id(item))
-            if original_positions is not None and index not in original_positions:
+    def _client_order(self, weights) -> list:
+        """Keep both the raw and transformed weights attached to their client."""
+        rows = []
+        for update, weight in zip(self.updates, weights, strict=True):
+            client_id = getattr(update, "client_id", None)
+            reported = getattr(update.report, "client_id", client_id)
+            if client_id is not None and reported != client_id:
                 raise ValueError(
-                    f"client {self.updates[index].client_id}: {description} "
-                    "reordered the original client association."
+                    f"Report association changed from client {client_id} to {reported}."
                 )
+            rows.append((client_id, (update, update.report, update.payload, weight)))
+        return rows
+
+    @staticmethod
+    def _check_client_order(before, after, *, allow_filter=False) -> None:
+        """Allow new objects in place, never a different client's original."""
+        originals = {id(obj) for _, objects in before for obj in objects}
+        if allow_filter and len(after) < len(before):
+            kept = {client for client, _ in after}
+            before = [pair for pair in before if pair[0] in kept]
+        if len(before) != len(after):
+            raise ValueError("Client and payload membership changed.")
+        for (client, old), (current, new) in zip(before, after, strict=True):
+            reused = originals.intersection(map(id, new))
+            if client != current or not reused.issubset(map(id, old)):
+                raise ValueError(f"A hook reordered client {client}'s inputs.")
 
     async def _process_reports(self) -> None:
         """Aggregate a round, evaluate it and notify callbacks."""
@@ -184,64 +200,40 @@ class Server(base.Server):
         self.callback_handler.call_event("on_clients_processed", self)
 
     async def _aggregate_reports(self) -> None:
-        """Validate client reports and dispatch to the configured strategy."""
+        """Check the reports, then aggregate the weights the hooks accepted."""
+        weights, baseline = self._receive_weights()
+        await self._aggregate_weights(weights, baseline)
+
+    def _receive_weights(self) -> tuple:
+        """Validate the inputs and the result of the receive hook and callbacks."""
+        baseline_weights = None
+        if callable(getattr(self.algorithm, "validate_weights", None)):
+            baseline_weights = self.require_algorithm().extract_weights()
         weights_received = [update.payload for update in self.updates]
-        validator = getattr(self.algorithm, "validate_weights", None)
-        baseline_weights = (
-            self.require_algorithm().extract_weights() if callable(validator) else None
-        )
-        self._validate_aggregation_inputs(
-            self.updates, weights_received, baseline_weights
-        )
-        received_order = tuple(weights_received)
-        if baseline_weights is not None:
-            received_updates = tuple(self.updates)
-            received_reports = tuple(update.report for update in self.updates)
-            received_clients = tuple(update.client_id for update in self.updates)
+        self._validate_aggregation_inputs(weights_received, baseline_weights)
+        original = self._client_order(weights_received)
 
         weights_received = self.weights_received(weights_received)
         self.callback_handler.call_event("on_weights_received", self, weights_received)
-        self._validate_aggregation_inputs(
-            self.updates, weights_received, baseline_weights
+        self._validate_aggregation_inputs(weights_received, baseline_weights)
+        self._check_client_order(
+            original, self._client_order(weights_received), allow_filter=True
         )
-        if baseline_weights is not None:
-            self._validate_original_positions(
-                received_order, weights_received, "transformed weights"
-            )
+        return weights_received, baseline_weights
 
-        # Notify client selection strategy about received reports
+    async def _aggregate_weights(self, weights_received, baseline_weights) -> None:
+        """Let the selector see the reports, then combine and load the weights."""
+        received = self._client_order(weights_received)
         self.context.server = self
         self.context.updates = self.updates
         self.context.current_round = self.current_round
         self.client_selection_strategy.on_reports_received(self.updates, self.context)
-
-        if baseline_weights is not None:
-            # The selector is the last mutable hook before aggregation dispatch.
-            self._validate_aggregation_inputs(
-                self.updates, weights_received, baseline_weights
-            )
-            self._validate_original_positions(
-                received_order, weights_received, "transformed weights"
-            )
-            self._validate_original_positions(
-                received_updates, self.updates, "received reports"
-            )
-            self._validate_original_positions(
-                received_reports,
-                [update.report for update in self.updates],
-                "received reports",
-            )
-            for update, client_id in zip(self.updates, received_clients, strict=True):
-                if update.client_id != client_id:
-                    raise ValueError(
-                        f"client {update.client_id}: report association changed "
-                        f"from original client {client_id}."
-                    )
+        self._validate_aggregation_inputs(weights_received, baseline_weights)
+        self._check_client_order(received, self._client_order(weights_received))
 
         algorithm = self.require_algorithm()
         if baseline_weights is None:
             baseline_weights = algorithm.extract_weights()
-
         strategy = self.aggregation_strategy
         updated_weights = await strategy.aggregate_weights(
             self.updates, baseline_weights, weights_received, self.context
@@ -250,9 +242,7 @@ class Server(base.Server):
             deltas_received = algorithm.compute_weight_deltas(
                 baseline_weights, weights_received
             )
-            self._validate_aggregation_inputs(
-                self.updates, deltas_received, baseline_weights
-            )
+            self._validate_aggregation_inputs(deltas_received, baseline_weights)
             deltas = await strategy.aggregate_deltas(
                 self.updates, deltas_received, self.context
             )

@@ -444,21 +444,7 @@ def fl_trust(updates, baseline, weights_attacked):
     return avg_update
 
 
-class WeightsOnlyAggregationStrategy(AggregationStrategy):
-    """Base class for aggregation strategies that work directly on model weights."""
-
-    async def aggregate_deltas(
-        self,
-        updates: list[SimpleNamespace],
-        deltas_received: list[dict],
-        context: ServerContext,
-    ) -> dict:
-        raise NotImplementedError(
-            "This aggregation strategy aggregates weights directly."
-        )
-
-
-class MedianAggregationStrategy(WeightsOnlyAggregationStrategy):
+class MedianAggregationStrategy(AggregationStrategy):
     async def aggregate_weights(
         self,
         updates: list[SimpleNamespace],
@@ -469,7 +455,7 @@ class MedianAggregationStrategy(WeightsOnlyAggregationStrategy):
         return median(updates, baseline_weights, weights_received)
 
 
-class BulyanAggregationStrategy(WeightsOnlyAggregationStrategy):
+class BulyanAggregationStrategy(AggregationStrategy):
     async def aggregate_weights(
         self,
         updates: list[SimpleNamespace],
@@ -480,7 +466,7 @@ class BulyanAggregationStrategy(WeightsOnlyAggregationStrategy):
         return bulyan(updates, baseline_weights, weights_received)
 
 
-class KrumAggregationStrategy(WeightsOnlyAggregationStrategy):
+class KrumAggregationStrategy(AggregationStrategy):
     async def aggregate_weights(
         self,
         updates: list[SimpleNamespace],
@@ -491,7 +477,7 @@ class KrumAggregationStrategy(WeightsOnlyAggregationStrategy):
         return krum(updates, baseline_weights, weights_received)
 
 
-class MultiKrumAggregationStrategy(WeightsOnlyAggregationStrategy):
+class MultiKrumAggregationStrategy(AggregationStrategy):
     async def aggregate_weights(
         self,
         updates: list[SimpleNamespace],
@@ -502,7 +488,7 @@ class MultiKrumAggregationStrategy(WeightsOnlyAggregationStrategy):
         return multi_krum(updates, baseline_weights, weights_received)
 
 
-class TrimmedMeanAggregationStrategy(WeightsOnlyAggregationStrategy):
+class TrimmedMeanAggregationStrategy(AggregationStrategy):
     async def aggregate_weights(
         self,
         updates: list[SimpleNamespace],
@@ -513,7 +499,7 @@ class TrimmedMeanAggregationStrategy(WeightsOnlyAggregationStrategy):
         return trimmed_mean(updates, baseline_weights, weights_received)
 
 
-class AfaAggregationStrategy(WeightsOnlyAggregationStrategy):
+class AfaAggregationStrategy(AggregationStrategy):
     async def aggregate_weights(
         self,
         updates: list[SimpleNamespace],
@@ -524,7 +510,7 @@ class AfaAggregationStrategy(WeightsOnlyAggregationStrategy):
         return afa(updates, baseline_weights, weights_received, context.current_round)
 
 
-class FLTrustAggregationStrategy(WeightsOnlyAggregationStrategy):
+class FLTrustAggregationStrategy(AggregationStrategy):
     async def aggregate_weights(
         self,
         updates: list[SimpleNamespace],

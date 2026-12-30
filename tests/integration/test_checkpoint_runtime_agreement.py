@@ -5,6 +5,7 @@ import copy
 import importlib
 import pickle
 import random
+import sys
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
@@ -306,7 +307,7 @@ def test_server_save_resume_restores_round_rng_weights_and_history(tmp_path, nam
         random.seed(20)
         np.random.seed(30)
         server._resume_from_checkpoint()
-        assert server.current_round == 10 and server.resumed_session
+        assert server.current_round == 10 and not server.training_started
         assert np.random.random() == expected_numpy
         actual_selections = []
         for _ in range(5):
@@ -331,6 +332,7 @@ def test_server_simulated_writer_to_actual_supplied_filename_reader(tmp_path):
         response = server.sio.emit.call_args_list[0].args[1]["response"]
         filename = Path(response["payload_filename"])
         assert filename.parent == Path(Config.params["checkpoint_path"])
+        assert server.comm_overhead == sys.getsizeof(filename.read_bytes()) / 1024**2
         expected = copy.deepcopy(server.trainer.model.state_dict())
         client = BoundaryClient()
         client.configure_strategies(
@@ -341,6 +343,7 @@ def test_server_simulated_writer_to_actual_supplied_filename_reader(tmp_path):
             communication_strategy=NoOpCommunicationStrategy(),
         )
         asyncio.run(client._require_composable().on_payload_to_arrive(response))
+        assert not filename.exists()
         assert client.server_payload is not None
         for key, value in client.server_payload.items():
             torch.testing.assert_close(value, expected[key])
@@ -359,6 +362,8 @@ def test_simulated_client_writer_and_server_reader_do_not_alias_names(tmp_path):
             asyncio.run(DefaultCommunicationStrategy().send_payload(context, payload))
             root = Path(Config.params["checkpoint_path"])
             paths.append(root / checkpoint_name(name, "client", 1, suffix=".pkl"))
+            transmitted = paths[-1].read_bytes()
+            assert pickle.loads(transmitted)["weight"].item() == number
             server = make_server()
             server.training_clients[1] = {"id": 1, "starting_round": 1, "start_time": 0}
             server._assign_client("worker", 1)
@@ -368,11 +373,10 @@ def test_simulated_client_writer_and_server_reader_do_not_alias_names(tmp_path):
                 server._client_report_arrived("worker", 1, pickle.dumps(report))
             )
             assert server.client_payload["worker"]["weight"].item() == number
+            assert server.comm_overhead == sys.getsizeof(transmitted) / 1024**2
+            assert not paths[-1].exists()
             server.process_client_info.assert_awaited_once()
         assert paths[0] != paths[1]
-        assert all(path.is_file() for path in paths)
-        with paths[0].open("rb") as file:
-            assert pickle.load(file)["weight"].item() == 7
 
 
 def _personalized_round(algorithm, round_id):

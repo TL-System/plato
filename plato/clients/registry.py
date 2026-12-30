@@ -12,7 +12,6 @@ import importlib
 import inspect
 import logging
 from collections.abc import Callable
-from typing import Any, Dict, Optional, Type
 
 from plato.clients import (
     edge,
@@ -28,93 +27,37 @@ from plato.config import Config
 ClientFactory = Callable[..., Client]
 
 
-def _instantiate_with_signature(cls: type[Client], **kwargs) -> Client:
-    """Instantiate a client class using only parameters supported by its signature."""
-    signature = inspect.signature(cls.__init__)
-    if any(
-        parameter.kind is inspect.Parameter.VAR_KEYWORD
-        for parameter in signature.parameters.values()
-    ):
-        return cls(**kwargs)
-
-    supported_kwargs = {
-        name: value for name, value in kwargs.items() if name in signature.parameters
-    }
-    return cls(**supported_kwargs)
-
-
-def _verify_strategy_configuration(instance: Client) -> Client:
-    """Ensure the client has configured composable strategies."""
-    if getattr(instance, "_composable", None) is not None:
-        return instance
-
-    raise RuntimeError(
-        f"{instance.__class__.__name__} did not configure client strategies. "
-        "Call `self.configure_strategies()` after `super().__init__()` in its "
-        "constructor or subclass `simple.Client`."
+def _factory(cls: type[Client]) -> ClientFactory:
+    """Pass only the arguments supported by this client."""
+    parameters = inspect.signature(cls.__init__).parameters
+    accepts_kwargs = any(
+        p.kind is inspect.Parameter.VAR_KEYWORD for p in parameters.values()
     )
 
-
-def _simple_like_factory(cls: type[Client]) -> ClientFactory:
-    """Factory wrapper for clients following the simple client signature."""
-
-    def factory(
-        model=None,
-        datasource=None,
-        algorithm=None,
-        trainer=None,
-        callbacks=None,
-        trainer_callbacks=None,
-        **kwargs,
-    ) -> Client:
-        instance = _instantiate_with_signature(
-            cls,
-            model=model,
-            datasource=datasource,
-            algorithm=algorithm,
-            trainer=trainer,
-            callbacks=callbacks,
-            trainer_callbacks=trainer_callbacks,
-            **kwargs,
-        )
-        return _verify_strategy_configuration(instance)
-
-    return factory
-
-
-def _edge_factory() -> ClientFactory:
-    """Factory for edge clients requiring a server instance."""
-
-    def factory(
-        server: Any | None = None,
-        **kwargs,
-    ) -> Client:
-        if server is None:
-            raise ValueError("Edge client instantiation requires a `server` argument.")
-
-        instance = _instantiate_with_signature(edge.Client, server=server, **kwargs)
-        return _verify_strategy_configuration(instance)
-
-    return factory
-
-
-def _generic_factory(cls: type[Client]) -> ClientFactory:
-    """Factory for custom client subclasses."""
-
     def factory(**kwargs) -> Client:
-        instance = _instantiate_with_signature(cls, **kwargs)
-        return _verify_strategy_configuration(instance)
+        if cls is edge.Client and kwargs.get("server") is None:
+            raise ValueError("Edge client instantiation requires a `server` argument.")
+        if not accepts_kwargs:
+            kwargs = {k: v for k, v in kwargs.items() if k in parameters}
+        instance = cls(**kwargs)
+        if getattr(instance, "_composable", None) is None:
+            raise RuntimeError(
+                f"{cls.__name__} did not configure client strategies. "
+                "Call `self.configure_strategies()` after `super().__init__()` in its "
+                "constructor or subclass `simple.Client`."
+            )
+        return instance
 
     return factory
 
 
 registered_clients: dict[str, ClientFactory] = {
-    "simple": _simple_like_factory(simple.Client),
-    "fedavg_personalized": _simple_like_factory(fedavg_personalized.Client),
-    "pfedgraph": _simple_like_factory(pfedgraph.Client),
-    "self_supervised_learning": _simple_like_factory(self_supervised_learning.Client),
-    "split_learning": _simple_like_factory(split_learning.Client),
-    "edge": _edge_factory(),
+    "simple": _factory(simple.Client),
+    "fedavg_personalized": _factory(fedavg_personalized.Client),
+    "pfedgraph": _factory(pfedgraph.Client),
+    "self_supervised_learning": _factory(self_supervised_learning.Client),
+    "split_learning": _factory(split_learning.Client),
+    "edge": _factory(edge.Client),
 }
 
 
@@ -152,15 +95,7 @@ def get(
     factory = registered_clients.get(client_type)
 
     if factory is None:
-        client_cls = _resolve_external_class(client_type)
-        supports_trainer_callbacks = (
-            "trainer_callbacks" in inspect.signature(client_cls.__init__).parameters
-        )
-        factory = (
-            _simple_like_factory(client_cls)
-            if supports_trainer_callbacks
-            else _generic_factory(client_cls)
-        )
+        factory = _factory(_resolve_external_class(client_type))
         registered_clients[client_type] = factory
 
     logging.info("Client: %s", client_type)

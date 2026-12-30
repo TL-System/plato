@@ -78,7 +78,7 @@ class Server(fedavg.Server):
             extract_model, True, self.he_context, []
         )
 
-    def customize_server_payload(self, payload):
+    def server_payload(self, client_id: int) -> dict | None:
         """Send the serialized aggregate to the next clients."""
         return self.encrypted_model
 
