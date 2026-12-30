@@ -155,7 +155,7 @@ class HighestLoss(ClientSelectionStrategy):
 
     def on_reports_received(self, updates, context):
         for update in updates:
-            self.losses[update.client_id] = update.report.train_loss
+            self.losses[update.client_id] = round(update.report.train_loss, 3)
         logging.info("Losses after round %d: %s", context.current_round, self.losses)
 
 
@@ -258,6 +258,9 @@ The server holds the global model and tests it, so give it the same `model`, `tr
 `plato.servers.fedavg_cs.Server`. It takes an aggregation strategy, but no selection strategy.
 
 In your own server or algorithm, set extra attributes in `__init__`, after `super().__init__(...)`.
+The attributes `trainer` and `algorithm` of a server are `None` until [`init_trainer`](#methods-to-override) has run.
+`self.require_trainer()` and `self.require_algorithm()` return the same objects, or raise an error if they are not
+there yet. A type checker accepts these without a test for `None`.
 
 ### Setup of a strategy
 
@@ -515,16 +518,21 @@ wrong with a file, raise an error.
 
 ```py
 from plato.serialization.safetensor import deserialize_tree, serialize_tree
+from plato.servers import fedavg
 
 
-def save_extra(self, round_number):
-    path = self.extra_path(round_number, "momentum.safetensors")
-    path.write_bytes(serialize_tree(self.momentum))
+class Server(fedavg.Server):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.momentum = {}
 
+    def save_extra(self, round_number):
+        path = self.extra_path(round_number, "momentum.safetensors")
+        path.write_bytes(serialize_tree(self.momentum))
 
-def load_extra(self, round_number):
-    path = self.extra_path(round_number, "momentum.safetensors")
-    self.momentum = deserialize_tree(path.read_bytes())
+    def load_extra(self, round_number):
+        path = self.extra_path(round_number, "momentum.safetensors")
+        self.momentum = deserialize_tree(path.read_bytes())
 ```
 
 </Method>
