@@ -120,7 +120,7 @@ The first four methods give each client a model that fits its resources. [Model 
 | [HeteroFL](/methods/model-search#heterofl) | Trains the same model in five widths.<br />CIFAR-10, ResNet-18.<br />`uv run examples/model_search/heterofl/heterofl.py -c examples/model_search/heterofl/heterofl_resnet18_dynamic.toml` |
 | [FedRolex](/methods/model-search#fedrolex) | Trains a part of the channels that moves on in each round.<br />CIFAR-10, ResNet-18.<br />`uv run examples/model_search/fedrolex/fedrolex.py -c examples/model_search/fedrolex/example_ResNet.toml` |
 | [AnyCostFL](/methods/model-search#anycostfl) | Trains the most important channels.<br />CIFAR-10, ResNet-18.<br />`uv run examples/model_search/anycostfl/anycostfl.py -c examples/model_search/anycostfl/example_ResNet.toml` |
-| [SysHeteroFL](/methods/model-search#sysheterofl) | Searches for the depth and the width of each client's network.<br />CIFAR-10, a family of ResNets.<br />`uv run --with 'ptflops>=0.7.5' examples/model_search/sysheterofl/sysheterofl.py -c examples/model_search/sysheterofl/config_ResNet152.toml` |
+| [SysHeteroFL](/methods/model-search#sysheterofl) | Searches for the depth and the width of each client's network.<br />CIFAR-10, a family of ResNets.<br />`uv run --with ptflops examples/model_search/sysheterofl/sysheterofl.py -c examples/model_search/sysheterofl/config_ResNet152.toml` |
 | [FedSCR](/methods/pruning#fedscr) | Leaves out filters and channels that changed little.<br />MNIST, LeNet-5.<br />`uv run examples/model_pruning/fedscr/fedscr.py -c examples/model_pruning/fedscr/fedscr_MNIST_lenet5.toml` |
 
 ## More layers and split models
