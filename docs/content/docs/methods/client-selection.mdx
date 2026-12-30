@@ -10,6 +10,7 @@ the global model already knows well. These methods give each client a score and 
 | --- | --- | --- |
 | [AFL](#afl) | The loss of the global model on its data. | You want fewer rounds, and all clients are about equally fast. |
 | [Favor](#favor) | The action value of a Double DQN agent trained on PCA-compressed weights. | You want to learn which clients to select on non-IID data, and clients send only weights. |
+| [Favor 2](#favor-2) | The predicted reward of adding the client to the group so far. | You can set aside training images for the agent and contact all clients once before round 1. |
 | [Oort](#oort) | The loss on its data, lower for slow clients. | Training is synchronous, and slow clients hold up the rounds. |
 | [Pisces](#pisces) | The loss on its data, lower for clients that report late. | Training is asynchronous. |
 | [Polaris](#polaris) | The size of its last update and its lateness. | Training is asynchronous, and the clients should send nothing but their updates. |
@@ -18,8 +19,9 @@ Each command downloads its dataset on the first run. The log shows the selected 
 the server adds a line to the [results file](/configuration/results/) after each round. Some methods here are made for
 [asynchronous training](/methods/asynchronous/).
 
-All five methods use [`server.random_seed`](/configuration/server#random_seed) for their random draws. With the same seed,
+AFL, Favor, Oort, Pisces and Polaris use [`server.random_seed`](/configuration/server#random_seed) for their random draws. With the same seed,
 available clients and reports, they select the same clients. With asynchronous training, reports can arrive in a different order.
+Favor 2 uses this seed for the starting model and always selects the device with the highest score.
 
 For AFL, Oort, Pisces and Polaris, the checkpoints contain the scores and the state of the random draws. A synchronous run that you stop and
 continue with `--resume` therefore selects the same clients as a run without a stop. Favor saves its agent between training episodes instead.
@@ -111,9 +113,9 @@ uv run examples/client_selection/favor/favor.py -c examples/client_selection/fav
 uv run examples/client_selection/favor/favor.py -c examples/client_selection/favor/fedavg_MNIST.toml
 ```
 
-Before round 1 of both K-Center and Favor, all 100 devices train once from the initial global weights (five local epochs). This first pass is an extra
-cost and is not counted in [`trainer.rounds`](/configuration/trainer#rounds). K-Center clusters the 100 weight vectors into `clients.per_round` groups
-and draws one device at random from each group in every round.
+Before round 1 of both K-Center and Favor, all 100 devices train once from the initial global weights (five local epochs). This first pass leaves
+the global model unchanged. It is an extra cost and is not counted in [`trainer.rounds`](/configuration/trainer#rounds). K-Center clusters the
+100 weight vectors into `clients.per_round` groups and draws one device at random from each group in every round.
 
 For Favor, PCA reduces each 431,080-weight vector to 100 numbers. PCA is fitted once on the first-pass weights of episode 1 and saved with the agent.
 The state has 10,100 inputs: the compressed global model followed by the last known compressed weights of all 100 devices, updated only for devices that
@@ -185,6 +187,8 @@ Folder under `general.base_path` (or an absolute path) where the agent's Safeten
 <Setting name="episodes" type="integer" default="40">
 
 Number of sequential episodes started by `train_agent.py` when `--episodes` is not given. This default is ours.
+After an interruption, running the same command with the default settings trains 40 more episodes from the last saved agent.
+Use `--episodes` to train fewer, for example `--episodes 10` if you have completed 30.
 
 </Setting>
 
@@ -255,9 +259,10 @@ Number of Double DQN gradient updates performed after each training round once w
 
 - Eq. 6 of the paper prints $s_t$ inside the Double DQN target where Eq. 5 has $s_{t+1}$; Plato uses the standard Double DQN target
   $r_t + \gamma Q(s_{t+1}, \arg\max_a Q(s_{t+1}, a; \theta); \theta')$, and only $r_t$ when the target accuracy is reached.
-- The target accuracy is 97%, where the paper uses 99% for MNIST. With one device per round, this model did not reach 99% within 400 rounds, so no
-  training episode would end at the target. Near 99%, the round in which a run reaches the target also depends much on chance.
+- The target accuracy is 97%, where the paper uses 99% for MNIST. In one run with one device per round, this model did not reach 99% within
+  400 rounds. Near 99%, the round in which a run reaches the target also depends much on chance.
 - The first pass over all devices uses five local epochs, matching the paper's evaluation (Step 2 in Section III-B says one).
+- The paper does not give the devices' learning rate or momentum. Plato uses 0.01 and 0.5, respectively.
 - The discount factor, Adam learning rate, target-network update interval, initial random rounds, replay capacity, replay batch size, gradient steps
   per round, number of episodes and the per-episode round limit (`trainer.rounds = 100` in `favor_MNIST_train.toml`) are not given in the paper; the
   defaults above are ours.
@@ -268,6 +273,160 @@ Number of Double DQN gradient updates performed after each training round once w
 
 **Limits.** `--resume` is not supported mid-episode for Favor or K-Center; use `train_agent.py` to run episodes sequentially. Training the agent
 requires `clients.per_round = 1`.
+
+## Favor 2
+
+Favor 2 learns to select a group of devices one at a time. Before round 1, each device trains briefly and sends the change in the last layer.
+In each round the server scores every device it has yet to pick and adds the one with the highest score. The scores depend on the devices
+already in the group, so a device that looks useful for the first pick may be less useful for the second.
+
+<MethodInfo
+  code="examples/client_selection/favor2"
+  settings="clients.total_clients, clients.per_round, data.partition_size, data.concentration, data.random_seed, server.random_seed, trainer.rounds"
+>
+
+```bash
+uv run examples/client_selection/favor2/favor2.py -c examples/client_selection/favor2/favor2_MNIST_lenet5.toml
+uv run examples/client_selection/favor2/favor2.py -c examples/client_selection/favor2/favor2_FashionMNIST_lenet5.toml
+```
+
+</MethodInfo>
+
+Each command loads a trained agent for its dataset. The server sets aside 10,000 of the 60,000 training images for the agent. Each of the
+100 devices draws 600 images from the other 50,000 with the [Dirichlet sampler](/configuration/data#concentration) and concentration 0.1.
+In each round, 10 devices train LeNet-5 for five epochs with batches of 10, using SGD with learning rate 0.01 and momentum 0.5.
+The server averages their models. The examples run for 60 rounds on MNIST and 80 on Fashion-MNIST.
+
+**First contact.** All 100 devices receive the same initial model. Each trains on 10 batches of 10 images and sends only the changes in the
+840 weights and 10 biases of the last layer. At four bytes per number, that is 3,400 bytes per device, or 340,000 bytes in all,
+before serialization and message headers.
+The 1,000 batches are a third of the 3,000 batches in a regular round. The first contact leaves the global model unchanged and does not count
+toward `trainer.rounds`.
+
+**What the server learns.** Favor 2 works because the changes in the last layer show which labels a device holds. Even though the device
+sends no labels, counts or losses in the first contact, the server can infer which digits or kinds of clothing are common on it.
+The agent keeps this first view of each device. It also sees how often and how recently the device trained, how the last layer of the
+global model has changed and how many rounds have passed.
+
+### Train your own agent
+
+```bash
+uv run examples/client_selection/favor2/train_agent.py -c examples/client_selection/favor2/favor2_MNIST_lenet5.toml
+```
+
+This saves `runtime/favor2/mnist-agent.safetensors`. To use it, add `agent_path = "favor2/mnist-agent.safetensors"` under the existing
+`[server.favor2]` in a copy of the config and run `favor2.py` with that copy. For Fashion-MNIST, use the Fashion-MNIST config and
+`favor2/fashionmnist-agent.safetensors`. Training runs on a CUDA device when available. Use `--cpu` for a much slower run on the CPU.
+
+The server simulates devices with 8,000 of its images and scores their models on the other 2,000. It never uses the test set during practice.
+In each round that the server scores, 40 simulated devices train once. From these models the server assembles 110 groups of ten.
+It averages the models in each group and measures the accuracy of the average. The reward measures how far that accuracy lies above or
+below the mean of 50 random groups, in standard deviations. The server limits the reward to the range from −4 to 4.
+
+The agent learns from these rewards between batches of splits. At the end the server fits a fresh agent to all the recorded groups.
+Each pick learns to predict the reward of the whole group (Monte Carlo learning).
+
+### Compare Favor 2 with random selection, AFL and Oort
+
+Run these commands from the repository root. They repeat each comparison on five splits. For each split, the loop sets both
+`data.random_seed` and `server.random_seed`. Check that the four methods print the same SHA-256 for the starting model.
+All four reserve the same server images and give each device the same training images. Only Favor 2 pays for the first contact.
+Oort runs with `exploration_factor = 0.3`, where its own example uses 0.9, and with a `desired_duration` so long that slow devices are never penalized.
+
+```bash
+d=examples/client_selection/favor2
+base=runtime/favor2-comparison
+mkdir -p "$base"
+for dataset in MNIST FashionMNIST; do
+    for seed in 1 2 3 4 5; do
+        sed "s/^random_seed = .*/random_seed = $seed/" \
+            "$d/favor2_${dataset}_lenet5.toml" > "$base/run.toml"
+        for method in favor2 random afl oort; do
+            uv run "$d/compare.py" --method "$method" -c "$base/run.toml" -b "$base" --cpu
+        done
+    done
+done
+uv run "$d/summarize.py" "$base/results"
+```
+
+For each split the summary gives the first round at the target and the first of three consecutive rounds at or above it. The targets
+are 95% and 97% for MNIST, 75% and 80% for Fashion-MNIST. It also gives the mean accuracy over the first 40 rounds on MNIST and 60 on
+Fashion-MNIST, both per split and across splits.
+
+<Setting name="server.favor2" type="table">
+
+<Setting name="agent_path" type="path" default="none">
+
+File to write with `train_agent.py` or read with `favor2.py`, relative to [the base path](/configuration/general#base_path) or absolute.
+Without this setting, training writes under `favor2/` in the base folder and selection reads the agent shipped with the example.
+
+</Setting>
+
+<Setting name="contact_batches" type="positive integer" default="10">
+
+Number of batches each device trains on in the first contact.
+
+</Setting>
+
+<Setting name="layer" type="text" default="none">
+
+Name of the linear layer to use, such as `fc5` in LeNet-5. By default the agent sees the last linear layer.
+
+</Setting>
+
+<Setting name="server_images" type="integer" default="10000">
+
+Number of training images reserved for the server. It takes the first images after shuffling with seed 0, independently of the device split.
+
+</Setting>
+
+<Setting name="practice" type="table">
+
+Optional settings for `train_agent.py`. For a short check on the CPU, set each of these six counts to 1.
+
+<Setting name="batches" type="positive integer" default="11 on `MNIST`, 9 on `FashionMNIST`">
+
+Number of batches of simulated splits.
+
+</Setting>
+
+<Setting name="splits_per_batch" type="positive integer" default="10">
+
+Number of independent splits that train together, each with its own starting model.
+
+</Setting>
+
+<Setting name="rounds" type="positive integer" default="40 on `MNIST`, 60 on `FashionMNIST`">
+
+Training rounds in each simulated split.
+
+</Setting>
+
+<Setting name="score_every" type="positive integer" default="4 on `MNIST`, 6 on `FashionMNIST`">
+
+Interval between scored rounds. The first round scored moves by one from batch to batch.
+
+</Setting>
+
+<Setting name="practice_steps" type="positive integer" default="300">
+
+Learning steps on the groups collected so far, after each batch.
+
+</Setting>
+
+<Setting name="fit_steps" type="positive integer" default="4000">
+
+Learning steps for the fresh agent on all the groups.
+
+</Setting>
+
+</Setting>
+
+</Setting>
+
+**Limits.** Favor 2 requires synchronous training with clients started by Plato. It refuses private training, encrypted uploads and
+processors that change the uploaded weights. Lossless compression is allowed. It also refuses cross-silo runs, `--resume`, a group larger
+than the client population, a model without the requested linear layer, or an incompatible agent file.
 
 ## Oort
 
