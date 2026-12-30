@@ -1,39 +1,38 @@
 """Build both ends of each payload transfer from the sender's processors."""
 
+from __future__ import annotations
+
 import json
 import logging
+from typing import TYPE_CHECKING
 
 from plato.config import Config
-from plato.processors import (
-    base,
-    model_compress,
-    model_decompress,
-    model_deepcopy,
-    model_dequantize,
-    model_dequantize_qsgd,
-    model_quantize,
-    model_quantize_qsgd,
-    pipeline,
-    safetensor_decode,
-    safetensor_encode,
-    structured_pruning,
-    unstructured_pruning,
-)
+from plato.registry import Registry, check_package
 
-registered_processors: dict[str, type[base.Processor]] = {
-    "base": base.Processor,
-    "model_deepcopy": model_deepcopy.Processor,
-    "model_quantize": model_quantize.Processor,
-    "model_dequantize": model_dequantize.Processor,
-    "model_compress": model_compress.Processor,
-    "model_quantize_qsgd": model_quantize_qsgd.Processor,
-    "model_decompress": model_decompress.Processor,
-    "model_dequantize_qsgd": model_dequantize_qsgd.Processor,
-    "structured_pruning": structured_pruning.Processor,
-    "unstructured_pruning": unstructured_pruning.Processor,
-    "safetensor_encode": safetensor_encode.Processor,
-    "safetensor_decode": safetensor_decode.Processor,
-}
+if TYPE_CHECKING:
+    from plato.processors import base, pipeline
+
+registered_processors: Registry[type[base.Processor]] = Registry(
+    {
+        name: f"plato.processors.{name}:Processor"
+        for name in (
+            "base",
+            "model_deepcopy",
+            "model_quantize",
+            "model_dequantize",
+            "model_compress",
+            "model_quantize_qsgd",
+            "model_decompress",
+            "model_dequantize_qsgd",
+            "structured_pruning",
+            "unstructured_pruning",
+            "safetensor_encode",
+            "safetensor_decode",
+            "model_encrypt",
+            "model_decrypt",
+        )
+    }
+)
 
 _INVERSE = {
     "model_quantize": "model_dequantize",
@@ -55,18 +54,12 @@ _HE = {
 }
 
 
-def register_he_processors() -> None:
-    """Load TenSEAL only when explicitly requested."""
-    from plato.processors import model_decrypt, model_encrypt
-
-    registered_processors["model_encrypt"] = model_encrypt.Processor
-    registered_processors["model_decrypt"] = model_decrypt.Processor
-
-
 def _check_settings(name: str, section) -> None:
     """Check names on both sides without constructing the peer's processors."""
     if hasattr(section, "quantization_level"):
-        model_quantize_qsgd.check_level(section.quantization_level)
+        from plato.processors.model_quantize_qsgd import check_level
+
+        check_level(section.quantization_level)
     for setting in ("outbound_processors", "inbound_processors"):
         value = getattr(section, setting, [])
         if not isinstance(value, list):
@@ -80,12 +73,16 @@ def _check_settings(name: str, section) -> None:
                     f'Instead of {step}, set outbound_processors = ["model_compress"] '
                     "on the sender."
                 )
-            if not isinstance(step, str) or (
-                step not in registered_processors and step not in _HE
-            ):
-                raise ValueError(f"No such processor: {step}")
-            if step in _HE and _HE[step] != f"{name}.{setting}":
-                raise ValueError(f"Use {step} only in {_HE[step]}.")
+            if not isinstance(step, str) or step not in registered_processors:
+                raise ValueError(
+                    f"No such processor: {step}. "
+                    f"Known processors: {', '.join(registered_processors)}"
+                )
+            if step in _HE:
+                if _HE[step] != f"{name}.{setting}":
+                    raise ValueError(f"Use {step} only in {_HE[step]}.")
+                if registered_processors.is_builtin(step):
+                    check_package("tenseal")
 
 
 def _direction(sender: str, receiver: str) -> tuple[list[str], list[str]]:
@@ -120,6 +117,8 @@ def _direction(sender: str, receiver: str) -> tuple[list[str], list[str]]:
             custom = step
 
     if "model_quantize_qsgd" in steps:
+        from plato.processors.model_quantize_qsgd import DEFAULT_LEVEL
+
         # QSGD replaces weight tensors with packed bytes.
         for step in steps[steps.index("model_quantize_qsgd") + 1 :]:
             if step in ("model_quantize", "structured_pruning", "unstructured_pruning"):
@@ -128,7 +127,7 @@ def _direction(sender: str, receiver: str) -> tuple[list[str], list[str]]:
                     "model_quantize_qsgd."
                 )
         # If both send QSGD they may choose their levels independently.
-        level = getattr(source, "quantization_level", model_quantize_qsgd.DEFAULT_LEVEL)
+        level = getattr(source, "quantization_level", DEFAULT_LEVEL)
         if (
             "model_quantize_qsgd" not in getattr(target, "outbound_processors", [])
             and getattr(target, "quantization_level", level) != level
@@ -169,6 +168,8 @@ def get(
     user: str, processor_kwargs=None, **kwargs
 ) -> tuple[pipeline.Processor, pipeline.Processor]:
     """Check both directions before launching clients, then build this side only."""
+    from plato.processors import pipeline
+
     assert user in ("Server", "Client")
     config = Config()
     _check_settings("clients", config.clients)
@@ -188,8 +189,6 @@ def get(
         section, outbound, inbound = config.server, server_out, server_in
     else:
         section, outbound, inbound = config.clients, client_out, client_in
-        if "model_encrypt" in outbound or "model_decrypt" in inbound:
-            register_he_processors()
 
     if hasattr(section, "quantization_level"):
         kwargs["quantization_level"] = section.quantization_level

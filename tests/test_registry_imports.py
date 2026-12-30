@@ -63,6 +63,8 @@ def _client():
     assert "torchvision" not in sys.modules
     client.lifecycle_strategy.load_data(client)
     client.configure()
+    assert "plato.processors.model_compress" in sys.modules
+    assert "plato.processors.model_decompress" not in sys.modules
     assert "torchvision" in sys.modules
     _plain()
 
@@ -96,14 +98,21 @@ def _client():
 
 def _server():
     from plato.config import Config
+    from plato.processors import registry as processors
     from plato.servers import registry as servers
 
+    assert "plato.processors.safetensor_encode" not in sys.modules
+    assert "model_encrypt" in list(processors.registered_processors)
     config = Config()
     config.server.do_test = False
     config.trainer.pop("target_accuracy")
     server = servers.get()
     server.configure()
     _plain()
+    assert "plato.processors.model_decompress" in sys.modules
+    assert "plato.processors.model_compress" not in sys.modules
+    assert "plato.processors.model_quantize_qsgd" not in sys.modules
+    assert "plato.processors.structured_pruning" not in sys.modules
     assert "fedavg_he" in list(servers.registered_servers)
     assert "torchvision" not in sys.modules
     config.server.do_test = True
@@ -184,6 +193,7 @@ def test_every_registry_entry_resolves():
     from plato.clients import registry as clients
     from plato.datasources import registry as data
     from plato.models import registry as models
+    from plato.processors import registry as processors
     from plato.samplers import registry as samplers
     from plato.servers import registry as servers
     from plato.trainers import registry as trainers
@@ -193,6 +203,7 @@ def test_every_registry_entry_resolves():
         clients.registered_clients,
         algorithms.registered_algorithms,
         samplers.registered_samplers,
+        processors.registered_processors,
         trainers.registered_trainers,
         models.registered_models,
         models.registered_mlx_models,
@@ -217,11 +228,27 @@ def test_every_registry_entry_resolves():
 
 
 def test_wrong_name_lists_registered_entries(temp_config):
+    from plato.processors import registry as processors
     from plato.servers import registry
 
     temp_config.server.type = "typo"
     with pytest.raises(ValueError, match="typo.*fedavg.*split_learning"):
         registry.get()
+
+    temp_config.clients.outbound_processors = ["typo"]
+    with pytest.raises(ValueError, match="typo.*model_compress"):
+        processors.get("Server")
+
+
+def test_server_checks_the_clients_encryption_dependency(temp_config, monkeypatch):
+    from plato.processors import registry
+
+    temp_config.server.type = "fedavg_he"
+    temp_config.clients.outbound_processors = ["model_encrypt"]
+    temp_config.clients.inbound_processors = ["model_decrypt"]
+    monkeypatch.setitem(sys.modules, "tenseal", None)
+    with pytest.raises(ModuleNotFoundError, match="tenseal.*install"):
+        registry.get("Server")
 
 
 @pytest.mark.parametrize(

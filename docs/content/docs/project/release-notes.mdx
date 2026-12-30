@@ -10,8 +10,9 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
 - [Registries](/extend#choose-your-class-in-a-config-file) load implementations
   on first use. A LeNet-5 run on MNIST no longer loads Hugging Face or timm
   in each worker. Assign a client class directly to `registered_clients`.
-  If you imported an implementation from a registry module, import it from
-  its own module instead. Config files and training results stay the same.
+  Remove any calls to `register_he_processors()`. The registry already
+  knows both encryption steps. Import implementations from their defining
+  modules. Registry changes preserve config files and training results.
 - List [processors](/configuration/clients#outbound_processors) on the sender.
   You can remove matching `inbound_processors` lists. A conflicting list
   stops the run before training. Keep a receiving list for
