@@ -83,6 +83,9 @@ do_test = false
 
 Plato never adds either encryption step. If one is missing or either
 `do_test` value differs, the server stops before it starts any clients.
+Leave out `model_quantize` and `model_quantize_qsgd` in both directions.
+They need tensors, and the server works on ciphertext. You can still
+compress encrypted uploads with `["model_encrypt", "model_compress"]`.
 
 **What the server sees.**
 

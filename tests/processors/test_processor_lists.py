@@ -217,6 +217,30 @@ def test_full_he_needs_explicit_client_steps_before_launch(
             server.run(simple.Client(model=FakeModel, datasource=FakeDatasource))
 
 
+@pytest.mark.parametrize(
+    "quantize,undo",
+    [
+        ("model_quantize", "model_dequantize"),
+        ("model_quantize_qsgd", "model_dequantize_qsgd"),
+    ],
+)
+@pytest.mark.parametrize("position", ["before", "after", "server"])
+def test_he_cannot_quantize_an_encrypted_payload(temp_config, quantize, undo, position):
+    temp_config.server.type = "fedavg_he"
+    clients = temp_config.clients
+    clients.outbound_processors = ["model_encrypt"]
+    clients.inbound_processors = ["model_decrypt"]
+    if position == "server":
+        temp_config.server.outbound_processors = [quantize]
+        clients.inbound_processors.insert(0, undo)
+    elif position == "before":
+        clients.outbound_processors.insert(0, quantize)
+    else:
+        clients.outbound_processors.append(quantize)
+    with pytest.raises(ValueError, match=rf"fedavg_he.*remove {quantize}"):
+        registry.get("Server")
+
+
 def test_compressed_he_keeps_the_server_out_of_decryption(
     temp_config, tmp_path, monkeypatch
 ):
@@ -323,7 +347,9 @@ def test_custom_sender_needs_an_explicit_receiver_even_if_it_does_nothing(
 
     monkeypatch.setitem(registry.registered_processors, "rounding", Rounding)
     temp_config.clients.outbound_processors = ["rounding"]
-    with pytest.raises(ValueError, match=r"rounding.*server\.inbound_processors"):
+    with pytest.raises(
+        ValueError, match=r"rounding.*server\.inbound_processors = \[\]"
+    ):
         registry.get("Server")
     temp_config.server.inbound_processors = []
     send, _ = registry.get("Client", client_id=1)

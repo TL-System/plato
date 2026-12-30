@@ -100,6 +100,15 @@ def _direction(sender: str, receiver: str) -> tuple[list[str], list[str]]:
     if "model_compress" in steps:
         outbound.append("model_compress")
 
+    # The HE server receives and broadcasts a ciphertext with its index list.
+    if getattr(Config().server, "type", None) == "fedavg_he":
+        for step in ("model_quantize", "model_quantize_qsgd"):
+            if step in steps:
+                raise ValueError(
+                    f"For fedavg_he, remove {step} from {sender}.outbound_processors "
+                    f"and any {_INVERSE[step]} from {setting}."
+                )
+
     expected = []
     custom = None
     for step in reversed(outbound):
@@ -131,9 +140,10 @@ def _direction(sender: str, receiver: str) -> tuple[list[str], list[str]]:
 
     if written is None:
         if custom:
+            required = [s for s in expected if s != "safetensor_decode"]
             raise ValueError(
-                f"The inverse of {custom} is unknown, so set {setting} explicitly "
-                f"(use {json.dumps(expected)} if {custom} needs no inverse)."
+                f"List the inverse of {custom} on the receiver or set "
+                f"{setting} = {json.dumps(required)} if it needs no inverse."
             )
         return outbound, expected
 
