@@ -76,11 +76,28 @@ jobs:
           HF_DATASETS_OFFLINE: "1"
         run: |
           set -euo pipefail
-          uv run --no-sync --python 3.14 python -m pytest tests \
-            -m "not slow and (not runtime or integration)" -ra --durations=20 \
-            --basetemp="${{ runner.temp }}/plato-fast-tmp" --junitxml=ci-artifacts/mandatory.xml \
-            --cov=plato --cov-report=term --cov-report=json:ci-artifacts/coverage.json \
-            2>&1 | tee ci-artifacts/mandatory.log
+          run_part() {
+            COVERAGE_FILE="${{ runner.temp }}/coverage.$1" \
+              uv run --no-sync --python 3.14 python -m pytest "${@:2}" \
+              -m "not slow and (not runtime or integration)" -ra --durations=20 \
+              --basetemp="${{ runner.temp }}/plato-fast-$1" \
+              --junitxml="ci-artifacts/mandatory-$1.xml" \
+              --cov=plato --cov-report= > "ci-artifacts/mandatory-$1.log" 2>&1
+          }
+          # The integration tests take half of the time, so the rest runs beside them.
+          run_part integration tests/integration &
+          integration=$!
+          run_part core tests --ignore=tests/integration &
+          core=$!
+          failed=0
+          wait $integration || failed=1
+          wait $core || failed=1
+          cat ci-artifacts/mandatory-*.log
+          export COVERAGE_FILE="${{ runner.temp }}/coverage"
+          uv run --no-sync --python 3.14 coverage combine "$COVERAGE_FILE".*
+          uv run --no-sync --python 3.14 coverage json -o ci-artifacts/coverage.json
+          uv run --no-sync --python 3.14 coverage report
+          exit $failed
 
       - name: Ruff and fatal configured typing
         timeout-minutes: 3
