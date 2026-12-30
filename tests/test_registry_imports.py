@@ -126,7 +126,7 @@ def _server():
     from plato.utils.s3 import S3
 
     config.server.type = "fedavg_he"
-    assert servers.registered_servers[config.server.type]
+    assert isinstance(servers.registered_servers[config.server.type], type)
     config.server.type = "fedavg"
     assert "tenseal" in sys.modules
     config.server.s3_endpoint_url = "http://127.0.0.1"
@@ -137,11 +137,11 @@ def _server():
     trainers.get()
     assert "timm" in sys.modules
     config.trainer.type = "gan"
-    assert trainers.registered_trainers[config.trainer.type]
+    assert isinstance(trainers.registered_trainers[config.trainer.type], type)
     assert "scipy" in sys.modules
     if find_spec("opacus"):
         config.trainer.type = "diff_privacy"
-        assert trainers.registered_trainers[config.trainer.type]
+        assert isinstance(trainers.registered_trainers[config.trainer.type], type)
         assert "opacus" in sys.modules
     if find_spec("lightly"):
         loss_criterion.get(loss_criterion="NTXentLoss")
