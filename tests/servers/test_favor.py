@@ -403,16 +403,34 @@ def test_agent_exploration_and_save_load_without_pickle(tmp_path, monkeypatch):
     assert agent.train_steps > 0
     assert len(agent.replay) == 5
 
-    # Set distinct Q-values to verify softmax sampling and deterministic top-K eval.
+    # Set moderate Q-values so softmax explores sub-optimal actions (fails if greedy),
+    # while eval mode deterministically picks the top-K highest Q-values.
     with torch.no_grad():
         agent.online_net.fc1.weight.zero_()
         agent.online_net.fc1.bias.zero_()
         agent.online_net.fc2.weight.zero_()
-        agent.online_net.fc2.bias.copy_(torch.tensor([-20.0, 20.0, 5.0, -10.0]))
+        agent.online_net.fc2.bias.copy_(torch.tensor([0.0, 2.0, 1.0, -2.0]))
 
     probe_state = torch.zeros(state_dim)
     assert agent.select_clients(probe_state, [1, 2, 3, 4], 2, training=False) == [2, 3]
-    assert agent.select_clients(probe_state, [1, 2, 3, 4], 1, training=True) == [2]
+    softmax_draws = Counter(
+        agent.select_clients(probe_state, [1, 2, 3, 4], 1, training=True)[0]
+        for _ in range(200)
+    )
+    assert softmax_draws[2] > softmax_draws[3] > 10
+    assert len(softmax_draws) >= 3
+
+    # Warm-up rounds draw uniformly even when one action has a huge Q-value.
+    saved_steps = agent.total_env_steps
+    agent.total_env_steps = 0
+    with torch.no_grad():
+        agent.online_net.fc2.bias.copy_(torch.tensor([-20.0, 20.0, -20.0, -20.0]))
+    warmup_draws = {
+        agent.select_clients(probe_state, [1, 2, 3, 4], 1, training=True)[0]
+        for _ in range(40)
+    }
+    assert len(warmup_draws) >= 3
+    agent.total_env_steps = saved_steps
 
     agent.episodes_completed = 2
     agent.limit_endings = 1
@@ -421,12 +439,7 @@ def test_agent_exploration_and_save_load_without_pickle(tmp_path, monkeypatch):
     save_dir = tmp_path / "saved_agent"
     agent.save(save_dir)
 
-    saved_suffixes = {path.suffix for path in save_dir.iterdir()}
-    assert saved_suffixes == {".safetensors", ".json"}
-    assert not any(
-        path.suffix in {".pkl", ".pickle", ".pt", ".pth"}
-        for path in save_dir.iterdir()
-    )
+    assert {path.suffix for path in save_dir.iterdir()} == {".safetensors", ".json"}
 
     loaded = favor_agent.FavorAgent.load(save_dir)
     assert loaded.total_env_steps == agent.total_env_steps
@@ -608,3 +621,87 @@ def test_two_short_episodes_from_documented_command(tmp_path):
     state_after_eval = json.loads((agent_dir / "state.json").read_text(encoding="utf-8"))
     assert state_after_eval["episodes_completed"] == 2
     assert state_after_eval["total_env_steps"] == 4
+
+
+def test_saved_agent_settings_checks_and_legacy_eval_load(tmp_path, monkeypatch):
+    favor_agent = _import_favor("favor_agent", monkeypatch)
+
+    settings = {
+        "num_clients": 4,
+        "pca_components": 3,
+        "hidden_units": 8,
+        "discount": 0.9,
+        "target_accuracy": 0.95,
+        "dominant_share": 0.8,
+        "partition_size": 20,
+        "data_seed": 2,
+        "replay_capacity": 16,
+        "replay_batch_size": 4,
+    }
+    agent = favor_agent.FavorAgent(settings)
+    save_dir = tmp_path / "agent"
+    agent.save(save_dir)
+
+    # Training with differing settings stops before round 1 and names the diffs.
+    with pytest.raises(ValueError, match="discount.*target_accuracy.*agent_path"):
+        favor_agent.FavorAgent.load(
+            save_dir,
+            training=True,
+            expected={**settings, "discount": 0.8, "target_accuracy": 0.99},
+        )
+
+    # Eval allows a different target_accuracy and legacy state.json lacking new keys.
+    state_path = save_dir / "state.json"
+    legacy = json.loads(state_path.read_text(encoding="utf-8"))
+    for key in ("target_accuracy", "dominant_share", "partition_size", "data_seed"):
+        legacy["config"].pop(key, None)
+    state_path.write_text(json.dumps(legacy), encoding="utf-8")
+
+    eval_agent = favor_agent.FavorAgent.load(
+        save_dir,
+        training=False,
+        expected={**settings, "target_accuracy": 0.99},
+    )
+    assert eval_agent.num_clients == 4
+
+    with pytest.raises(ValueError, match="trained for 4 clients, not 5"):
+        favor_agent.FavorAgent.load(
+            save_dir, training=False, expected={**settings, "num_clients": 5}
+        )
+
+
+def test_startup_checks_and_train_script_guard(temp_config, monkeypatch):
+    favor_agent = _import_favor("favor_agent", monkeypatch)
+    favor_server = _import_favor("favor_server", monkeypatch)
+    train_agent = _import_favor("train_agent", monkeypatch)
+
+    with pytest.raises(ValueError, match="replay_batch_size"):
+        favor_agent.FavorAgent(replay_capacity=4, replay_batch_size=8)
+
+    assert train_agent.resolve_episodes({"server": {"favor": {"mode": "train"}}}, None) == 25
+    with pytest.raises(ValueError, match="mode = 'train'"):
+        train_agent.resolve_episodes({"server": {"favor": {"mode": "eval"}}}, None)
+
+    def make_server(favor_overrides, *, server_overrides=None, alg_overrides=None):
+        temp_config.clients.total_clients = 4
+        temp_config.clients.per_round = 1
+        temp_config.server.do_test = True
+        temp_config.server.synchronous = True
+        temp_config.server.disable_clients = False
+        temp_config.algorithm.cross_silo = False
+        temp_config.server.favor = {"selection": "favor", "mode": "train", **favor_overrides}
+        for key, value in (server_overrides or {}).items():
+            temp_config.server[key] = value
+        for key, value in (alg_overrides or {}).items():
+            temp_config.algorithm[key] = value
+        return favor_server.Server()
+
+    with pytest.raises(ValueError, match="synchronous"):
+        make_server({}, server_overrides={"synchronous": False})
+    with pytest.raises(ValueError, match="start clients itself"):
+        make_server({}, server_overrides={"disable_clients": True})
+    with pytest.raises(ValueError, match="cross-silo"):
+        make_server({}, alg_overrides={"cross_silo": True})
+    with pytest.raises(ValueError, match="server.do_test = true"):
+        make_server({}, server_overrides={"do_test": False})
+

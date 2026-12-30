@@ -123,11 +123,11 @@ With one device per round at 80% one label and `trainer.target_accuracy = 0.99`,
 without reaching 99%; the log records how often the limit ends an episode. Lower `trainer.target_accuracy` in `favor_MNIST_train.toml` if you want
 training episodes to stop earlier.
 
-<Setting name="data.dominant_share" type="number from 0 to 1, or text" values="0.8, 0.5, 1.0, two_labels, iid" default="0.8">
+<Setting name="data.dominant_share" type="number from 0 to 1, or text" values="0.8, 0.5, 1.0, 0.1, two_labels" default="0.8">
 
 How strongly each client's 600 images concentrate on one main label. Main labels are spread evenly across clients (10 devices per digit on MNIST),
-and the remaining images are spread evenly across the other nine labels. `two_labels` gives each device 50% of each of two labels, and `iid` (or `0`)
-spreads all ten labels evenly.
+and the remaining images are spread evenly across the other nine labels. `0.1` gives 60 images of each digit (IID), and `two_labels` gives each
+device 50% of each of two labels.
 
 </Setting>
 

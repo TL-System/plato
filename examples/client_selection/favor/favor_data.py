@@ -14,9 +14,7 @@ from plato.config import Config
 
 
 def _extract_targets(dataset: Any) -> np.ndarray:
-    targets = getattr(dataset, "targets", None)
-    if targets is None:
-        targets = getattr(dataset, "labels", None)
+    targets = getattr(dataset, "targets", getattr(dataset, "labels", None))
     if targets is None:
         raise ValueError("Favor data split requires a dataset with targets.")
     if isinstance(targets, torch.Tensor):
@@ -35,7 +33,7 @@ def _compute_quotas(
     quotas = np.zeros((num_clients, num_classes), dtype=np.int64)
     main_labels = rng.permutation(np.arange(num_clients) % num_classes)
 
-    if dominant_share in ("two_labels", "H"):
+    if dominant_share == "two_labels":
         if num_classes < 2:
             raise ValueError("two_labels split requires at least two classes.")
         first_count = partition_size // 2
@@ -50,23 +48,9 @@ def _compute_quotas(
             quotas[device, secondary] = second_count
         return quotas
 
-    if dominant_share in ("iid", 0, 0.0):
-        base = partition_size // num_classes
-        rem = partition_size % num_classes
-        quotas[:, :] = base
-        if rem:
-            demand = np.full(num_classes, num_clients * base, dtype=np.int64)
-            for device in range(num_clients):
-                order = rng.permutation(num_classes)
-                chosen = sorted(order, key=lambda cls: int(demand[cls]))[:rem]
-                for cls in chosen:
-                    quotas[device, cls] += 1
-                    demand[cls] += 1
-        return quotas
-
     if not isinstance(dominant_share, (int, float)) or not 0.0 < dominant_share <= 1.0:
         raise ValueError(
-            "data.dominant_share must be a number in [0, 1], 'iid', or 'two_labels', "
+            "data.dominant_share must be a number in (0, 1] or 'two_labels', "
             f"got {dominant_share!r}."
         )
 

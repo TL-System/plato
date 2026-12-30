@@ -8,7 +8,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from favor_agent import FavorAgent
+from favor_agent import FavorAgent, settings_from_config
 from favor_selection_strategy import FavorSelectionStrategy, KCenterSelectionStrategy
 
 from plato.clients.transport import TransportLimits
@@ -19,11 +19,8 @@ from plato.trainers.strategies.testing import format_score, metric_for
 
 def resolve_agent_dir(favor_cfg: Any) -> Path:
     """Resolve the Favor agent directory relative to Plato's base_path."""
-    raw = favor_cfg.get("agent_path", "favor/agent")
-    path = Path(raw)
-    if path.is_absolute():
-        return path
-    return Path(Config().params["base_path"]) / path
+    path = Path(favor_cfg.get("agent_path", "favor/agent"))
+    return path if path.is_absolute() else Path(Config().params["base_path"]) / path
 
 
 class Server(fedavg.Server):
@@ -32,53 +29,71 @@ class Server(fedavg.Server):
     def __init__(
         self, model=None, datasource=None, algorithm=None, trainer=None, callbacks=None
     ) -> None:
-        favor_cfg = Config().server.get("favor", {})
-        self.selection_mode = str(favor_cfg.get("selection", "favor")).lower()
-        self.training_mode = str(favor_cfg.get("mode", "eval")).lower() == "train"
-        self.agent_dir = resolve_agent_dir(favor_cfg)
-        self._favor_cfg = favor_cfg
-        self._needs_profiling = self.selection_mode in ("kcenter", "favor")
-        self._profiling = False
-        self._regular_per_round = int(Config().clients.per_round)
-        self._target_score: float | None = None
-
-        if self.selection_mode not in ("favor", "kcenter", "fedavg"):
-            raise ValueError(
-                "server.favor.selection must be 'favor', 'kcenter', or 'fedavg', "
-                f"got {self.selection_mode!r}."
-            )
-
-        if self.selection_mode != "fedavg" and Config().args.resume:
-            raise SystemExit(
-                "Favor and K-Center do not support --resume mid-episode. "
-                "Start a new episode without --resume."
-            )
-
-        strategy = None
-        if self.selection_mode == "kcenter":
-            strategy = KCenterSelectionStrategy()
-        elif self.selection_mode == "favor":
-            if self.training_mode and int(Config().clients.per_round) != 1:
-                raise ValueError(
-                    "Favor training selects one device per round "
-                    "(set clients.per_round = 1)."
-                )
-            agent = self._load_or_create_agent(favor_cfg)
-            strategy = FavorSelectionStrategy(agent=agent, training=self.training_mode)
-
         super().__init__(
             model=model,
             datasource=datasource,
             algorithm=algorithm,
             trainer=trainer,
             callbacks=callbacks,
-            client_selection_strategy=strategy,
         )
+        config = Config()
+        favor_cfg = config.server.get("favor", {})
+        self.selection_mode = str(favor_cfg.get("selection", "favor")).lower()
+        self.training_mode = str(favor_cfg.get("mode", "eval")).lower() == "train"
+        self.agent_dir = resolve_agent_dir(favor_cfg)
+        self._needs_profiling = self.selection_mode in ("kcenter", "favor")
+        self._profiling = False
+        self._target_score: float | None = None
 
-    def _load_or_create_agent(self, favor_cfg: Any) -> FavorAgent:
+        self._check_config(config)
+
+        if self.selection_mode == "kcenter":
+            self.client_selection_strategy = KCenterSelectionStrategy()
+        elif self.selection_mode == "favor":
+            agent = self._load_or_create_agent(config)
+            self.client_selection_strategy = FavorSelectionStrategy(
+                agent=agent, training=self.training_mode
+            )
+
+    def _check_config(self, config: Any) -> None:
+        if self.selection_mode not in ("favor", "kcenter", "fedavg"):
+            raise ValueError(
+                "server.favor.selection must be 'favor', 'kcenter', or 'fedavg', "
+                f"got {self.selection_mode!r}."
+            )
+        if self.selection_mode == "fedavg":
+            return
+        if config.args.resume:
+            raise SystemExit(
+                "Favor and K-Center do not support --resume mid-episode. "
+                "Start a new episode without --resume."
+            )
+        if self.asynchronous_mode:
+            raise ValueError("Favor and K-Center require synchronous training.")
+        if self.disable_clients:
+            raise ValueError(
+                "Favor and K-Center require Plato to start clients itself."
+            )
+        if getattr(config.algorithm, "cross_silo", False):
+            raise ValueError("Favor and K-Center do not support cross-silo training.")
+        if self.selection_mode == "favor" and self.training_mode:
+            if not self.do_test:
+                raise ValueError(
+                    "Training the Favor agent requires server.do_test = true."
+                )
+            if int(config.clients.per_round) != 1:
+                raise ValueError(
+                    "Favor training selects one device per round "
+                    "(set clients.per_round = 1)."
+                )
+
+    def _load_or_create_agent(self, config: Any) -> FavorAgent:
+        expected = settings_from_config(config)
         state_file = self.agent_dir / "state.json"
         if state_file.is_file():
-            agent = FavorAgent.load(self.agent_dir, load_replay=self.training_mode)
+            agent = FavorAgent.load(
+                self.agent_dir, training=self.training_mode, expected=expected
+            )
             logging.info(
                 "[Favor] Loaded agent from %s (episodes=%d, env_steps=%d, "
                 "train_steps=%d).",
@@ -94,21 +109,7 @@ class Server(fedavg.Server):
                 f"No trained Favor agent found at {self.agent_dir}. "
                 "Run train_agent.py first."
             )
-
-        return FavorAgent(
-            num_clients=int(Config().clients.total_clients),
-            pca_components=int(favor_cfg.get("pca_components", 100)),
-            hidden_units=int(favor_cfg.get("hidden_units", 512)),
-            reward_base=float(favor_cfg.get("reward_base", 64.0)),
-            discount=float(favor_cfg.get("discount", 0.99)),
-            lr=float(favor_cfg.get("lr", 1e-4)),
-            target_update_steps=int(favor_cfg.get("target_update_steps", 100)),
-            random_rounds=int(favor_cfg.get("random_rounds", 50)),
-            replay_capacity=int(favor_cfg.get("replay_capacity", 2000)),
-            replay_batch_size=int(favor_cfg.get("replay_batch_size", 32)),
-            updates_per_round=int(favor_cfg.get("updates_per_round", 1)),
-            seed=int(getattr(Config().server, "random_seed", 1)),
-        )
+        return FavorAgent(expected)
 
     def configure(self) -> None:
         super().configure()
@@ -168,7 +169,6 @@ class Server(fedavg.Server):
             len(client_weights),
         )
         self._profiling = False
-        self._needs_profiling = False
         self._set_round_size(self._regular_per_round)
         self.current_round = self.context.current_round = 0
 
@@ -194,22 +194,19 @@ class Server(fedavg.Server):
             reached_target=reached,
         )
         score = format_score(self.trainer, measured)
-        if loss is not None:
-            logging.info(
-                "[Favor] Round %d: %s reward=%.4f ddqn_loss=%.6f (train_steps=%d).",
-                self.current_round,
-                score,
-                reward,
-                loss,
-                self.client_selection_strategy.agent.train_steps,
-            )
-        else:
-            logging.info(
-                "[Favor] Round %d: %s reward=%.4f.",
-                self.current_round,
-                score,
-                reward,
-            )
+        detail = (
+            f" ddqn_loss={loss:.6f} (train_steps="
+            f"{self.client_selection_strategy.agent.train_steps})"
+            if loss is not None
+            else ""
+        )
+        logging.info(
+            "[Favor] Round %d: %s reward=%.4f%s.",
+            self.current_round,
+            score,
+            reward,
+            detail,
+        )
 
     def server_will_close(self) -> None:
         super().server_will_close()
@@ -238,39 +235,26 @@ class Server(fedavg.Server):
 
         agent = strategy.agent
         agent.episodes_completed += 1
+        ended_by = "target_accuracy" if reached else "round_limit"
         if reached:
             agent.target_endings += 1
-            ended_by = "target_accuracy"
         else:
             agent.limit_endings += 1
-            ended_by = "round_limit"
 
         logging.info(
             "[Favor] Episode %d ended by %s after %d rounds "
             "(%s, return=%.4f, unique_clients=%d, limit_endings=%d/%d).",
-            agent.episodes_completed,
-            ended_by,
-            self.current_round,
-            score,
-            strategy.episode_return,
-            len(counts),
-            agent.limit_endings,
+            agent.episodes_completed, ended_by, self.current_round, score,
+            strategy.episode_return, len(counts), agent.limit_endings,
             agent.episodes_completed,
         )
         agent.save(self.agent_dir)
-
         summary = {
-            "episode": agent.episodes_completed,
-            "rounds": self.current_round,
-            "final_accuracy": measured,
-            "reached_target": reached,
-            "ended_by": ended_by,
+            "episode": agent.episodes_completed, "rounds": self.current_round,
+            "final_accuracy": measured, "reached_target": reached, "ended_by": ended_by,
             "discounted_return": strategy.episode_return,
-            "total_env_steps": agent.total_env_steps,
-            "train_steps": agent.train_steps,
-            "unique_clients": len(counts),
-            "top_clients": counts.most_common(10),
+            "total_env_steps": agent.total_env_steps, "train_steps": agent.train_steps,
+            "unique_clients": len(counts), "top_clients": counts.most_common(10),
         }
-        history_path = self.agent_dir / "episode_history.jsonl"
-        with history_path.open("a", encoding="utf-8") as handle:
-            handle.write(json.dumps(summary) + "\n")
+        with (self.agent_dir / "episode_history.jsonl").open("a", encoding="utf-8") as f:
+            f.write(json.dumps(summary) + "\n")

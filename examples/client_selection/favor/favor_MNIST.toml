@@ -48,7 +48,3 @@ weight_decay = 0.0
 selection = "favor"
 mode = "eval"
 agent_path = "favor/agent"
-pca_components = 100
-hidden_units = 512
-reward_base = 64.0
-discount = 0.99

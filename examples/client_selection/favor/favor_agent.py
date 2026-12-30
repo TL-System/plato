@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -13,6 +14,63 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from safetensors.torch import load_file, save_file
+
+DEFAULT_SETTINGS: dict[str, Any] = {
+    "num_clients": 100,
+    "pca_components": 100,
+    "hidden_units": 512,
+    "reward_base": 64.0,
+    "discount": 0.99,
+    "lr": 1e-4,
+    "target_update_steps": 100,
+    "random_rounds": 50,
+    "replay_capacity": 2000,
+    "replay_batch_size": 32,
+    "updates_per_round": 1,
+    "seed": 1,
+    "target_accuracy": 0.99,
+    "dominant_share": 0.8,
+    "partition_size": 600,
+    "data_seed": 1,
+}
+_EVAL_KEYS = ("num_clients", "pca_components", "hidden_units", "reward_base", "discount")
+_COUNTERS = (
+    "total_env_steps",
+    "train_steps",
+    "episodes_completed",
+    "target_endings",
+    "limit_endings",
+)
+
+
+def _cast(key: str, value: Any) -> Any:
+    if key == "target_accuracy":
+        return None if value is None else float(value)
+    if key == "dominant_share":
+        return str(value) if isinstance(value, str) else float(value)
+    return type(DEFAULT_SETTINGS[key])(value)
+
+
+def normalize_settings(values: Mapping[str, Any]) -> dict[str, Any]:
+    """Return a canonical settings dict merged with defaults."""
+    merged = {**DEFAULT_SETTINGS, **values}
+    return {key: _cast(key, merged[key]) for key in DEFAULT_SETTINGS}
+
+
+def settings_from_config(config: Any) -> dict[str, Any]:
+    """Collect every setting that determines what a Favor agent learns."""
+    favor = config.server.get("favor", {})
+    return normalize_settings(
+        {
+            "num_clients": config.clients.total_clients,
+            "seed": getattr(config.server, "random_seed", 1),
+            "target_accuracy": config.trainer.get("target_accuracy"),
+            "dominant_share": getattr(config.data, "dominant_share", 0.8),
+            "partition_size": getattr(config.data, "partition_size", 600),
+            "data_seed": getattr(config.data, "random_seed", 1),
+            **{key: favor[key] for key in DEFAULT_SETTINGS if key in favor},
+        }
+    )
 
 
 def compute_reward(accuracy: float, target: float, base: float = 64.0) -> float:
@@ -46,11 +104,7 @@ def ddqn_targets(
     with torch.no_grad():
         next_actions = online_net(next_states).argmax(dim=1, keepdim=True)
         next_values = target_net(next_states).gather(1, next_actions).squeeze(1)
-        return torch.where(
-            reached_target,
-            rewards,
-            rewards + discount * next_values,
-        )
+        return torch.where(reached_target, rewards, rewards + discount * next_values)
 
 
 @dataclass
@@ -66,21 +120,19 @@ class WeightPCA:
         data = matrix.detach().cpu().to(torch.float32)
         if data.ndim != 2 or data.shape[0] == 0:
             raise ValueError("PCA input must be a non-empty 2D weight matrix.")
-        if n_components <= 0 or n_components > data.shape[1]:
+        if not 1 <= n_components <= data.shape[1]:
             raise ValueError(
                 f"n_components ({n_components}) must be between 1 and {data.shape[1]}."
             )
 
         mean = data.mean(dim=0)
-        centered = data - mean
-        _, _, vh = torch.linalg.svd(centered, full_matrices=False)
+        _, _, vh = torch.linalg.svd(data - mean, full_matrices=False)
         available = min(n_components, vh.shape[0])
         basis = vh[:available].clone()
 
         # Deterministic sign convention (matches sklearn's svd_flip).
         for row in range(available):
-            max_col = int(torch.argmax(basis[row].abs()).item())
-            if float(basis[row, max_col].item()) < 0.0:
+            if float(basis[row, int(torch.argmax(basis[row].abs()).item())]) < 0.0:
                 basis[row].neg_()
 
         if available < n_components:
@@ -92,8 +144,9 @@ class WeightPCA:
 
     def transform(self, vector: torch.Tensor) -> torch.Tensor:
         """Project a 1D weight vector onto the saved principal components."""
-        centered = vector.detach().cpu().to(torch.float32) - self.mean
-        return torch.matmul(centered, self.components.T)
+        return torch.matmul(
+            vector.detach().cpu().to(torch.float32) - self.mean, self.components.T
+        )
 
 
 class ReplayBuffer:
@@ -101,7 +154,7 @@ class ReplayBuffer:
 
     def __init__(self, capacity: int) -> None:
         if capacity <= 0:
-            raise ValueError("replay_capacity must be positive.")
+            raise ValueError("server.favor.replay_capacity must be positive.")
         self.capacity = capacity
         self.pos = 0
         self._items: list[tuple[torch.Tensor, int, float, torch.Tensor, bool]] = []
@@ -130,31 +183,30 @@ class ReplayBuffer:
             self._items[self.pos] = entry
         self.pos = (self.pos + 1) % self.capacity
 
+    def _pack(self, rows: list[tuple[torch.Tensor, int, float, torch.Tensor, bool]]):
+        states, actions, rewards, next_states, dones = zip(*rows, strict=True)
+        return (
+            torch.stack(states),
+            torch.tensor(actions, dtype=torch.int64),
+            torch.tensor(rewards, dtype=torch.float32),
+            torch.stack(next_states),
+            torch.tensor(dones, dtype=torch.bool),
+        )
+
     def sample(
         self, batch_size: int, rng: np.random.Generator
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
         indices = rng.choice(len(self._items), size=batch_size, replace=False)
-        batch = [self._items[int(i)] for i in indices]
-        states = torch.stack([row[0] for row in batch])
-        actions = torch.tensor([row[1] for row in batch], dtype=torch.int64)
-        rewards = torch.tensor([row[2] for row in batch], dtype=torch.float32)
-        next_states = torch.stack([row[3] for row in batch])
-        dones = torch.tensor([row[4] for row in batch], dtype=torch.bool)
-        return states, actions, rewards, next_states, dones
+        return self._pack([self._items[int(i)] for i in indices])
 
     def to_tensors(self) -> dict[str, torch.Tensor]:
+        states, actions, rewards, next_states, dones = self._pack(self._items)
         return {
-            "states": torch.stack([row[0] for row in self._items]).contiguous(),
-            "actions": torch.tensor(
-                [row[1] for row in self._items], dtype=torch.int64
-            ).contiguous(),
-            "rewards": torch.tensor(
-                [row[2] for row in self._items], dtype=torch.float32
-            ).contiguous(),
-            "next_states": torch.stack([row[3] for row in self._items]).contiguous(),
-            "dones": torch.tensor(
-                [row[4] for row in self._items], dtype=torch.uint8
-            ).contiguous(),
+            "states": states,
+            "actions": actions,
+            "rewards": rewards,
+            "next_states": next_states,
+            "dones": dones.to(torch.uint8),
         }
 
     @classmethod
@@ -162,22 +214,17 @@ class ReplayBuffer:
         cls, tensors: dict[str, torch.Tensor], capacity: int, pos: int
     ) -> ReplayBuffer:
         buf = cls(capacity)
-        states = tensors["states"].to(torch.float32)
-        actions = tensors["actions"].to(torch.int64)
-        rewards = tensors["rewards"].to(torch.float32)
-        next_states = tensors["next_states"].to(torch.float32)
-        dones = tensors["dones"].to(torch.bool)
-        count = min(int(states.shape[0]), capacity)
-        for index in range(count):
-            buf._items.append(
-                (
-                    states[index].clone(),
-                    int(actions[index].item()),
-                    float(rewards[index].item()),
-                    next_states[index].clone(),
-                    bool(dones[index].item()),
-                )
+        count = min(int(tensors["states"].shape[0]), capacity)
+        buf._items = [
+            (
+                tensors["states"][i].to(torch.float32).clone(),
+                int(tensors["actions"][i].item()),
+                float(tensors["rewards"][i].item()),
+                tensors["next_states"][i].to(torch.float32).clone(),
+                bool(tensors["dones"][i].item()),
             )
+            for i in range(count)
+        ]
         buf.pos = pos % capacity if count == capacity else count % capacity
         return buf
 
@@ -198,48 +245,38 @@ class FavorAgent:
     """Double DQN agent for Favor client selection."""
 
     def __init__(
-        self,
-        *,
-        num_clients: int = 100,
-        pca_components: int = 100,
-        hidden_units: int = 512,
-        reward_base: float = 64.0,
-        discount: float = 0.99,
-        lr: float = 1e-4,
-        target_update_steps: int = 100,
-        random_rounds: int = 50,
-        replay_capacity: int = 2000,
-        replay_batch_size: int = 32,
-        updates_per_round: int = 1,
-        seed: int = 1,
+        self, settings: Mapping[str, Any] | None = None, **overrides: Any
     ) -> None:
-        self.num_clients = num_clients
-        self.pca_components = pca_components
-        self.hidden_units = hidden_units
-        self.reward_base = reward_base
-        self.discount = discount
-        self.lr = lr
-        self.target_update_steps = target_update_steps
-        self.random_rounds = random_rounds
-        self.replay_capacity = replay_capacity
-        self.replay_batch_size = replay_batch_size
-        self.updates_per_round = updates_per_round
-        self.seed = seed
+        self.settings = normalize_settings({**(settings or {}), **overrides})
+        cfg = self.settings
+        if cfg["replay_batch_size"] > cfg["replay_capacity"]:
+            raise ValueError(
+                "server.favor.replay_batch_size must not exceed "
+                "server.favor.replay_capacity."
+            )
 
-        self.state_dim = (num_clients + 1) * pca_components
+        self.num_clients: int = cfg["num_clients"]
+        self.pca_components: int = cfg["pca_components"]
+        self.reward_base: float = cfg["reward_base"]
+        self.discount: float = cfg["discount"]
+        self.state_dim = (self.num_clients + 1) * self.pca_components
+
         with torch.random.fork_rng(devices=[]):
-            torch.manual_seed(seed)
-            self.online_net = QNetwork(self.state_dim, num_clients, hidden_units)
-            self.target_net = QNetwork(self.state_dim, num_clients, hidden_units)
+            torch.manual_seed(cfg["seed"])
+            self.online_net = QNetwork(
+                self.state_dim, self.num_clients, cfg["hidden_units"]
+            )
+            self.target_net = QNetwork(
+                self.state_dim, self.num_clients, cfg["hidden_units"]
+            )
         self.target_net.load_state_dict(self.online_net.state_dict())
         self.target_net.eval()
 
-        self.optimizer = torch.optim.Adam(self.online_net.parameters(), lr=lr)
-        self.replay = ReplayBuffer(replay_capacity)
+        self.optimizer = torch.optim.Adam(self.online_net.parameters(), lr=cfg["lr"])
+        self.replay = ReplayBuffer(cfg["replay_capacity"])
         self.pca: WeightPCA | None = None
         self._pca_dirty = False
-
-        self.rng = np.random.default_rng(seed)
+        self.rng = np.random.default_rng(cfg["seed"])
         self.total_env_steps = 0
         self.train_steps = 0
         self.episodes_completed = 0
@@ -269,28 +306,23 @@ class FavorAgent:
             )
 
         if training:
-            if self.total_env_steps < self.random_rounds:
-                chosen = self.rng.choice(
-                    available_client_ids, size=count, replace=False
-                )
-                return [int(cid) for cid in chosen.tolist()]
-
-            values = self.q_values(state)
-            action_indices = [cid - 1 for cid in available_client_ids]
-            avail_q = values[action_indices].to(torch.float64)
-            probs = torch.softmax(avail_q, dim=0).cpu().numpy()
-            probs = probs / probs.sum()
+            probs = None
+            if self.total_env_steps >= self.settings["random_rounds"]:
+                avail_q = self.q_values(state)[
+                    [cid - 1 for cid in available_client_ids]
+                ].to(torch.float64)
+                probs = torch.softmax(avail_q, dim=0).cpu().numpy()
+                probs = probs / probs.sum()
             chosen = self.rng.choice(
                 available_client_ids, size=count, replace=False, p=probs
             )
             return [int(cid) for cid in chosen.tolist()]
 
         values = self.q_values(state)
-        ranked = sorted(
+        return sorted(
             available_client_ids,
             key=lambda cid: (-float(values[cid - 1].item()), cid),
-        )
-        return ranked[:count]
+        )[:count]
 
     def observe(
         self,
@@ -303,41 +335,33 @@ class FavorAgent:
         """Record one transition and run Double DQN gradient steps when ready."""
         self.replay.add(state, client_id - 1, reward, next_state, reached_target)
         self.total_env_steps += 1
-
+        cfg = self.settings
         if (
-            self.total_env_steps < self.random_rounds
-            or len(self.replay) < self.replay_batch_size
+            self.total_env_steps < cfg["random_rounds"]
+            or len(self.replay) < cfg["replay_batch_size"]
         ):
             return None
 
         total_loss = 0.0
         self.online_net.train()
-        for _ in range(self.updates_per_round):
+        for _ in range(cfg["updates_per_round"]):
             states, actions, rewards, next_states, dones = self.replay.sample(
-                self.replay_batch_size, self.rng
+                cfg["replay_batch_size"], self.rng
             )
             targets = ddqn_targets(
-                rewards,
-                next_states,
-                dones,
-                self.online_net,
-                self.target_net,
-                self.discount,
+                rewards, next_states, dones, self.online_net, self.target_net, self.discount
             )
-            predicted = (
-                self.online_net(states).gather(1, actions.unsqueeze(1)).squeeze(1)
-            )
+            predicted = self.online_net(states).gather(1, actions[:, None]).squeeze(1)
             loss = F.mse_loss(predicted, targets)
             self.optimizer.zero_grad()
             loss.backward()
             self.optimizer.step()
             total_loss += float(loss.item())
-
             self.train_steps += 1
-            if self.train_steps % self.target_update_steps == 0:
+            if self.train_steps % cfg["target_update_steps"] == 0:
                 self.target_net.load_state_dict(self.online_net.state_dict())
 
-        return total_loss / self.updates_per_round
+        return total_loss / cfg["updates_per_round"]
 
     def save(self, directory: Path | str) -> None:
         """Persist networks, optimizer, replay buffer, PCA and RNG without pickle."""
@@ -347,25 +371,22 @@ class FavorAgent:
         pca_path = root / "pca.safetensors"
         if self.pca is not None and (self._pca_dirty or not pca_path.exists()):
             _atomic_save_tensors(
-                {"mean": self.pca.mean, "components": self.pca.components},
-                pca_path,
+                {"mean": self.pca.mean, "components": self.pca.components}, pca_path
             )
             self._pca_dirty = False
 
-        net_tensors: dict[str, torch.Tensor] = {}
-        for name, tensor in self.online_net.state_dict().items():
-            net_tensors[f"online.{name}"] = tensor
-        for name, tensor in self.target_net.state_dict().items():
-            net_tensors[f"target.{name}"] = tensor
+        net_tensors: dict[str, torch.Tensor] = {
+            **{f"online.{k}": v for k, v in self.online_net.state_dict().items()},
+            **{f"target.{k}": v for k, v in self.target_net.state_dict().items()},
+        }
         for name, param in self.online_net.named_parameters():
-            opt_state = self.optimizer.state.get(param)
-            if opt_state:
-                net_tensors[f"opt_m.{name}"] = opt_state["exp_avg"]
-                net_tensors[f"opt_v.{name}"] = opt_state["exp_avg_sq"]
+            if opt_state := self.optimizer.state.get(param):
                 step = opt_state["step"]
                 step_val = (
                     float(step.item()) if isinstance(step, torch.Tensor) else float(step)
                 )
+                net_tensors[f"opt_m.{name}"] = opt_state["exp_avg"]
+                net_tensors[f"opt_v.{name}"] = opt_state["exp_avg_sq"]
                 net_tensors[f"opt_step.{name}"] = torch.tensor(
                     [step_val], dtype=torch.float64
                 )
@@ -379,25 +400,8 @@ class FavorAgent:
 
         metadata = {
             "version": 1,
-            "config": {
-                "num_clients": self.num_clients,
-                "pca_components": self.pca_components,
-                "hidden_units": self.hidden_units,
-                "reward_base": self.reward_base,
-                "discount": self.discount,
-                "lr": self.lr,
-                "target_update_steps": self.target_update_steps,
-                "random_rounds": self.random_rounds,
-                "replay_capacity": self.replay_capacity,
-                "replay_batch_size": self.replay_batch_size,
-                "updates_per_round": self.updates_per_round,
-                "seed": self.seed,
-            },
-            "total_env_steps": self.total_env_steps,
-            "train_steps": self.train_steps,
-            "episodes_completed": self.episodes_completed,
-            "target_endings": self.target_endings,
-            "limit_endings": self.limit_endings,
+            "config": dict(self.settings),
+            **{name: getattr(self, name) for name in _COUNTERS},
             "replay_pos": self.replay.pos,
             "replay_size": len(self.replay),
             "has_pca": self.pca is not None,
@@ -410,7 +414,8 @@ class FavorAgent:
         cls,
         directory: Path | str,
         *,
-        load_replay: bool = True,
+        training: bool = True,
+        expected: Mapping[str, Any] | None = None,
     ) -> FavorAgent:
         """Restore an agent saved with save() using only safetensors and JSON."""
         root = Path(directory)
@@ -421,66 +426,65 @@ class FavorAgent:
             )
 
         metadata = json.loads(state_path.read_text(encoding="utf-8"))
-        cfg = metadata["config"]
-        agent = cls(
-            num_clients=int(cfg["num_clients"]),
-            pca_components=int(cfg["pca_components"]),
-            hidden_units=int(cfg["hidden_units"]),
-            reward_base=float(cfg["reward_base"]),
-            discount=float(cfg["discount"]),
-            lr=float(cfg["lr"]),
-            target_update_steps=int(cfg["target_update_steps"]),
-            random_rounds=int(cfg["random_rounds"]),
-            replay_capacity=int(cfg["replay_capacity"]),
-            replay_batch_size=int(cfg["replay_batch_size"]),
-            updates_per_round=int(cfg["updates_per_round"]),
-            seed=int(cfg["seed"]),
-        )
+        saved = metadata["config"]
+
+        if training:
+            if expected is not None:
+                want = normalize_settings(expected)
+                diff = [
+                    key
+                    for key, value in want.items()
+                    if key not in saved or _cast(key, saved[key]) != value
+                ]
+                if diff:
+                    raise ValueError(
+                        f"Saved agent at {root} differs in {', '.join(diff)}; "
+                        "use another agent_path, or delete the folder."
+                    )
+            agent = cls(saved)
+        else:
+            if expected is not None and int(saved["num_clients"]) != int(
+                expected["num_clients"]
+            ):
+                raise ValueError(
+                    f"Saved agent at {root} was trained for {saved['num_clients']} "
+                    f"clients, not {expected['num_clients']}."
+                )
+            agent = cls({k: saved[k] for k in _EVAL_KEYS if k in saved})
 
         net_tensors = load_file(str(root / "networks.safetensors"))
-        online_state = {
-            k.removeprefix("online."): v
-            for k, v in net_tensors.items()
-            if k.startswith("online.")
-        }
-        target_state = {
-            k.removeprefix("target."): v
-            for k, v in net_tensors.items()
-            if k.startswith("target.")
-        }
-        agent.online_net.load_state_dict(online_state, strict=True)
-        agent.target_net.load_state_dict(target_state, strict=True)
-
-        for name, param in agent.online_net.named_parameters():
-            m_key = f"opt_m.{name}"
-            if m_key in net_tensors:
-                step_tensor = net_tensors[f"opt_step.{name}"].squeeze(0)
-                agent.optimizer.state[param] = {
-                    "step": step_tensor.to(torch.float32),
-                    "exp_avg": net_tensors[m_key].clone(),
-                    "exp_avg_sq": net_tensors[f"opt_v.{name}"].clone(),
-                }
+        for prefix, net in (("online.", agent.online_net), ("target.", agent.target_net)):
+            net.load_state_dict(
+                {k.removeprefix(prefix): v for k, v in net_tensors.items() if k.startswith(prefix)},
+                strict=True,
+            )
 
         if metadata.get("has_pca"):
             pca_tensors = load_file(str(root / "pca.safetensors"))
             agent.pca = WeightPCA(
-                mean=pca_tensors["mean"],
-                components=pca_tensors["components"],
+                mean=pca_tensors["mean"], components=pca_tensors["components"]
             )
             agent._pca_dirty = False
 
-        replay_path = root / "replay.safetensors"
-        if load_replay and metadata.get("replay_size", 0) > 0 and replay_path.is_file():
-            agent.replay = ReplayBuffer.from_tensors(
-                load_file(str(replay_path)),
-                capacity=agent.replay_capacity,
-                pos=int(metadata.get("replay_pos", 0)),
-            )
+        if training:
+            for name, param in agent.online_net.named_parameters():
+                if f"opt_m.{name}" in net_tensors:
+                    agent.optimizer.state[param] = {
+                        "step": net_tensors[f"opt_step.{name}"]
+                        .squeeze(0)
+                        .to(torch.float32),
+                        "exp_avg": net_tensors[f"opt_m.{name}"].clone(),
+                        "exp_avg_sq": net_tensors[f"opt_v.{name}"].clone(),
+                    }
+            replay_path = root / "replay.safetensors"
+            if metadata.get("replay_size", 0) > 0 and replay_path.is_file():
+                agent.replay = ReplayBuffer.from_tensors(
+                    load_file(str(replay_path)),
+                    capacity=agent.settings["replay_capacity"],
+                    pos=int(metadata.get("replay_pos", 0)),
+                )
+            agent.rng.bit_generator.state = metadata["rng_state"]
 
-        agent.total_env_steps = int(metadata["total_env_steps"])
-        agent.train_steps = int(metadata["train_steps"])
-        agent.episodes_completed = int(metadata["episodes_completed"])
-        agent.target_endings = int(metadata["target_endings"])
-        agent.limit_endings = int(metadata["limit_endings"])
-        agent.rng.bit_generator.state = metadata["rng_state"]
+        for name in _COUNTERS:
+            setattr(agent, name, int(metadata[name]))
         return agent

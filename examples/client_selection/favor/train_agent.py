@@ -11,6 +11,20 @@ from pathlib import Path
 from plato.config import TomlConfigLoader
 
 
+def resolve_episodes(raw: dict, override: int | None) -> int:
+    """Validate training mode and return how many episodes to run."""
+    favor_cfg = raw.get("server", {}).get("favor", {})
+    mode = str(favor_cfg.get("mode", "eval")).lower()
+    if mode != "train":
+        raise ValueError(
+            f"train_agent.py requires server.favor.mode = 'train', got {mode!r}."
+        )
+    episodes = override if override is not None else int(favor_cfg.get("episodes", 25))
+    if episodes <= 0:
+        raise ValueError("episodes must be positive.")
+    return episodes
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Run sequential Favor RL training episodes with Plato."
@@ -38,24 +52,17 @@ def main() -> None:
     config_path = Path(args.config).resolve()
     raw = TomlConfigLoader(config_path).load()
     favor_cfg = raw.get("server", {}).get("favor", {})
-    episodes = (
-        args.episodes if args.episodes is not None else int(favor_cfg.get("episodes", 50))
-    )
-    if episodes <= 0:
-        raise ValueError("episodes must be positive.")
+    episodes = resolve_episodes(raw, args.episodes)
 
     favor_script = Path(__file__).resolve().parent / "favor.py"
     forwarded = ["-c", str(config_path)]
-    if args.base is not None:
-        forwarded.extend(["-b", args.base])
-    if args.port is not None:
-        forwarded.extend(["-p", str(args.port)])
+    for flag, val in (("-b", args.base), ("-p", args.port), ("-l", args.log)):
+        if val is not None:
+            forwarded.extend([flag, str(val)])
     if args.cpu:
         forwarded.append("--cpu")
     if args.mps:
         forwarded.append("--mps")
-    if args.log is not None:
-        forwarded.extend(["-l", args.log])
 
     for episode in range(1, episodes + 1):
         print(f"=== Starting Favor episode {episode}/{episodes} ===", flush=True)

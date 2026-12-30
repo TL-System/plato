@@ -143,20 +143,9 @@ class FavorSelectionStrategy(ClientSelectionStrategy):
 
         pca = self.agent.pca
         assert pca is not None
-        state_matrix = torch.zeros(
-            (num_clients + 1, self.agent.pca_components), dtype=torch.float32
-        )
-        state_matrix[0] = pca.transform(flatten_weights(global_weights))
-        for cid in client_ids:
-            state_matrix[cid] = pca.transform(flat_clients[cid])
-
-        self.state_matrix = state_matrix
-        self.last_state = None
-        self.last_selected = []
-        self.episode_return = 0.0
-        self.episode_discount = 1.0
-        self.episode_steps = 0
-        self.selected_history = []
+        rows = [pca.transform(flatten_weights(global_weights))]
+        rows.extend(pca.transform(flat_clients[cid]) for cid in client_ids)
+        self.state_matrix = torch.stack(rows)
 
     def current_state(self) -> torch.Tensor:
         if self.state_matrix is None:
