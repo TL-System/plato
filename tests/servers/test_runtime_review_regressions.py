@@ -2,7 +2,6 @@
 
 import asyncio
 import pickle
-import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -24,7 +23,7 @@ def _report(client_id, training_time=1, update_response=False):
         client_id=client_id,
         num_samples=1,
         accuracy=0,
-        comm_time=time.time(),
+        comm_time=0.0,
         training_time=training_time,
         processing_time=0,
         update_response=update_response,
@@ -111,6 +110,7 @@ def test_partial_urgency_preserves_heap_order(temp_config, minimum):
                     "sid": f"s{i}",
                     "starting_round": 1 if i == 20 else 20,
                     "start_time": 0,
+                    "download_time": 0,
                     "report": _report(i, i),
                     "payload": {"w": i},
                 },

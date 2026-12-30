@@ -52,6 +52,7 @@ class ClientContext:
     sio: Any = None
     s3_client: Any = None
     server_payload: Any = None
+    download_time: float = 0.0
     processing_time: float = 0.0
     latest_report: Any = None
 
@@ -149,6 +150,7 @@ class PayloadStrategy(ClientStrategy):
         """Reset buffers before receiving a new server payload."""
         context.server_payload = None
         context.chunks.clear()
+        context.download_time = 0.0
         context.processing_time = 0.0
 
     def inbound_received(self, context: ClientContext) -> None:
@@ -170,6 +172,14 @@ class PayloadStrategy(ClientStrategy):
         communication: CommunicationStrategy,
     ) -> None:
         """Send an answer. Normal and early answers both take these steps."""
+        if not getattr(report, "update_response", False):
+            # An early answer reuses only the work before training began.
+            context.state.setdefault("visits", {})[context.client_id] = (
+                context.current_round,
+                context.download_time,
+                context.processing_time,
+            )
+        report.comm_time = context.download_time
         processor = context.outbound_processor
         self.outbound_ready(context, report, payload)
         if context.callback_handler is not None:

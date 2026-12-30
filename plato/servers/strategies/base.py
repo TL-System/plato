@@ -20,6 +20,11 @@ from types import SimpleNamespace
 from typing import Any, Dict, List, Optional
 
 
+def visit_time(report: SimpleNamespace) -> float:
+    """Seconds from the start of an assignment until its reply is ready."""
+    return report.training_time + report.processing_time + report.comm_time
+
+
 class ServerContext:
     """
     Shared context passed between server strategies during federated learning.

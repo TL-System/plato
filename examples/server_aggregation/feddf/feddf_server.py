@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import time
-
 from feddf_algorithm import Algorithm as FedDFAlgorithm
 from feddf_server_strategy import FedDFAggregationStrategy
 from feddf_utils import stack_proxy_inputs
@@ -38,7 +36,6 @@ class Server(fedavg.Server):
             aggregation_strategy=aggregation_strategy,
             client_selection_strategy=client_selection_strategy,
         )
-        self.feddf_server_distillation_time = 0.0
 
     def server_payload(self, client_id: int) -> dict:
         """Send weights together with the shared proxy inputs for FedDF."""
@@ -56,21 +53,10 @@ class Server(fedavg.Server):
             "proxy_inputs": proxy_inputs,
         }
 
-    def clients_processed(self) -> None:
-        """Add server distillation time to the simulated round timing."""
-        self.feddf_server_distillation_time = float(
-            self.context.state.pop("feddf_server_distillation_time", 0.0)
-        )
-
-        if self.simulate_wall_time:
-            self.wall_time += self.feddf_server_distillation_time
-        else:
-            self.wall_time = time.time()
-
     def get_logged_items(self) -> dict:
-        """Include FedDF server distillation in logged round metrics."""
+        """Report server distillation separately from client visits."""
         logged = super().get_logged_items()
-        logged["processing_time"] += self.feddf_server_distillation_time
-        logged["round_time"] += self.feddf_server_distillation_time
-        logged["feddf_server_distillation_time"] = self.feddf_server_distillation_time
+        logged["feddf_server_distillation_time"] = self.context.state.get(
+            "feddf_server_distillation_time", 0.0
+        )
         return logged

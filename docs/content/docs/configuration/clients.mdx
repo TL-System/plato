@@ -263,7 +263,16 @@ Clients that you start yourself (`server.disable_clients = true`) always use the
 
 <Setting name="compute_comm_time" type="true or false" default="false">
 
-With `comm_simulation = true`, whether Plato computes how long each transfer would take. It uses the size of the model and the [bandwidth of the server](/configuration/server#downlink_bandwidth). Without it, the communication time in the results is 0.
+With `true`, Plato calculates the time for each download and upload from the
+serialized payload size and the [bandwidth of the server](/configuration/server#downlink_bandwidth).
+This works for files, sockets and S3. It changes the reported times and the
+simulated clock. It does not slow down the connection.
+
+With `false`, file transfers cost zero seconds. For sockets and S3, each
+receiver measures its own transfer. The client starts after preparing for
+the download. The server starts when it accepts the report. Both stop when
+the payload is complete, before running their input processors. The two
+machines need no clock synchronization.
 
 </Setting>
 

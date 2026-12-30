@@ -43,8 +43,6 @@ class Server(fedavg.Server):
             self.clients_per_round = len(
                 workers.silo(self.clients_per_round, self.edge_id)
             )
-            self.edge_training_time = 0
-            self.edge_comm_time = 0
         elif self.is_central:
             self.clients_per_round = len(workers.edge_ids())
             self.total_clients = self.clients_per_round
@@ -63,13 +61,15 @@ class Server(fedavg.Server):
 
         super().configure()
 
-    async def run_global_round(self) -> None:
-        """Start when both the global model and the local workers are ready."""
+    async def run_global_round(self) -> float:
+        """Return the clock advance for this model, excluding idle time."""
+        start = self._read_clock()
         self._round_requested = True
         if self.training_started:
             await self._run_round_action(self._select_clients)
         await self.model_aggregated.wait()
         self.model_aggregated.clear()
+        return self.wall_time - start
 
     async def _select_clients(self, for_next_batch=False):
         if self.edge_id and self.current_round == 0:
@@ -135,15 +135,6 @@ class Server(fedavg.Server):
         logged_items["edge_agg_num"] = Config().algorithm.local_rounds
         logged_items["local_epoch_num"] = Config().trainer.epochs
 
-        if self.is_central:
-            logged_items["comm_time"] = max(
-                (
-                    update.report.comm_time + update.report.edge_server_comm_time
-                    for update in self.updates
-                ),
-                default=0,
-            )
-
         return logged_items
 
     async def wrap_up(self) -> None:
@@ -152,9 +143,6 @@ class Server(fedavg.Server):
             await super().wrap_up()
             return
 
-        logged = self.get_logged_items()
-        self.edge_training_time += logged["round_time"]
-        self.edge_comm_time += logged["comm_time"]
         if self.current_round == Config().algorithm.local_rounds:
             self.current_round = self.context.current_round = 0
             self.current_global_round += 1

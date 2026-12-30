@@ -17,7 +17,7 @@ from plato.samplers import registry as samplers_registry
 from plato.servers import base, evaluation_logging, workers
 from plato.servers.strategies.aggregation import FedAvgAggregationStrategy
 from plato.servers.strategies.aggregation.fedavg import validate_aggregation_inputs
-from plato.servers.strategies.base import AggregationStrategy
+from plato.servers.strategies.base import AggregationStrategy, visit_time
 from plato.trainers import registry as trainers_registry
 from plato.trainers.strategies.testing import format_score, metric_for
 from plato.utils import fonts
@@ -203,6 +203,7 @@ class Server(base.Server):
         """Aggregate a round, evaluate it and notify callbacks."""
         await self._aggregate_reports()
         await self._evaluate_model()
+        self.wall_time = self._read_clock()
         self.clients_processed()
         self.callback_handler.call_event("on_clients_processed", self)
 
@@ -309,7 +310,7 @@ class Server(base.Server):
             "round": self.current_round,
             "accuracy": self.accuracy,
             "accuracy_std": self.accuracy_std,
-            "elapsed_time": self.wall_time - self.initial_wall_time,
+            "elapsed_time": self.wall_time,
             "processing_time": max(
                 (update.report.processing_time for update in self.updates), default=0
             ),
@@ -317,13 +318,7 @@ class Server(base.Server):
                 (update.report.comm_time for update in self.updates), default=0
             ),
             "round_time": max(
-                (
-                    update.report.training_time
-                    + update.report.processing_time
-                    + update.report.comm_time
-                    for update in self.updates
-                ),
-                default=0,
+                (visit_time(update.report) for update in self.updates), default=0
             ),
             "comm_overhead": self.comm_overhead,
         }

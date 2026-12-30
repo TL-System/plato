@@ -785,8 +785,7 @@ def test_fedavg_server_logged_items_flatten_evaluator_metrics(
     server.current_round = 2
     server.accuracy = 0.5
     server.accuracy_std = 0.0
-    server.initial_wall_time = 10.0
-    server.wall_time = 15.0
+    server.wall_time = 5.0
     server.comm_overhead = 1.5
     server.updates = [_runtime_update()]
     server.trainer = SimpleNamespace(
@@ -816,8 +815,7 @@ def test_fedavg_server_logged_items_include_detailed_lighteval_metrics(
     server.current_round = 2
     server.accuracy = 0.5
     server.accuracy_std = 0.0
-    server.initial_wall_time = 10.0
-    server.wall_time = 15.0
+    server.wall_time = 5.0
     server.comm_overhead = 1.5
     server.updates = [_runtime_update()]
     server.trainer = SimpleNamespace(

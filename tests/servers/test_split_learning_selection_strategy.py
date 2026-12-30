@@ -407,6 +407,7 @@ def test_split_training_equals_joint_training(
         client.load_payload(context, server.server_payload(context.client_id))
         report, payload = asyncio.run(client.train(context))
         report.processing_time = 0
+        report.comm_time = 0
         if report.type == "features":
             samples = context.trainer.training_samples
             assert samples is not None

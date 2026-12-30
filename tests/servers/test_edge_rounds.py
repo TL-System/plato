@@ -242,3 +242,42 @@ def test_edge_with_no_clients_waits_in_the_same_local_round(silo):
         assert server._aggregate_reports.await_count == 2
 
     asyncio.run(asyncio.wait_for(scenario(), 2))
+
+
+@pytest.mark.parametrize("simulated", [False, True])
+def test_edge_reports_only_the_active_turn(silo, monkeypatch, simulated):
+    now = 100
+    clock = SimpleNamespace(perf_counter=lambda: now, time=lambda: 0)
+    monkeypatch.setattr("plato.servers.base.time", clock)
+    silo.server.simulate_wall_time = simulated
+    server = fedavg_cs.Server(model=FakeModel)
+    server.configure()
+    server._send_assignment = AsyncMock()
+    server._aggregate_reports = AsyncMock()
+    server.inbound_processor = None
+    client = edge.Client(server)
+
+    async def evaluate():
+        nonlocal now
+        now += 2
+
+    async def turns():
+        nonlocal now
+        await server.register_client("a", 1)
+        await server.register_client("b", 2)
+        for number in (1, 2):
+            server.current_global_round = number
+            turn = asyncio.create_task(client.training_strategy.train(client))
+            await asyncio.sleep(0)
+            for _ in range(2):
+                for sid in ("a", "b"):
+                    client_id = server._session_assignments[sid]
+                    report = _report(client_id, training_time=3)
+                    report.comm_time = 0.0
+                    await _complete(server, sid, client_id, report)
+            result, _ = await turn
+            assert result.training_time == (6 if simulated else 4)
+            now += 90  # Waiting for the next global model.
+
+    server._evaluate_model = evaluate
+    asyncio.run(asyncio.wait_for(turns(), 2))

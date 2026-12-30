@@ -8,13 +8,11 @@ central server.
 
 from __future__ import annotations
 
-import time
 from types import SimpleNamespace
 from typing import Any
 
 from plato.clients.strategies.base import ClientContext, TrainingStrategy
 from plato.clients.strategies.defaults import DefaultLifecycleStrategy
-from plato.config import Config
 
 
 class EdgeLifecycleStrategy(DefaultLifecycleStrategy):
@@ -51,37 +49,17 @@ class EdgeTrainingStrategy(TrainingStrategy):
     async def train(self, context: ClientContext) -> tuple[Any, Any]:
         server = context.server
 
-        training_start_time = time.perf_counter()
-        await server.run_global_round()
-
+        training_time = await server.run_global_round()
         weights = server.algorithm.extract_weights()
-        average_accuracy = server.average_accuracy
-        accuracy = server.accuracy
-
-        if (
-            hasattr(Config().clients, "sleep_simulation")
-            and Config().clients.sleep_simulation
-        ):
-            training_time = server.edge_training_time
-            server.edge_training_time = 0
-        else:
-            training_time = time.perf_counter() - training_start_time
-
-        comm_time = time.time()
-
-        edge_server_comm_time = server.edge_comm_time
-        server.edge_comm_time = 0
 
         report = SimpleNamespace(
             client_id=context.client_id,
             num_samples=server.total_samples,
-            accuracy=accuracy,
+            accuracy=server.accuracy,
             training_time=training_time,
-            comm_time=comm_time,
             update_response=False,
-            average_accuracy=average_accuracy,
+            average_accuracy=server.average_accuracy,
             edge_server_comm_overhead=server.comm_overhead,
-            edge_server_comm_time=edge_server_comm_time,
         )
 
         server.comm_overhead = 0

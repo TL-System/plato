@@ -92,14 +92,16 @@ To run clients on other machines, see [Run on separate machines](/guides/separat
 If the clients of a round train one after the other, the clock on the wall says little about a real
 deployment, where they train at the same time. With
 [`server.simulate_wall_time = true`](/configuration/server#simulate_wall_time), the server keeps a
-clock of its own. A client finishes at the start of the round plus its training, processing and
-communication time. A synchronous round ends when its last client finishes. The column
-`elapsed_time` shows this clock. The time for tests on the server is not part of it.
+clock of its own. A client starts at the beginning of its round. Add the download, input
+processing, training, output processing and upload to find when it finishes. A synchronous
+round ends when its last client finishes. Testing and aggregation take no simulated time.
+With the real clock, [`elapsed_time`](/configuration/results#reading-the-times) includes
+the wait for updates and the time to aggregate and test the model.
 
-By default, all clients are equally fast and communication takes no time.
 [`clients.speed_simulation`](/configuration/clients#speed_simulation) gives each client its own
-speed, and [`clients.compute_comm_time`](/configuration/clients#compute_comm_time) adds the time
-to send a model with a given bandwidth.
+speed. By default, file transfers take no time and network transfers take their measured
+time. Use [`clients.compute_comm_time`](/configuration/clients#compute_comm_time) to give
+both the same link rates.
 
 ## Asynchronous training
 

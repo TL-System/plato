@@ -45,7 +45,7 @@ from plato.clients.transport import (
 )
 from plato.config import Config
 from plato.servers import workers
-from plato.servers.strategies.base import ServerContext
+from plato.servers.strategies.base import ServerContext, visit_time
 from plato.servers.strategies.client_selection import RandomSelectionStrategy
 from plato.trainers.strategies.testing import metric_for
 from plato.utils import fonts, s3
@@ -57,6 +57,11 @@ from plato.utils.checkpoint_paths import (
 if TYPE_CHECKING:
     from plato.algorithms.base import Algorithm
     from plato.trainers.base import Trainer
+
+
+def _link_time(byte_count: int, bandwidth: float) -> float:
+    """Time to transfer the serialized payload at the per-client rate."""
+    return byte_count * 8 / (1024**2 * bandwidth)
 
 
 # pylint: disable=unused-argument, protected-access
@@ -201,6 +206,7 @@ class Server:
         self.disable_clients = getattr(Config().server, "disable_clients", False)
         self._worker_ids = workers.client_ids()
         self.comm_simulation = use_file_transport()
+        self.compute_comm_time = getattr(clients, "compute_comm_time", False)
 
         # Starting from the default server callback class, add all supplied server callbacks
         self.callbacks = [LogProgressCallback]
@@ -232,25 +238,15 @@ class Server:
                 config.server, "edge_uplink_bandwidth", self.uplink_bandwidth
             )
 
-        # Use dictionaries to record downlink/uplink communication time of each client
-        self.downlink_comm_time = {}
-        self.uplink_comm_time = {}
-
-        # States that need to be maintained for asynchronous FL
-
         # Replies that wait for the simulated clock: (finish time, client ID, reply)
         self.reported_clients = []
 
         # Clients who are still training since the last round of aggregation
         self.training_clients = {}
 
-        # The wall clock time that is simulated to accommodate the fact that
-        # clients can only run a batch at a time, controlled by `max_concurrency`
-        self.initial_wall_time = time.time()
-        self.wall_time = time.time()
-
-        # The wall clock time when a communication round starts
-        self.round_start_wall_time = self.wall_time
+        # Both clocks count seconds from zero on each launch, including a resume.
+        self._training_start: float | None = None
+        self.wall_time = self.round_start_wall_time = 0.0
 
         # Clients that replied since the last selection. Batches wait for them.
         self.current_reported_clients = {}
@@ -483,6 +479,12 @@ class Server:
     def _batched(self) -> bool:
         return not self._fixed_ids and hasattr(Config().trainer, "max_concurrency")
 
+    def _read_clock(self) -> float:
+        """Read elapsed time without advancing a simulated run."""
+        if self.simulate_wall_time or self._training_start is None:
+            return self.wall_time
+        return time.perf_counter() - self._training_start
+
     async def register_client(self, sid: str, client_id: int) -> str | None:
         """Register the connection and return any device session it replaced."""
         if sid in self.clients:
@@ -520,6 +522,7 @@ class Server:
         required = len(self._worker_ids) if self._batched else self.clients_per_round
         if len(self.clients) >= required:
             self.training_started = True
+            self._training_start = time.perf_counter()
             self.training_will_start()
             self.callback_handler.call_event("on_training_will_start", self)
 
@@ -693,9 +696,12 @@ class Server:
         if self.outbound_processor is not None:
             payload = self.outbound_processor.process(payload)
 
+        byte_count = 0
         if self.comm_simulation:
             path = payload_path(client_id, upload=False)
             size = write_payload(path, payload)
+            if self.compute_comm_time:
+                byte_count = path.stat().st_size
             response["payload_filename"] = str(path)
             logging.info(
                 "[%s] Sending %.2f MB of payload data to client #%d (simulated).",
@@ -704,15 +710,17 @@ class Server:
                 client_id,
             )
             self.comm_overhead += size
-            self.downlink_comm_time[client_id] = size / (
-                (self.downlink_bandwidth / 8) / len(self.selected_clients)
-            )
 
         await self._require_sio().emit(
             "payload_to_arrive", {"response": response}, room=sid
         )
         if not self.comm_simulation:
-            await self._send(sid, payload, client_id)
+            byte_count = await self._send(sid, payload, client_id)
+        if self.compute_comm_time:
+            rate = self.downlink_bandwidth / len(self.selected_clients)
+            self.training_clients[client_id]["download_time"] = _link_time(
+                byte_count, rate
+            )
 
     def choose_clients(self, clients_pool, clients_count):
         """Choose up to `clients_count` clients of the pool for the free places."""
@@ -826,17 +834,20 @@ class Server:
             await self._require_sio().emit("chunk", {"data": chunk}, room=sid)
         await self._require_sio().emit("payload", {"id": client_id}, room=sid)
 
-    async def _send(self, sid, payload, client_id) -> None:
-        """Send the processed payload through S3 or Socket.IO."""
+    async def _send(self, sid, payload, client_id) -> int:
+        """Send the processed payload and return its serialized byte count."""
         metadata = {"id": client_id}
         if self.s3_client is not None:
             key = f"server_payload_{client_id}_{self.current_round}_{uuid4().hex}"
-            size = payload_megabytes(self.s3_client.send_to_s3(key, payload))
+            byte_count = self.s3_client.send_to_s3(key, payload)
+            size = payload_megabytes(byte_count)
             metadata["s3_key"] = key
         else:
             size = 0.0
+            byte_count = 0
             for part in socket_parts(payload):
                 await self._send_in_chunks(part, sid, client_id)
+                byte_count += len(part)
                 size += payload_megabytes(len(part))
 
         await self._require_sio().emit("payload_done", metadata, room=sid)
@@ -844,6 +855,7 @@ class Server:
             "[%s] Sent %.2f MB of payload data to client #%d.", self, size, client_id
         )
         self.comm_overhead += size
+        return byte_count
 
     def _clear_inbound_transfer(self, sid: str) -> None:
         transfer = self._inbound_transfers.pop(sid, None)
@@ -973,9 +985,10 @@ class Server:
                 raise
 
             self.comm_overhead += size
-            self.uplink_comm_time[client_id] = size / (self.uplink_bandwidth / 8)
             transfer.timer.cancel()
             await self._run_round_action(self.process_client_info, client_id, sid)
+        elif not self.compute_comm_time:
+            self.training_clients[client_id]["upload_started"] = time.perf_counter()
 
     async def _client_chunk_arrived(self, sid, data) -> None:
         """Upon receiving a chunk of data from a client."""
@@ -1033,6 +1046,11 @@ class Server:
             self._clear_inbound_transfer(sid)
             raise
 
+        if not self.compute_comm_time:
+            # Stop before waiting for the round lock or running server processors.
+            visit = self.training_clients[client_id]
+            visit["upload_time"] = time.perf_counter() - visit.pop("upload_started")
+
         logging.info(
             "[%s] Received %.2f MB of payload data from client #%d.",
             self,
@@ -1065,25 +1083,19 @@ class Server:
                 "Report client identity no longer matches its assignment."
             )
 
-        if self.comm_simulation:
-            report.comm_time = 0
-            if getattr(Config().clients, "compute_comm_time", False):
-                report.comm_time = (
-                    self.downlink_comm_time[client_id]
-                    + self.uplink_comm_time[client_id]
-                )
-
-        start_time = self.training_clients[client_id]["start_time"]
-        starting_round = self.training_clients[client_id]["starting_round"]
+        visit = self.training_clients[client_id]
+        start_time = visit["start_time"]
         try:
-            if not self.comm_simulation:
-                report.comm_time = time.time() - report.comm_time
-            finish_time = (
-                report.training_time
-                + report.processing_time
-                + report.comm_time
-                + start_time
-            )
+            if self.compute_comm_time:
+                download = visit["download_time"]
+                size = self._inbound_transfers[sid].byte_count
+                report.comm_time = download + _link_time(size, self.uplink_bandwidth)
+            elif self.comm_simulation:
+                download = report.comm_time = 0
+            else:
+                download = report.comm_time
+                report.comm_time += visit["upload_time"]
+            finish_time = start_time + visit_time(report)
             if self.is_central:
                 self.comm_overhead += report.edge_server_comm_overhead
         except (TypeError, AttributeError) as exc:
@@ -1096,8 +1108,9 @@ class Server:
             {
                 "client_id": client_id,
                 "sid": sid,
-                "starting_round": starting_round,
+                "starting_round": visit["starting_round"],
                 "start_time": start_time,
+                "download_time": download,
                 "report": report,
                 "payload": self.client_payload[sid],
                 "transfer_id": transfer_id,
@@ -1139,8 +1152,6 @@ class Server:
         if self.simulate_wall_time:
             # A reply can be older than the clock, which never goes back.
             self.wall_time = max(self.wall_time, finish_time)
-        else:
-            self.wall_time = time.time()
         logging.info(
             "[%s] Adding client #%s to the list of clients for aggregation.",
             self,
@@ -1212,26 +1223,27 @@ class Server:
                         self.reported_clients.remove(client_info)
                         self._queued_payload_bytes.pop(client.get("transfer_id"), None)
 
+                        download = client["download_time"]
                         self.training_clients[client_id] = {
                             "id": client_id,
                             "starting_round": client["starting_round"],
                             "start_time": client["start_time"],
+                            "download_time": download,
                             "update_requested": True,
                         }
 
                         self._assign_client(sid, client_id)
 
-                        requests.append((sid, client_id, client["start_time"]))
+                        # The client can start processing only after the download.
+                        age = self.wall_time - client["start_time"] - download
+                        requests.append((sid, client_id, max(0.0, age)))
 
                 # Establish all distinct-worker assignments before yielding to any
                 # response. Each deferred same-worker report stays in the queue.
-                for sid, client_id, start_time in requests:
+                for sid, client_id, age in requests:
                     await self._require_sio().emit(
                         "request_update",
-                        {
-                            "client_id": client_id,
-                            "time": self.wall_time - start_time,
-                        },
+                        {"client_id": client_id, "time": age},
                         room=sid,
                     )
 

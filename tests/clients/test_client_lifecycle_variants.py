@@ -223,7 +223,7 @@ def test_composable_client_request_update_orders_callbacks(dummy_client):
     )
 
     client.state["event_log"] = []
-    client.state["rounds"] = {client.client_id: 1}
+    client.state["visits"] = {client.client_id: (1, 0.0, 0.0)}
     client.trainer = SimpleNamespace(obtain_model_at_time=lambda *_: None)
     payload_strategy.events.clear()
 
@@ -287,8 +287,8 @@ def test_edge_client_customizes_its_report_once(temp_config):
             report.edges = getattr(report, "edges", 0) + 1
             return report
 
-    server = Mock(edge_comm_time=0, comm_overhead=0, total_samples=4)
-    server.run_global_round = AsyncMock()
+    server = Mock(comm_overhead=0, total_samples=4)
+    server.run_global_round = AsyncMock(return_value=2.0)
     report, _ = asyncio.run(train(Client(server)))
     assert report.edges == 1
 

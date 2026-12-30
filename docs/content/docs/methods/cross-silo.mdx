@@ -37,6 +37,11 @@ An edge finishes every local round before sending its model. Its [results file](
 lists those rounds starting at 1 for each global model. With [`server.synchronous = false`](/configuration/server#synchronous),
 only the central server can aggregate early.
 
+An edge reports how far its clock advanced while it trained the model from the
+center. Time waiting for the next model stays out of this report. The center
+counts the transfer to and from the edge once. See [the times in the results
+file](/configuration/results#files-of-edge-servers).
+
 ## Tempo
 
 Tempo gives every silo its own number of local epochs. A silo whose model is far from the global model trains less, so its clients

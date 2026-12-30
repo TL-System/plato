@@ -37,6 +37,9 @@ def update(client_id, samples=100, loss=1.0, staleness=0):
         statistical_utility=samples * loss,
         moving_loss_norm=loss,
         start_round=1,
+        training_time=2.0,
+        processing_time=0.25,
+        comm_time=0.5,
     )
     return SimpleNamespace(client_id=client_id, report=report, staleness=staleness)
 
@@ -165,6 +168,7 @@ def test_pisces_clusters_loss_and_still_scores_by_sample_count(
     reports = [update(1, 10), update(2, 100), update(3, 200), update(4, 20, 5)]
     strategy.on_reports_received(reports, context)
     assert strategy.detected_corrupted_clients == [4]
+    assert strategy.client_last_latency[1] == 2.75
     assert strategy.client_utilities[2] == 10 * strategy.client_utilities[1]
 
 

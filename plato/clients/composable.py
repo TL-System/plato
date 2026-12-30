@@ -149,6 +149,7 @@ class ComposableClient:
 
     def __init__(self, client: Client) -> None:
         self.client = client
+        self._download_started: float | None = None
         self._strategies = (
             client.lifecycle_strategy,
             client.payload_strategy,
@@ -323,16 +324,19 @@ class ComposableClient:
             return
 
         client.payload_strategy.reset_payload(client)
-        if client.comm_simulation:
-            path = Path(response["payload_filename"])
-            client.server_payload, size = read_payload(path)
-            path.unlink()
-            LOGGER.info(
-                "[%s] Received %.2f MB of payload data from the server (simulated).",
-                client,
-                size,
-            )
-            await self.handle_server_payload(client.server_payload)
+        if not client.comm_simulation:
+            self._download_started = time.perf_counter()
+            return
+
+        path = Path(response["payload_filename"])
+        client.server_payload, size = read_payload(path)
+        path.unlink()
+        LOGGER.info(
+            "[%s] Received %.2f MB of payload data from the server (simulated).",
+            client,
+            size,
+        )
+        await self.handle_server_payload(client.server_payload)
 
     async def on_chunk(self, data: bytes) -> None:
         """Handle an incoming payload chunk."""
@@ -351,6 +355,9 @@ class ComposableClient:
         payload = await self.client.payload_strategy.finalise_inbound_payload(
             self.client, client_id=client_id, s3_key=s3_key
         )
+        if self._download_started is not None:
+            self.client.download_time = time.perf_counter() - self._download_started
+            self._download_started = None
         await self.handle_server_payload(payload)
 
     async def handle_server_payload(self, server_payload: Any) -> None:
@@ -358,7 +365,6 @@ class ComposableClient:
         client = self.client
         # An urgent request must never find a model from an earlier training.
         client._clear_checkpoint_files()
-        client.state.setdefault("rounds", {})[client.client_id] = client.current_round
         await client.payload_strategy.handle_server_payload(
             client,
             server_payload,
@@ -371,30 +377,27 @@ class ComposableClient:
         """Handle urgent update requests from the server."""
         client_id = data["client_id"]
         self._check_device_id(client_id)
-        requested_time = data["time"]
-
-        LOGGER.info(
-            "[Client #%s] Urgent request received for model update at time %s.",
-            client_id,
-            requested_time,
-        )
-
-        current_round = self.client.state.get("rounds", {}).get(client_id)
-        if current_round is None:
+        visit = self.client.state.get("visits", {}).get(client_id)
+        if visit is None:
             raise RuntimeError(f"Client {client_id} has not trained in this process.")
 
         # This process may play another client by now. It stays that client: only a copy
         # answers for the requested one.
         client = copy.copy(self.client)
-        client.client_id, client.current_round = client_id, current_round
+        client.client_id = client_id
+        client.current_round, client.download_time, client.processing_time = visit
+        requested_time = max(0.0, data["time"] - client.processing_time)
+        LOGGER.info(
+            "[Client #%s] Urgent request after %s seconds of training.",
+            client_id,
+            requested_time,
+        )
         client.lifecycle_strategy.configure_processors(client)
-        client.processing_time = 0.0
 
         report = client.reporting_strategy.early_report(client, requested_time)
         client.latest_report = report
         model = client.trainer.obtain_model_at_time(client_id, requested_time)
         payload = client.training_strategy.payload(client, model, report)
-        report.comm_time = time.time()
         await client.payload_strategy.send(
             client, report, payload, client.communication_strategy
         )
