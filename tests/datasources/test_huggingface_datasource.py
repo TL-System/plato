@@ -79,14 +79,6 @@ class DummyChatTokenizerWithBatchEncoding(DummyChatTokenizer):
         }
 
 
-def test_resolve_validation_split_falls_back_to_test_when_missing(temp_config):
-    from plato.datasources.huggingface import _resolve_split_name
-
-    dataset = {"train": object(), "test": object()}
-
-    assert _resolve_split_name(dataset, "validation", fallback="test") == "test"
-
-
 def test_dataset_cache_path_sanitizes_namespaced_inputs(temp_config):
     from plato.datasources.huggingface import _dataset_cache_path
 

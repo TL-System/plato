@@ -1,37 +1,48 @@
 """Utilities for sampling local datasets."""
 
+from collections.abc import Iterable
 from typing import Any
 
 import numpy as np
+from torch.utils.data import Sampler, SubsetRandomSampler
 
 
-def count_samples(
-    sampler: Any, dataset: Any, *, loader: Any = None, fallback: int | None = None
-) -> int:
-    """Prefer the partition size, including zero, to the whole dataset size."""
+def resolve_sampler(sampler: Any) -> Any:
+    """Return the rows that a sampler selects, or None for the whole dataset.
+
+    Only a missing sampler means the whole dataset, never one that returns nothing
+    by mistake. An empty selection is valid.
+    """
+    if sampler is None or isinstance(sampler, Sampler):
+        return sampler
+    get = getattr(sampler, "get", None)
+    rows = get() if callable(get) else sampler
+    if not isinstance(rows, Iterable):
+        raise TypeError(
+            f"The sampler {type(sampler).__name__} selects no rows. Its get() must "
+            "return a PyTorch sampler or the indices of the rows."
+        )
+    return rows
+
+
+def torch_sampler(sampler: Any) -> Any:
+    """Return what a PyTorch loader takes as its sampler, or None for all rows.
+
+    A list or a range gets a random order. A PyTorch sampler, and whatever a Plato
+    sampler returns, keep their own.
+    """
+    if isinstance(sampler, (list, range)):
+        return SubsetRandomSampler(sampler)
+    return resolve_sampler(sampler)
+
+
+def count_samples(sampler: Any, dataset: Any) -> int:
+    """Return the number of rows of a client, its weight in the aggregation."""
+    if sampler is None:
+        return len(dataset) if hasattr(dataset, "__len__") else 0
     count = getattr(sampler, "num_samples", None)
-    if callable(count):
-        try:
-            return int(count())
-        except TypeError:
-            pass
-    for source in (
-        sampler,
-        getattr(loader, "sampler", None),
-        getattr(loader, "indices", None),
-    ):
-        if source is None:
-            continue
-        try:
-            return len(source)
-        except TypeError:
-            pass
-    if fallback is not None:
-        return int(fallback)
-    try:
-        return len(dataset)
-    except TypeError:
-        return 0
+    number = count() if callable(count) else None
+    return len(resolve_sampler(sampler)) if number is None else int(number)
 
 
 def shuffle_for_round(sampler, *rounds: int) -> None:

@@ -1628,15 +1628,22 @@ class Server:
         """Return the round that ends the run."""
         return Config().trainer.rounds
 
+    @staticmethod
+    def _tests_model() -> bool:
+        """Whether this server tests a model itself. Only then it needs data."""
+        config = Config()
+        if config.is_edge_server():
+            return getattr(config.server, "edge_do_test", False)
+        return getattr(config.server, "do_test", not config.is_central_server())
+
     def _measured_accuracy(self) -> float:
         """Return this round's accuracy or perplexity, or NaN if nothing was tested."""
         config = Config()
         # A weighted client average with no samples can still be reported as zero.
-        server_test = getattr(config.server, "do_test", not config.is_central_server())
         client_test = getattr(config.clients, "do_test", False) or (
             config.is_central_server() and getattr(config.server, "edge_do_test", False)
         )
-        measured = server_test or (
+        measured = self._tests_model() or (
             client_test and any(u.report.num_samples > 0 for u in self.updates)
         )
         return self.accuracy if measured and self.accuracy is not None else math.nan

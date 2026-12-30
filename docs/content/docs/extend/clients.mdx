@@ -313,7 +313,8 @@ the number of the client, and the trainer has the round. Returns nothing.
 
 <Method name="load_data(context)">
 
-Sets `context.datasource`. The default keeps the data source between rounds unless
+Sets `context.datasource`. The default keeps the data source, unless it is
+[made for one client](/extend/data-and-models#select-them-in-a-config-file) and the process now plays another one, or
 [`data.reload_data`](/configuration/data#reload_data) is set.
 
 </Method>

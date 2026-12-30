@@ -665,6 +665,9 @@ class ComposableTrainer(base.Trainer):
         """The main training loop using strategies."""
         self.trainset = trainset
         self.sampler = sampler
+        # The callbacks must not find the rows of the client before.
+        self.train_loader = None
+        self.context.state.pop("train_loader", None)
 
         # Ensure training step strategy respects higher-order gradient settings
         if self.training_step_strategy is not None:
@@ -742,9 +745,7 @@ class ComposableTrainer(base.Trainer):
         if local_steps and updates:
             # Progress messages show the epochs that these steps take.
             config["epochs"] = math.ceil(local_steps / updates)
-        self.context.state["num_samples"] = count_samples(
-            sampler, trainset, loader=self.train_loader
-        )
+        self.context.state["num_samples"] = count_samples(sampler, trainset)
 
         # Create optimizer using strategy
         model = self._require_model()

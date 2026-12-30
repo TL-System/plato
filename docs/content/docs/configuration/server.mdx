@@ -80,7 +80,8 @@ Whether the server tests the global model after each round. The result is the ac
 - With `false`, the accuracy in the results file is the average of the clients that tested, and it is `nan` if none did.
 - In cross-silo training, the central server tests only if you set `true`.
 - In the final round of `fedavg_personalized`, the server tests and logs the global model, but `accuracy` in the results file is the average of the clients. It is `nan` with `clients.do_test = false`.
-- The server `split_learning` also tests after each client's turn with `false`, but then ignores [`trainer.target_accuracy`](/configuration/trainer#target_accuracy).
+- The server `split_learning` tests after each client's turn.
+- With `false`, the server needs no test data and does not open any.
 
 [Benchmarks for language models](/configuration/evaluation/) run after this test, so they need `true`.
 

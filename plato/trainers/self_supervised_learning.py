@@ -26,6 +26,7 @@ import torch
 from plato.callbacks.trainer import TrainerCallback
 from plato.config import Config
 from plato.models import registry as models_registry
+from plato.samplers.sampler_utils import torch_sampler
 from plato.trainers import loss_criterion, lr_schedulers, optimizers
 from plato.trainers.basic import Trainer as BasicTrainer
 from plato.trainers.strategies.base import (
@@ -132,22 +133,7 @@ class SSLDataLoaderStrategy(DataLoaderStrategy):
         """Create data loader based on training phase (SSL or personalization)."""
         current_round = context.current_round
 
-        # Handle different sampler types
-        if sampler is not None:
-            if isinstance(sampler, torch.utils.data.Sampler):
-                # It's already a PyTorch Sampler object
-                sampler_obj = sampler
-            elif isinstance(sampler, (list, range)):
-                # It's a list of indices, create SubsetRandomSampler
-                sampler_obj = torch.utils.data.SubsetRandomSampler(sampler)
-            elif hasattr(sampler, "get"):
-                # It's a Plato Sampler, call get() to obtain PyTorch sampler
-                sampler_obj = sampler.get()
-            else:
-                # Unknown type, try to use it directly
-                sampler_obj = sampler
-        else:
-            sampler_obj = None
+        sampler_obj = torch_sampler(sampler)
 
         # Personalization phase: use simple data loader
         if current_round > Config().trainer.rounds:
@@ -390,31 +376,6 @@ class SSLTestingStrategy(TestingStrategy):
         self.local_layers = local_layers
         self.personalized_trainset = personalized_trainset
 
-    def _convert_sampler(self, sampler):
-        """
-        Convert Plato sampler to PyTorch sampler.
-
-        Args:
-            sampler: Plato Sampler, PyTorch Sampler, list of indices, or None
-
-        Returns:
-            PyTorch Sampler object or None
-        """
-        if sampler is not None:
-            if isinstance(sampler, torch.utils.data.Sampler):
-                # It's already a PyTorch Sampler object
-                return sampler
-            elif isinstance(sampler, (list, range)):
-                # It's a list of indices, create SubsetRandomSampler
-                return torch.utils.data.SubsetRandomSampler(sampler)
-            elif hasattr(sampler, "get"):
-                # It's a Plato Sampler, call get() to obtain PyTorch sampler
-                return sampler.get()
-            else:
-                # Unknown type, try to use it directly
-                return sampler
-        return None
-
     def test_model(self, model, config, testset, sampler, context):
         """
         Test the model using KNN for SSL or local layers for personalization.
@@ -451,8 +412,7 @@ class SSLTestingStrategy(TestingStrategy):
         model.eval()
         model.to(context.device)
 
-        # Convert sampler to PyTorch sampler
-        sampler_obj = self._convert_sampler(sampler)
+        sampler_obj = torch_sampler(sampler)
 
         test_loader = torch.utils.data.DataLoader(
             testset, batch_size=batch_size, shuffle=False, sampler=sampler_obj
@@ -486,8 +446,7 @@ class SSLTestingStrategy(TestingStrategy):
         """Test using KNN classifier on extracted features."""
         logging.info("[Client #%d] Testing the model with KNN.", context.client_id)
 
-        # Convert sampler to PyTorch sampler
-        sampler_obj = self._convert_sampler(sampler)
+        sampler_obj = torch_sampler(sampler)
 
         # Get the training loader and test loader
         if self.personalized_trainset is None:

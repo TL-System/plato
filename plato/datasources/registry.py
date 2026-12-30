@@ -53,6 +53,19 @@ def get_dataset_name() -> str:
     return getattr(data, "dataset_name", data.datasource)
 
 
+def _provider(name: str):
+    """Return the class of a registered data source."""
+    for registered in (registered_datasources, registered_partitioned_datasources):
+        if name in registered:
+            datasource_cls = getattr(registered[name], "DataSource", None)
+            if datasource_cls is None:
+                raise AttributeError(
+                    f"Registered datasource '{name}' lacks a DataSource class."
+                )
+            return datasource_cls
+    raise ValueError(f"No such data source: {name}")
+
+
 def get(client_id: int = 0, **kwargs):
     """Get the data source with the provided name."""
     if "datasource_name" in kwargs:
@@ -67,25 +80,12 @@ def get(client_id: int = 0, **kwargs):
         kwargs = {**extra_kwargs, **kwargs}
         datasource_name = target_name
 
-    if datasource_name in registered_datasources:
-        module = registered_datasources[datasource_name]
-        datasource_cls = getattr(module, "DataSource", None)
-        if datasource_cls is None:
-            raise AttributeError(
-                f"Registered datasource '{datasource_name}' lacks a DataSource class."
-            )
-        dataset = datasource_cls(**kwargs)
-    elif datasource_name in registered_partitioned_datasources:
-        module = registered_partitioned_datasources[datasource_name]
-        datasource_cls = getattr(module, "DataSource", None)
-        if datasource_cls is None:
-            raise AttributeError(
-                f"Registered partitioned datasource '{datasource_name}' lacks a DataSource class."
-            )
-        dataset = datasource_cls(client_id, **kwargs)
-    else:
-        raise ValueError(f"No such data source: {datasource_name}")
-
+    provider = _provider(datasource_name)
+    if datasource_name not in registered_partitioned_datasources:
+        return provider(**kwargs)
+    dataset = provider(client_id, **kwargs)
+    # Tells a process that plays several clients whose data it holds.
+    dataset.client_id = client_id
     return dataset
 
 
@@ -98,23 +98,4 @@ def get_input_shape():
     if datasource_name in _datasource_aliases:
         datasource_name = _datasource_aliases[datasource_name][0]
 
-    if datasource_name in registered_datasources:
-        module = registered_datasources[datasource_name]
-        datasource_cls = getattr(module, "DataSource", None)
-        if datasource_cls is None:
-            raise AttributeError(
-                f"Registered datasource '{datasource_name}' lacks a DataSource class."
-            )
-        input_shape = datasource_cls.input_shape()
-    elif datasource_name in registered_partitioned_datasources:
-        module = registered_partitioned_datasources[datasource_name]
-        datasource_cls = getattr(module, "DataSource", None)
-        if datasource_cls is None:
-            raise AttributeError(
-                f"Registered partitioned datasource '{datasource_name}' lacks a DataSource class."
-            )
-        input_shape = datasource_cls.input_shape()
-    else:
-        raise ValueError(f"No such data source: {datasource_name}")
-
-    return input_shape
+    return _provider(datasource_name).input_shape()

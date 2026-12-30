@@ -50,7 +50,6 @@ model_path = "results/FEMNIST/test/model"
 
 # The training and testing dataset
 datasource = "FEMNIST"
-reload_data = true
 
 # Number of samples in each partition
 # partition_size: 1000

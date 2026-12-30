@@ -34,7 +34,11 @@ from plato.callbacks.trainer import LogProgressCallback
 from plato.config import Config
 from plato.datasources import registry as datasources_registry
 from plato.models import registry as models_registry
-from plato.samplers.sampler_utils import count_samples, shuffle_for_round
+from plato.samplers.sampler_utils import (
+    count_samples,
+    resolve_sampler,
+    shuffle_for_round,
+)
 from plato.serialization.safetensor import deserialize_tree, serialize_tree
 from plato.trainers import base, tracking
 
@@ -626,16 +630,8 @@ class DefaultMLXDataLoaderStrategy(MLXDataLoaderStrategy):
                 return list(range(len(dataset)))
             raise ValueError("Sampler is required when dataset length is undefined.")
 
-        if isinstance(sampler, Sequence):
-            return list(int(idx) for idx in sampler)
-        if hasattr(sampler, "indices"):
-            return list(int(idx) for idx in sampler.indices)
-        if hasattr(sampler, "__iter__"):
-            return [int(idx) for idx in sampler]
-        if hasattr(sampler, "get"):
-            resolved = sampler.get()
-            return self._resolve_indices(dataset, resolved)
-        raise TypeError(f"Unsupported sampler type: {type(sampler)}")
+        rows = resolve_sampler(sampler)
+        return [int(index) for index in getattr(rows, "indices", rows)]
 
     def _make_loader(
         self,
@@ -660,7 +656,7 @@ class DefaultMLXDataLoaderStrategy(MLXDataLoaderStrategy):
         batch_size: int,
         context: MLXTrainingContext,
     ) -> Iterable[tuple[Any, Any]]:
-        order = sampler.get() if hasattr(sampler, "get") else sampler
+        order = resolve_sampler(sampler)
         # A PyTorch sampler draws a new order for each epoch.
         indices = (
             order
@@ -1084,6 +1080,9 @@ class ComposableMLXTrainer(base.Trainer):
         batch_size = config["batch_size"]
         self.trainset = trainset
         self.sampler = sampler
+        # The callbacks must not find the rows of the client before.
+        self.train_loader = None
+        self.context.state.pop("train_loader", None)
         self.context.config = config
         self.context.current_round = self.current_round
 
@@ -1112,9 +1111,7 @@ class ComposableMLXTrainer(base.Trainer):
         )
         self.context.state["train_loader"] = self.train_loader
 
-        self.context.state["num_samples"] = count_samples(
-            sampler, trainset, loader=self.train_loader
-        )
+        self.context.state["num_samples"] = count_samples(sampler, trainset)
 
         self.context.state.pop("train_label_debug_logged", None)
 

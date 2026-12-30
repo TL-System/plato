@@ -2,14 +2,14 @@
 Base class for sampling data so that a dataset can be divided across the clients.
 """
 
-from abc import abstractmethod
+from abc import ABC, abstractmethod
 
 import numpy as np
 
 from plato.config import Config
 
 
-class Sampler:
+class Sampler(ABC):
     """Base class for data samplers so that the dataset is divided into
     partitions across the clients."""
 

@@ -7,8 +7,9 @@ from collections.abc import Callable
 from typing import Any
 
 import torch
-from torch.utils.data import DataLoader, Sampler, SubsetRandomSampler
+from torch.utils.data import DataLoader
 
+from plato.samplers.sampler_utils import torch_sampler
 from plato.trainers.strategies.base import DataLoaderStrategy, TrainingContext
 
 CollateFn = Callable[[list[Any]], Any]
@@ -53,10 +54,7 @@ class DefaultDataLoaderStrategy(DataLoaderStrategy):
     ) -> DataLoader:
         """Preserve the order of a PyTorch sampler or resolve a Plato sampler."""
         shuffle = sampler is None and self.shuffle
-        if isinstance(sampler, (list, range)):
-            sampler = SubsetRandomSampler(sampler)
-        elif not isinstance(sampler, Sampler) and hasattr(sampler, "get"):
-            sampler = sampler.get()
+        sampler = torch_sampler(sampler)
 
         if sampler is None and not shuffle:
             logging.warning("No training sampler. Using SequentialSampler.")

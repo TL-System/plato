@@ -64,7 +64,7 @@ Another address for the archive of `CINIC10` or `TinyImageNet`. Without it, Plat
 
 <Setting name="reload_data" type="true or false" default="false">
 
-Whether a worker loads the data source again each time it takes the place of another client. This is needed only if each client has its own files, as with `FEMNIST`.
+Whether a worker opens the data source again in every round. Set it only if your data source changes between rounds. If each client has its own files, as with `FEMNIST`, a worker opens the files of the client whose place it takes without this setting.
 
 </Setting>
 
@@ -423,7 +423,7 @@ The width and height of the images of `CelebA`.
 
 ## FEMNIST
 
-Each client has its own training file, and there is one test set for the server. This needs three settings:
+Each client has its own training file, and there is one test set for the server. This needs these settings:
 
 ```toml
 [clients]
@@ -434,12 +434,10 @@ do_test = true
 
 [data]
 datasource = "FEMNIST"
-reload_data = true
 sampler = "all_inclusive"
 ```
 
 - Clients have no test data, so Plato stops at startup if `clients.do_test` is `true`.
-- Without `reload_data`, a worker keeps training on the data of the first client that it played.
 - `all_inclusive` lets each client use its whole file.
 
 Training images are cropped and turned at random. Test images are not. A complete example is `configs/FEMNIST/FedAvg_LeNet.toml`.
@@ -474,6 +472,8 @@ How `HuggingFace` prepares the text.
 <Setting name="validation_split" type="text" default="validation">
 
 The name of the split for tests. If you do not set it and the data set has no split `validation`, `HuggingFace` uses `test`. The training split is `train_split`, with the default `train`.
+
+The split for tests can be missing if neither the server nor the clients test. Otherwise, the run stops at the start with an error that names the split and this setting.
 
 </Setting>
 
@@ -531,6 +531,8 @@ For `chat_sft`: the column that has the conversation.
 <Setting name="label_strategy" type="text" default="assistant_only" values="assistant_only, full_sequence">
 
 For `chat_sft`: the tokens that the model learns to predict. With `assistant_only`, only the answers of the assistant count, and all other tokens have the label -100. With `full_sequence`, all tokens count.
+
+With `assistant_only`, Plato leaves out conversations without a message of the assistant before it divides the data, and logs their number. If [`max_seq_length`](#max_seq_length) cuts off all answers of a conversation, it stays in the data but changes nothing in the training step.
 
 To find the answers, Plato checks that the text up to each answer is also the beginning of the whole conversation. A chat template that changes earlier messages stops the run with an error that names the tokenizer. One end-of-text token at the end is allowed.
 

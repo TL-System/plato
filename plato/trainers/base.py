@@ -78,6 +78,13 @@ class Trainer(ABC):
         """Setting the client ID."""
         self.client_id = client_id
 
+    def set_test_data(self, testset: Any, sampler: Any) -> None:
+        """Take the client's own test data, for a test during its training."""
+
+    def partition(self, sampler: Any) -> Any:
+        """Return the sampler to train with. The client reports its number of rows."""
+        return sampler
+
     def require_model(self) -> Any:
         """Return the model instance, ensuring it is available."""
         if self.model is None:

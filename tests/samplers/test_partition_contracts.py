@@ -63,7 +63,52 @@ def test_empty_mlx_loader_counts_the_partition_without_native_arrays():
         data, sampler, 2, MLXTrainingContext()
     )
     assert list(loader) == []
-    assert sampler_utils.count_samples(sampler, data, loader=loader) == 0
+    assert sampler_utils.count_samples(sampler, data) == 0
+
+
+def test_a_sampler_is_asked_once_and_keeps_its_order(temp_config):
+    rows = torch.utils.data.SubsetRandomSampler([4, 2])
+    asked = []
+
+    class Selected:
+        def get(self):
+            asked.append(self)
+            return rows
+
+    assert sampler_utils.torch_sampler(Selected()) is rows and len(asked) == 1
+    assert sampler_utils.torch_sampler(rows) is rows
+    assert sampler_utils.torch_sampler(None) is None
+    for indices in ([4, 2], range(2)):
+        converted = sampler_utils.torch_sampler(indices)
+        assert isinstance(converted, torch.utils.data.SubsetRandomSampler)
+        assert converted.indices is indices and converted.generator is None
+    data = Dataset([0] * 7)
+    counted = [Selected(), rows, [4, 2], range(2), [], None]
+    assert [sampler_utils.count_samples(s, data) for s in counted] == [2, 2, 2, 2, 0, 7]
+
+
+@pytest.mark.parametrize("returned", [None, 3])
+@pytest.mark.parametrize("trainer_type", ["basic", "diff_privacy"])
+def test_a_sampler_that_returns_no_rows_stops_the_training(
+    temp_config, returned, trainer_type
+):
+    """It never means the whole dataset."""
+    from plato.trainers import registry as trainers
+
+    class Broken:
+        def get(self):
+            return returned
+
+    if trainer_type == "diff_privacy":
+        pytest.importorskip("opacus")
+    Config().trainer.type = trainer_type
+    trainer = trainers.get(model=torch.nn.Linear(2, 2))
+    trainer.set_client_id(1)
+    data = torch.utils.data.TensorDataset(torch.ones(4, 2), torch.zeros(4).long())
+    before = trainer.model.weight.detach().clone()
+    with pytest.raises(TypeError, match=r"sampler Broken selects no rows.*get\(\)"):
+        trainer.train(data, Broken())
+    assert torch.equal(trainer.model.weight, before)
 
 
 @pytest.mark.parametrize("distribution", ["uniform", "normal"])
@@ -512,10 +557,13 @@ def test_real_cross_silo_configure_accepts_assigned_edge_evaluation_id(
             self.client_id = client_id
 
     trainer = Trainer()
-    monkeypatch.setattr(fedavg.Server, "configure", lambda self: None)
+    monkeypatch.setattr(
+        fedavg.Server, "configure", lambda self: self._load_test_data()
+    )
+    server.datasource = server.custom_datasource = None
     monkeypatch.setattr(server, "init_trainer", lambda: None)
     monkeypatch.setattr(server, "require_trainer", lambda: trainer)
-    monkeypatch.setattr(fedavg_cs.datasources_registry, "get", lambda **kw: source)
+    monkeypatch.setattr(fedavg.datasources_registry, "get", lambda **kw: source)
     monkeypatch.setattr(
         fedavg_cs.processor_registry, "get", lambda *a, **kw: (None, None)
     )

@@ -17,8 +17,6 @@ https://arxiv.org/pdf/2112.01637.pdf
 import json
 
 from plato.config import Config
-from plato.datasources import registry as datasources_registry
-from plato.samplers import all_inclusive
 from plato.servers import fedavg
 from plato.servers.strategies.aggregation import SplitLearningAggregationStrategy
 from plato.servers.strategies.client_selection import (
@@ -55,15 +53,6 @@ class Server(fedavg.Server):
         assert Config().clients.per_round == 1
         self.phase = "prompt"
         self.next_client = True
-
-        # Set up the test set even when server.do_test is false
-        if self.datasource is None and self.custom_datasource is None:
-            self.datasource = datasources_registry.get(client_id=0)
-        elif self.datasource is None and self.custom_datasource is not None:
-            self.datasource = self.custom_datasource()
-        datasource = self.require_datasource()
-        self.testset = datasource.get_test_set()
-        self.testset_sampler = all_inclusive.Sampler(datasource, testing=True)
 
     def customize_server_payload(self, payload):
         """Wrap up generating the server payload with any additional information."""
@@ -104,7 +93,7 @@ class Server(fedavg.Server):
         """Test the assembled model once before scheduling another client."""
         if self.phase != "prompt":
             return
-        await self._test_global_model()
+        await super()._evaluate_model()
         self.next_client = True
         release = getattr(
             self.client_selection_strategy, "release_current_client", None

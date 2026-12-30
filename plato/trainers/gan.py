@@ -18,9 +18,10 @@ import torch
 import torch.nn as nn
 import torchvision
 
-from plato.callbacks.trainer import TrainerCallback, resolve_num_samples
+from plato.callbacks.trainer import TrainerCallback
 from plato.config import Config
 from plato.models import registry as models_registry
+from plato.samplers.sampler_utils import torch_sampler
 from plato.trainers import optimizers
 from plato.trainers.composable import ComposableTrainer
 from plato.trainers.strategies.base import (
@@ -215,27 +216,6 @@ class GANLoggingCallback(TrainerCallback):
     Logs both generator and discriminator losses during training.
     """
 
-    def on_train_run_start(self, trainer, config, **kwargs):
-        """Log dataset loading at start of training."""
-        num_samples = resolve_num_samples(trainer)
-        if num_samples is not None:
-            message = f"Loading the dataset with size {num_samples}."
-        else:
-            message = "Loading the dataset."
-
-        if trainer.client_id == 0:
-            logging.info(
-                "[Server #%s] %s",
-                os.getpid(),
-                message,
-            )
-        else:
-            logging.info(
-                "[Client #%d] %s",
-                trainer.client_id,
-                message,
-            )
-
     def on_train_step_end(self, trainer, config, batch=None, loss=None, **kwargs):
         """Log generator and discriminator losses."""
         log_interval = 10
@@ -313,13 +293,11 @@ class GANTestingStrategy(TestingStrategy):
 
         perplexity = -1
 
-        sampler_obj = sampler
-        if sampler is not None and not isinstance(sampler, torch.utils.data.Sampler):
-            get_sampler = getattr(sampler, "get", None)
-            if callable(get_sampler):
-                sampler_obj = get_sampler()
         test_loader = torch.utils.data.DataLoader(
-            testset, batch_size=config["batch_size"], shuffle=False, sampler=sampler_obj
+            testset,
+            batch_size=config["batch_size"],
+            shuffle=False,
+            sampler=torch_sampler(sampler),
         )
 
         real_features, fake_features = [], []

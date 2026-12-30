@@ -10,7 +10,28 @@ to prepare the personalized datasource.
 """
 
 from plato.clients import simple
+from plato.clients.strategies.defaults import DefaultLifecycleStrategy, must_open
 from plato.datasources import registry as datasources_registry
+
+
+class SSLLifecycleStrategy(DefaultLifecycleStrategy):
+    """Give the trainer the client's data for the personalization, too."""
+
+    def load_data(self, context) -> None:
+        """Open both data sources by the same rule."""
+        super().load_data(context)
+        if must_open(context.personalized_datasource, context.client_id):
+            context.personalized_datasource = None
+            context.personalized_datasource = datasources_registry.get(
+                client_id=context.client_id
+            )
+
+    def allocate_data(self, context) -> None:
+        super().allocate_data(context)
+        context.trainer.set_personalized_datasets(
+            context.personalized_datasource.get_train_set(),
+            context.personalized_datasource.get_test_set(),
+        )
 
 
 class Client(simple.Client):
@@ -32,22 +53,7 @@ class Client(simple.Client):
             trainer=trainer,
             callbacks=callbacks,
             trainer_callbacks=trainer_callbacks,
+            lifecycle_strategy=SSLLifecycleStrategy(),
         )
         # The datasource used in personalization
         self.personalized_datasource = None
-
-    def configure(self) -> None:
-        """Prepare this client for training."""
-        super().configure()
-
-        # Get the personalized datasource
-        if self.personalized_datasource is None:
-            self.personalized_datasource = datasources_registry.get()
-
-        # Set the train and the test set for the trainer
-        trainer = self.require_trainer()
-        personalized_datasource = self.personalized_datasource
-        trainer.set_personalized_datasets(
-            personalized_datasource.get_train_set(),
-            personalized_datasource.get_test_set(),
-        )

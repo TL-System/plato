@@ -14,6 +14,7 @@ from collections.abc import Sized
 
 import torch
 
+from plato.samplers.sampler_utils import torch_sampler
 from plato.trainers.composable import ComposableTrainer
 from plato.trainers.strategies.algorithms import (
     FedDynLossStrategyFromConfig,
@@ -36,14 +37,7 @@ def realized_partition(sampler):
     """Resolve this attempt's sampler once, without drawing a new partition."""
     if sampler is None:
         raise ValueError("FedDyn requires an explicit realized partition sampler.")
-    if isinstance(sampler, torch.utils.data.Sampler):
-        realized = sampler
-    elif isinstance(sampler, (list, range)):
-        realized = torch.utils.data.SubsetRandomSampler(sampler)
-    elif hasattr(sampler, "get"):
-        realized = sampler.get()
-    else:
-        realized = sampler
+    realized = torch_sampler(sampler)
     if not isinstance(realized, Sized):
         raise ValueError("FedDyn requires a finite realized sampler cardinality.")
     count = positive_integer(len(realized), "realized sampler count")

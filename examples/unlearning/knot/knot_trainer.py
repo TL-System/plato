@@ -10,6 +10,7 @@ import logging
 import torch
 
 from plato.config import Config
+from plato.samplers.sampler_utils import torch_sampler
 from plato.trainers.composable import ComposableTrainer
 from plato.trainers.strategies.testing import DefaultTestingStrategy
 
@@ -45,20 +46,12 @@ class ClusteredTestingStrategy(DefaultTestingStrategy):
         )
         batch_size = config.get("batch_size", 32)
 
-        # Preparing the test data loader
-        sampler_obj = sampler.get() if hasattr(sampler, "get") else sampler
-
-        if sampler_obj is None:
-            test_loader = torch.utils.data.DataLoader(
-                testset, batch_size=batch_size, shuffle=False
-            )
-        else:
-            test_loader = torch.utils.data.DataLoader(
-                testset,
-                batch_size=batch_size,
-                shuffle=False,
-                sampler=sampler_obj,
-            )
+        test_loader = torch.utils.data.DataLoader(
+            testset,
+            batch_size=batch_size,
+            shuffle=False,
+            sampler=torch_sampler(sampler),
+        )
 
         for cluster_id in updated_cluster_ids:
             cluster_model = clustered_models.get(cluster_id)

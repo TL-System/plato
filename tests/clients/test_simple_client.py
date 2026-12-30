@@ -205,17 +205,15 @@ def test_empty_partition_reports_zero_on_a_nonempty_dataset(temp_config, delete_
 
 
 @pytest.mark.parametrize(
-    "dataset, state, expected",
-    [([1], {"num_samples": 0}, 0), ([1], {}, 1), (None, {}, 0)],
+    "dataset, expected", [([1], 1), (None, 0)],
 )
 def test_report_without_a_countable_sampler_is_still_integral(
-    temp_config, dataset, state, expected
+    temp_config, dataset, expected
 ):
     client = _build_client()
     client.configure()
     client.sampler = None
     client.trainset = dataset
-    client.state.update(state)
     client.trainer.train = Mock(return_value=1)
     report, _ = asyncio.run(train(client))
     assert type(report.num_samples) is int and report.num_samples == expected

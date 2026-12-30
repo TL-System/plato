@@ -43,6 +43,16 @@ from plato.utils.checkpoint_paths import checkpoint_name, checkpoint_path
 LOGGER = logging.getLogger(__name__)
 
 
+def must_open(datasource: Any, client_id: int) -> bool:
+    """Whether a process has to open a data source before it plays this client."""
+    return (
+        datasource is None
+        or getattr(Config().data, "reload_data", False)
+        # A source without an owner is the same for all clients.
+        or getattr(datasource, "client_id", None) not in (None, client_id)
+    )
+
+
 class DefaultLifecycleStrategy(LifecycleStrategy):
     """Build the data source, trainer, algorithm and processors of a client."""
 
@@ -52,14 +62,13 @@ class DefaultLifecycleStrategy(LifecycleStrategy):
         """Do nothing by default."""
 
     def load_data(self, context: ClientContext) -> None:
-        """Generate and cache the datasource for the client."""
-        should_reload = bool(
-            context.datasource is None
-            or (hasattr(Config().data, "reload_data") and Config().data.reload_data)
-        )
-
-        if not should_reload:
+        """Open the data source, and keep it unless it belongs to another client."""
+        if not must_open(context.datasource, context.client_id):
             return
+
+        # Nothing of the client before may stay, also if this fails.
+        context.datasource = context.trainset = context.testset = None
+        context.sampler = context.testset_sampler = None
 
         LOGGER.info("[%s] Loading its data source...", context)
 
@@ -306,8 +315,13 @@ class DefaultTrainingStrategy(TrainingStrategy):
             )
         )
 
+        trainer = context.trainer
+        trainer.set_test_data(context.testset, context.testset_sampler)
+        sampler = trainer.partition(context.sampler)
+        # Counted here, because the training may run in a process of its own.
+        num_samples = count_samples(sampler, context.trainset)
         training_time = await asyncio.to_thread(
-            context.trainer.train, context.trainset, context.sampler
+            trainer.train, context.trainset, sampler
         )
 
         should_test = hasattr(Config().clients, "do_test") and Config().clients.do_test
@@ -344,12 +358,7 @@ class DefaultTrainingStrategy(TrainingStrategy):
 
         report = SimpleNamespace(
             client_id=context.client_id,
-            num_samples=count_samples(
-                context.sampler,
-                context.trainset,
-                loader=getattr(context.trainer, "train_loader", None),
-                fallback=context.state.get("num_samples"),
-            ),
+            num_samples=num_samples,
             accuracy=accuracy,
             training_time=training_time,
             update_response=False,

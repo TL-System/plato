@@ -28,13 +28,15 @@ from transformers import (
 )
 from transformers.trainer_callback import TrainerControl, TrainerState
 
+from plato.algorithms.private_state import private_state_path
 from plato.callbacks.trainer import TrainerCallback as PlatoTrainerCallback
 from plato.config import Config
-from plato.datasources import registry as datasources_registry
+from plato.samplers.sampler_utils import torch_sampler
 from plato.serialization.safetensor import deserialize_tree, serialize_tree
 from plato.trainers.composable import ComposableTrainer
 from plato.trainers.strategies import CustomCollateFnDataLoaderStrategy
 from plato.trainers.strategies.base import (
+    DataLoaderStrategy,
     TestingStrategy,
     TrainingContext,
     TrainingStepStrategy,
@@ -373,31 +375,20 @@ class HuggingFaceTrainingStepStrategy(TrainingStepStrategy):
 class HuggingFaceTestingStrategy(TestingStrategy):
     """Evaluates HuggingFace models and reports perplexity based on loss."""
 
-    def __init__(self, collate_fn: HuggingFaceCollateWrapper):
+    def __init__(self, collate_fn: HuggingFaceCollateWrapper | None = None):
+        # Without a function of its own, it collates as the trainer does.
         self.collate_fn = collate_fn
 
     def test_model(self, model, config, testset, sampler, context: TrainingContext):
         batch_size = config.get("batch_size", 1)
 
-        # Resolve sampler into a torch sampler when provided.
-        if sampler is not None:
-            if isinstance(sampler, torch.utils.data.Sampler):
-                sampler_obj = sampler
-            elif isinstance(sampler, (list, range)):
-                sampler_obj = torch.utils.data.SubsetRandomSampler(sampler)
-            elif hasattr(sampler, "get"):
-                sampler_obj = sampler.get()
-            else:
-                sampler_obj = sampler
-        else:
-            sampler_obj = None
-
         data_loader = torch.utils.data.DataLoader(
             testset,
             batch_size=batch_size,
             shuffle=False,
-            sampler=sampler_obj,
-            collate_fn=self.collate_fn,
+            sampler=torch_sampler(sampler),
+            collate_fn=self.collate_fn
+            or context.state["hf_trainer"]._collate_wrapper,
         )
 
         model.to(context.device)
@@ -469,13 +460,13 @@ class HuggingFaceCallbackBridge(PlatoTrainerCallback):
     def __init__(self, trainer: "Trainer"):
         self._trainer = trainer
 
-    def on_train_run_start(self, trainer, config, **kwargs):
-        self._trainer._hf_on_train_begin(config)
-
     def on_train_run_end(self, trainer, config, **kwargs):
         self._trainer._hf_on_train_end()
 
     def on_train_epoch_start(self, trainer, config, **kwargs):
+        if trainer.current_epoch == 1:
+            # Not earlier: only now the loader of this client exists.
+            self._trainer._hf_on_train_begin()
         self._trainer._hf_on_epoch_begin()
 
     def on_train_epoch_end(self, trainer, config, **kwargs):
@@ -496,7 +487,14 @@ class Trainer(ComposableTrainer):
 
     training_args: TrainingArguments
 
-    def __init__(self, model=None, callbacks=None):
+    def __init__(
+        self,
+        model=None,
+        callbacks=None,
+        data_loader_strategy: DataLoaderStrategy | None = None,
+        training_step_strategy: TrainingStepStrategy | None = None,
+        testing_strategy: TestingStrategy | None = None,
+    ):
         hf_callbacks, plato_callbacks = _split_callback_types(callbacks)
 
         self._hf_callbacks: list[HFTrainerCallback] = []
@@ -505,6 +503,8 @@ class Trainer(ComposableTrainer):
         self._hf_control = TrainerControl()
         self._hf_epoch_first_step = 0
         self._gradient_checkpointing_prepared = False
+        self._test_data: tuple[Any, Any] = (None, None)
+        self._warned_no_testset = False
 
         parser = HfArgumentParser(cast(Any, TrainingArguments))
         (training_args,) = parser.parse_args_into_dataclasses(
@@ -561,17 +561,19 @@ class Trainer(ComposableTrainer):
             callbacks=plato_callbacks_list,
             loss_strategy=None,
             optimizer_strategy=None,
-            training_step_strategy=HuggingFaceTrainingStepStrategy(
+            training_step_strategy=training_step_strategy
+            or HuggingFaceTrainingStepStrategy(
                 gradient_accumulation_steps=self._gradient_accumulation_steps
             ),
             lr_scheduler_strategy=None,
             model_update_strategy=None,
-            data_loader_strategy=CustomCollateFnDataLoaderStrategy(
+            data_loader_strategy=data_loader_strategy
+            or CustomCollateFnDataLoaderStrategy(
                 collate_fn=self._collate_wrapper,
                 num_workers=0,
                 pin_memory=True,
             ),
-            testing_strategy=HuggingFaceTestingStrategy(self._collate_wrapper),
+            testing_strategy=testing_strategy or HuggingFaceTestingStrategy(),
         )
 
         if hf_callbacks:
@@ -659,6 +661,10 @@ class Trainer(ComposableTrainer):
         if self._hf_bridge is None:
             self._hf_bridge = HuggingFaceCallbackBridge(self)
             self.callback_handler.add_callbacks([self._hf_bridge])
+
+    def set_test_data(self, testset, sampler):
+        """Keep it for callbacks. Without them, a worker needs no copy of it."""
+        self._test_data = (testset, sampler) if self._hf_callbacks else (None, None)
 
     def _prepare_model_for_training(self):
         """Apply model mutations that must happen inside the training process."""
@@ -860,7 +866,7 @@ class Trainer(ComposableTrainer):
             if isinstance(result, TrainerControl):
                 self._hf_control = result
 
-    def _hf_on_train_begin(self, config):
+    def _hf_on_train_begin(self):
         self._hf_control._new_training()
         self._hf_state.global_step = 0
         self._hf_state.epoch = 0
@@ -1037,35 +1043,39 @@ class Trainer(ComposableTrainer):
         actions = self._hf_pending_actions
         self._hf_pending_actions = {key: False for key in self._hf_pending_keys}
         if actions["save"]:
-            self.save_model()
+            # The plain name of the model belongs to the server.
+            path = Path(
+                private_state_path(
+                    "huggingface", self.client_id, "requested", suffix=".safetensors"
+                )
+            )
+            self.save_model(path.name, str(path.parent))
         if actions["evaluate"]:
             self._handle_control_evaluate()
         if actions["log"]:
             self._handle_control_log()
-        self._stop_epoch |= actions["stop_epoch"]
-        self._stop_training |= actions["stop_training"]
+        # A stop does not wait, also if these three have just asked for it.
+        self._hf_handle_control_flags()
+        later = self._hf_pending_actions
+        self._stop_epoch |= actions["stop_epoch"] or later["stop_epoch"]
+        self._stop_training |= actions["stop_training"] or later["stop_training"]
+        later.update(stop_epoch=False, stop_training=False)
 
     def _handle_control_evaluate(self):
-        metrics = {}
-        try:
-            datasource = datasources_registry.get(client_id=self.client_id)
-            testset = datasource.get_test_set()
-            model = self._require_model()
-            metrics_value = self.testing_strategy.test_model(
-                model,
-                self.context.config,
-                testset,
-                None,
-                self.context,
-            )
-            metrics = {"perplexity": metrics_value}
-        except Exception as exc:
-            logging.warning(
-                "HuggingFace trainer failed to run evaluation requested by callback: %s",
-                exc,
-            )
-        finally:
-            self._hf_on_evaluate(metrics)
+        testset, sampler = self._test_data
+        if testset is None:
+            if not self._warned_no_testset:
+                self._warned_no_testset = True
+                logging.warning(
+                    "[Client #%d] A callback asked for a test, but this client has no "
+                    "test set. Set clients.do_test = true.",
+                    self.client_id,
+                )
+            return
+        perplexity = self.testing_strategy.test_model(
+            self._require_model(), self.context.config, testset, sampler, self.context
+        )
+        self._hf_on_evaluate({"perplexity": perplexity})
 
     def _handle_control_log(self):
         logs = {}

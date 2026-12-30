@@ -112,20 +112,24 @@ class Server(base.Server):
         # Setup aggregation strategy
         self.aggregation_strategy.setup(self.context)
 
-        if not (hasattr(Config().server, "do_test") and not Config().server.do_test):
+        if self._tests_model():
             check_configured_evaluation(
                 getattr(self.trainer, "model", None),
                 getattr(self.trainer, "tokenizer", None),
             )
-            if self.datasource is None and self.custom_datasource is None:
-                self.datasource = datasources_registry.get(client_id=0)
-            elif self.datasource is None and self.custom_datasource is not None:
-                self.datasource = self.custom_datasource()
+            self._load_test_data()
 
-            datasource = self.require_datasource()
-            self.testset = datasource.get_test_set()
-            if hasattr(Config().data, "testset_size"):
-                self.testset_sampler = all_inclusive.Sampler(datasource, testing=True)
+    def _load_test_data(self) -> None:
+        """Open the data for the tests of this server."""
+        if self.datasource is None:
+            self.datasource = (
+                datasources_registry.get(client_id=0)
+                if self.custom_datasource is None
+                else self.custom_datasource()
+            )
+        self.testset = self.datasource.get_test_set()
+        if hasattr(Config().data, "testset_size"):
+            self.testset_sampler = all_inclusive.Sampler(self.datasource, testing=True)
 
     def init_trainer(self) -> None:
         """Setting up the global model, trainer, and algorithm."""
@@ -262,7 +266,7 @@ class Server(base.Server):
 
     async def _evaluate_model(self) -> None:
         """Use client reports when server-side testing is disabled."""
-        if not getattr(Config().server, "do_test", True):
+        if not self._tests_model():
             self.accuracy, self.accuracy_std = self._client_accuracy()
             logging.info(
                 "[%s] Average client accuracy: %.2f%%.", self, 100 * self.accuracy
