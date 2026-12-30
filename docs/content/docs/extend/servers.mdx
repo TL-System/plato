@@ -311,7 +311,7 @@ server = fedavg.Server(callbacks=[ShowClients])
 
 | Method | When it is called |
 | --- | --- |
-| `on_training_will_start(server, **kwargs)` | before the first round |
+| `on_training_will_start(server, **kwargs)` | once per start, before training begins |
 | `on_clients_selected(server, selected_clients, **kwargs)` | after the model was sent to the selected clients, once for each batch of clients |
 | `on_weights_received(server, weights_received)` | when all payloads of a round are there |
 | `on_weights_aggregated(server, updates)` | when the global model is new, before its test |

@@ -960,7 +960,7 @@ class Server:
 
     async def _client_report_arrived(self, sid, client_id, report):
         """Upon receiving a report from a client."""
-        self._check_session(sid, client_id)
+        client_id = self._check_session(sid, client_id)
         if sid in self._inbound_transfers:
             raise TransferError(
                 "Session already has an incomplete report/payload transfer."
