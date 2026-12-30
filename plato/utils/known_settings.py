@@ -19,7 +19,7 @@ SETTINGS = {
     """.split(),
     "server": """
         access_key adaptive_mixing address asynchronous augmented_factor
-        blacklist_num checkpoint_path clusters cut_off defence_type
+        blacklist_num checkpoint_path clusters cut_off
         desired_duration detector_type device_wait_timeout diloco
         disable_clients do_clustered_test do_optimized_clustering do_test
         downlink_bandwidth edge_do_test edge_downlink_bandwidth
@@ -59,11 +59,11 @@ SETTINGS = {
         amp batch_size clip_grad_norm create_graph differential_privacy dp_delta
         dp_epsilon dp_max_grad_norm encoder_name epochs global_lr_scheduler
         gradient_accumulation_steps gradient_checkpointing gradient_clip
-        gradient_clip_val gradient_clipping input_dim local_steps_per_round
+        gradient_clip_val gradient_clipping local_steps_per_round
         loss_criterion lr_scheduler lr_sequential_milestones max_concurrency
         max_grad_norm max_physical_batch_size mixed_precision model_dtype
         model_framework model_name model_revision model_seed model_type
-        num_classes optimizer prediction_hidden_dim prediction_out_dim
+        optimizer prediction_hidden_dim prediction_out_dim
         preserve_optimizer_state projection_hidden_dim projection_out_dim
         random_seed retain_graph rounds target_accuracy target_accuracy_std
         target_perplexity target_perplexity_std tokenizer_name

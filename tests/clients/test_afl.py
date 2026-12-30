@@ -14,6 +14,40 @@ from tests.integration.utils import build_minimal_config, configure_environment
 from tests.test_utils.fakes import train
 
 
+@pytest.mark.parametrize("custom", [False, True])
+@pytest.mark.parametrize("side", ["server", "client"])
+def test_afl_refuses_private_training_at_configuration(
+    temp_config, monkeypatch, custom, side
+):
+    pytest.importorskip("opacus", reason="The base environment omits private training")
+    from plato.trainers import diff_privacy
+
+    example = Path(__file__).resolve().parents[2] / "examples/client_selection/afl"
+    monkeypatch.syspath_prepend(str(example))
+    temp_config.server.do_test = False
+    if not custom:
+        temp_config.trainer.type = "diff_privacy"
+    trainer = diff_privacy.Trainer if custom else None
+    model = torch.nn.Linear(1, 2)
+    if side == "server":
+        participant = importlib.import_module("afl_server").Server(
+            model=model, trainer=trainer
+        )
+    else:
+        participant = simple.Client(
+            model=model,
+            trainer=trainer,
+            trainer_callbacks=[
+                importlib.import_module("afl_callbacks").AFLPreTrainingLossCallback
+            ],
+            reporting_strategy=importlib.import_module(
+                "afl_client"
+            ).AFLReportingStrategy(),
+        )
+    with pytest.raises(ValueError, match="AFL.*private"):
+        participant.configure()
+
+
 @pytest.mark.parametrize("spawn", [False, True])
 def test_afl_values_uneven_batches_before_training(tmp_path, monkeypatch, spawn):
     example = Path(__file__).resolve().parents[2] / "examples/client_selection/afl"

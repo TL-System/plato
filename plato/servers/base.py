@@ -1450,7 +1450,7 @@ class Server:
     @staticmethod
     def _model_checkpoint(round_number: int) -> str:
         """Return the name of the file with the global model after one round."""
-        model_name = getattr(Config().trainer, "model_name", "custom")
+        model_name = Config().trainer.model_name
         return checkpoint_name(
             "checkpoint", model_name, round_number, suffix=".safetensors"
         )
