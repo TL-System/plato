@@ -93,6 +93,8 @@ share these settings.
   [`parameters.personalization`](/configuration/parameters#personalization). The examples share
   these in `ssl_personalization.toml` and `resnet18_pers_params.toml`.
 - **The trainer** is `trainer.type = "self_supervised_learning"`.
+- **The clients test, not the server.** Set `clients.do_test = true` and
+  `server.do_test = false`. The server cannot test the encoder.
 - **The encoder and its heads** use the settings below.
 
 <Setting name="trainer.encoder_name" type="text" required>
