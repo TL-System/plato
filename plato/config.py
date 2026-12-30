@@ -258,9 +258,9 @@ class Config:
         config.data = settings.data
         config.trainer = settings.trainer
         config.algorithm = settings.algorithm
-        for section in ("general", "evaluation", "results", "parameters"):
-            if section in settings:
-                setattr(config, section, settings[section])
+        # Sections that a run may leave out, and those of your own method.
+        for section in settings.keys() - vars(config).keys():
+            setattr(config, section, settings[section])
 
         config.client_sleep_times = None
         if config.clients.get("speed_simulation"):

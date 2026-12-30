@@ -348,6 +348,7 @@ def test_config_reload_discards_optional_sections_in_both_orders(tmp_path):
         "algorithm": {"type": "fedavg"},
     }
     optional = {
+        "my_method": {"clip": 0.02},
         "general": {"base_path": str(tmp_path / "from_config")},
         "evaluation": {"type": "lighteval"},
         "results": {"types": "round, loss", "result_path": "custom_results"},

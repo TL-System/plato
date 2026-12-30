@@ -221,7 +221,8 @@ You find all versions under [Releases](https://github.com/TL-System/plato/releas
   `Config.load(path, base=folder)`. A failed load leaves the previous run active.
   Replace `Config.params` with `Config().params` and `Config.device()` with
   `Config().device()`. Read sections directly on the object, for example
-  `Config().trainer`. The extra `Config().config` tree is gone.
+  `Config().trainer` or `Config().my_method` for your own section. The extra
+  `Config().config` tree is gone.
   Workers see changes made before they start. This can change results if your
   code changed local epochs and a worker used the original file.
 - Check quoted booleans, zero intervals, invalid times and unknown distribution
