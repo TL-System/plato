@@ -1,0 +1,20 @@
+   80s alpha 0.1 share 0.8 labels     seed 1: 70/80/90/95/97/98% at 3/10/None/None/None/None  last 86.22 devices 68
+estimated label mix: mean error 0.057 (always even: 0.703), r 0.995
+  162s alpha 0.1 share 0.8 est10      seed 1: 70/80/90/95/97/98% at 3/9/None/None/None/None  last 86.17 devices 68
+  239s alpha 0.1 share 0.8 random     seed 1: 70/80/90/95/97/98% at 4/16/None/None/None/None  last 84.40 devices 0
+  315s alpha 0.1 share 0.8 labels     seed 2: 70/80/90/95/97/98% at 4/13/None/None/None/None  last 85.25 devices 70
+estimated label mix: mean error 0.053 (always even: 0.713), r 0.996
+  390s alpha 0.1 share 0.8 est10      seed 2: 70/80/90/95/97/98% at 6/17/None/None/None/None  last 83.73 devices 65
+  468s alpha 0.1 share 0.8 random     seed 2: 70/80/90/95/97/98% at 13/28/None/None/None/None  last 82.82 devices 0
+  544s alpha 0.1 share 0.8 labels     seed 3: 70/80/90/95/97/98% at 4/11/None/None/None/None  last 85.91 devices 70
+estimated label mix: mean error 0.058 (always even: 0.699), r 0.994
+  623s alpha 0.1 share 0.8 est10      seed 3: 70/80/90/95/97/98% at 5/11/None/None/None/None  last 86.18 devices 73
+  704s alpha 0.1 share 0.8 random     seed 3: 70/80/90/95/97/98% at 9/17/None/None/None/None  last 83.48 devices 0
+  780s alpha 0.1 share 0.8 labels     seed 4: 70/80/90/95/97/98% at 6/14/None/None/None/None  last 85.24 devices 73
+estimated label mix: mean error 0.055 (always even: 0.699), r 0.995
+  862s alpha 0.1 share 0.8 est10      seed 4: 70/80/90/95/97/98% at 5/11/None/None/None/None  last 85.09 devices 67
+  940s alpha 0.1 share 0.8 random     seed 4: 70/80/90/95/97/98% at 10/17/None/None/None/None  last 84.42 devices 0
+ 1019s alpha 0.1 share 0.8 labels     seed 5: 70/80/90/95/97/98% at 5/11/None/None/None/None  last 85.72 devices 72
+estimated label mix: mean error 0.056 (always even: 0.702), r 0.995
+ 1101s alpha 0.1 share 0.8 est10      seed 5: 70/80/90/95/97/98% at 6/12/None/None/None/None  last 85.71 devices 74
+ 1176s alpha 0.1 share 0.8 random     seed 5: 70/80/90/95/97/98% at 9/18/None/None/None/None  last 82.39 devices 0

@@ -1,0 +1,9 @@
+data,form,correlation
+mnist,full,0.517
+mnist,no history,0.506
+mnist,no global model,0.488
+mnist,no first contact,0.038
+fashion,full,0.623
+fashion,no history,0.608
+fashion,no global model,0.490
+fashion,no first contact,0.058

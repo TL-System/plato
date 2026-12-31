@@ -1,0 +1,10 @@
+estimated label mix: mean error 0.078 (always even: 0.701), r 0.989
+   50s alpha 0.1 share 0.8 est10      seed 1: 70/80/90/95/97/98% at 1/2/2/6/12/26  last 98.18 devices 61
+estimated label mix: mean error 0.060 (always even: 0.697), r 0.993
+   98s alpha 0.1 share 0.8 est10      seed 2: 70/80/90/95/97/98% at 2/2/3/5/11/24  last 98.20 devices 64
+estimated label mix: mean error 0.064 (always even: 0.719), r 0.994
+  147s alpha 0.1 share 0.8 est10      seed 3: 70/80/90/95/97/98% at 1/2/3/5/13/30  last 98.14 devices 61
+estimated label mix: mean error 0.080 (always even: 0.717), r 0.989
+  196s alpha 0.1 share 0.8 est10      seed 4: 70/80/90/95/97/98% at 2/2/4/5/15/None  last 97.86 devices 64
+estimated label mix: mean error 0.077 (always even: 0.724), r 0.991
+  247s alpha 0.1 share 0.8 est10      seed 5: 70/80/90/95/97/98% at 1/2/3/6/12/29  last 98.17 devices 62

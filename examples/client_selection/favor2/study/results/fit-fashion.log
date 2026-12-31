@@ -1,0 +1,35 @@
+900 states, 90 splits; 180 states for the check
+half-agreement of the reward by round 0-1: 0.97, 2-4: 0.97, 5-9: 0.94, 10-19: 0.89, 20-29: 0.86, 30-39: 0.82, 40-59: 0.77
+r with the reward, random groups of the left-out splits: evenness of the true labels rounds 0-1: +0.35, rounds 2-4: +0.38, rounds 5-9: +0.35, rounds 10-19: +0.32, rounds 20-29: +0.38, rounds 30-39: +0.36, rounds 40-59: +0.42
+r with the reward, random groups of the left-out splits: own evenness of the devices rounds 0-1: +0.38, rounds 2-4: +0.07, rounds 5-9: +0.08, rounds 10-19: +0.02, rounds 20-29: +0.03, rounds 30-39: +0.06, rounds 40-59: +0.06
+r with the reward, random groups of the left-out splits: devices that never trained rounds 0-1: +0.01, rounds 2-4: +0.03, rounds 5-9: -0.10, rounds 10-19: -0.06, rounds 20-29: +0.02, rounds 30-39: -0.03, rounds 40-59: -0.04
+r with the reward, random groups of the left-out splits: rounds since the last training rounds 0-1: +0.00, rounds 2-4: +0.10, rounds 5-9: +0.03, rounds 10-19: +0.06, rounds 20-29: -0.00, rounds 30-39: +0.02, rounds 40-59: -0.01
+unevenness of a group: random 0.0395, even mix by true labels 0.0027
+mc:4000 1000 steps 7s loss 0.339 | r on new splits: random groups 0.547, all 0.664 | unevenness of its group: greedy 0.0124, first random 0.0128
+mc:4000 2000 steps 21s loss 0.307 | r on new splits: random groups 0.603, all 0.695 | unevenness of its group: greedy 0.0144, first random 0.0147
+mc:4000 3000 steps 41s loss 0.297 | r on new splits: random groups 0.617, all 0.703 | unevenness of its group: greedy 0.0134, first random 0.0133
+mc:4000 4000 steps 62s loss 0.293 | r on new splits: random groups 0.623, all 0.708 | unevenness of its group: greedy 0.0138, first random 0.0143
+dqn:4000 1000 steps 28s loss 0.280 | r on new splits: random groups 0.612, all 0.702 | unevenness of its group: greedy 0.0173, first random 0.0173
+dqn:4000 2000 steps 57s loss 0.209 | r on new splits: random groups 0.645, all 0.725 | unevenness of its group: greedy 0.0153, first random 0.0152
+dqn:4000 3000 steps 85s loss 0.191 | r on new splits: random groups 0.656, all 0.735 | unevenness of its group: greedy 0.0151, first random 0.0155
+dqn:4000 4000 steps 113s loss 0.185 | r on new splits: random groups 0.659, all 0.736 | unevenness of its group: greedy 0.0146, first random 0.0147
+mc@noglobal:3000 750 steps 16s loss 0.353 | r on new splits: random groups 0.454, all 0.618 | unevenness of its group: greedy 0.0120, first random 0.0126
+mc@noglobal:3000 1500 steps 34s loss 0.319 | r on new splits: random groups 0.480, all 0.635 | unevenness of its group: greedy 0.0137, first random 0.0139
+mc@noglobal:3000 2250 steps 53s loss 0.315 | r on new splits: random groups 0.488, all 0.640 | unevenness of its group: greedy 0.0130, first random 0.0130
+mc@noglobal:3000 3000 steps 72s loss 0.316 | r on new splits: random groups 0.490, all 0.640 | unevenness of its group: greedy 0.0128, first random 0.0127
+mc@nocontact:2000 500 steps 12s loss 0.382 | r on new splits: random groups 0.056, all 0.302 | unevenness of its group: greedy 0.0350, first random 0.0349
+mc@nocontact:2000 1000 steps 23s loss 0.368 | r on new splits: random groups 0.055, all 0.302 | unevenness of its group: greedy 0.0353, first random 0.0354
+mc@nocontact:2000 1500 steps 35s loss 0.368 | r on new splits: random groups 0.057, all 0.303 | unevenness of its group: greedy 0.0360, first random 0.0358
+mc@nocontact:2000 2000 steps 48s loss 0.367 | r on new splits: random groups 0.058, all 0.302 | unevenness of its group: greedy 0.0358, first random 0.0359
+mc@nohistory:3000 750 steps 20s loss 0.353 | r on new splits: random groups 0.532, all 0.656 | unevenness of its group: greedy 0.0156, first random 0.0150
+mc@nohistory:3000 1500 steps 39s loss 0.310 | r on new splits: random groups 0.582, all 0.684 | unevenness of its group: greedy 0.0133, first random 0.0137
+mc@nohistory:3000 2250 steps 58s loss 0.301 | r on new splits: random groups 0.604, all 0.698 | unevenness of its group: greedy 0.0141, first random 0.0138
+mc@nohistory:3000 3000 steps 78s loss 0.300 | r on new splits: random groups 0.608, all 0.700 | unevenness of its group: greedy 0.0136, first random 0.0137
+mc@contactonly:3000 750 steps 19s loss 0.354 | r on new splits: random groups 0.455, all 0.620 | unevenness of its group: greedy 0.0137, first random 0.0134
+mc@contactonly:3000 1500 steps 40s loss 0.322 | r on new splits: random groups 0.476, all 0.632 | unevenness of its group: greedy 0.0160, first random 0.0155
+mc@contactonly:3000 2250 steps 64s loss 0.319 | r on new splits: random groups 0.487, all 0.638 | unevenness of its group: greedy 0.0146, first random 0.0145
+mc@contactonly:3000 3000 steps 91s loss 0.320 | r on new splits: random groups 0.489, all 0.640 | unevenness of its group: greedy 0.0150, first random 0.0141
+mc@blind:3000 750 steps 27s loss 0.390 | r on new splits: random groups 0.025, all 0.014 | unevenness of its group: greedy 0.0442, first random 0.0433
+mc@blind:3000 1500 steps 54s loss 0.374 | r on new splits: random groups 0.037, all 0.028 | unevenness of its group: greedy 0.0358, first random 0.0348
+mc@blind:3000 2250 steps 78s loss 0.369 | r on new splits: random groups 0.041, all 0.036 | unevenness of its group: greedy 0.0413, first random 0.0386
+mc@blind:3000 3000 steps 105s loss 0.369 | r on new splits: random groups 0.042, all 0.037 | unevenness of its group: greedy 0.0405, first random 0.0391
