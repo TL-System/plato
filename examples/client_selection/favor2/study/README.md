@@ -25,8 +25,8 @@ All scripts read the images from `runtime/data` in the top folder of Plato and w
 | Accuracy after each round and rounds to a target, simulator | `play.py` | `uv run play.py --data mnist --seeds 300-319 --orders 0,1,2 --methods random,est10,$M --out runtime/final-mnist.json`, and with `fashion` and `$F` | `final-*.json`, `final.log` | 13 and 19 min |
 | Accuracy and rounds in Plato, against Oort and AFL | [`compare.py`](../compare.py) | the loop in the [guide](../../../../docs/content/docs/methods/client-selection.mdx), then `uv run make_csv.py results runtime ../../../../runtime/favor2-comparison/results` | `favor2-plato.csv` | not in the logs |
 | What makes it work: practice | `oneround.py` | `uv run oneround.py --data mnist --algo mc --minutes 50 --name runtime/practice-mnist`, and with `fashion`, `--rounds 60 --every 6` | `practice-*.log` | 51 min, both at once |
-| What makes it work: agents with parts left out | `fit.py` | `uv run fit.py runtime/practice-mnist-memory.pt runtime/mnist mc:4000,mc@nohistory:3000,mc@noglobal:3000,mc@nocontact:2000,mc@blind:3000`, and with `fashion` | `fit-*.log` | 1 to 4 min each |
-| What helps at once | `oneshot.py` | `uv run oneshot.py --agents $M` | `oneshot-mnist.log` | not in the log |
+| What makes it work: agents with parts left out | `fit.py` | `uv run fit.py runtime/practice-mnist-memory.pt runtime/mnist mc:4000,dqn:4000,mc@noglobal:3000,mc@nocontact:2000,mc@nohistory:3000,mc@contactonly:3000,mc@blind:3000`, and with `fashion` | `fit-*.log` | 1 to 4 min each |
+| What helps at once | `oneshot.py` | `uv run oneshot.py --agents $M,runtime/mnist/dqn.safetensors,runtime/mnist/mc@noglobal.safetensors`, after `fit.py` | `oneshot-mnist.log` | not in the log |
 | What lasts | `branch.py` | `uv run branch.py --agent $M --at 2,7 --out runtime/branch-mnist.json` | `branch-mnist.json`, `.log` | 7 min |
 | We built Favor again | [`favor.py`](../../favor/favor.py) | [three commands](../../favor/results/README.md) | [`favor-mnist.csv`](../../favor/results/favor-mnist.csv) | 15 to 20 min a run |
 
@@ -35,7 +35,7 @@ All scripts read the images from `runtime/data` in the top folder of Plato and w
 | On the page | Script | Command | Result in `results/` | Time |
 | --- | --- | --- | --- | --- |
 | Oort with 0.3 and 0.9 | `oort_exploration.py` | `uv run oort_exploration.py --out runtime/oort-exploration.json` | `oort-exploration.json` | not recorded |
-| First contact of another device | `play.py` | `uv run play.py --methods random,est10,$M,$M:shuffle --out runtime/dev-mnist.json`, and with `--data fashion` and `$F` | `leak-*.json`, `dev-*.json` | 2 min each |
+| First contact of another device | `play.py` | `uv run play.py --methods random,est10,$M,${M}:shuffle --out runtime/dev-mnist.json`, and with `--data fashion` and `$F` | `leak-*.json`, `dev-*.json` | 2 min each |
 | Remembering earlier groups | `play.py` | `uv run play.py --methods labels,labels:past=0.5,labels:past=1,labels:rest=5 --out runtime/yardsticks-mnist.json` | `yardsticks-mnist.json` | not recorded |
 | Single models and their group | `probe.py` | `uv run probe.py --policies random --seeds 1 --rounds 20 --probe 3,6,10,15,20 --subsets 400 --out runtime/probe-share80.json` | `probe-share80.json` | not recorded |
 | Strong and mild unevenness | `probe.py` | `uv run probe.py --alpha 0.1 --policies random,est10 --seeds 1,2,3,4,5 --rounds 40 --out runtime/probe-mnist-0.1.json`, and with `--alpha 0.3 --seeds 1,2,3`; for Fashion-MNIST add `--mnist $FASHION --rounds 60` | `probe-*-0.1-*`, `probe-*-0.3` | 4 to 21 min a file |
@@ -54,6 +54,7 @@ are the three runs for each split, `test` is the accuracy on the test images and
 
 **What to expect.** A second run gives slightly different numbers, because rounding and the order of random draws depend on the card, on
 PyTorch and on which methods run together. `oneround.py` stops by time: the stored runs did 11 batches of splits for
-MNIST and 9 for Fashion-MNIST. It also writes the states of the practice, `runtime/practice-*-memory.pt`, 24 and 29 MB, which are not
+MNIST and 9 for Fashion-MNIST. It also writes the states of the practice, `runtime/practice-*-memory.pt` (29 MB for MNIST), which are not
 stored here. In the logs we removed warnings of Python packages and put in the present names of the agents. `dev-*.json` keeps only the
-methods on the page.
+methods on the page. The commands of the final test are those of the study. We put the others together from the logs and the settings of the
+scripts. The stored files for strong unevenness (`probe-*-0.1-*`) come from three separate runs each.

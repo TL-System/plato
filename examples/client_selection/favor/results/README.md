@@ -9,6 +9,7 @@ A run took 15 to 20 minutes on the CPU.
 Train the agent first (about three hours), then define a helper for the five seeds, from the top folder of Plato:
 
 ```bash
+mkdir -p runtime
 uv run examples/client_selection/favor/train_agent.py -c examples/client_selection/favor/favor_MNIST_train.toml
 runs() { for s in 2 3 4 5 6; do sed -e '/^target_accuracy/d' -e 's/^rounds = .*/rounds = 40/' -e "/^\[server\]/,/^\[data\]/s/^random_seed = .*/random_seed = $s/" examples/client_selection/favor/$1_MNIST.toml > runtime/$1-$s.toml; uv run examples/client_selection/favor/favor.py -c runtime/$1-$s.toml --cpu; done; }
 ```
