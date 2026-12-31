@@ -6,6 +6,9 @@
 [research page](https://iqua.ece.toronto.edu/research/favor/). They ran for 40 rounds without a target accuracy.
 A run took 15 to 20 minutes on the CPU.
 
+`favor-devices.csv` has the ten devices that Favor chose with each seed; they were the same in all 40 rounds of a run.
+`favor-training.csv` has the 40 episodes in which the agent learned, 1,493 rounds with one device each.
+
 Train the agent first (about three hours), then define a helper for the five seeds, from the top folder of Plato:
 
 ```bash
