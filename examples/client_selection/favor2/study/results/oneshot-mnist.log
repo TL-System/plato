@@ -1,0 +1,15 @@
+round 1: random 31.6 sd 8.99 | even, true labels +2.22, even, reader +2.17, ../mnist-agent.safetensors +2.73, dqn.safetensors +3.43, mc@noglobal.safetensors +1.58
+round 2: random 68.3 sd 6.98 | even, true labels +1.50, even, reader +1.40, ../mnist-agent.safetensors +1.93, dqn.safetensors +2.18, mc@noglobal.safetensors +1.74
+round 3: random 83.4 sd 3.77 | even, true labels +1.25, even, reader +1.19, ../mnist-agent.safetensors +1.57, dqn.safetensors +1.33, mc@noglobal.safetensors +1.43
+round 5: random 90.2 sd 1.85 | even, true labels +1.14, even, reader +1.18, ../mnist-agent.safetensors +1.51, dqn.safetensors +1.42, mc@noglobal.safetensors +1.12
+round 8: random 93.3 sd 0.91 | even, true labels +1.14, even, reader +1.06, ../mnist-agent.safetensors +1.17, dqn.safetensors +1.33, mc@noglobal.safetensors +1.27
+round 12: random 94.7 sd 0.66 | even, true labels +0.95, even, reader +0.99, ../mnist-agent.safetensors +1.11, dqn.safetensors +1.21, mc@noglobal.safetensors +1.06
+round 17: random 95.5 sd 0.49 | even, true labels +0.89, even, reader +0.86, ../mnist-agent.safetensors +1.23, dqn.safetensors +0.95, mc@noglobal.safetensors +0.97
+round 23: random 96.0 sd 0.40 | even, true labels +0.88, even, reader +0.90, ../mnist-agent.safetensors +1.11, dqn.safetensors +0.89, mc@noglobal.safetensors +0.78
+round 31: random 96.4 sd 0.32 | even, true labels +0.90, even, reader +0.69, ../mnist-agent.safetensors +0.69, dqn.safetensors +1.09, mc@noglobal.safetensors +0.49
+round 39: random 96.7 sd 0.26 | even, true labels +0.78, even, reader +0.64, ../mnist-agent.safetensors +0.97, dqn.safetensors +0.91, mc@noglobal.safetensors +0.28
+even, true labels: all rounds +1.16; more than the even mix by the reader +0.06 [-0.03, +0.16]
+even, reader: all rounds +1.11; more than the even mix by the reader +0.00 [+0.00, +0.00]
+../mnist-agent.safetensors: all rounds +1.40; more than the even mix by the reader +0.29 [+0.17, +0.44]
+dqn.safetensors: all rounds +1.47; more than the even mix by the reader +0.37 [+0.24, +0.52]
+mc@noglobal.safetensors: all rounds +1.07; more than the even mix by the reader -0.04 [-0.15, +0.07]

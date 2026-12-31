@@ -1,0 +1,21 @@
+round,method,gain
+1,Even mix,2.17
+1,Favor 2,2.73
+2,Even mix,1.40
+2,Favor 2,1.93
+3,Even mix,1.19
+3,Favor 2,1.57
+5,Even mix,1.18
+5,Favor 2,1.51
+8,Even mix,1.06
+8,Favor 2,1.17
+12,Even mix,0.99
+12,Favor 2,1.11
+17,Even mix,0.86
+17,Favor 2,1.23
+23,Even mix,0.90
+23,Favor 2,1.11
+31,Even mix,0.69
+31,Favor 2,0.69
+39,Even mix,0.64
+39,Favor 2,0.97

@@ -1,0 +1,15 @@
+   70s alpha 0.1 share 0.8 random    seed 1: 70/80/90/95/97/98% at 3/3/3/10/17/34  last 98.32 devices 0
+groups [57, 2, 1, 6, 9, 6, 8, 3, 4, 4] digits per group [10, 1, 1, 4, 3, 4, 2, 2, 2, 2]
+  153s alpha 0.1 share 0.8 kcenter   seed 1: 70/80/90/95/97/98% at 1/2/3/7/13/33  last 98.36 devices 78
+  234s alpha 0.1 share 0.8 match     seed 1: 70/80/90/95/97/98% at 1/3/4/9/22/42  last 98.29 devices 95
+  305s alpha 0.1 share 0.8 labels    seed 1: 70/80/90/95/97/98% at 2/2/3/5/11/34  last 98.33 devices 72
+  404s alpha 0.1 share 0.8 random    seed 2: 70/80/90/95/97/98% at 2/3/6/9/17/34  last 98.45 devices 0
+groups [11, 15, 9, 9, 4, 7, 4, 5, 6, 30] digits per group [4, 5, 4, 2, 4, 4, 2, 4, 3, 9]
+  514s alpha 0.1 share 0.8 kcenter   seed 2: 70/80/90/95/97/98% at 2/3/5/7/19/34  last 98.49 devices 96
+  622s alpha 0.1 share 0.8 match     seed 2: 70/80/90/95/97/98% at 2/2/4/7/19/36  last 98.52 devices 95
+  715s alpha 0.1 share 0.8 labels    seed 2: 70/80/90/95/97/98% at 2/2/3/5/10/24  last 98.45 devices 70
+  807s alpha 0.1 share 0.8 random    seed 3: 70/80/90/95/97/98% at 3/3/5/10/20/40  last 98.15 devices 0
+groups [25, 2, 4, 3, 6, 14, 8, 3, 25, 10] digits per group [6, 2, 3, 2, 3, 5, 4, 2, 9, 3]
+  951s alpha 0.1 share 0.8 kcenter   seed 3: 70/80/90/95/97/98% at 1/3/5/8/18/49  last 97.98 devices 96
+ 1113s alpha 0.1 share 0.8 match     seed 3: 70/80/90/95/97/98% at 2/3/5/10/24/48  last 98.16 devices 92
+ 1251s alpha 0.1 share 0.8 labels    seed 3: 70/80/90/95/97/98% at 1/2/3/6/13/31  last 98.31 devices 69

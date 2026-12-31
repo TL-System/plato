@@ -1,0 +1,2801 @@
+data,split,method,round,accuracy
+fashion,1,AFL,1,27.07
+fashion,1,AFL,2,37.37
+fashion,1,AFL,3,53.84
+fashion,1,AFL,4,54.64
+fashion,1,AFL,5,57.4
+fashion,1,AFL,6,57.36
+fashion,1,AFL,7,61.5
+fashion,1,AFL,8,68.27
+fashion,1,AFL,9,70.35
+fashion,1,AFL,10,71.86
+fashion,1,AFL,11,69.98
+fashion,1,AFL,12,71.44
+fashion,1,AFL,13,74.5
+fashion,1,AFL,14,71.59
+fashion,1,AFL,15,71.39
+fashion,1,AFL,16,66.4
+fashion,1,AFL,17,69.6
+fashion,1,AFL,18,68.63
+fashion,1,AFL,19,75.12
+fashion,1,AFL,20,77.32
+fashion,1,AFL,21,79.53
+fashion,1,AFL,22,77.98
+fashion,1,AFL,23,77.49
+fashion,1,AFL,24,76.32
+fashion,1,AFL,25,79.53
+fashion,1,AFL,26,81.15
+fashion,1,AFL,27,77.44
+fashion,1,AFL,28,81.2
+fashion,1,AFL,29,79.18
+fashion,1,AFL,30,75.52
+fashion,1,AFL,31,79.63
+fashion,1,AFL,32,75.81
+fashion,1,AFL,33,82.19
+fashion,1,AFL,34,79.22
+fashion,1,AFL,35,81.38
+fashion,1,AFL,36,79.41
+fashion,1,AFL,37,81.69
+fashion,1,AFL,38,80.79
+fashion,1,AFL,39,80.17
+fashion,1,AFL,40,80.09
+fashion,1,AFL,41,81.53
+fashion,1,AFL,42,79.31
+fashion,1,AFL,43,81.28
+fashion,1,AFL,44,83.43
+fashion,1,AFL,45,83.41
+fashion,1,AFL,46,81.58
+fashion,1,AFL,47,82.64
+fashion,1,AFL,48,78.84
+fashion,1,AFL,49,83.23
+fashion,1,AFL,50,83.68
+fashion,1,AFL,51,83.93
+fashion,1,AFL,52,80.96
+fashion,1,AFL,53,83.19
+fashion,1,AFL,54,84.17
+fashion,1,AFL,55,84.48
+fashion,1,AFL,56,79.47
+fashion,1,AFL,57,82.07
+fashion,1,AFL,58,83.43
+fashion,1,AFL,59,84.83
+fashion,1,AFL,60,80.19
+fashion,1,AFL,61,83.9
+fashion,1,AFL,62,83.9
+fashion,1,AFL,63,83.99
+fashion,1,AFL,64,84.42
+fashion,1,AFL,65,83.14
+fashion,1,AFL,66,82.2
+fashion,1,AFL,67,83.63
+fashion,1,AFL,68,81.36
+fashion,1,AFL,69,82.91
+fashion,1,AFL,70,85.32
+fashion,1,AFL,71,84.68
+fashion,1,AFL,72,84.08
+fashion,1,AFL,73,84.57
+fashion,1,AFL,74,85
+fashion,1,AFL,75,82.63
+fashion,1,AFL,76,82.74
+fashion,1,AFL,77,85.19
+fashion,1,AFL,78,86.04
+fashion,1,AFL,79,81.39
+fashion,1,AFL,80,85.31
+fashion,1,Favor 2,1,33.7
+fashion,1,Favor 2,2,56.27
+fashion,1,Favor 2,3,66.15
+fashion,1,Favor 2,4,69.6
+fashion,1,Favor 2,5,71.18
+fashion,1,Favor 2,6,75.92
+fashion,1,Favor 2,7,76.33
+fashion,1,Favor 2,8,78.32
+fashion,1,Favor 2,9,78.43
+fashion,1,Favor 2,10,79.52
+fashion,1,Favor 2,11,79.91
+fashion,1,Favor 2,12,81.37
+fashion,1,Favor 2,13,80.82
+fashion,1,Favor 2,14,79.28
+fashion,1,Favor 2,15,81.63
+fashion,1,Favor 2,16,80.08
+fashion,1,Favor 2,17,82.37
+fashion,1,Favor 2,18,82.3
+fashion,1,Favor 2,19,81.42
+fashion,1,Favor 2,20,82.43
+fashion,1,Favor 2,21,83.05
+fashion,1,Favor 2,22,83.71
+fashion,1,Favor 2,23,82.97
+fashion,1,Favor 2,24,84.26
+fashion,1,Favor 2,25,83.71
+fashion,1,Favor 2,26,83.88
+fashion,1,Favor 2,27,84.31
+fashion,1,Favor 2,28,84.27
+fashion,1,Favor 2,29,84.41
+fashion,1,Favor 2,30,84.5
+fashion,1,Favor 2,31,84.43
+fashion,1,Favor 2,32,84.89
+fashion,1,Favor 2,33,84.51
+fashion,1,Favor 2,34,84.51
+fashion,1,Favor 2,35,85.2
+fashion,1,Favor 2,36,85
+fashion,1,Favor 2,37,85.06
+fashion,1,Favor 2,38,83.96
+fashion,1,Favor 2,39,84.96
+fashion,1,Favor 2,40,84.79
+fashion,1,Favor 2,41,85.19
+fashion,1,Favor 2,42,85.24
+fashion,1,Favor 2,43,85.18
+fashion,1,Favor 2,44,84.09
+fashion,1,Favor 2,45,85.25
+fashion,1,Favor 2,46,85.44
+fashion,1,Favor 2,47,85.52
+fashion,1,Favor 2,48,85.45
+fashion,1,Favor 2,49,85.35
+fashion,1,Favor 2,50,85.5
+fashion,1,Favor 2,51,85.85
+fashion,1,Favor 2,52,85.66
+fashion,1,Favor 2,53,85.9
+fashion,1,Favor 2,54,85.48
+fashion,1,Favor 2,55,85.55
+fashion,1,Favor 2,56,85.81
+fashion,1,Favor 2,57,85.45
+fashion,1,Favor 2,58,85.12
+fashion,1,Favor 2,59,85.98
+fashion,1,Favor 2,60,85.47
+fashion,1,Favor 2,61,85.47
+fashion,1,Favor 2,62,85.93
+fashion,1,Favor 2,63,85.42
+fashion,1,Favor 2,64,86.22
+fashion,1,Favor 2,65,85.84
+fashion,1,Favor 2,66,85.84
+fashion,1,Favor 2,67,85.58
+fashion,1,Favor 2,68,86.14
+fashion,1,Favor 2,69,85.92
+fashion,1,Favor 2,70,85.69
+fashion,1,Favor 2,71,86.31
+fashion,1,Favor 2,72,86.39
+fashion,1,Favor 2,73,85.34
+fashion,1,Favor 2,74,85.98
+fashion,1,Favor 2,75,86.44
+fashion,1,Favor 2,76,86.16
+fashion,1,Favor 2,77,86.26
+fashion,1,Favor 2,78,86.28
+fashion,1,Favor 2,79,86.51
+fashion,1,Favor 2,80,86.1
+fashion,1,Oort,1,27.71
+fashion,1,Oort,2,47.15
+fashion,1,Oort,3,52.59
+fashion,1,Oort,4,61.6
+fashion,1,Oort,5,65.96
+fashion,1,Oort,6,67.99
+fashion,1,Oort,7,67.17
+fashion,1,Oort,8,71.36
+fashion,1,Oort,9,66.89
+fashion,1,Oort,10,74.88
+fashion,1,Oort,11,67.84
+fashion,1,Oort,12,76.67
+fashion,1,Oort,13,72.98
+fashion,1,Oort,14,77.9
+fashion,1,Oort,15,76.76
+fashion,1,Oort,16,61.78
+fashion,1,Oort,17,67.83
+fashion,1,Oort,18,71.59
+fashion,1,Oort,19,77.42
+fashion,1,Oort,20,71.08
+fashion,1,Oort,21,79.98
+fashion,1,Oort,22,82.05
+fashion,1,Oort,23,80.27
+fashion,1,Oort,24,80.78
+fashion,1,Oort,25,81.48
+fashion,1,Oort,26,79.18
+fashion,1,Oort,27,79.82
+fashion,1,Oort,28,79.91
+fashion,1,Oort,29,78.86
+fashion,1,Oort,30,79.37
+fashion,1,Oort,31,83.16
+fashion,1,Oort,32,80.29
+fashion,1,Oort,33,83.99
+fashion,1,Oort,34,82.82
+fashion,1,Oort,35,81.49
+fashion,1,Oort,36,83.01
+fashion,1,Oort,37,83.97
+fashion,1,Oort,38,80.78
+fashion,1,Oort,39,82.03
+fashion,1,Oort,40,83.03
+fashion,1,Oort,41,82.02
+fashion,1,Oort,42,84.07
+fashion,1,Oort,43,83.73
+fashion,1,Oort,44,84.83
+fashion,1,Oort,45,84.75
+fashion,1,Oort,46,84.82
+fashion,1,Oort,47,85.46
+fashion,1,Oort,48,83.7
+fashion,1,Oort,49,85.3
+fashion,1,Oort,50,84.69
+fashion,1,Oort,51,81.08
+fashion,1,Oort,52,82.56
+fashion,1,Oort,53,85.43
+fashion,1,Oort,54,82.61
+fashion,1,Oort,55,83.07
+fashion,1,Oort,56,83.22
+fashion,1,Oort,57,85.17
+fashion,1,Oort,58,79.82
+fashion,1,Oort,59,79.84
+fashion,1,Oort,60,84.79
+fashion,1,Oort,61,83.35
+fashion,1,Oort,62,78.88
+fashion,1,Oort,63,85.42
+fashion,1,Oort,64,83.45
+fashion,1,Oort,65,82.88
+fashion,1,Oort,66,85.7
+fashion,1,Oort,67,84.88
+fashion,1,Oort,68,85.88
+fashion,1,Oort,69,84.99
+fashion,1,Oort,70,82.15
+fashion,1,Oort,71,80.73
+fashion,1,Oort,72,84.61
+fashion,1,Oort,73,84.44
+fashion,1,Oort,74,84.18
+fashion,1,Oort,75,84.6
+fashion,1,Oort,76,85.35
+fashion,1,Oort,77,85.2
+fashion,1,Oort,78,83.14
+fashion,1,Oort,79,85.8
+fashion,1,Oort,80,84.53
+fashion,1,Random,1,27.71
+fashion,1,Random,2,45.03
+fashion,1,Random,3,56.35
+fashion,1,Random,4,60.6
+fashion,1,Random,5,63.64
+fashion,1,Random,6,62.04
+fashion,1,Random,7,71.31
+fashion,1,Random,8,64.96
+fashion,1,Random,9,70.98
+fashion,1,Random,10,77.3
+fashion,1,Random,11,63.2
+fashion,1,Random,12,70.46
+fashion,1,Random,13,74.84
+fashion,1,Random,14,75.16
+fashion,1,Random,15,79.85
+fashion,1,Random,16,76.09
+fashion,1,Random,17,79.04
+fashion,1,Random,18,76.96
+fashion,1,Random,19,78.51
+fashion,1,Random,20,79.72
+fashion,1,Random,21,74.34
+fashion,1,Random,22,76.99
+fashion,1,Random,23,78.86
+fashion,1,Random,24,79.33
+fashion,1,Random,25,76.63
+fashion,1,Random,26,80.28
+fashion,1,Random,27,79.81
+fashion,1,Random,28,80.08
+fashion,1,Random,29,83.11
+fashion,1,Random,30,76.94
+fashion,1,Random,31,81.33
+fashion,1,Random,32,76.76
+fashion,1,Random,33,79.56
+fashion,1,Random,34,83.11
+fashion,1,Random,35,79.34
+fashion,1,Random,36,83.12
+fashion,1,Random,37,79.52
+fashion,1,Random,38,77.77
+fashion,1,Random,39,83.02
+fashion,1,Random,40,81.03
+fashion,1,Random,41,81.4
+fashion,1,Random,42,81.57
+fashion,1,Random,43,83.54
+fashion,1,Random,44,84.35
+fashion,1,Random,45,82.95
+fashion,1,Random,46,82.93
+fashion,1,Random,47,83.44
+fashion,1,Random,48,82.55
+fashion,1,Random,49,82.15
+fashion,1,Random,50,83.54
+fashion,1,Random,51,78.97
+fashion,1,Random,52,81.71
+fashion,1,Random,53,82.08
+fashion,1,Random,54,81.77
+fashion,1,Random,55,83.64
+fashion,1,Random,56,84.17
+fashion,1,Random,57,83.79
+fashion,1,Random,58,84.31
+fashion,1,Random,59,84.26
+fashion,1,Random,60,78.65
+fashion,1,Random,61,83.79
+fashion,1,Random,62,82.08
+fashion,1,Random,63,82.04
+fashion,1,Random,64,81.27
+fashion,1,Random,65,80.42
+fashion,1,Random,66,76.42
+fashion,1,Random,67,84.39
+fashion,1,Random,68,83.2
+fashion,1,Random,69,83.8
+fashion,1,Random,70,83.63
+fashion,1,Random,71,81.6
+fashion,1,Random,72,83.11
+fashion,1,Random,73,85.19
+fashion,1,Random,74,84.8
+fashion,1,Random,75,85.07
+fashion,1,Random,76,81.92
+fashion,1,Random,77,82.25
+fashion,1,Random,78,81.98
+fashion,1,Random,79,82.87
+fashion,1,Random,80,82.75
+fashion,2,AFL,1,33.91
+fashion,2,AFL,2,49.85
+fashion,2,AFL,3,50.56
+fashion,2,AFL,4,55.27
+fashion,2,AFL,5,60.03
+fashion,2,AFL,6,60.62
+fashion,2,AFL,7,58.02
+fashion,2,AFL,8,64.81
+fashion,2,AFL,9,59.7
+fashion,2,AFL,10,65.6
+fashion,2,AFL,11,66.47
+fashion,2,AFL,12,67.49
+fashion,2,AFL,13,64.01
+fashion,2,AFL,14,68.95
+fashion,2,AFL,15,61.24
+fashion,2,AFL,16,73.34
+fashion,2,AFL,17,67.52
+fashion,2,AFL,18,67.8
+fashion,2,AFL,19,74.87
+fashion,2,AFL,20,73.01
+fashion,2,AFL,21,77.67
+fashion,2,AFL,22,77.87
+fashion,2,AFL,23,77.7
+fashion,2,AFL,24,75.57
+fashion,2,AFL,25,68.98
+fashion,2,AFL,26,76.28
+fashion,2,AFL,27,73.8
+fashion,2,AFL,28,80.49
+fashion,2,AFL,29,79.79
+fashion,2,AFL,30,82.2
+fashion,2,AFL,31,80.1
+fashion,2,AFL,32,81.56
+fashion,2,AFL,33,81.04
+fashion,2,AFL,34,78.66
+fashion,2,AFL,35,80.94
+fashion,2,AFL,36,81.29
+fashion,2,AFL,37,80.6
+fashion,2,AFL,38,79.96
+fashion,2,AFL,39,81.49
+fashion,2,AFL,40,83.02
+fashion,2,AFL,41,79.73
+fashion,2,AFL,42,73.28
+fashion,2,AFL,43,84.08
+fashion,2,AFL,44,81.06
+fashion,2,AFL,45,81.5
+fashion,2,AFL,46,83.62
+fashion,2,AFL,47,83.5
+fashion,2,AFL,48,78.2
+fashion,2,AFL,49,79.62
+fashion,2,AFL,50,80.94
+fashion,2,AFL,51,80.89
+fashion,2,AFL,52,84.56
+fashion,2,AFL,53,82.52
+fashion,2,AFL,54,82.87
+fashion,2,AFL,55,84.17
+fashion,2,AFL,56,83.55
+fashion,2,AFL,57,76.12
+fashion,2,AFL,58,83.82
+fashion,2,AFL,59,84.26
+fashion,2,AFL,60,82.48
+fashion,2,AFL,61,81.42
+fashion,2,AFL,62,80.51
+fashion,2,AFL,63,81.46
+fashion,2,AFL,64,83.7
+fashion,2,AFL,65,84.72
+fashion,2,AFL,66,84.3
+fashion,2,AFL,67,84.76
+fashion,2,AFL,68,84.11
+fashion,2,AFL,69,82.08
+fashion,2,AFL,70,83.78
+fashion,2,AFL,71,84.51
+fashion,2,AFL,72,84.16
+fashion,2,AFL,73,83.44
+fashion,2,AFL,74,82.76
+fashion,2,AFL,75,81.02
+fashion,2,AFL,76,82.32
+fashion,2,AFL,77,83.23
+fashion,2,AFL,78,82.48
+fashion,2,AFL,79,84.59
+fashion,2,AFL,80,81.95
+fashion,2,Favor 2,1,43.68
+fashion,2,Favor 2,2,50.28
+fashion,2,Favor 2,3,66.15
+fashion,2,Favor 2,4,69.99
+fashion,2,Favor 2,5,70.17
+fashion,2,Favor 2,6,70.88
+fashion,2,Favor 2,7,75.03
+fashion,2,Favor 2,8,75.73
+fashion,2,Favor 2,9,77.07
+fashion,2,Favor 2,10,77.96
+fashion,2,Favor 2,11,78.69
+fashion,2,Favor 2,12,79.25
+fashion,2,Favor 2,13,80.4
+fashion,2,Favor 2,14,79.39
+fashion,2,Favor 2,15,81.52
+fashion,2,Favor 2,16,82.38
+fashion,2,Favor 2,17,83.19
+fashion,2,Favor 2,18,83.38
+fashion,2,Favor 2,19,82.99
+fashion,2,Favor 2,20,82.35
+fashion,2,Favor 2,21,83.82
+fashion,2,Favor 2,22,83.98
+fashion,2,Favor 2,23,84.07
+fashion,2,Favor 2,24,84.07
+fashion,2,Favor 2,25,83.8
+fashion,2,Favor 2,26,84.04
+fashion,2,Favor 2,27,84.13
+fashion,2,Favor 2,28,84.58
+fashion,2,Favor 2,29,85.05
+fashion,2,Favor 2,30,84.46
+fashion,2,Favor 2,31,85.27
+fashion,2,Favor 2,32,85
+fashion,2,Favor 2,33,85.02
+fashion,2,Favor 2,34,84.76
+fashion,2,Favor 2,35,84.85
+fashion,2,Favor 2,36,85.18
+fashion,2,Favor 2,37,84.97
+fashion,2,Favor 2,38,84.77
+fashion,2,Favor 2,39,84.91
+fashion,2,Favor 2,40,85.41
+fashion,2,Favor 2,41,85.43
+fashion,2,Favor 2,42,85.54
+fashion,2,Favor 2,43,85.66
+fashion,2,Favor 2,44,85.65
+fashion,2,Favor 2,45,85.44
+fashion,2,Favor 2,46,86.05
+fashion,2,Favor 2,47,85.39
+fashion,2,Favor 2,48,85.84
+fashion,2,Favor 2,49,85.96
+fashion,2,Favor 2,50,85.33
+fashion,2,Favor 2,51,85.63
+fashion,2,Favor 2,52,86.12
+fashion,2,Favor 2,53,85.84
+fashion,2,Favor 2,54,86.06
+fashion,2,Favor 2,55,86.15
+fashion,2,Favor 2,56,85.88
+fashion,2,Favor 2,57,85.85
+fashion,2,Favor 2,58,86.23
+fashion,2,Favor 2,59,86.16
+fashion,2,Favor 2,60,86.45
+fashion,2,Favor 2,61,86.07
+fashion,2,Favor 2,62,86.39
+fashion,2,Favor 2,63,86.04
+fashion,2,Favor 2,64,86.13
+fashion,2,Favor 2,65,86.27
+fashion,2,Favor 2,66,85.89
+fashion,2,Favor 2,67,85.84
+fashion,2,Favor 2,68,86.35
+fashion,2,Favor 2,69,86.27
+fashion,2,Favor 2,70,86.28
+fashion,2,Favor 2,71,86.24
+fashion,2,Favor 2,72,86.18
+fashion,2,Favor 2,73,86.06
+fashion,2,Favor 2,74,86.34
+fashion,2,Favor 2,75,85.46
+fashion,2,Favor 2,76,86.05
+fashion,2,Favor 2,77,86.66
+fashion,2,Favor 2,78,86.18
+fashion,2,Favor 2,79,86.62
+fashion,2,Favor 2,80,86.12
+fashion,2,Oort,1,35.12
+fashion,2,Oort,2,40.53
+fashion,2,Oort,3,54.34
+fashion,2,Oort,4,57.76
+fashion,2,Oort,5,60.7
+fashion,2,Oort,6,65.23
+fashion,2,Oort,7,72.63
+fashion,2,Oort,8,71.72
+fashion,2,Oort,9,68.21
+fashion,2,Oort,10,67.87
+fashion,2,Oort,11,69.19
+fashion,2,Oort,12,68.13
+fashion,2,Oort,13,76.48
+fashion,2,Oort,14,70.46
+fashion,2,Oort,15,69.76
+fashion,2,Oort,16,76.34
+fashion,2,Oort,17,78.9
+fashion,2,Oort,18,77.63
+fashion,2,Oort,19,71.92
+fashion,2,Oort,20,80.87
+fashion,2,Oort,21,75.95
+fashion,2,Oort,22,82.23
+fashion,2,Oort,23,80.85
+fashion,2,Oort,24,79.03
+fashion,2,Oort,25,80.18
+fashion,2,Oort,26,80.96
+fashion,2,Oort,27,79.8
+fashion,2,Oort,28,81.84
+fashion,2,Oort,29,80.71
+fashion,2,Oort,30,80.19
+fashion,2,Oort,31,82.8
+fashion,2,Oort,32,81.73
+fashion,2,Oort,33,81.48
+fashion,2,Oort,34,83.56
+fashion,2,Oort,35,83.15
+fashion,2,Oort,36,84.2
+fashion,2,Oort,37,81.94
+fashion,2,Oort,38,83.19
+fashion,2,Oort,39,83.44
+fashion,2,Oort,40,83.73
+fashion,2,Oort,41,83.51
+fashion,2,Oort,42,84.23
+fashion,2,Oort,43,83.65
+fashion,2,Oort,44,83.28
+fashion,2,Oort,45,84.38
+fashion,2,Oort,46,85.34
+fashion,2,Oort,47,83.12
+fashion,2,Oort,48,80.14
+fashion,2,Oort,49,83.6
+fashion,2,Oort,50,80.89
+fashion,2,Oort,51,83.92
+fashion,2,Oort,52,85.05
+fashion,2,Oort,53,85.39
+fashion,2,Oort,54,81.57
+fashion,2,Oort,55,84.3
+fashion,2,Oort,56,83.78
+fashion,2,Oort,57,80.06
+fashion,2,Oort,58,84.55
+fashion,2,Oort,59,85.58
+fashion,2,Oort,60,84.98
+fashion,2,Oort,61,83.62
+fashion,2,Oort,62,85.54
+fashion,2,Oort,63,85.54
+fashion,2,Oort,64,85.98
+fashion,2,Oort,65,83.78
+fashion,2,Oort,66,84.53
+fashion,2,Oort,67,85.07
+fashion,2,Oort,68,83.86
+fashion,2,Oort,69,85.17
+fashion,2,Oort,70,84.3
+fashion,2,Oort,71,81.58
+fashion,2,Oort,72,84.39
+fashion,2,Oort,73,83.82
+fashion,2,Oort,74,84.19
+fashion,2,Oort,75,85.55
+fashion,2,Oort,76,84.1
+fashion,2,Oort,77,85.2
+fashion,2,Oort,78,84.54
+fashion,2,Oort,79,85.49
+fashion,2,Oort,80,79.25
+fashion,2,Random,1,35.12
+fashion,2,Random,2,42.84
+fashion,2,Random,3,47.37
+fashion,2,Random,4,50.55
+fashion,2,Random,5,62.82
+fashion,2,Random,6,63.13
+fashion,2,Random,7,68.97
+fashion,2,Random,8,70.56
+fashion,2,Random,9,69.41
+fashion,2,Random,10,65.48
+fashion,2,Random,11,74.19
+fashion,2,Random,12,70.8
+fashion,2,Random,13,61.27
+fashion,2,Random,14,71.64
+fashion,2,Random,15,76.34
+fashion,2,Random,16,79.75
+fashion,2,Random,17,75.93
+fashion,2,Random,18,78.53
+fashion,2,Random,19,81.09
+fashion,2,Random,20,80.03
+fashion,2,Random,21,77.89
+fashion,2,Random,22,73.39
+fashion,2,Random,23,69.44
+fashion,2,Random,24,81.06
+fashion,2,Random,25,78.59
+fashion,2,Random,26,76.36
+fashion,2,Random,27,77.31
+fashion,2,Random,28,81.24
+fashion,2,Random,29,80.7
+fashion,2,Random,30,78.98
+fashion,2,Random,31,81.63
+fashion,2,Random,32,83.07
+fashion,2,Random,33,80.92
+fashion,2,Random,34,82.31
+fashion,2,Random,35,80.75
+fashion,2,Random,36,80.55
+fashion,2,Random,37,78.73
+fashion,2,Random,38,82.07
+fashion,2,Random,39,79.13
+fashion,2,Random,40,83.7
+fashion,2,Random,41,84.33
+fashion,2,Random,42,84
+fashion,2,Random,43,83.46
+fashion,2,Random,44,83.52
+fashion,2,Random,45,80.87
+fashion,2,Random,46,82.71
+fashion,2,Random,47,80.75
+fashion,2,Random,48,78.93
+fashion,2,Random,49,84.29
+fashion,2,Random,50,84.08
+fashion,2,Random,51,85.17
+fashion,2,Random,52,84.45
+fashion,2,Random,53,84.49
+fashion,2,Random,54,82.39
+fashion,2,Random,55,83.51
+fashion,2,Random,56,82.4
+fashion,2,Random,57,84.72
+fashion,2,Random,58,82.79
+fashion,2,Random,59,83.75
+fashion,2,Random,60,84.72
+fashion,2,Random,61,84.62
+fashion,2,Random,62,85.83
+fashion,2,Random,63,84.51
+fashion,2,Random,64,80.95
+fashion,2,Random,65,85.56
+fashion,2,Random,66,84.15
+fashion,2,Random,67,84.85
+fashion,2,Random,68,83.19
+fashion,2,Random,69,83.66
+fashion,2,Random,70,85.56
+fashion,2,Random,71,83.75
+fashion,2,Random,72,79.41
+fashion,2,Random,73,84.82
+fashion,2,Random,74,82.98
+fashion,2,Random,75,85.68
+fashion,2,Random,76,84.97
+fashion,2,Random,77,84.06
+fashion,2,Random,78,85.75
+fashion,2,Random,79,86.31
+fashion,2,Random,80,82.4
+fashion,3,AFL,1,34.42
+fashion,3,AFL,2,38.97
+fashion,3,AFL,3,48.83
+fashion,3,AFL,4,49.24
+fashion,3,AFL,5,56.28
+fashion,3,AFL,6,57.34
+fashion,3,AFL,7,61.75
+fashion,3,AFL,8,70.21
+fashion,3,AFL,9,60.23
+fashion,3,AFL,10,67.01
+fashion,3,AFL,11,71.41
+fashion,3,AFL,12,74.5
+fashion,3,AFL,13,72.72
+fashion,3,AFL,14,68.24
+fashion,3,AFL,15,77.05
+fashion,3,AFL,16,76.56
+fashion,3,AFL,17,78.86
+fashion,3,AFL,18,77.36
+fashion,3,AFL,19,75.3
+fashion,3,AFL,20,80.03
+fashion,3,AFL,21,79.62
+fashion,3,AFL,22,80.12
+fashion,3,AFL,23,77.42
+fashion,3,AFL,24,81.21
+fashion,3,AFL,25,70.35
+fashion,3,AFL,26,79.75
+fashion,3,AFL,27,81.31
+fashion,3,AFL,28,81.88
+fashion,3,AFL,29,80.83
+fashion,3,AFL,30,82.28
+fashion,3,AFL,31,81.99
+fashion,3,AFL,32,81.47
+fashion,3,AFL,33,78.21
+fashion,3,AFL,34,81.75
+fashion,3,AFL,35,84.06
+fashion,3,AFL,36,80.59
+fashion,3,AFL,37,83.28
+fashion,3,AFL,38,77.66
+fashion,3,AFL,39,81.5
+fashion,3,AFL,40,83.41
+fashion,3,AFL,41,81.85
+fashion,3,AFL,42,82.07
+fashion,3,AFL,43,75.14
+fashion,3,AFL,44,82.5
+fashion,3,AFL,45,83.7
+fashion,3,AFL,46,83.84
+fashion,3,AFL,47,82.52
+fashion,3,AFL,48,83.15
+fashion,3,AFL,49,81.21
+fashion,3,AFL,50,81.27
+fashion,3,AFL,51,84.8
+fashion,3,AFL,52,85.15
+fashion,3,AFL,53,84.61
+fashion,3,AFL,54,78.78
+fashion,3,AFL,55,81.83
+fashion,3,AFL,56,83.05
+fashion,3,AFL,57,85.89
+fashion,3,AFL,58,82.39
+fashion,3,AFL,59,82.01
+fashion,3,AFL,60,83.86
+fashion,3,AFL,61,80.48
+fashion,3,AFL,62,85.36
+fashion,3,AFL,63,84.3
+fashion,3,AFL,64,82.89
+fashion,3,AFL,65,84.12
+fashion,3,AFL,66,84.54
+fashion,3,AFL,67,84.93
+fashion,3,AFL,68,83.06
+fashion,3,AFL,69,84.49
+fashion,3,AFL,70,86.19
+fashion,3,AFL,71,85.63
+fashion,3,AFL,72,85.34
+fashion,3,AFL,73,81.58
+fashion,3,AFL,74,79.37
+fashion,3,AFL,75,82.8
+fashion,3,AFL,76,85.51
+fashion,3,AFL,77,85.45
+fashion,3,AFL,78,81.06
+fashion,3,AFL,79,85.61
+fashion,3,AFL,80,82.21
+fashion,3,Favor 2,1,41.96
+fashion,3,Favor 2,2,60.33
+fashion,3,Favor 2,3,68.68
+fashion,3,Favor 2,4,73.13
+fashion,3,Favor 2,5,73.48
+fashion,3,Favor 2,6,76.66
+fashion,3,Favor 2,7,77.2
+fashion,3,Favor 2,8,78.12
+fashion,3,Favor 2,9,79.19
+fashion,3,Favor 2,10,80.88
+fashion,3,Favor 2,11,80.16
+fashion,3,Favor 2,12,81.52
+fashion,3,Favor 2,13,81.66
+fashion,3,Favor 2,14,82.3
+fashion,3,Favor 2,15,83.17
+fashion,3,Favor 2,16,83.2
+fashion,3,Favor 2,17,82.45
+fashion,3,Favor 2,18,83.19
+fashion,3,Favor 2,19,83.59
+fashion,3,Favor 2,20,83.79
+fashion,3,Favor 2,21,83.68
+fashion,3,Favor 2,22,83.83
+fashion,3,Favor 2,23,83.87
+fashion,3,Favor 2,24,83.98
+fashion,3,Favor 2,25,84.43
+fashion,3,Favor 2,26,84.98
+fashion,3,Favor 2,27,84.22
+fashion,3,Favor 2,28,83.97
+fashion,3,Favor 2,29,84.95
+fashion,3,Favor 2,30,84.86
+fashion,3,Favor 2,31,84.84
+fashion,3,Favor 2,32,85.18
+fashion,3,Favor 2,33,84.36
+fashion,3,Favor 2,34,83.41
+fashion,3,Favor 2,35,85.7
+fashion,3,Favor 2,36,85.71
+fashion,3,Favor 2,37,85.67
+fashion,3,Favor 2,38,85.66
+fashion,3,Favor 2,39,85.68
+fashion,3,Favor 2,40,85.67
+fashion,3,Favor 2,41,85.89
+fashion,3,Favor 2,42,85.12
+fashion,3,Favor 2,43,85.58
+fashion,3,Favor 2,44,84.62
+fashion,3,Favor 2,45,86.03
+fashion,3,Favor 2,46,85.78
+fashion,3,Favor 2,47,86.09
+fashion,3,Favor 2,48,86.03
+fashion,3,Favor 2,49,85.63
+fashion,3,Favor 2,50,86.3
+fashion,3,Favor 2,51,85.91
+fashion,3,Favor 2,52,86.08
+fashion,3,Favor 2,53,85.99
+fashion,3,Favor 2,54,86.15
+fashion,3,Favor 2,55,85.9
+fashion,3,Favor 2,56,86.15
+fashion,3,Favor 2,57,86.29
+fashion,3,Favor 2,58,85.67
+fashion,3,Favor 2,59,86.41
+fashion,3,Favor 2,60,86.62
+fashion,3,Favor 2,61,85.51
+fashion,3,Favor 2,62,86.35
+fashion,3,Favor 2,63,86.22
+fashion,3,Favor 2,64,85.78
+fashion,3,Favor 2,65,86.6
+fashion,3,Favor 2,66,86.6
+fashion,3,Favor 2,67,86.75
+fashion,3,Favor 2,68,86.55
+fashion,3,Favor 2,69,86.37
+fashion,3,Favor 2,70,86
+fashion,3,Favor 2,71,86.61
+fashion,3,Favor 2,72,86.73
+fashion,3,Favor 2,73,86.24
+fashion,3,Favor 2,74,86.76
+fashion,3,Favor 2,75,86.51
+fashion,3,Favor 2,76,86.48
+fashion,3,Favor 2,77,86.65
+fashion,3,Favor 2,78,86.26
+fashion,3,Favor 2,79,86.87
+fashion,3,Favor 2,80,86.55
+fashion,3,Oort,1,31.92
+fashion,3,Oort,2,38.76
+fashion,3,Oort,3,44.44
+fashion,3,Oort,4,51.21
+fashion,3,Oort,5,59.71
+fashion,3,Oort,6,70.01
+fashion,3,Oort,7,62.53
+fashion,3,Oort,8,66.81
+fashion,3,Oort,9,73.71
+fashion,3,Oort,10,61.96
+fashion,3,Oort,11,66.1
+fashion,3,Oort,12,73.84
+fashion,3,Oort,13,71.74
+fashion,3,Oort,14,69.37
+fashion,3,Oort,15,70.62
+fashion,3,Oort,16,72.76
+fashion,3,Oort,17,77.04
+fashion,3,Oort,18,79.95
+fashion,3,Oort,19,71.77
+fashion,3,Oort,20,82.5
+fashion,3,Oort,21,78.58
+fashion,3,Oort,22,74.52
+fashion,3,Oort,23,83.78
+fashion,3,Oort,24,77.37
+fashion,3,Oort,25,78.64
+fashion,3,Oort,26,83.42
+fashion,3,Oort,27,81.05
+fashion,3,Oort,28,76.44
+fashion,3,Oort,29,82.23
+fashion,3,Oort,30,83.11
+fashion,3,Oort,31,82.38
+fashion,3,Oort,32,79.84
+fashion,3,Oort,33,84.65
+fashion,3,Oort,34,84.25
+fashion,3,Oort,35,85.36
+fashion,3,Oort,36,80.66
+fashion,3,Oort,37,84.57
+fashion,3,Oort,38,84.28
+fashion,3,Oort,39,83.4
+fashion,3,Oort,40,85.17
+fashion,3,Oort,41,85.43
+fashion,3,Oort,42,85.39
+fashion,3,Oort,43,85.37
+fashion,3,Oort,44,84.66
+fashion,3,Oort,45,85.9
+fashion,3,Oort,46,85.98
+fashion,3,Oort,47,81.16
+fashion,3,Oort,48,85.79
+fashion,3,Oort,49,84.6
+fashion,3,Oort,50,84.95
+fashion,3,Oort,51,85.46
+fashion,3,Oort,52,86.33
+fashion,3,Oort,53,85.95
+fashion,3,Oort,54,84.77
+fashion,3,Oort,55,85.14
+fashion,3,Oort,56,83.95
+fashion,3,Oort,57,85.59
+fashion,3,Oort,58,84.05
+fashion,3,Oort,59,84.03
+fashion,3,Oort,60,85.54
+fashion,3,Oort,61,85.06
+fashion,3,Oort,62,84.97
+fashion,3,Oort,63,85.54
+fashion,3,Oort,64,85.39
+fashion,3,Oort,65,84.82
+fashion,3,Oort,66,84.91
+fashion,3,Oort,67,82.51
+fashion,3,Oort,68,85.49
+fashion,3,Oort,69,82.11
+fashion,3,Oort,70,84.9
+fashion,3,Oort,71,84.71
+fashion,3,Oort,72,84.47
+fashion,3,Oort,73,84.61
+fashion,3,Oort,74,85.26
+fashion,3,Oort,75,81.59
+fashion,3,Oort,76,80.97
+fashion,3,Oort,77,85.47
+fashion,3,Oort,78,79.51
+fashion,3,Oort,79,84.25
+fashion,3,Oort,80,85.16
+fashion,3,Random,1,31.92
+fashion,3,Random,2,34.16
+fashion,3,Random,3,37.63
+fashion,3,Random,4,48.63
+fashion,3,Random,5,66.01
+fashion,3,Random,6,54.34
+fashion,3,Random,7,69.31
+fashion,3,Random,8,75.52
+fashion,3,Random,9,64.48
+fashion,3,Random,10,67.02
+fashion,3,Random,11,74.25
+fashion,3,Random,12,77.38
+fashion,3,Random,13,64.16
+fashion,3,Random,14,75.57
+fashion,3,Random,15,70.51
+fashion,3,Random,16,73.92
+fashion,3,Random,17,78.88
+fashion,3,Random,18,76.23
+fashion,3,Random,19,77.37
+fashion,3,Random,20,73.46
+fashion,3,Random,21,80.55
+fashion,3,Random,22,79.28
+fashion,3,Random,23,78.68
+fashion,3,Random,24,82.24
+fashion,3,Random,25,79.16
+fashion,3,Random,26,78.25
+fashion,3,Random,27,73.76
+fashion,3,Random,28,73.87
+fashion,3,Random,29,79.79
+fashion,3,Random,30,68.26
+fashion,3,Random,31,82.09
+fashion,3,Random,32,80.09
+fashion,3,Random,33,81.71
+fashion,3,Random,34,80.53
+fashion,3,Random,35,80.68
+fashion,3,Random,36,78.16
+fashion,3,Random,37,82.38
+fashion,3,Random,38,83.72
+fashion,3,Random,39,77.89
+fashion,3,Random,40,81.78
+fashion,3,Random,41,84.12
+fashion,3,Random,42,83.47
+fashion,3,Random,43,83.84
+fashion,3,Random,44,83.85
+fashion,3,Random,45,85.72
+fashion,3,Random,46,83.78
+fashion,3,Random,47,83.27
+fashion,3,Random,48,84.51
+fashion,3,Random,49,84.61
+fashion,3,Random,50,82.7
+fashion,3,Random,51,78.81
+fashion,3,Random,52,83.89
+fashion,3,Random,53,85.31
+fashion,3,Random,54,83.18
+fashion,3,Random,55,80.16
+fashion,3,Random,56,86.02
+fashion,3,Random,57,81.97
+fashion,3,Random,58,82.9
+fashion,3,Random,59,84.61
+fashion,3,Random,60,84.38
+fashion,3,Random,61,84.94
+fashion,3,Random,62,84.35
+fashion,3,Random,63,83.8
+fashion,3,Random,64,85.33
+fashion,3,Random,65,81.83
+fashion,3,Random,66,86.21
+fashion,3,Random,67,82.1
+fashion,3,Random,68,85.77
+fashion,3,Random,69,85.07
+fashion,3,Random,70,81.71
+fashion,3,Random,71,83.81
+fashion,3,Random,72,85.49
+fashion,3,Random,73,85.89
+fashion,3,Random,74,85.79
+fashion,3,Random,75,85.87
+fashion,3,Random,76,86.17
+fashion,3,Random,77,84.63
+fashion,3,Random,78,85.94
+fashion,3,Random,79,84.44
+fashion,3,Random,80,84.54
+fashion,4,AFL,1,34.65
+fashion,4,AFL,2,32.09
+fashion,4,AFL,3,50.49
+fashion,4,AFL,4,47.62
+fashion,4,AFL,5,49.86
+fashion,4,AFL,6,56.74
+fashion,4,AFL,7,55.61
+fashion,4,AFL,8,60.45
+fashion,4,AFL,9,59.74
+fashion,4,AFL,10,63.82
+fashion,4,AFL,11,67.73
+fashion,4,AFL,12,66.83
+fashion,4,AFL,13,69.87
+fashion,4,AFL,14,64.62
+fashion,4,AFL,15,73.47
+fashion,4,AFL,16,69.82
+fashion,4,AFL,17,71.96
+fashion,4,AFL,18,74.95
+fashion,4,AFL,19,72.14
+fashion,4,AFL,20,72.39
+fashion,4,AFL,21,74.13
+fashion,4,AFL,22,71.75
+fashion,4,AFL,23,74.6
+fashion,4,AFL,24,78.02
+fashion,4,AFL,25,73.03
+fashion,4,AFL,26,74.74
+fashion,4,AFL,27,78.57
+fashion,4,AFL,28,74.35
+fashion,4,AFL,29,74.66
+fashion,4,AFL,30,77.86
+fashion,4,AFL,31,80.32
+fashion,4,AFL,32,79.28
+fashion,4,AFL,33,82.24
+fashion,4,AFL,34,80.33
+fashion,4,AFL,35,76.62
+fashion,4,AFL,36,79.6
+fashion,4,AFL,37,80.42
+fashion,4,AFL,38,79.58
+fashion,4,AFL,39,79.94
+fashion,4,AFL,40,81.16
+fashion,4,AFL,41,69.53
+fashion,4,AFL,42,78.98
+fashion,4,AFL,43,80.07
+fashion,4,AFL,44,81.74
+fashion,4,AFL,45,79.47
+fashion,4,AFL,46,78.44
+fashion,4,AFL,47,78.31
+fashion,4,AFL,48,81.98
+fashion,4,AFL,49,83.15
+fashion,4,AFL,50,77.85
+fashion,4,AFL,51,81.01
+fashion,4,AFL,52,81.97
+fashion,4,AFL,53,81.31
+fashion,4,AFL,54,83.06
+fashion,4,AFL,55,81.97
+fashion,4,AFL,56,83.2
+fashion,4,AFL,57,80.26
+fashion,4,AFL,58,81.37
+fashion,4,AFL,59,83.71
+fashion,4,AFL,60,79.83
+fashion,4,AFL,61,82.61
+fashion,4,AFL,62,81.97
+fashion,4,AFL,63,82.22
+fashion,4,AFL,64,80.78
+fashion,4,AFL,65,83.15
+fashion,4,AFL,66,82.66
+fashion,4,AFL,67,82.6
+fashion,4,AFL,68,80.84
+fashion,4,AFL,69,83.45
+fashion,4,AFL,70,82.37
+fashion,4,AFL,71,80.26
+fashion,4,AFL,72,83.81
+fashion,4,AFL,73,84.29
+fashion,4,AFL,74,82
+fashion,4,AFL,75,83.87
+fashion,4,AFL,76,81.19
+fashion,4,AFL,77,80.94
+fashion,4,AFL,78,81.75
+fashion,4,AFL,79,81.74
+fashion,4,AFL,80,81.65
+fashion,4,Favor 2,1,48.59
+fashion,4,Favor 2,2,58.1
+fashion,4,Favor 2,3,60.76
+fashion,4,Favor 2,4,66.26
+fashion,4,Favor 2,5,70.99
+fashion,4,Favor 2,6,71.45
+fashion,4,Favor 2,7,74.22
+fashion,4,Favor 2,8,73.05
+fashion,4,Favor 2,9,71.21
+fashion,4,Favor 2,10,72.74
+fashion,4,Favor 2,11,76.02
+fashion,4,Favor 2,12,75.43
+fashion,4,Favor 2,13,78.3
+fashion,4,Favor 2,14,78.66
+fashion,4,Favor 2,15,77.99
+fashion,4,Favor 2,16,79.57
+fashion,4,Favor 2,17,78.68
+fashion,4,Favor 2,18,79.95
+fashion,4,Favor 2,19,81.4
+fashion,4,Favor 2,20,80.69
+fashion,4,Favor 2,21,81.92
+fashion,4,Favor 2,22,82.37
+fashion,4,Favor 2,23,81.99
+fashion,4,Favor 2,24,80.37
+fashion,4,Favor 2,25,82.01
+fashion,4,Favor 2,26,81.76
+fashion,4,Favor 2,27,82.47
+fashion,4,Favor 2,28,82.74
+fashion,4,Favor 2,29,82.33
+fashion,4,Favor 2,30,82.71
+fashion,4,Favor 2,31,83.23
+fashion,4,Favor 2,32,82.79
+fashion,4,Favor 2,33,82.94
+fashion,4,Favor 2,34,83.54
+fashion,4,Favor 2,35,83.3
+fashion,4,Favor 2,36,83.48
+fashion,4,Favor 2,37,83.59
+fashion,4,Favor 2,38,83.17
+fashion,4,Favor 2,39,83.71
+fashion,4,Favor 2,40,83.89
+fashion,4,Favor 2,41,83.71
+fashion,4,Favor 2,42,83.92
+fashion,4,Favor 2,43,83.84
+fashion,4,Favor 2,44,83.78
+fashion,4,Favor 2,45,84.14
+fashion,4,Favor 2,46,84.28
+fashion,4,Favor 2,47,83.71
+fashion,4,Favor 2,48,84.22
+fashion,4,Favor 2,49,84.26
+fashion,4,Favor 2,50,84.27
+fashion,4,Favor 2,51,84.5
+fashion,4,Favor 2,52,84.16
+fashion,4,Favor 2,53,84.67
+fashion,4,Favor 2,54,84.37
+fashion,4,Favor 2,55,84.81
+fashion,4,Favor 2,56,84.26
+fashion,4,Favor 2,57,83.96
+fashion,4,Favor 2,58,84.3
+fashion,4,Favor 2,59,84.75
+fashion,4,Favor 2,60,84.61
+fashion,4,Favor 2,61,84.76
+fashion,4,Favor 2,62,84.04
+fashion,4,Favor 2,63,84.74
+fashion,4,Favor 2,64,84.88
+fashion,4,Favor 2,65,84.76
+fashion,4,Favor 2,66,84.35
+fashion,4,Favor 2,67,85.32
+fashion,4,Favor 2,68,85.07
+fashion,4,Favor 2,69,84.81
+fashion,4,Favor 2,70,84.7
+fashion,4,Favor 2,71,84.99
+fashion,4,Favor 2,72,84.73
+fashion,4,Favor 2,73,84.39
+fashion,4,Favor 2,74,85.15
+fashion,4,Favor 2,75,84.96
+fashion,4,Favor 2,76,85.04
+fashion,4,Favor 2,77,85.1
+fashion,4,Favor 2,78,85.18
+fashion,4,Favor 2,79,85.1
+fashion,4,Favor 2,80,85.25
+fashion,4,Oort,1,35.32
+fashion,4,Oort,2,60.81
+fashion,4,Oort,3,49.05
+fashion,4,Oort,4,64.22
+fashion,4,Oort,5,57.86
+fashion,4,Oort,6,72.85
+fashion,4,Oort,7,67.76
+fashion,4,Oort,8,71.02
+fashion,4,Oort,9,75.29
+fashion,4,Oort,10,62.13
+fashion,4,Oort,11,76.61
+fashion,4,Oort,12,73.54
+fashion,4,Oort,13,68.83
+fashion,4,Oort,14,76.61
+fashion,4,Oort,15,78.82
+fashion,4,Oort,16,79.23
+fashion,4,Oort,17,80.12
+fashion,4,Oort,18,68.19
+fashion,4,Oort,19,74.13
+fashion,4,Oort,20,77.89
+fashion,4,Oort,21,78.24
+fashion,4,Oort,22,75.04
+fashion,4,Oort,23,79.29
+fashion,4,Oort,24,79.56
+fashion,4,Oort,25,78.89
+fashion,4,Oort,26,82.23
+fashion,4,Oort,27,82.47
+fashion,4,Oort,28,80.49
+fashion,4,Oort,29,80.44
+fashion,4,Oort,30,82.95
+fashion,4,Oort,31,80.23
+fashion,4,Oort,32,80.16
+fashion,4,Oort,33,79.45
+fashion,4,Oort,34,81.48
+fashion,4,Oort,35,83.34
+fashion,4,Oort,36,81.91
+fashion,4,Oort,37,84.26
+fashion,4,Oort,38,83.37
+fashion,4,Oort,39,83.9
+fashion,4,Oort,40,83.61
+fashion,4,Oort,41,79.14
+fashion,4,Oort,42,80.89
+fashion,4,Oort,43,81.21
+fashion,4,Oort,44,81.93
+fashion,4,Oort,45,82.29
+fashion,4,Oort,46,82.48
+fashion,4,Oort,47,83.23
+fashion,4,Oort,48,82.41
+fashion,4,Oort,49,84.36
+fashion,4,Oort,50,82.46
+fashion,4,Oort,51,80.84
+fashion,4,Oort,52,83.04
+fashion,4,Oort,53,83.06
+fashion,4,Oort,54,82.59
+fashion,4,Oort,55,83.25
+fashion,4,Oort,56,83.2
+fashion,4,Oort,57,85.51
+fashion,4,Oort,58,83.78
+fashion,4,Oort,59,82.96
+fashion,4,Oort,60,85.23
+fashion,4,Oort,61,81.31
+fashion,4,Oort,62,81.16
+fashion,4,Oort,63,82.76
+fashion,4,Oort,64,80.63
+fashion,4,Oort,65,83.76
+fashion,4,Oort,66,82.62
+fashion,4,Oort,67,82.6
+fashion,4,Oort,68,85.17
+fashion,4,Oort,69,83.97
+fashion,4,Oort,70,80.62
+fashion,4,Oort,71,82.86
+fashion,4,Oort,72,81.3
+fashion,4,Oort,73,82.46
+fashion,4,Oort,74,84.63
+fashion,4,Oort,75,79.79
+fashion,4,Oort,76,82.77
+fashion,4,Oort,77,81.4
+fashion,4,Oort,78,83.3
+fashion,4,Oort,79,82.35
+fashion,4,Oort,80,84.83
+fashion,4,Random,1,35.32
+fashion,4,Random,2,45.3
+fashion,4,Random,3,53.13
+fashion,4,Random,4,56.59
+fashion,4,Random,5,56.86
+fashion,4,Random,6,56.6
+fashion,4,Random,7,64.07
+fashion,4,Random,8,61.31
+fashion,4,Random,9,63.14
+fashion,4,Random,10,67.13
+fashion,4,Random,11,70.31
+fashion,4,Random,12,73.9
+fashion,4,Random,13,69.64
+fashion,4,Random,14,76.36
+fashion,4,Random,15,73.42
+fashion,4,Random,16,70.57
+fashion,4,Random,17,61.62
+fashion,4,Random,18,74.9
+fashion,4,Random,19,79.7
+fashion,4,Random,20,78.17
+fashion,4,Random,21,73.76
+fashion,4,Random,22,78.47
+fashion,4,Random,23,76
+fashion,4,Random,24,78.4
+fashion,4,Random,25,80.68
+fashion,4,Random,26,75.84
+fashion,4,Random,27,77.96
+fashion,4,Random,28,79.82
+fashion,4,Random,29,78.82
+fashion,4,Random,30,82.44
+fashion,4,Random,31,82.44
+fashion,4,Random,32,80.22
+fashion,4,Random,33,80.24
+fashion,4,Random,34,83.07
+fashion,4,Random,35,81.05
+fashion,4,Random,36,81.37
+fashion,4,Random,37,80.22
+fashion,4,Random,38,82.38
+fashion,4,Random,39,80.62
+fashion,4,Random,40,81.84
+fashion,4,Random,41,79.37
+fashion,4,Random,42,82.94
+fashion,4,Random,43,84.09
+fashion,4,Random,44,82.72
+fashion,4,Random,45,82.21
+fashion,4,Random,46,82.11
+fashion,4,Random,47,79.22
+fashion,4,Random,48,82.06
+fashion,4,Random,49,83.2
+fashion,4,Random,50,83.46
+fashion,4,Random,51,81.45
+fashion,4,Random,52,84.77
+fashion,4,Random,53,83.15
+fashion,4,Random,54,82.85
+fashion,4,Random,55,81.8
+fashion,4,Random,56,82.06
+fashion,4,Random,57,80.95
+fashion,4,Random,58,81.08
+fashion,4,Random,59,84.63
+fashion,4,Random,60,82.64
+fashion,4,Random,61,84.07
+fashion,4,Random,62,82.9
+fashion,4,Random,63,81.62
+fashion,4,Random,64,81.84
+fashion,4,Random,65,83.88
+fashion,4,Random,66,83.31
+fashion,4,Random,67,83.07
+fashion,4,Random,68,82.52
+fashion,4,Random,69,84.46
+fashion,4,Random,70,84.42
+fashion,4,Random,71,85.08
+fashion,4,Random,72,81.6
+fashion,4,Random,73,83.9
+fashion,4,Random,74,84.04
+fashion,4,Random,75,80.83
+fashion,4,Random,76,83.65
+fashion,4,Random,77,84.98
+fashion,4,Random,78,82.7
+fashion,4,Random,79,83.65
+fashion,4,Random,80,83.16
+fashion,5,AFL,1,28.22
+fashion,5,AFL,2,39.69
+fashion,5,AFL,3,56.27
+fashion,5,AFL,4,63.04
+fashion,5,AFL,5,68.16
+fashion,5,AFL,6,69.77
+fashion,5,AFL,7,69.47
+fashion,5,AFL,8,70.44
+fashion,5,AFL,9,75.95
+fashion,5,AFL,10,72.64
+fashion,5,AFL,11,73.98
+fashion,5,AFL,12,67.31
+fashion,5,AFL,13,75.43
+fashion,5,AFL,14,76.72
+fashion,5,AFL,15,75.24
+fashion,5,AFL,16,74.8
+fashion,5,AFL,17,76.07
+fashion,5,AFL,18,76.54
+fashion,5,AFL,19,80.06
+fashion,5,AFL,20,78.77
+fashion,5,AFL,21,72.13
+fashion,5,AFL,22,78.09
+fashion,5,AFL,23,73.66
+fashion,5,AFL,24,79.17
+fashion,5,AFL,25,79.77
+fashion,5,AFL,26,80.88
+fashion,5,AFL,27,78.66
+fashion,5,AFL,28,82.49
+fashion,5,AFL,29,83.44
+fashion,5,AFL,30,80.82
+fashion,5,AFL,31,82.72
+fashion,5,AFL,32,81.6
+fashion,5,AFL,33,81.05
+fashion,5,AFL,34,83.12
+fashion,5,AFL,35,82.64
+fashion,5,AFL,36,82.14
+fashion,5,AFL,37,80.42
+fashion,5,AFL,38,83.1
+fashion,5,AFL,39,81.82
+fashion,5,AFL,40,81.41
+fashion,5,AFL,41,81.89
+fashion,5,AFL,42,83.05
+fashion,5,AFL,43,83.2
+fashion,5,AFL,44,83.89
+fashion,5,AFL,45,83
+fashion,5,AFL,46,83.54
+fashion,5,AFL,47,83.2
+fashion,5,AFL,48,83.01
+fashion,5,AFL,49,83.79
+fashion,5,AFL,50,83.32
+fashion,5,AFL,51,81.97
+fashion,5,AFL,52,83.81
+fashion,5,AFL,53,82.65
+fashion,5,AFL,54,84.75
+fashion,5,AFL,55,84.41
+fashion,5,AFL,56,84.12
+fashion,5,AFL,57,84.04
+fashion,5,AFL,58,81.44
+fashion,5,AFL,59,84.14
+fashion,5,AFL,60,80.93
+fashion,5,AFL,61,84.33
+fashion,5,AFL,62,83.46
+fashion,5,AFL,63,84.54
+fashion,5,AFL,64,84.22
+fashion,5,AFL,65,82.38
+fashion,5,AFL,66,84.62
+fashion,5,AFL,67,83.71
+fashion,5,AFL,68,84.85
+fashion,5,AFL,69,83.64
+fashion,5,AFL,70,84.7
+fashion,5,AFL,71,84.25
+fashion,5,AFL,72,84.4
+fashion,5,AFL,73,83.79
+fashion,5,AFL,74,83.41
+fashion,5,AFL,75,83.5
+fashion,5,AFL,76,83.98
+fashion,5,AFL,77,84.57
+fashion,5,AFL,78,83.26
+fashion,5,AFL,79,85.52
+fashion,5,AFL,80,84.63
+fashion,5,Favor 2,1,48.25
+fashion,5,Favor 2,2,44.75
+fashion,5,Favor 2,3,66.07
+fashion,5,Favor 2,4,71.75
+fashion,5,Favor 2,5,73.12
+fashion,5,Favor 2,6,73.08
+fashion,5,Favor 2,7,75.01
+fashion,5,Favor 2,8,77.18
+fashion,5,Favor 2,9,77.77
+fashion,5,Favor 2,10,78.78
+fashion,5,Favor 2,11,79.4
+fashion,5,Favor 2,12,79.56
+fashion,5,Favor 2,13,80.43
+fashion,5,Favor 2,14,80.47
+fashion,5,Favor 2,15,81.75
+fashion,5,Favor 2,16,82.19
+fashion,5,Favor 2,17,81.34
+fashion,5,Favor 2,18,81.63
+fashion,5,Favor 2,19,83.13
+fashion,5,Favor 2,20,82.7
+fashion,5,Favor 2,21,83.33
+fashion,5,Favor 2,22,83.32
+fashion,5,Favor 2,23,82.67
+fashion,5,Favor 2,24,82.95
+fashion,5,Favor 2,25,83.39
+fashion,5,Favor 2,26,84.11
+fashion,5,Favor 2,27,84.13
+fashion,5,Favor 2,28,83.89
+fashion,5,Favor 2,29,84.28
+fashion,5,Favor 2,30,84.54
+fashion,5,Favor 2,31,83.73
+fashion,5,Favor 2,32,84.14
+fashion,5,Favor 2,33,84.64
+fashion,5,Favor 2,34,84.46
+fashion,5,Favor 2,35,84.31
+fashion,5,Favor 2,36,84.81
+fashion,5,Favor 2,37,84.99
+fashion,5,Favor 2,38,85.05
+fashion,5,Favor 2,39,84.94
+fashion,5,Favor 2,40,85.09
+fashion,5,Favor 2,41,84.13
+fashion,5,Favor 2,42,85.4
+fashion,5,Favor 2,43,85.22
+fashion,5,Favor 2,44,85.5
+fashion,5,Favor 2,45,85.61
+fashion,5,Favor 2,46,85.44
+fashion,5,Favor 2,47,85.57
+fashion,5,Favor 2,48,85.49
+fashion,5,Favor 2,49,85.71
+fashion,5,Favor 2,50,85.23
+fashion,5,Favor 2,51,85.01
+fashion,5,Favor 2,52,86.07
+fashion,5,Favor 2,53,85.59
+fashion,5,Favor 2,54,85.73
+fashion,5,Favor 2,55,85.75
+fashion,5,Favor 2,56,85.59
+fashion,5,Favor 2,57,85.86
+fashion,5,Favor 2,58,85.68
+fashion,5,Favor 2,59,85.83
+fashion,5,Favor 2,60,85.71
+fashion,5,Favor 2,61,86.15
+fashion,5,Favor 2,62,85.79
+fashion,5,Favor 2,63,85.42
+fashion,5,Favor 2,64,86.21
+fashion,5,Favor 2,65,86.32
+fashion,5,Favor 2,66,85.77
+fashion,5,Favor 2,67,85.88
+fashion,5,Favor 2,68,85.79
+fashion,5,Favor 2,69,86.25
+fashion,5,Favor 2,70,85.92
+fashion,5,Favor 2,71,86.12
+fashion,5,Favor 2,72,86.11
+fashion,5,Favor 2,73,86.12
+fashion,5,Favor 2,74,85.82
+fashion,5,Favor 2,75,86.26
+fashion,5,Favor 2,76,85.71
+fashion,5,Favor 2,77,86.11
+fashion,5,Favor 2,78,85.92
+fashion,5,Favor 2,79,86.24
+fashion,5,Favor 2,80,86.45
+fashion,5,Oort,1,30.04
+fashion,5,Oort,2,50.23
+fashion,5,Oort,3,48.03
+fashion,5,Oort,4,54.62
+fashion,5,Oort,5,59.53
+fashion,5,Oort,6,62.3
+fashion,5,Oort,7,64.6
+fashion,5,Oort,8,71.69
+fashion,5,Oort,9,61.4
+fashion,5,Oort,10,68.71
+fashion,5,Oort,11,73.21
+fashion,5,Oort,12,79.06
+fashion,5,Oort,13,75.59
+fashion,5,Oort,14,80.73
+fashion,5,Oort,15,77.87
+fashion,5,Oort,16,77.72
+fashion,5,Oort,17,80.22
+fashion,5,Oort,18,79.88
+fashion,5,Oort,19,79.62
+fashion,5,Oort,20,80.3
+fashion,5,Oort,21,80.24
+fashion,5,Oort,22,81.88
+fashion,5,Oort,23,82.09
+fashion,5,Oort,24,82.88
+fashion,5,Oort,25,82.26
+fashion,5,Oort,26,78.94
+fashion,5,Oort,27,80.86
+fashion,5,Oort,28,81.29
+fashion,5,Oort,29,76.91
+fashion,5,Oort,30,84.14
+fashion,5,Oort,31,83.83
+fashion,5,Oort,32,83.61
+fashion,5,Oort,33,81.62
+fashion,5,Oort,34,84.31
+fashion,5,Oort,35,83.5
+fashion,5,Oort,36,83.95
+fashion,5,Oort,37,82.61
+fashion,5,Oort,38,83.71
+fashion,5,Oort,39,84.11
+fashion,5,Oort,40,82.57
+fashion,5,Oort,41,81.52
+fashion,5,Oort,42,81.07
+fashion,5,Oort,43,83.12
+fashion,5,Oort,44,82.75
+fashion,5,Oort,45,84.4
+fashion,5,Oort,46,82.92
+fashion,5,Oort,47,84.87
+fashion,5,Oort,48,85.33
+fashion,5,Oort,49,85.76
+fashion,5,Oort,50,83.64
+fashion,5,Oort,51,85.27
+fashion,5,Oort,52,85.14
+fashion,5,Oort,53,84.49
+fashion,5,Oort,54,85.36
+fashion,5,Oort,55,85.39
+fashion,5,Oort,56,85.39
+fashion,5,Oort,57,85.34
+fashion,5,Oort,58,85.3
+fashion,5,Oort,59,84.71
+fashion,5,Oort,60,85.17
+fashion,5,Oort,61,84.13
+fashion,5,Oort,62,85.62
+fashion,5,Oort,63,85.15
+fashion,5,Oort,64,83.77
+fashion,5,Oort,65,76.42
+fashion,5,Oort,66,75.12
+fashion,5,Oort,67,80.17
+fashion,5,Oort,68,84.63
+fashion,5,Oort,69,85.8
+fashion,5,Oort,70,83.02
+fashion,5,Oort,71,82.65
+fashion,5,Oort,72,85.4
+fashion,5,Oort,73,83.12
+fashion,5,Oort,74,84.88
+fashion,5,Oort,75,80.62
+fashion,5,Oort,76,82.81
+fashion,5,Oort,77,82.45
+fashion,5,Oort,78,84.48
+fashion,5,Oort,79,84.43
+fashion,5,Oort,80,83.84
+fashion,5,Random,1,30.04
+fashion,5,Random,2,38.08
+fashion,5,Random,3,34.13
+fashion,5,Random,4,43.14
+fashion,5,Random,5,57.91
+fashion,5,Random,6,51.13
+fashion,5,Random,7,66.1
+fashion,5,Random,8,63.22
+fashion,5,Random,9,65.33
+fashion,5,Random,10,69.67
+fashion,5,Random,11,64.49
+fashion,5,Random,12,71.2
+fashion,5,Random,13,72.86
+fashion,5,Random,14,72.22
+fashion,5,Random,15,76.32
+fashion,5,Random,16,78.89
+fashion,5,Random,17,77.52
+fashion,5,Random,18,75.01
+fashion,5,Random,19,76.79
+fashion,5,Random,20,79.54
+fashion,5,Random,21,77.33
+fashion,5,Random,22,79.59
+fashion,5,Random,23,79.81
+fashion,5,Random,24,81.05
+fashion,5,Random,25,77.87
+fashion,5,Random,26,71.25
+fashion,5,Random,27,75.19
+fashion,5,Random,28,81.78
+fashion,5,Random,29,82.54
+fashion,5,Random,30,73.52
+fashion,5,Random,31,81.13
+fashion,5,Random,32,81.82
+fashion,5,Random,33,81.9
+fashion,5,Random,34,83.07
+fashion,5,Random,35,82.32
+fashion,5,Random,36,82.4
+fashion,5,Random,37,77.75
+fashion,5,Random,38,83.22
+fashion,5,Random,39,81.44
+fashion,5,Random,40,84.49
+fashion,5,Random,41,82.42
+fashion,5,Random,42,83.58
+fashion,5,Random,43,82.79
+fashion,5,Random,44,84.56
+fashion,5,Random,45,83.53
+fashion,5,Random,46,81.74
+fashion,5,Random,47,81.05
+fashion,5,Random,48,84.6
+fashion,5,Random,49,83.55
+fashion,5,Random,50,82.28
+fashion,5,Random,51,79.9
+fashion,5,Random,52,82.81
+fashion,5,Random,53,81.51
+fashion,5,Random,54,84.46
+fashion,5,Random,55,83.73
+fashion,5,Random,56,82.24
+fashion,5,Random,57,84.41
+fashion,5,Random,58,85.23
+fashion,5,Random,59,83.26
+fashion,5,Random,60,84.68
+fashion,5,Random,61,85.07
+fashion,5,Random,62,82.68
+fashion,5,Random,63,84.68
+fashion,5,Random,64,84.58
+fashion,5,Random,65,85.29
+fashion,5,Random,66,85
+fashion,5,Random,67,85.86
+fashion,5,Random,68,83.45
+fashion,5,Random,69,83.92
+fashion,5,Random,70,85.67
+fashion,5,Random,71,85.31
+fashion,5,Random,72,82.59
+fashion,5,Random,73,85.43
+fashion,5,Random,74,84.42
+fashion,5,Random,75,82.43
+fashion,5,Random,76,83.53
+fashion,5,Random,77,82.48
+fashion,5,Random,78,83.05
+fashion,5,Random,79,84.19
+fashion,5,Random,80,84.11
+mnist,1,AFL,1,31.99
+mnist,1,AFL,2,52.24
+mnist,1,AFL,3,68.18
+mnist,1,AFL,4,73.1
+mnist,1,AFL,5,69.06
+mnist,1,AFL,6,77.23
+mnist,1,AFL,7,81.93
+mnist,1,AFL,8,83.96
+mnist,1,AFL,9,85.23
+mnist,1,AFL,10,87.35
+mnist,1,AFL,11,88.03
+mnist,1,AFL,12,90.44
+mnist,1,AFL,13,91.91
+mnist,1,AFL,14,92.12
+mnist,1,AFL,15,92.32
+mnist,1,AFL,16,93.77
+mnist,1,AFL,17,94.21
+mnist,1,AFL,18,94.19
+mnist,1,AFL,19,92.56
+mnist,1,AFL,20,95.68
+mnist,1,AFL,21,95.91
+mnist,1,AFL,22,95.83
+mnist,1,AFL,23,96.39
+mnist,1,AFL,24,95.86
+mnist,1,AFL,25,95.5
+mnist,1,AFL,26,96.14
+mnist,1,AFL,27,96.37
+mnist,1,AFL,28,96.48
+mnist,1,AFL,29,96.3
+mnist,1,AFL,30,96.74
+mnist,1,AFL,31,96.97
+mnist,1,AFL,32,96.87
+mnist,1,AFL,33,96.78
+mnist,1,AFL,34,97.02
+mnist,1,AFL,35,97.03
+mnist,1,AFL,36,96.65
+mnist,1,AFL,37,95.79
+mnist,1,AFL,38,97.04
+mnist,1,AFL,39,97.14
+mnist,1,AFL,40,97.29
+mnist,1,AFL,41,97
+mnist,1,AFL,42,96.91
+mnist,1,AFL,43,96.8
+mnist,1,AFL,44,96.83
+mnist,1,AFL,45,97.09
+mnist,1,AFL,46,97.63
+mnist,1,AFL,47,97.08
+mnist,1,AFL,48,96.66
+mnist,1,AFL,49,96.57
+mnist,1,AFL,50,97.41
+mnist,1,AFL,51,97.52
+mnist,1,AFL,52,97.33
+mnist,1,AFL,53,97.74
+mnist,1,AFL,54,97.52
+mnist,1,AFL,55,97.77
+mnist,1,AFL,56,97.59
+mnist,1,AFL,57,97.48
+mnist,1,AFL,58,97.65
+mnist,1,AFL,59,97.38
+mnist,1,AFL,60,97.72
+mnist,1,Favor 2,1,63.16
+mnist,1,Favor 2,2,82.21
+mnist,1,Favor 2,3,88.7
+mnist,1,Favor 2,4,91.55
+mnist,1,Favor 2,5,93.62
+mnist,1,Favor 2,6,93.71
+mnist,1,Favor 2,7,94.77
+mnist,1,Favor 2,8,94.86
+mnist,1,Favor 2,9,94.85
+mnist,1,Favor 2,10,95.59
+mnist,1,Favor 2,11,95.72
+mnist,1,Favor 2,12,95.81
+mnist,1,Favor 2,13,95.78
+mnist,1,Favor 2,14,95.95
+mnist,1,Favor 2,15,95.98
+mnist,1,Favor 2,16,96.3
+mnist,1,Favor 2,17,96.58
+mnist,1,Favor 2,18,96.23
+mnist,1,Favor 2,19,96.83
+mnist,1,Favor 2,20,96.81
+mnist,1,Favor 2,21,96.89
+mnist,1,Favor 2,22,97
+mnist,1,Favor 2,23,97.05
+mnist,1,Favor 2,24,97.01
+mnist,1,Favor 2,25,96.96
+mnist,1,Favor 2,26,97.23
+mnist,1,Favor 2,27,96.97
+mnist,1,Favor 2,28,97.19
+mnist,1,Favor 2,29,97.22
+mnist,1,Favor 2,30,97.1
+mnist,1,Favor 2,31,97.14
+mnist,1,Favor 2,32,97.14
+mnist,1,Favor 2,33,97.22
+mnist,1,Favor 2,34,97.25
+mnist,1,Favor 2,35,97.36
+mnist,1,Favor 2,36,97.44
+mnist,1,Favor 2,37,97.26
+mnist,1,Favor 2,38,97.4
+mnist,1,Favor 2,39,97.49
+mnist,1,Favor 2,40,97.52
+mnist,1,Favor 2,41,97.38
+mnist,1,Favor 2,42,97.56
+mnist,1,Favor 2,43,97.64
+mnist,1,Favor 2,44,97.5
+mnist,1,Favor 2,45,97.51
+mnist,1,Favor 2,46,97.54
+mnist,1,Favor 2,47,97.65
+mnist,1,Favor 2,48,97.51
+mnist,1,Favor 2,49,97.77
+mnist,1,Favor 2,50,97.72
+mnist,1,Favor 2,51,97.63
+mnist,1,Favor 2,52,97.74
+mnist,1,Favor 2,53,97.56
+mnist,1,Favor 2,54,97.79
+mnist,1,Favor 2,55,97.82
+mnist,1,Favor 2,56,97.77
+mnist,1,Favor 2,57,97.87
+mnist,1,Favor 2,58,97.72
+mnist,1,Favor 2,59,97.76
+mnist,1,Favor 2,60,97.8
+mnist,1,Oort,1,32.22
+mnist,1,Oort,2,57.85
+mnist,1,Oort,3,71.78
+mnist,1,Oort,4,77.5
+mnist,1,Oort,5,84.52
+mnist,1,Oort,6,82.63
+mnist,1,Oort,7,85.25
+mnist,1,Oort,8,89.96
+mnist,1,Oort,9,92.93
+mnist,1,Oort,10,94.26
+mnist,1,Oort,11,93.84
+mnist,1,Oort,12,94.76
+mnist,1,Oort,13,93.84
+mnist,1,Oort,14,94.99
+mnist,1,Oort,15,92.25
+mnist,1,Oort,16,92.97
+mnist,1,Oort,17,95.36
+mnist,1,Oort,18,95.05
+mnist,1,Oort,19,95.45
+mnist,1,Oort,20,96.88
+mnist,1,Oort,21,96.82
+mnist,1,Oort,22,96.62
+mnist,1,Oort,23,96.99
+mnist,1,Oort,24,96.78
+mnist,1,Oort,25,97.37
+mnist,1,Oort,26,97.22
+mnist,1,Oort,27,96.92
+mnist,1,Oort,28,96.82
+mnist,1,Oort,29,96.34
+mnist,1,Oort,30,96.99
+mnist,1,Oort,31,97.49
+mnist,1,Oort,32,97.44
+mnist,1,Oort,33,97.76
+mnist,1,Oort,34,97.63
+mnist,1,Oort,35,97.17
+mnist,1,Oort,36,97.51
+mnist,1,Oort,37,97.36
+mnist,1,Oort,38,97.82
+mnist,1,Oort,39,97.97
+mnist,1,Oort,40,97.07
+mnist,1,Oort,41,97.68
+mnist,1,Oort,42,97.56
+mnist,1,Oort,43,97.74
+mnist,1,Oort,44,97.79
+mnist,1,Oort,45,97.91
+mnist,1,Oort,46,97.62
+mnist,1,Oort,47,98.08
+mnist,1,Oort,48,98.08
+mnist,1,Oort,49,98.08
+mnist,1,Oort,50,97.92
+mnist,1,Oort,51,97.85
+mnist,1,Oort,52,97.85
+mnist,1,Oort,53,97.72
+mnist,1,Oort,54,97.84
+mnist,1,Oort,55,97.89
+mnist,1,Oort,56,97.82
+mnist,1,Oort,57,97.82
+mnist,1,Oort,58,98.07
+mnist,1,Oort,59,98.02
+mnist,1,Oort,60,98.02
+mnist,1,Random,1,32.22
+mnist,1,Random,2,48.46
+mnist,1,Random,3,73.8
+mnist,1,Random,4,73.62
+mnist,1,Random,5,80.39
+mnist,1,Random,6,90.37
+mnist,1,Random,7,92.45
+mnist,1,Random,8,93.02
+mnist,1,Random,9,92.1
+mnist,1,Random,10,94.29
+mnist,1,Random,11,90.28
+mnist,1,Random,12,93.04
+mnist,1,Random,13,94.1
+mnist,1,Random,14,94.24
+mnist,1,Random,15,95.68
+mnist,1,Random,16,94.67
+mnist,1,Random,17,95.77
+mnist,1,Random,18,94.85
+mnist,1,Random,19,94.85
+mnist,1,Random,20,96.11
+mnist,1,Random,21,95.31
+mnist,1,Random,22,95.92
+mnist,1,Random,23,95.89
+mnist,1,Random,24,94.68
+mnist,1,Random,25,95.53
+mnist,1,Random,26,95.82
+mnist,1,Random,27,96.61
+mnist,1,Random,28,96.89
+mnist,1,Random,29,96.81
+mnist,1,Random,30,96.16
+mnist,1,Random,31,96.84
+mnist,1,Random,32,96.55
+mnist,1,Random,33,97.09
+mnist,1,Random,34,97.3
+mnist,1,Random,35,97.09
+mnist,1,Random,36,97.3
+mnist,1,Random,37,97.02
+mnist,1,Random,38,96.98
+mnist,1,Random,39,97.71
+mnist,1,Random,40,97.41
+mnist,1,Random,41,97.04
+mnist,1,Random,42,97.32
+mnist,1,Random,43,97.76
+mnist,1,Random,44,97.62
+mnist,1,Random,45,97.39
+mnist,1,Random,46,97.79
+mnist,1,Random,47,97.64
+mnist,1,Random,48,97.79
+mnist,1,Random,49,97.53
+mnist,1,Random,50,97.63
+mnist,1,Random,51,97.4
+mnist,1,Random,52,97.44
+mnist,1,Random,53,96.96
+mnist,1,Random,54,97.6
+mnist,1,Random,55,97.82
+mnist,1,Random,56,97.99
+mnist,1,Random,57,97.81
+mnist,1,Random,58,97.93
+mnist,1,Random,59,97.91
+mnist,1,Random,60,97.5
+mnist,2,AFL,1,26.7
+mnist,2,AFL,2,62.72
+mnist,2,AFL,3,71.81
+mnist,2,AFL,4,78.16
+mnist,2,AFL,5,80.38
+mnist,2,AFL,6,80.7
+mnist,2,AFL,7,86.58
+mnist,2,AFL,8,88.33
+mnist,2,AFL,9,88.54
+mnist,2,AFL,10,87.62
+mnist,2,AFL,11,91.31
+mnist,2,AFL,12,91.74
+mnist,2,AFL,13,91.03
+mnist,2,AFL,14,92.01
+mnist,2,AFL,15,93.29
+mnist,2,AFL,16,93.54
+mnist,2,AFL,17,93.82
+mnist,2,AFL,18,92.91
+mnist,2,AFL,19,95.38
+mnist,2,AFL,20,94.95
+mnist,2,AFL,21,95.37
+mnist,2,AFL,22,95.85
+mnist,2,AFL,23,95.6
+mnist,2,AFL,24,94.15
+mnist,2,AFL,25,95.19
+mnist,2,AFL,26,94.88
+mnist,2,AFL,27,95.92
+mnist,2,AFL,28,96.32
+mnist,2,AFL,29,96.27
+mnist,2,AFL,30,96.16
+mnist,2,AFL,31,96.31
+mnist,2,AFL,32,96.56
+mnist,2,AFL,33,96.83
+mnist,2,AFL,34,96.88
+mnist,2,AFL,35,96.58
+mnist,2,AFL,36,96.64
+mnist,2,AFL,37,96.98
+mnist,2,AFL,38,97.18
+mnist,2,AFL,39,97.42
+mnist,2,AFL,40,97.29
+mnist,2,AFL,41,96.64
+mnist,2,AFL,42,97.03
+mnist,2,AFL,43,97.46
+mnist,2,AFL,44,97.24
+mnist,2,AFL,45,97.4
+mnist,2,AFL,46,97.15
+mnist,2,AFL,47,97.27
+mnist,2,AFL,48,97.21
+mnist,2,AFL,49,97.37
+mnist,2,AFL,50,97.27
+mnist,2,AFL,51,97.27
+mnist,2,AFL,52,97.39
+mnist,2,AFL,53,97.7
+mnist,2,AFL,54,97.48
+mnist,2,AFL,55,97.61
+mnist,2,AFL,56,97.63
+mnist,2,AFL,57,97.63
+mnist,2,AFL,58,97.72
+mnist,2,AFL,59,97.44
+mnist,2,AFL,60,97.44
+mnist,2,Favor 2,1,56.82
+mnist,2,Favor 2,2,85.52
+mnist,2,Favor 2,3,90.03
+mnist,2,Favor 2,4,92.23
+mnist,2,Favor 2,5,93.07
+mnist,2,Favor 2,6,93.76
+mnist,2,Favor 2,7,94.8
+mnist,2,Favor 2,8,95.31
+mnist,2,Favor 2,9,95.62
+mnist,2,Favor 2,10,95.92
+mnist,2,Favor 2,11,96.19
+mnist,2,Favor 2,12,96.05
+mnist,2,Favor 2,13,96.13
+mnist,2,Favor 2,14,96.46
+mnist,2,Favor 2,15,96.41
+mnist,2,Favor 2,16,96.69
+mnist,2,Favor 2,17,96.54
+mnist,2,Favor 2,18,96.91
+mnist,2,Favor 2,19,96.83
+mnist,2,Favor 2,20,96.97
+mnist,2,Favor 2,21,97.17
+mnist,2,Favor 2,22,97.19
+mnist,2,Favor 2,23,97.03
+mnist,2,Favor 2,24,97.21
+mnist,2,Favor 2,25,97.31
+mnist,2,Favor 2,26,97.28
+mnist,2,Favor 2,27,97.34
+mnist,2,Favor 2,28,97.24
+mnist,2,Favor 2,29,97.3
+mnist,2,Favor 2,30,97.45
+mnist,2,Favor 2,31,97.27
+mnist,2,Favor 2,32,97.53
+mnist,2,Favor 2,33,97.31
+mnist,2,Favor 2,34,97.4
+mnist,2,Favor 2,35,97.46
+mnist,2,Favor 2,36,97.54
+mnist,2,Favor 2,37,97.34
+mnist,2,Favor 2,38,97.56
+mnist,2,Favor 2,39,97.49
+mnist,2,Favor 2,40,97.61
+mnist,2,Favor 2,41,97.53
+mnist,2,Favor 2,42,97.61
+mnist,2,Favor 2,43,97.63
+mnist,2,Favor 2,44,97.49
+mnist,2,Favor 2,45,97.7
+mnist,2,Favor 2,46,97.65
+mnist,2,Favor 2,47,97.6
+mnist,2,Favor 2,48,97.82
+mnist,2,Favor 2,49,97.63
+mnist,2,Favor 2,50,97.6
+mnist,2,Favor 2,51,97.6
+mnist,2,Favor 2,52,97.87
+mnist,2,Favor 2,53,97.64
+mnist,2,Favor 2,54,97.85
+mnist,2,Favor 2,55,97.81
+mnist,2,Favor 2,56,97.76
+mnist,2,Favor 2,57,97.79
+mnist,2,Favor 2,58,97.93
+mnist,2,Favor 2,59,97.83
+mnist,2,Favor 2,60,97.8
+mnist,2,Oort,1,27.61
+mnist,2,Oort,2,58.56
+mnist,2,Oort,3,68.54
+mnist,2,Oort,4,85.13
+mnist,2,Oort,5,85.54
+mnist,2,Oort,6,91.01
+mnist,2,Oort,7,92.78
+mnist,2,Oort,8,91.39
+mnist,2,Oort,9,93.52
+mnist,2,Oort,10,92.44
+mnist,2,Oort,11,94.17
+mnist,2,Oort,12,95.3
+mnist,2,Oort,13,95.4
+mnist,2,Oort,14,95.52
+mnist,2,Oort,15,95.31
+mnist,2,Oort,16,95.98
+mnist,2,Oort,17,96.06
+mnist,2,Oort,18,96.77
+mnist,2,Oort,19,96.62
+mnist,2,Oort,20,96.67
+mnist,2,Oort,21,96.79
+mnist,2,Oort,22,96.97
+mnist,2,Oort,23,96.71
+mnist,2,Oort,24,96.93
+mnist,2,Oort,25,97.02
+mnist,2,Oort,26,97.22
+mnist,2,Oort,27,97.13
+mnist,2,Oort,28,97.28
+mnist,2,Oort,29,97.31
+mnist,2,Oort,30,97.71
+mnist,2,Oort,31,97.31
+mnist,2,Oort,32,97.59
+mnist,2,Oort,33,97.38
+mnist,2,Oort,34,97.51
+mnist,2,Oort,35,97.11
+mnist,2,Oort,36,97.39
+mnist,2,Oort,37,97.71
+mnist,2,Oort,38,97.49
+mnist,2,Oort,39,97.91
+mnist,2,Oort,40,97.75
+mnist,2,Oort,41,97.91
+mnist,2,Oort,42,97.91
+mnist,2,Oort,43,97.9
+mnist,2,Oort,44,97.87
+mnist,2,Oort,45,97.39
+mnist,2,Oort,46,98.05
+mnist,2,Oort,47,97.93
+mnist,2,Oort,48,97.89
+mnist,2,Oort,49,97.93
+mnist,2,Oort,50,98.03
+mnist,2,Oort,51,97.78
+mnist,2,Oort,52,97.69
+mnist,2,Oort,53,97.91
+mnist,2,Oort,54,97.95
+mnist,2,Oort,55,97.94
+mnist,2,Oort,56,97.57
+mnist,2,Oort,57,97.72
+mnist,2,Oort,58,97.95
+mnist,2,Oort,59,97.85
+mnist,2,Oort,60,98.07
+mnist,2,Random,1,27.61
+mnist,2,Random,2,55.45
+mnist,2,Random,3,75.42
+mnist,2,Random,4,78.79
+mnist,2,Random,5,87.07
+mnist,2,Random,6,87.71
+mnist,2,Random,7,91.25
+mnist,2,Random,8,90.9
+mnist,2,Random,9,93.54
+mnist,2,Random,10,93.72
+mnist,2,Random,11,95.09
+mnist,2,Random,12,94.67
+mnist,2,Random,13,94.64
+mnist,2,Random,14,94.79
+mnist,2,Random,15,95.42
+mnist,2,Random,16,95.94
+mnist,2,Random,17,96.22
+mnist,2,Random,18,95.98
+mnist,2,Random,19,96.55
+mnist,2,Random,20,96.18
+mnist,2,Random,21,95.75
+mnist,2,Random,22,96.28
+mnist,2,Random,23,96.36
+mnist,2,Random,24,96.89
+mnist,2,Random,25,96.81
+mnist,2,Random,26,96.73
+mnist,2,Random,27,96.64
+mnist,2,Random,28,96.87
+mnist,2,Random,29,96.55
+mnist,2,Random,30,97.19
+mnist,2,Random,31,97.15
+mnist,2,Random,32,97.34
+mnist,2,Random,33,97.13
+mnist,2,Random,34,96.86
+mnist,2,Random,35,97.38
+mnist,2,Random,36,97.08
+mnist,2,Random,37,97.11
+mnist,2,Random,38,97.09
+mnist,2,Random,39,97.22
+mnist,2,Random,40,97.46
+mnist,2,Random,41,97.34
+mnist,2,Random,42,97.64
+mnist,2,Random,43,97.48
+mnist,2,Random,44,97.56
+mnist,2,Random,45,97.49
+mnist,2,Random,46,97.54
+mnist,2,Random,47,97.47
+mnist,2,Random,48,97.2
+mnist,2,Random,49,97.68
+mnist,2,Random,50,97.61
+mnist,2,Random,51,97.63
+mnist,2,Random,52,97.61
+mnist,2,Random,53,97.65
+mnist,2,Random,54,97.76
+mnist,2,Random,55,97.82
+mnist,2,Random,56,97.91
+mnist,2,Random,57,97.79
+mnist,2,Random,58,97.84
+mnist,2,Random,59,97.74
+mnist,2,Random,60,97.86
+mnist,3,AFL,1,25.83
+mnist,3,AFL,2,55.54
+mnist,3,AFL,3,67.23
+mnist,3,AFL,4,72.86
+mnist,3,AFL,5,78.29
+mnist,3,AFL,6,81.5
+mnist,3,AFL,7,87.79
+mnist,3,AFL,8,91.27
+mnist,3,AFL,9,89.69
+mnist,3,AFL,10,93.22
+mnist,3,AFL,11,93.84
+mnist,3,AFL,12,94.36
+mnist,3,AFL,13,95.34
+mnist,3,AFL,14,94.26
+mnist,3,AFL,15,95.28
+mnist,3,AFL,16,95.73
+mnist,3,AFL,17,95.26
+mnist,3,AFL,18,95.46
+mnist,3,AFL,19,95.94
+mnist,3,AFL,20,95.92
+mnist,3,AFL,21,95.95
+mnist,3,AFL,22,96.18
+mnist,3,AFL,23,96.35
+mnist,3,AFL,24,96.55
+mnist,3,AFL,25,96.75
+mnist,3,AFL,26,96.4
+mnist,3,AFL,27,96.34
+mnist,3,AFL,28,96.62
+mnist,3,AFL,29,96.49
+mnist,3,AFL,30,96.47
+mnist,3,AFL,31,97.01
+mnist,3,AFL,32,97.27
+mnist,3,AFL,33,97.15
+mnist,3,AFL,34,97.32
+mnist,3,AFL,35,97.42
+mnist,3,AFL,36,97.24
+mnist,3,AFL,37,96.91
+mnist,3,AFL,38,97.23
+mnist,3,AFL,39,96.82
+mnist,3,AFL,40,96.95
+mnist,3,AFL,41,97.08
+mnist,3,AFL,42,97.23
+mnist,3,AFL,43,97.4
+mnist,3,AFL,44,97.74
+mnist,3,AFL,45,97.57
+mnist,3,AFL,46,97.74
+mnist,3,AFL,47,97.76
+mnist,3,AFL,48,96.97
+mnist,3,AFL,49,97.27
+mnist,3,AFL,50,97.72
+mnist,3,AFL,51,97.88
+mnist,3,AFL,52,97.77
+mnist,3,AFL,53,97.56
+mnist,3,AFL,54,97.99
+mnist,3,AFL,55,97.75
+mnist,3,AFL,56,97.64
+mnist,3,AFL,57,98.01
+mnist,3,AFL,58,97.86
+mnist,3,AFL,59,98.04
+mnist,3,AFL,60,98.19
+mnist,3,Favor 2,1,52.58
+mnist,3,Favor 2,2,80.72
+mnist,3,Favor 2,3,87.12
+mnist,3,Favor 2,4,90.97
+mnist,3,Favor 2,5,91.05
+mnist,3,Favor 2,6,94.21
+mnist,3,Favor 2,7,93.9
+mnist,3,Favor 2,8,94.23
+mnist,3,Favor 2,9,95.27
+mnist,3,Favor 2,10,95.16
+mnist,3,Favor 2,11,95.62
+mnist,3,Favor 2,12,95.52
+mnist,3,Favor 2,13,95.84
+mnist,3,Favor 2,14,96.31
+mnist,3,Favor 2,15,95.95
+mnist,3,Favor 2,16,96.57
+mnist,3,Favor 2,17,96.35
+mnist,3,Favor 2,18,96.29
+mnist,3,Favor 2,19,96.7
+mnist,3,Favor 2,20,96.72
+mnist,3,Favor 2,21,96.85
+mnist,3,Favor 2,22,97
+mnist,3,Favor 2,23,97.04
+mnist,3,Favor 2,24,97.08
+mnist,3,Favor 2,25,97.3
+mnist,3,Favor 2,26,97.34
+mnist,3,Favor 2,27,97.29
+mnist,3,Favor 2,28,97.45
+mnist,3,Favor 2,29,97.4
+mnist,3,Favor 2,30,97.6
+mnist,3,Favor 2,31,97.49
+mnist,3,Favor 2,32,97.62
+mnist,3,Favor 2,33,97.77
+mnist,3,Favor 2,34,97.49
+mnist,3,Favor 2,35,97.61
+mnist,3,Favor 2,36,97.63
+mnist,3,Favor 2,37,97.64
+mnist,3,Favor 2,38,97.71
+mnist,3,Favor 2,39,97.75
+mnist,3,Favor 2,40,97.69
+mnist,3,Favor 2,41,97.83
+mnist,3,Favor 2,42,97.57
+mnist,3,Favor 2,43,97.83
+mnist,3,Favor 2,44,97.84
+mnist,3,Favor 2,45,97.89
+mnist,3,Favor 2,46,97.93
+mnist,3,Favor 2,47,97.95
+mnist,3,Favor 2,48,98.01
+mnist,3,Favor 2,49,97.96
+mnist,3,Favor 2,50,97.97
+mnist,3,Favor 2,51,98.06
+mnist,3,Favor 2,52,98.08
+mnist,3,Favor 2,53,98.03
+mnist,3,Favor 2,54,98.01
+mnist,3,Favor 2,55,98.13
+mnist,3,Favor 2,56,98.02
+mnist,3,Favor 2,57,98.11
+mnist,3,Favor 2,58,98.05
+mnist,3,Favor 2,59,98.15
+mnist,3,Favor 2,60,97.81
+mnist,3,Oort,1,29.83
+mnist,3,Oort,2,49.89
+mnist,3,Oort,3,69.26
+mnist,3,Oort,4,68.26
+mnist,3,Oort,5,83.96
+mnist,3,Oort,6,92.03
+mnist,3,Oort,7,90.31
+mnist,3,Oort,8,88.91
+mnist,3,Oort,9,92.12
+mnist,3,Oort,10,93
+mnist,3,Oort,11,94.52
+mnist,3,Oort,12,94.37
+mnist,3,Oort,13,93.99
+mnist,3,Oort,14,95.51
+mnist,3,Oort,15,94.72
+mnist,3,Oort,16,96.33
+mnist,3,Oort,17,96.22
+mnist,3,Oort,18,96.39
+mnist,3,Oort,19,96.36
+mnist,3,Oort,20,96.5
+mnist,3,Oort,21,95.59
+mnist,3,Oort,22,96.54
+mnist,3,Oort,23,96.03
+mnist,3,Oort,24,96.41
+mnist,3,Oort,25,96.87
+mnist,3,Oort,26,97.34
+mnist,3,Oort,27,96.92
+mnist,3,Oort,28,96.65
+mnist,3,Oort,29,97
+mnist,3,Oort,30,97.4
+mnist,3,Oort,31,97.61
+mnist,3,Oort,32,97.34
+mnist,3,Oort,33,97.09
+mnist,3,Oort,34,97.37
+mnist,3,Oort,35,97.68
+mnist,3,Oort,36,97.49
+mnist,3,Oort,37,97.49
+mnist,3,Oort,38,97.67
+mnist,3,Oort,39,97.52
+mnist,3,Oort,40,97.84
+mnist,3,Oort,41,97.83
+mnist,3,Oort,42,97.91
+mnist,3,Oort,43,97.59
+mnist,3,Oort,44,97.6
+mnist,3,Oort,45,97.51
+mnist,3,Oort,46,97.88
+mnist,3,Oort,47,98.06
+mnist,3,Oort,48,97.71
+mnist,3,Oort,49,97.73
+mnist,3,Oort,50,97.86
+mnist,3,Oort,51,97.93
+mnist,3,Oort,52,97.71
+mnist,3,Oort,53,97.99
+mnist,3,Oort,54,98.15
+mnist,3,Oort,55,98.24
+mnist,3,Oort,56,98.03
+mnist,3,Oort,57,98.29
+mnist,3,Oort,58,98.09
+mnist,3,Oort,59,98.05
+mnist,3,Oort,60,97.81
+mnist,3,Random,1,29.83
+mnist,3,Random,2,62.84
+mnist,3,Random,3,65.82
+mnist,3,Random,4,86.52
+mnist,3,Random,5,83.23
+mnist,3,Random,6,90.13
+mnist,3,Random,7,91.9
+mnist,3,Random,8,93.76
+mnist,3,Random,9,91.39
+mnist,3,Random,10,90.05
+mnist,3,Random,11,93.94
+mnist,3,Random,12,95.42
+mnist,3,Random,13,92.5
+mnist,3,Random,14,93.88
+mnist,3,Random,15,94.45
+mnist,3,Random,16,94.83
+mnist,3,Random,17,95.88
+mnist,3,Random,18,95.33
+mnist,3,Random,19,95.93
+mnist,3,Random,20,96.23
+mnist,3,Random,21,96.49
+mnist,3,Random,22,96.55
+mnist,3,Random,23,95.96
+mnist,3,Random,24,96.12
+mnist,3,Random,25,96.23
+mnist,3,Random,26,95.96
+mnist,3,Random,27,95.72
+mnist,3,Random,28,95.89
+mnist,3,Random,29,96.79
+mnist,3,Random,30,96.25
+mnist,3,Random,31,96.7
+mnist,3,Random,32,97.08
+mnist,3,Random,33,96.36
+mnist,3,Random,34,97.07
+mnist,3,Random,35,97.49
+mnist,3,Random,36,97.51
+mnist,3,Random,37,96.41
+mnist,3,Random,38,97.48
+mnist,3,Random,39,96.88
+mnist,3,Random,40,97.42
+mnist,3,Random,41,97.38
+mnist,3,Random,42,97.11
+mnist,3,Random,43,97.32
+mnist,3,Random,44,97.64
+mnist,3,Random,45,97.51
+mnist,3,Random,46,97.44
+mnist,3,Random,47,97.87
+mnist,3,Random,48,97.45
+mnist,3,Random,49,97.93
+mnist,3,Random,50,98.07
+mnist,3,Random,51,97.74
+mnist,3,Random,52,97.56
+mnist,3,Random,53,98.16
+mnist,3,Random,54,97.56
+mnist,3,Random,55,97.87
+mnist,3,Random,56,97.88
+mnist,3,Random,57,97.87
+mnist,3,Random,58,98
+mnist,3,Random,59,98
+mnist,3,Random,60,98.11
+mnist,4,AFL,1,29.55
+mnist,4,AFL,2,50.32
+mnist,4,AFL,3,70.06
+mnist,4,AFL,4,76.1
+mnist,4,AFL,5,79.26
+mnist,4,AFL,6,84.72
+mnist,4,AFL,7,87.01
+mnist,4,AFL,8,83.9
+mnist,4,AFL,9,83.74
+mnist,4,AFL,10,89.79
+mnist,4,AFL,11,89.57
+mnist,4,AFL,12,87.38
+mnist,4,AFL,13,88.12
+mnist,4,AFL,14,92.9
+mnist,4,AFL,15,93.31
+mnist,4,AFL,16,93.31
+mnist,4,AFL,17,94.58
+mnist,4,AFL,18,93.54
+mnist,4,AFL,19,94.87
+mnist,4,AFL,20,93.31
+mnist,4,AFL,21,93.2
+mnist,4,AFL,22,94.98
+mnist,4,AFL,23,95.03
+mnist,4,AFL,24,95.49
+mnist,4,AFL,25,95.36
+mnist,4,AFL,26,94.92
+mnist,4,AFL,27,94.92
+mnist,4,AFL,28,95.27
+mnist,4,AFL,29,95.1
+mnist,4,AFL,30,96.4
+mnist,4,AFL,31,96.61
+mnist,4,AFL,32,96.07
+mnist,4,AFL,33,95.87
+mnist,4,AFL,34,96.04
+mnist,4,AFL,35,96.27
+mnist,4,AFL,36,96.54
+mnist,4,AFL,37,97.14
+mnist,4,AFL,38,97.11
+mnist,4,AFL,39,97.08
+mnist,4,AFL,40,97.08
+mnist,4,AFL,41,97
+mnist,4,AFL,42,96.9
+mnist,4,AFL,43,96.92
+mnist,4,AFL,44,97.1
+mnist,4,AFL,45,97.14
+mnist,4,AFL,46,97.1
+mnist,4,AFL,47,97.01
+mnist,4,AFL,48,97.09
+mnist,4,AFL,49,97.62
+mnist,4,AFL,50,97.5
+mnist,4,AFL,51,96.63
+mnist,4,AFL,52,97.02
+mnist,4,AFL,53,96.92
+mnist,4,AFL,54,97.24
+mnist,4,AFL,55,97.36
+mnist,4,AFL,56,97.28
+mnist,4,AFL,57,97.62
+mnist,4,AFL,58,97.48
+mnist,4,AFL,59,97.73
+mnist,4,AFL,60,97.87
+mnist,4,Favor 2,1,60.32
+mnist,4,Favor 2,2,86.22
+mnist,4,Favor 2,3,89.34
+mnist,4,Favor 2,4,91.74
+mnist,4,Favor 2,5,93.52
+mnist,4,Favor 2,6,94.36
+mnist,4,Favor 2,7,94.83
+mnist,4,Favor 2,8,95.41
+mnist,4,Favor 2,9,94.75
+mnist,4,Favor 2,10,95.85
+mnist,4,Favor 2,11,95.99
+mnist,4,Favor 2,12,95.9
+mnist,4,Favor 2,13,96.33
+mnist,4,Favor 2,14,96.36
+mnist,4,Favor 2,15,96.55
+mnist,4,Favor 2,16,96.89
+mnist,4,Favor 2,17,96.83
+mnist,4,Favor 2,18,96.91
+mnist,4,Favor 2,19,97.08
+mnist,4,Favor 2,20,96.95
+mnist,4,Favor 2,21,96.99
+mnist,4,Favor 2,22,97.41
+mnist,4,Favor 2,23,97.12
+mnist,4,Favor 2,24,97.35
+mnist,4,Favor 2,25,97.36
+mnist,4,Favor 2,26,97.45
+mnist,4,Favor 2,27,97.41
+mnist,4,Favor 2,28,97.5
+mnist,4,Favor 2,29,97.7
+mnist,4,Favor 2,30,97.5
+mnist,4,Favor 2,31,97.53
+mnist,4,Favor 2,32,97.81
+mnist,4,Favor 2,33,97.78
+mnist,4,Favor 2,34,97.76
+mnist,4,Favor 2,35,97.66
+mnist,4,Favor 2,36,97.69
+mnist,4,Favor 2,37,97.78
+mnist,4,Favor 2,38,97.85
+mnist,4,Favor 2,39,97.76
+mnist,4,Favor 2,40,97.9
+mnist,4,Favor 2,41,97.8
+mnist,4,Favor 2,42,97.98
+mnist,4,Favor 2,43,97.91
+mnist,4,Favor 2,44,97.79
+mnist,4,Favor 2,45,97.99
+mnist,4,Favor 2,46,97.91
+mnist,4,Favor 2,47,97.93
+mnist,4,Favor 2,48,98.01
+mnist,4,Favor 2,49,98.01
+mnist,4,Favor 2,50,98.08
+mnist,4,Favor 2,51,98.1
+mnist,4,Favor 2,52,98.04
+mnist,4,Favor 2,53,98.08
+mnist,4,Favor 2,54,97.96
+mnist,4,Favor 2,55,97.99
+mnist,4,Favor 2,56,98.08
+mnist,4,Favor 2,57,98.04
+mnist,4,Favor 2,58,98.11
+mnist,4,Favor 2,59,98.08
+mnist,4,Favor 2,60,98
+mnist,4,Oort,1,29.15
+mnist,4,Oort,2,71.72
+mnist,4,Oort,3,77.24
+mnist,4,Oort,4,80.7
+mnist,4,Oort,5,88.14
+mnist,4,Oort,6,92.65
+mnist,4,Oort,7,93.65
+mnist,4,Oort,8,93.64
+mnist,4,Oort,9,94.57
+mnist,4,Oort,10,93.6
+mnist,4,Oort,11,95.13
+mnist,4,Oort,12,93.38
+mnist,4,Oort,13,95.85
+mnist,4,Oort,14,95.64
+mnist,4,Oort,15,96.27
+mnist,4,Oort,16,96.12
+mnist,4,Oort,17,96.31
+mnist,4,Oort,18,96.03
+mnist,4,Oort,19,96.07
+mnist,4,Oort,20,96.35
+mnist,4,Oort,21,96.68
+mnist,4,Oort,22,97.28
+mnist,4,Oort,23,97.39
+mnist,4,Oort,24,97.22
+mnist,4,Oort,25,97.55
+mnist,4,Oort,26,97.43
+mnist,4,Oort,27,97.21
+mnist,4,Oort,28,97.34
+mnist,4,Oort,29,97.59
+mnist,4,Oort,30,97.4
+mnist,4,Oort,31,97.41
+mnist,4,Oort,32,97.45
+mnist,4,Oort,33,97.69
+mnist,4,Oort,34,97.82
+mnist,4,Oort,35,97.8
+mnist,4,Oort,36,97.87
+mnist,4,Oort,37,97.76
+mnist,4,Oort,38,97.51
+mnist,4,Oort,39,97.39
+mnist,4,Oort,40,97.87
+mnist,4,Oort,41,98.12
+mnist,4,Oort,42,98.2
+mnist,4,Oort,43,97.93
+mnist,4,Oort,44,98.03
+mnist,4,Oort,45,97.91
+mnist,4,Oort,46,97.98
+mnist,4,Oort,47,98.14
+mnist,4,Oort,48,98.31
+mnist,4,Oort,49,98.09
+mnist,4,Oort,50,98.01
+mnist,4,Oort,51,98.01
+mnist,4,Oort,52,98.19
+mnist,4,Oort,53,98.07
+mnist,4,Oort,54,97.95
+mnist,4,Oort,55,98.11
+mnist,4,Oort,56,98.11
+mnist,4,Oort,57,97.64
+mnist,4,Oort,58,97.84
+mnist,4,Oort,59,98.24
+mnist,4,Oort,60,98.29
+mnist,4,Random,1,29.15
+mnist,4,Random,2,68.4
+mnist,4,Random,3,79.25
+mnist,4,Random,4,80.6
+mnist,4,Random,5,84.79
+mnist,4,Random,6,88.91
+mnist,4,Random,7,90.64
+mnist,4,Random,8,92.51
+mnist,4,Random,9,91.75
+mnist,4,Random,10,93.74
+mnist,4,Random,11,91.25
+mnist,4,Random,12,94.33
+mnist,4,Random,13,93.2
+mnist,4,Random,14,94.91
+mnist,4,Random,15,93.56
+mnist,4,Random,16,95.69
+mnist,4,Random,17,92.92
+mnist,4,Random,18,94.71
+mnist,4,Random,19,96.32
+mnist,4,Random,20,96.49
+mnist,4,Random,21,96.09
+mnist,4,Random,22,96.45
+mnist,4,Random,23,96.65
+mnist,4,Random,24,96.68
+mnist,4,Random,25,96.88
+mnist,4,Random,26,97.08
+mnist,4,Random,27,96.98
+mnist,4,Random,28,97.28
+mnist,4,Random,29,96.49
+mnist,4,Random,30,97.2
+mnist,4,Random,31,97.28
+mnist,4,Random,32,95.88
+mnist,4,Random,33,97.36
+mnist,4,Random,34,97.52
+mnist,4,Random,35,97.54
+mnist,4,Random,36,96.72
+mnist,4,Random,37,96.96
+mnist,4,Random,38,97.22
+mnist,4,Random,39,97.16
+mnist,4,Random,40,97.42
+mnist,4,Random,41,97.32
+mnist,4,Random,42,97.77
+mnist,4,Random,43,97.7
+mnist,4,Random,44,97.76
+mnist,4,Random,45,97.85
+mnist,4,Random,46,97.95
+mnist,4,Random,47,97.83
+mnist,4,Random,48,97.49
+mnist,4,Random,49,97.97
+mnist,4,Random,50,97.85
+mnist,4,Random,51,97.75
+mnist,4,Random,52,97.86
+mnist,4,Random,53,97.83
+mnist,4,Random,54,97.89
+mnist,4,Random,55,98.05
+mnist,4,Random,56,97.16
+mnist,4,Random,57,97.95
+mnist,4,Random,58,97.66
+mnist,4,Random,59,97.34
+mnist,4,Random,60,97.97
+mnist,5,AFL,1,47.8
+mnist,5,AFL,2,56.76
+mnist,5,AFL,3,68.69
+mnist,5,AFL,4,79.92
+mnist,5,AFL,5,87.13
+mnist,5,AFL,6,91.58
+mnist,5,AFL,7,90.8
+mnist,5,AFL,8,91.41
+mnist,5,AFL,9,93.27
+mnist,5,AFL,10,93.58
+mnist,5,AFL,11,91.11
+mnist,5,AFL,12,94.27
+mnist,5,AFL,13,94.93
+mnist,5,AFL,14,95.49
+mnist,5,AFL,15,94.69
+mnist,5,AFL,16,95.59
+mnist,5,AFL,17,94.9
+mnist,5,AFL,18,94.66
+mnist,5,AFL,19,95.79
+mnist,5,AFL,20,95.33
+mnist,5,AFL,21,95.36
+mnist,5,AFL,22,94.82
+mnist,5,AFL,23,96.21
+mnist,5,AFL,24,95.73
+mnist,5,AFL,25,95.88
+mnist,5,AFL,26,96.34
+mnist,5,AFL,27,96.18
+mnist,5,AFL,28,96.7
+mnist,5,AFL,29,96.49
+mnist,5,AFL,30,96.55
+mnist,5,AFL,31,97.13
+mnist,5,AFL,32,97.09
+mnist,5,AFL,33,96.45
+mnist,5,AFL,34,97.2
+mnist,5,AFL,35,96.94
+mnist,5,AFL,36,97.05
+mnist,5,AFL,37,97.03
+mnist,5,AFL,38,97.08
+mnist,5,AFL,39,96.89
+mnist,5,AFL,40,96.8
+mnist,5,AFL,41,97.24
+mnist,5,AFL,42,97.38
+mnist,5,AFL,43,97.29
+mnist,5,AFL,44,96.96
+mnist,5,AFL,45,97.05
+mnist,5,AFL,46,97.46
+mnist,5,AFL,47,97.53
+mnist,5,AFL,48,97.36
+mnist,5,AFL,49,97.38
+mnist,5,AFL,50,96.91
+mnist,5,AFL,51,97.34
+mnist,5,AFL,52,97.71
+mnist,5,AFL,53,97.77
+mnist,5,AFL,54,97.82
+mnist,5,AFL,55,97.72
+mnist,5,AFL,56,97.75
+mnist,5,AFL,57,97.71
+mnist,5,AFL,58,97.72
+mnist,5,AFL,59,97.7
+mnist,5,AFL,60,97.6
+mnist,5,Favor 2,1,48.26
+mnist,5,Favor 2,2,80.03
+mnist,5,Favor 2,3,85.59
+mnist,5,Favor 2,4,91.27
+mnist,5,Favor 2,5,93.79
+mnist,5,Favor 2,6,94.22
+mnist,5,Favor 2,7,94.77
+mnist,5,Favor 2,8,95.11
+mnist,5,Favor 2,9,95.39
+mnist,5,Favor 2,10,95.24
+mnist,5,Favor 2,11,96
+mnist,5,Favor 2,12,96
+mnist,5,Favor 2,13,96.14
+mnist,5,Favor 2,14,96.31
+mnist,5,Favor 2,15,96.59
+mnist,5,Favor 2,16,96.62
+mnist,5,Favor 2,17,96.58
+mnist,5,Favor 2,18,96.73
+mnist,5,Favor 2,19,96.86
+mnist,5,Favor 2,20,96.92
+mnist,5,Favor 2,21,96.95
+mnist,5,Favor 2,22,97.13
+mnist,5,Favor 2,23,97.03
+mnist,5,Favor 2,24,97.14
+mnist,5,Favor 2,25,97.33
+mnist,5,Favor 2,26,97.37
+mnist,5,Favor 2,27,97.37
+mnist,5,Favor 2,28,97.43
+mnist,5,Favor 2,29,97.5
+mnist,5,Favor 2,30,97.57
+mnist,5,Favor 2,31,97.52
+mnist,5,Favor 2,32,97.65
+mnist,5,Favor 2,33,97.53
+mnist,5,Favor 2,34,97.66
+mnist,5,Favor 2,35,97.72
+mnist,5,Favor 2,36,97.74
+mnist,5,Favor 2,37,97.81
+mnist,5,Favor 2,38,97.84
+mnist,5,Favor 2,39,97.87
+mnist,5,Favor 2,40,97.78
+mnist,5,Favor 2,41,97.81
+mnist,5,Favor 2,42,97.73
+mnist,5,Favor 2,43,97.75
+mnist,5,Favor 2,44,97.9
+mnist,5,Favor 2,45,97.92
+mnist,5,Favor 2,46,98.03
+mnist,5,Favor 2,47,97.88
+mnist,5,Favor 2,48,98.1
+mnist,5,Favor 2,49,98.02
+mnist,5,Favor 2,50,97.94
+mnist,5,Favor 2,51,98.07
+mnist,5,Favor 2,52,98.07
+mnist,5,Favor 2,53,97.72
+mnist,5,Favor 2,54,98.05
+mnist,5,Favor 2,55,98
+mnist,5,Favor 2,56,97.93
+mnist,5,Favor 2,57,98.18
+mnist,5,Favor 2,58,98.2
+mnist,5,Favor 2,59,98.16
+mnist,5,Favor 2,60,98.19
+mnist,5,Oort,1,48.78
+mnist,5,Oort,2,58.27
+mnist,5,Oort,3,85.59
+mnist,5,Oort,4,86.54
+mnist,5,Oort,5,90.6
+mnist,5,Oort,6,90.22
+mnist,5,Oort,7,89.88
+mnist,5,Oort,8,92.25
+mnist,5,Oort,9,94.79
+mnist,5,Oort,10,93.32
+mnist,5,Oort,11,92.82
+mnist,5,Oort,12,93.79
+mnist,5,Oort,13,94.69
+mnist,5,Oort,14,94.83
+mnist,5,Oort,15,94.9
+mnist,5,Oort,16,96.04
+mnist,5,Oort,17,95.89
+mnist,5,Oort,18,96.65
+mnist,5,Oort,19,96.17
+mnist,5,Oort,20,96.07
+mnist,5,Oort,21,96.9
+mnist,5,Oort,22,97
+mnist,5,Oort,23,97.12
+mnist,5,Oort,24,97.1
+mnist,5,Oort,25,96.48
+mnist,5,Oort,26,95.73
+mnist,5,Oort,27,96.66
+mnist,5,Oort,28,97.12
+mnist,5,Oort,29,96.25
+mnist,5,Oort,30,96.8
+mnist,5,Oort,31,96.95
+mnist,5,Oort,32,97.35
+mnist,5,Oort,33,96.9
+mnist,5,Oort,34,97.26
+mnist,5,Oort,35,97.38
+mnist,5,Oort,36,97.6
+mnist,5,Oort,37,97.65
+mnist,5,Oort,38,97.85
+mnist,5,Oort,39,97.78
+mnist,5,Oort,40,97.88
+mnist,5,Oort,41,97.79
+mnist,5,Oort,42,97.81
+mnist,5,Oort,43,97.81
+mnist,5,Oort,44,97.29
+mnist,5,Oort,45,97.24
+mnist,5,Oort,46,97.42
+mnist,5,Oort,47,97.28
+mnist,5,Oort,48,97.24
+mnist,5,Oort,49,97.86
+mnist,5,Oort,50,97.52
+mnist,5,Oort,51,98.11
+mnist,5,Oort,52,97.75
+mnist,5,Oort,53,97.83
+mnist,5,Oort,54,97.81
+mnist,5,Oort,55,98.24
+mnist,5,Oort,56,97.96
+mnist,5,Oort,57,98.05
+mnist,5,Oort,58,98.17
+mnist,5,Oort,59,98.11
+mnist,5,Oort,60,98.19
+mnist,5,Random,1,48.78
+mnist,5,Random,2,47.24
+mnist,5,Random,3,59.85
+mnist,5,Random,4,82.05
+mnist,5,Random,5,83.48
+mnist,5,Random,6,81.22
+mnist,5,Random,7,90.83
+mnist,5,Random,8,91.02
+mnist,5,Random,9,91.12
+mnist,5,Random,10,93.83
+mnist,5,Random,11,89.42
+mnist,5,Random,12,90.19
+mnist,5,Random,13,94.67
+mnist,5,Random,14,93.76
+mnist,5,Random,15,94.49
+mnist,5,Random,16,95.87
+mnist,5,Random,17,94.78
+mnist,5,Random,18,95.27
+mnist,5,Random,19,96.22
+mnist,5,Random,20,96.61
+mnist,5,Random,21,96.16
+mnist,5,Random,22,96.66
+mnist,5,Random,23,96.84
+mnist,5,Random,24,96.89
+mnist,5,Random,25,96.76
+mnist,5,Random,26,96.23
+mnist,5,Random,27,96.55
+mnist,5,Random,28,96.82
+mnist,5,Random,29,97.16
+mnist,5,Random,30,96.43
+mnist,5,Random,31,96.72
+mnist,5,Random,32,96.52
+mnist,5,Random,33,96.75
+mnist,5,Random,34,97.42
+mnist,5,Random,35,96.98
+mnist,5,Random,36,96.05
+mnist,5,Random,37,96.72
+mnist,5,Random,38,97.08
+mnist,5,Random,39,97.23
+mnist,5,Random,40,97.28
+mnist,5,Random,41,97.43
+mnist,5,Random,42,97.71
+mnist,5,Random,43,97.72
+mnist,5,Random,44,97.64
+mnist,5,Random,45,97.67
+mnist,5,Random,46,96.97
+mnist,5,Random,47,97.69
+mnist,5,Random,48,97.83
+mnist,5,Random,49,97.58
+mnist,5,Random,50,97.62
+mnist,5,Random,51,97.42
+mnist,5,Random,52,97.63
+mnist,5,Random,53,97.55
+mnist,5,Random,54,97.69
+mnist,5,Random,55,97.86
+mnist,5,Random,56,98.02
+mnist,5,Random,57,97.79
+mnist,5,Random,58,97.89
+mnist,5,Random,59,98.03
+mnist,5,Random,60,98.05

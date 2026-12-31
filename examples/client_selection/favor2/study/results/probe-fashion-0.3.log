@@ -1,0 +1,12 @@
+  105s alpha 0.3 share 0.8 random     seed 1: 70/80/90/95/97/98% at 3/8/None/None/None/None  last 87.31 devices 0
+estimated label mix: mean error 0.094 (always even: 0.537), r 0.979
+  209s alpha 0.3 share 0.8 est10      seed 1: 70/80/90/95/97/98% at 2/6/None/None/None/None  last 88.12 devices 74
+  307s alpha 0.3 share 0.8 labels     seed 1: 70/80/90/95/97/98% at 2/5/None/None/None/None  last 88.36 devices 75
+  381s alpha 0.3 share 0.8 random     seed 2: 70/80/90/95/97/98% at 3/6/None/None/None/None  last 87.57 devices 0
+estimated label mix: mean error 0.076 (always even: 0.553), r 0.987
+  456s alpha 0.3 share 0.8 est10      seed 2: 70/80/90/95/97/98% at 3/7/None/None/None/None  last 87.26 devices 76
+  530s alpha 0.3 share 0.8 labels     seed 2: 70/80/90/95/97/98% at 2/6/None/None/None/None  last 87.78 devices 77
+  604s alpha 0.3 share 0.8 random     seed 3: 70/80/90/95/97/98% at 3/7/None/None/None/None  last 88.41 devices 0
+estimated label mix: mean error 0.085 (always even: 0.513), r 0.982
+  680s alpha 0.3 share 0.8 est10      seed 3: 70/80/90/95/97/98% at 2/6/None/None/None/None  last 88.10 devices 73
+  741s alpha 0.3 share 0.8 labels     seed 3: 70/80/90/95/97/98% at 2/5/None/None/None/None  last 88.20 devices 75

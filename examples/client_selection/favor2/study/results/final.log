@@ -1,0 +1,28 @@
+Wed Dec 30 08:03:04 PM UTC 2026
+  85s mnist ../mnist-agent.safetensors:shuffle order 0: reward images 90.75 | test mean 91.52 (sd 0.88) to 95: 15 [10-27]  to 97: 99 [25-99] never 11 | devices used 72, as if equally often 35
+ 124s fashion ../fashionmnist-agent.safetensors:shuffle order 0: reward images 77.39 | test mean 75.97 (sd 1.24) to 75: 18 [13-32]  to 80: 31.5 [24-55] | devices used 58, as if equally often 38
+Wed Dec 30 08:06:40 PM UTC 2026
+  82s mnist random order 0: reward images 91.20 | test mean 91.91 (sd 0.57) to 95: 15 [11-20]  to 97: 31.5 [26-99] never 4 | devices used 99, as if equally often 82
+ 184s mnist est10 order 0: reward images 93.86 | test mean 94.52 (sd 0.44) to 95: 8 [7-12]  to 97: 21 [17-33] | devices used 60, as if equally often 27
+ 264s mnist ../mnist-agent.safetensors order 0: reward images 94.25 | test mean 94.83 (sd 0.29) to 95: 8 [7-12]  to 97: 22 [16-37] | devices used 74, as if equally often 41
+ 344s mnist random order 1: reward images 91.06 | test mean 91.77 (sd 0.79) to 95: 14.5 [10-20]  to 97: 34.5 [23-99] never 2 | devices used 99, as if equally often 82
+ 447s mnist est10 order 1: reward images 93.92 | test mean 94.58 (sd 0.46) to 95: 9 [7-11]  to 97: 22 [18-32] | devices used 61, as if equally often 27
+ 527s mnist ../mnist-agent.safetensors order 1: reward images 94.16 | test mean 94.75 (sd 0.31) to 95: 8.5 [7-11]  to 97: 21 [17-99] never 1 | devices used 71, as if equally often 41
+ 607s mnist random order 2: reward images 91.18 | test mean 91.87 (sd 0.72) to 95: 15 [11-21]  to 97: 32.5 [26-99] never 1 | devices used 99, as if equally often 82
+ 710s mnist est10 order 2: reward images 93.85 | test mean 94.52 (sd 0.45) to 95: 9 [7-12]  to 97: 22 [17-33] | devices used 61, as if equally often 27
+ 790s mnist ../mnist-agent.safetensors order 2: reward images 94.12 | test mean 94.71 (sd 0.39) to 95: 8 [7-11]  to 97: 21 [18-32] | devices used 74, as if equally often 41
+est10 against random: mean accuracy +2.69 [+2.44, +2.94]; to 95: median 8.83333 against 15.3333 (-42%), paired median -41%, mean -40% [-44, -36]; to 97: median 21.5 against 33.1667 (-35%), paired median -38%, mean -34% [-38, -30]
+../mnist-agent.safetensors against random: mean accuracy +2.92 [+2.69, +3.12]; to 95: median 8.33333 against 15.3333 (-46%), paired median -43%, mean -43% [-46, -40]; to 97: median 21 against 33.1667 (-37%), paired median -36%, mean -30% [-37, -23]
+Wed Dec 30 08:19:54 PM UTC 2026
+ 123s fashion random order 0: reward images 77.94 | test mean 76.56 (sd 0.82) to 75: 15 [11-26]  to 80: 27.5 [19-35] | devices used 100, as if equally often 87
+ 266s fashion est10 order 0: reward images 82.68 | test mean 81.14 (sd 0.59) to 75: 8 [6-9]  to 80: 14 [11-20] | devices used 68, as if equally often 27
+ 387s fashion ../fashionmnist-agent.safetensors order 0: reward images 83.28 | test mean 81.77 (sd 0.55) to 75: 7 [5-11]  to 80: 13 [10-17] | devices used 61, as if equally often 38
+ 508s fashion random order 1: reward images 78.04 | test mean 76.66 (sd 1.00) to 75: 16.5 [11-22]  to 80: 27 [20-36] | devices used 100, as if equally often 87
+ 651s fashion est10 order 1: reward images 82.46 | test mean 80.97 (sd 0.92) to 75: 9 [5-12]  to 80: 15 [10-21] | devices used 69, as if equally often 27
+ 772s fashion ../fashionmnist-agent.safetensors order 1: reward images 83.28 | test mean 81.77 (sd 0.70) to 75: 7 [5-10]  to 80: 13.5 [10-17] | devices used 62, as if equally often 38
+ 892s fashion random order 2: reward images 78.16 | test mean 76.80 (sd 0.94) to 75: 16 [12-20]  to 80: 25.5 [18-39] | devices used 100, as if equally often 87
+1044s fashion est10 order 2: reward images 82.55 | test mean 81.01 (sd 0.71) to 75: 8.5 [6-12]  to 80: 14.5 [12-19] | devices used 70, as if equally often 27
+1165s fashion ../fashionmnist-agent.safetensors order 2: reward images 83.24 | test mean 81.69 (sd 0.64) to 75: 7 [6-10]  to 80: 14 [9-19] | devices used 62, as if equally often 38
+est10 against random: mean accuracy +4.37 [+4.08, +4.66]; to 75: median 8.33333 against 16 (-48%), paired median -51%, mean -47% [-52, -42]; to 80: median 14.3333 against 27.3333 (-48%), paired median -46%, mean -45% [-47, -41]
+../fashionmnist-agent.safetensors against random: mean accuracy +5.07 [+4.77, +5.36]; to 75: median 7.16667 against 16 (-55%), paired median -54%, mean -53% [-57, -50]; to 80: median 13.6667 against 27.3333 (-50%), paired median -51%, mean -49% [-52, -46]
+Wed Dec 30 08:39:22 PM UTC 2026

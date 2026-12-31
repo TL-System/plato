@@ -1,0 +1,18 @@
+247s mnist after round 2; h = rounds after the choice
+  h 1: sd between random groups 4.40; r with the reward at once +1.00, evenness +0.63, own evenness +0.51, new devices -0.27; agent +5.18 points (+1.14 sd), even mix +4.93 (+1.21 sd)
+  h 2: sd between random groups 0.81; r with the reward at once +0.66, evenness +0.62, own evenness +0.62, new devices -0.45; agent +0.68 points (+0.95 sd), even mix +1.30 (+1.65 sd)
+  h 3: sd between random groups 0.28; r with the reward at once +0.54, evenness +0.55, own evenness +0.60, new devices -0.32; agent +0.25 points (+0.99 sd), even mix +0.48 (+1.69 sd)
+  h 4: sd between random groups 0.28; r with the reward at once +0.44, evenness +0.58, own evenness +0.64, new devices -0.46; agent +0.22 points (+0.96 sd), even mix +0.47 (+1.71 sd)
+  h 5: sd between random groups 0.19; r with the reward at once +0.51, evenness +0.58, own evenness +0.61, new devices -0.49; agent +0.12 points (+0.65 sd), even mix +0.34 (+1.84 sd)
+  h 6: sd between random groups 0.15; r with the reward at once +0.50, evenness +0.54, own evenness +0.62, new devices -0.37; agent +0.13 points (+0.99 sd), even mix +0.21 (+1.57 sd)
+  h 7: sd between random groups 0.13; r with the reward at once +0.45, evenness +0.55, own evenness +0.57, new devices -0.32; agent +0.12 points (+1.08 sd), even mix +0.19 (+1.65 sd)
+  h 8: sd between random groups 0.14; r with the reward at once +0.35, evenness +0.46, own evenness +0.51, new devices -0.29; agent +0.09 points (+0.65 sd), even mix +0.17 (+1.29 sd)
+446s mnist after round 7; h = rounds after the choice
+  h 1: sd between random groups 1.23; r with the reward at once +1.00, evenness +0.62, own evenness +0.54, new devices -0.45; agent +1.33 points (+1.19 sd), even mix +1.36 (+1.21 sd)
+  h 2: sd between random groups 0.23; r with the reward at once +0.48, evenness +0.38, own evenness +0.48, new devices -0.35; agent +0.12 points (+0.50 sd), even mix +0.24 (+1.08 sd)
+  h 3: sd between random groups 0.11; r with the reward at once +0.40, evenness +0.28, own evenness +0.36, new devices -0.27; agent +0.06 points (+0.59 sd), even mix +0.09 (+0.87 sd)
+  h 4: sd between random groups 0.11; r with the reward at once +0.20, evenness +0.17, own evenness +0.22, new devices -0.19; agent +0.01 points (+0.08 sd), even mix +0.06 (+0.53 sd)
+  h 5: sd between random groups 0.12; r with the reward at once +0.29, evenness +0.29, own evenness +0.31, new devices -0.28; agent +0.04 points (+0.28 sd), even mix +0.08 (+0.79 sd)
+  h 6: sd between random groups 0.12; r with the reward at once +0.17, evenness +0.32, own evenness +0.37, new devices -0.30; agent +0.04 points (+0.26 sd), even mix +0.08 (+0.68 sd)
+  h 7: sd between random groups 0.10; r with the reward at once +0.27, evenness +0.30, own evenness +0.42, new devices -0.37; agent +0.04 points (+0.44 sd), even mix +0.10 (+1.04 sd)
+  h 8: sd between random groups 0.10; r with the reward at once +0.03, evenness +0.18, own evenness +0.30, new devices -0.23; agent -0.00 points (-0.04 sd), even mix +0.05 (+0.52 sd)

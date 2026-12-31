@@ -1,0 +1,301 @@
+data,method,round,median
+mnist,Random,1,30.083
+mnist,Random,2,57.042
+mnist,Random,3,71.825
+mnist,Random,4,82.378
+mnist,Random,5,86.868
+mnist,Random,6,88.65
+mnist,Random,7,90.503
+mnist,Random,8,92.528
+mnist,Random,9,92.7
+mnist,Random,10,93.143
+mnist,Random,11,94.06
+mnist,Random,12,94.432
+mnist,Random,13,94.705
+mnist,Random,14,94.805
+mnist,Random,15,95.317
+mnist,Random,16,95.493
+mnist,Random,17,95.607
+mnist,Random,18,95.68
+mnist,Random,19,95.943
+mnist,Random,20,96.225
+mnist,Random,21,96.282
+mnist,Random,22,96.19
+mnist,Random,23,96.493
+mnist,Random,24,96.457
+mnist,Random,25,96.552
+mnist,Random,26,96.642
+mnist,Random,27,96.783
+mnist,Random,28,96.758
+mnist,Random,29,96.833
+mnist,Random,30,96.837
+mnist,Random,31,96.9
+mnist,Random,32,96.963
+mnist,Random,33,97.067
+mnist,Random,34,97.218
+mnist,Random,35,97.053
+mnist,Random,36,97.217
+mnist,Random,37,97.238
+mnist,Random,38,97.288
+mnist,Random,39,97.237
+mnist,Random,40,97.368
+mnist,Even mix,1,47.902
+mnist,Even mix,2,76.067
+mnist,Even mix,3,87.138
+mnist,Even mix,4,91.305
+mnist,Even mix,5,92.813
+mnist,Even mix,6,94.068
+mnist,Even mix,7,94.473
+mnist,Even mix,8,94.892
+mnist,Even mix,9,95.293
+mnist,Even mix,10,95.695
+mnist,Even mix,11,95.915
+mnist,Even mix,12,96.12
+mnist,Even mix,13,96.307
+mnist,Even mix,14,96.418
+mnist,Even mix,15,96.548
+mnist,Even mix,16,96.615
+mnist,Even mix,17,96.703
+mnist,Even mix,18,96.8
+mnist,Even mix,19,96.957
+mnist,Even mix,20,97.003
+mnist,Even mix,21,97.01
+mnist,Even mix,22,97.13
+mnist,Even mix,23,97.203
+mnist,Even mix,24,97.233
+mnist,Even mix,25,97.263
+mnist,Even mix,26,97.315
+mnist,Even mix,27,97.357
+mnist,Even mix,28,97.422
+mnist,Even mix,29,97.443
+mnist,Even mix,30,97.47
+mnist,Even mix,31,97.535
+mnist,Even mix,32,97.503
+mnist,Even mix,33,97.557
+mnist,Even mix,34,97.627
+mnist,Even mix,35,97.605
+mnist,Even mix,36,97.588
+mnist,Even mix,37,97.642
+mnist,Even mix,38,97.688
+mnist,Even mix,39,97.652
+mnist,Even mix,40,97.692
+mnist,Favor 2,1,51.423
+mnist,Favor 2,2,79.175
+mnist,Favor 2,3,87.872
+mnist,Favor 2,4,91.7
+mnist,Favor 2,5,93.118
+mnist,Favor 2,6,94.18
+mnist,Favor 2,7,94.683
+mnist,Favor 2,8,95.052
+mnist,Favor 2,9,95.38
+mnist,Favor 2,10,95.735
+mnist,Favor 2,11,95.89
+mnist,Favor 2,12,96.13
+mnist,Favor 2,13,96.193
+mnist,Favor 2,14,96.355
+mnist,Favor 2,15,96.497
+mnist,Favor 2,16,96.622
+mnist,Favor 2,17,96.733
+mnist,Favor 2,18,96.792
+mnist,Favor 2,19,96.87
+mnist,Favor 2,20,97.005
+mnist,Favor 2,21,97.042
+mnist,Favor 2,22,97.115
+mnist,Favor 2,23,97.14
+mnist,Favor 2,24,97.247
+mnist,Favor 2,25,97.275
+mnist,Favor 2,26,97.323
+mnist,Favor 2,27,97.402
+mnist,Favor 2,28,97.372
+mnist,Favor 2,29,97.442
+mnist,Favor 2,30,97.452
+mnist,Favor 2,31,97.538
+mnist,Favor 2,32,97.547
+mnist,Favor 2,33,97.552
+mnist,Favor 2,34,97.565
+mnist,Favor 2,35,97.578
+mnist,Favor 2,36,97.633
+mnist,Favor 2,37,97.692
+mnist,Favor 2,38,97.652
+mnist,Favor 2,39,97.717
+mnist,Favor 2,40,97.715
+fashion,Random,1,27.457
+fashion,Random,2,40.43
+fashion,Random,3,48.148
+fashion,Random,4,56.317
+fashion,Random,5,61.31
+fashion,Random,6,62.307
+fashion,Random,7,66.492
+fashion,Random,8,67.773
+fashion,Random,9,69.082
+fashion,Random,10,70.555
+fashion,Random,11,71.582
+fashion,Random,12,73.66
+fashion,Random,13,73.258
+fashion,Random,14,74.237
+fashion,Random,15,74.638
+fashion,Random,16,76.247
+fashion,Random,17,76.273
+fashion,Random,18,77.175
+fashion,Random,19,78.275
+fashion,Random,20,78.763
+fashion,Random,21,78.99
+fashion,Random,22,78.953
+fashion,Random,23,79.302
+fashion,Random,24,79.537
+fashion,Random,25,79.2
+fashion,Random,26,79.977
+fashion,Random,27,80.408
+fashion,Random,28,80.53
+fashion,Random,29,80.485
+fashion,Random,30,80.997
+fashion,Random,31,81.25
+fashion,Random,32,81.385
+fashion,Random,33,81.847
+fashion,Random,34,81.872
+fashion,Random,35,81.858
+fashion,Random,36,81.647
+fashion,Random,37,82.067
+fashion,Random,38,82.345
+fashion,Random,39,82.03
+fashion,Random,40,82.242
+fashion,Random,41,82.817
+fashion,Random,42,82.583
+fashion,Random,43,83.093
+fashion,Random,44,82.375
+fashion,Random,45,82.907
+fashion,Random,46,82.965
+fashion,Random,47,83.29
+fashion,Random,48,83.472
+fashion,Random,49,83.727
+fashion,Random,50,83.137
+fashion,Random,51,83.353
+fashion,Random,52,83.338
+fashion,Random,53,83.203
+fashion,Random,54,83.788
+fashion,Random,55,83.622
+fashion,Random,56,83.572
+fashion,Random,57,83.858
+fashion,Random,58,83.725
+fashion,Random,59,83.887
+fashion,Random,60,84.067
+fashion,Even mix,1,38.777
+fashion,Even mix,2,54.492
+fashion,Even mix,3,61.46
+fashion,Even mix,4,66.968
+fashion,Even mix,5,71.378
+fashion,Even mix,6,72.668
+fashion,Even mix,7,74.595
+fashion,Even mix,8,75.653
+fashion,Even mix,9,76.807
+fashion,Even mix,10,77.54
+fashion,Even mix,11,78.708
+fashion,Even mix,12,79.672
+fashion,Even mix,13,79.99
+fashion,Even mix,14,80.29
+fashion,Even mix,15,81.538
+fashion,Even mix,16,81.437
+fashion,Even mix,17,81.768
+fashion,Even mix,18,82.09
+fashion,Even mix,19,82.673
+fashion,Even mix,20,82.73
+fashion,Even mix,21,82.978
+fashion,Even mix,22,83.072
+fashion,Even mix,23,83.233
+fashion,Even mix,24,83.6
+fashion,Even mix,25,83.858
+fashion,Even mix,26,83.557
+fashion,Even mix,27,83.847
+fashion,Even mix,28,83.872
+fashion,Even mix,29,84.183
+fashion,Even mix,30,84.068
+fashion,Even mix,31,84.297
+fashion,Even mix,32,84.222
+fashion,Even mix,33,84.685
+fashion,Even mix,34,84.685
+fashion,Even mix,35,84.38
+fashion,Even mix,36,84.585
+fashion,Even mix,37,84.692
+fashion,Even mix,38,84.753
+fashion,Even mix,39,84.633
+fashion,Even mix,40,84.683
+fashion,Even mix,41,84.955
+fashion,Even mix,42,84.82
+fashion,Even mix,43,84.903
+fashion,Even mix,44,84.943
+fashion,Even mix,45,85.022
+fashion,Even mix,46,85.132
+fashion,Even mix,47,85.183
+fashion,Even mix,48,84.857
+fashion,Even mix,49,85.18
+fashion,Even mix,50,85.35
+fashion,Even mix,51,85.282
+fashion,Even mix,52,85.202
+fashion,Even mix,53,85.16
+fashion,Even mix,54,85.42
+fashion,Even mix,55,85.343
+fashion,Even mix,56,85.288
+fashion,Even mix,57,85.363
+fashion,Even mix,58,85.642
+fashion,Even mix,59,85.482
+fashion,Even mix,60,85.348
+fashion,Favor 2,1,40.53
+fashion,Favor 2,2,56.482
+fashion,Favor 2,3,65.305
+fashion,Favor 2,4,70.622
+fashion,Favor 2,5,72.998
+fashion,Favor 2,6,74.787
+fashion,Favor 2,7,75.423
+fashion,Favor 2,8,76.935
+fashion,Favor 2,9,77.427
+fashion,Favor 2,10,78.497
+fashion,Favor 2,11,78.812
+fashion,Favor 2,12,79.882
+fashion,Favor 2,13,80.39
+fashion,Favor 2,14,80.997
+fashion,Favor 2,15,81.433
+fashion,Favor 2,16,82.162
+fashion,Favor 2,17,82.17
+fashion,Favor 2,18,82.603
+fashion,Favor 2,19,82.903
+fashion,Favor 2,20,83.167
+fashion,Favor 2,21,83.487
+fashion,Favor 2,22,83.773
+fashion,Favor 2,23,83.91
+fashion,Favor 2,24,84.02
+fashion,Favor 2,25,84.03
+fashion,Favor 2,26,84.228
+fashion,Favor 2,27,84.338
+fashion,Favor 2,28,84.52
+fashion,Favor 2,29,84.572
+fashion,Favor 2,30,84.553
+fashion,Favor 2,31,84.583
+fashion,Favor 2,32,84.9
+fashion,Favor 2,33,84.893
+fashion,Favor 2,34,84.947
+fashion,Favor 2,35,85.067
+fashion,Favor 2,36,85.022
+fashion,Favor 2,37,85.205
+fashion,Favor 2,38,85.257
+fashion,Favor 2,39,85.14
+fashion,Favor 2,40,85.372
+fashion,Favor 2,41,85.26
+fashion,Favor 2,42,85.448
+fashion,Favor 2,43,85.492
+fashion,Favor 2,44,85.623
+fashion,Favor 2,45,85.592
+fashion,Favor 2,46,85.513
+fashion,Favor 2,47,85.672
+fashion,Favor 2,48,85.55
+fashion,Favor 2,49,85.508
+fashion,Favor 2,50,85.777
+fashion,Favor 2,51,85.677
+fashion,Favor 2,52,85.76
+fashion,Favor 2,53,85.843
+fashion,Favor 2,54,85.852
+fashion,Favor 2,55,85.78
+fashion,Favor 2,56,85.917
+fashion,Favor 2,57,85.9
+fashion,Favor 2,58,85.94
+fashion,Favor 2,59,85.917
+fashion,Favor 2,60,85.943
